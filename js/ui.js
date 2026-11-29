@@ -116,53 +116,76 @@ export function renderTimeline(db, callbacks) {
   });
 }
 
-function detectHitZone(xCm, yCm, posture, heightCm) {
+function detectHitZone(xCm, yCm, posture, heightCm, aspect) {
   const scale = (heightCm || 175) / 175;
   const x = xCm / scale;
   const y = yCm / scale;
+  const view = aspect || 'front';
+  const wMult = view === 'side' ? 0.55 : view === 'oblique' ? 0.78 : 1.0;
 
   if (posture === 'Prone') {
     if (Math.hypot(x, y - 14) <= 10) return 'Head / Cranium';
-    if (Math.abs(x) <= 22 && y >= -12 && y <= 12) return 'Upper Thorax / Shoulders';
-    if (Math.abs(x) <= 28 && y >= -18 && y < -12) return 'Arms / Ground';
+    if (view === 'side') {
+      if (x >= -14 && x <= 28 && y >= -10 && y <= 12) return 'Thorax / Shoulders';
+      if (x > 28 && x <= 68 && y >= 0 && y <= 14) return 'Arms / Weapon';
+      if (x >= -85 && x < -14 && y >= -10 && y <= 6) return 'Pelvis / Legs';
+      return 'Miss';
+    }
+    if (Math.abs(x) <= 22 * wMult && y >= -12 && y <= 12) return 'Upper Thorax / Shoulders';
+    if (Math.abs(x) <= 28 * wMult && y >= -18 && y < -12) return 'Arms / Weapon';
     return 'Miss';
   }
 
   if (posture === 'Crouched') {
     if (Math.hypot(x, y - 42) <= 10.5) return 'Head / Cranium';
-    if (Math.abs(x) <= 6 && y > 28 && y < 33) return 'Neck';
-    if (Math.abs(x) <= 17 && y >= 2 && y <= 28) return 'Thorax (Center Mass)';
-    if (Math.abs(x) <= 15 && y >= -18 && y < 2) return 'Abdomen / Pelvis';
-    if (Math.abs(x) > 17 && Math.abs(x) <= 25 && y >= -15 && y <= 25) return 'Arms';
-    if (Math.abs(x) <= 20 && y >= -60 && y < -18) return 'Legs (Crouched)';
+    if (Math.abs(x) <= 6 * wMult && y > 28 && y < 33) return 'Neck';
+    if (Math.abs(x) <= 17 * wMult && y >= 2 && y <= 28) return 'Thorax (Center Mass)';
+    if (Math.abs(x) <= 15 * wMult && y >= -18 && y < 2) return 'Abdomen / Pelvis';
+    if (view !== 'front' && x > 10 && x <= 48 && y >= 14 && y <= 30) return 'Arms / Weapon';
+    if (Math.abs(x) <= 20 * wMult && y >= -60 && y < -18) return 'Legs (Crouched)';
     return 'Miss';
   }
 
   if (Math.hypot(x, y - 68) <= 10.5) return 'Head / Cranium';
-  if (Math.abs(x) <= 6 && y > 52 && y < 58) return 'Neck';
-  if (Math.abs(x) <= 18 && y >= 15 && y <= 52) return 'Thorax (Center Mass)';
-  if (Math.abs(x) <= 16 && y >= -15 && y < 15) return 'Abdomen / Pelvis';
-  if (Math.abs(x) > 18 && Math.abs(x) <= 26 && y >= -15 && y <= 48) return 'Arms';
-  if (Math.abs(x) >= 3 && Math.abs(x) <= 15 && y >= -105 && y < -15) return 'Legs';
+  if (Math.abs(x) <= 6 * wMult && y > 52 && y < 58) return 'Neck';
+  if (Math.abs(x) <= 18 * wMult && y >= 15 && y <= 52) return 'Thorax (Center Mass)';
+  if (Math.abs(x) <= 16 * wMult && y >= -15 && y < 15) return 'Abdomen / Pelvis';
+  if (view !== 'front' && x > 10 && x <= 52 && y >= 32 && y <= 48) return 'Arms / Weapon';
+  if (Math.abs(x) <= 15 * wMult && y >= -105 && y < -15) return 'Legs';
   return 'Miss';
 }
 
-export function renderTargetSVG(coords, targetCombatant) {
+function buildSilhouettePaths(posture, aspect, scale) {
+  const s = 'fill="#3b4654" stroke="#68788c" stroke-width="1.2" opacity="0.9"';
+  const g = '<g transform="scale(' + scale + ')" ' + s + '>';
+  if (posture === 'Standing') {
+    if (aspect === 'side') return g + '<circle cx="2" cy="-68" r="10"/><rect x="-3" y="-58" width="8" height="7"/><path d="M -9 -51 L 10 -51 L 9 15 L -8 15 Z"/><path d="M 2 -47 L 28 -42 L 26 -35 L -2 -39 Z"/><rect x="-8" y="-44" width="66" height="4.5" rx="1" fill="#526071"/><rect x="8" y="-48" width="14" height="3.5" rx="1" fill="#526071"/><path d="M -6 15 L 4 15 L 14 105 L 4 105 Z"/><path d="M -8 15 L 1 15 L -10 105 L -19 105 Z"/></g>';
+    if (aspect === 'oblique') return g + '<circle cx="1" cy="-68" r="10.2"/><rect x="-4" y="-58" width="9" height="7"/><path d="M -14 -51 L 14 -51 L 12 15 L -12 15 Z"/><path d="M -13 -48 L 18 -38 L 15 -31 L -15 -40 Z"/><path d="M 10 -48 L 24 -38 L 19 -32 L 6 -41 Z"/><rect x="-4" y="-43" width="46" height="4.5" rx="1" transform="rotate(8 10 -41)" fill="#526071"/><path d="M -11 15 L -1 15 L -5 105 L -14 105 Z"/><path d="M 2 15 L 12 15 L 16 105 L 6 105 Z"/></g>';
+    return g + '<circle cx="0" cy="-68" r="10.5"/><rect x="-5" y="-58" width="10" height="7"/><path d="M -18 -51 L 18 -51 L 16 15 L -16 15 Z"/><path d="M -18 -49 L -24 -28 L -8 -34 L -6 -44 Z"/><path d="M 18 -49 L 23 -27 L 7 -34 L 6 -44 Z"/><rect x="-5" y="-44" width="10" height="14" rx="2" fill="#526071"/><circle cx="0" cy="-37" r="3.5" fill="#1b2128" stroke="#8b949e"/><rect x="-14.5" y="15" width="11" height="90" rx="3"/><rect x="3.5" y="15" width="11" height="90" rx="3"/></g>';
+  }
+  if (posture === 'Crouched') {
+    if (aspect === 'side') return g + '<circle cx="4" cy="-42" r="10"/><rect x="-1" y="-32" width="8" height="6"/><path d="M -10 -26 L 9 -26 L 6 16 L -12 16 Z"/><path d="M 3 -23 L 28 -19 L 26 -13 L -1 -16 Z"/><rect x="-6" y="-21" width="64" height="4.5" rx="1" fill="#526071"/><path d="M -10 16 L 6 16 L 16 36 L 14 60 L 4 60 L 5 38 L -12 34 Z"/><path d="M -12 16 L -2 16 L -18 56 L 4 56 L 4 62 L -24 62 Z"/></g>';
+    if (aspect === 'oblique') return g + '<circle cx="2" cy="-42" r="10.2"/><rect x="-3" y="-32" width="9" height="6"/><path d="M -14 -26 L 13 -26 L 11 18 L -13 18 Z"/><path d="M -12 -23 L 18 -15 L 15 -9 L -14 -17 Z"/><rect x="-4" y="-20" width="44" height="4.5" rx="1" transform="rotate(8 8 -18)" fill="#526071"/><rect x="-14" y="18" width="11" height="42" rx="4"/><rect x="2" y="18" width="12" height="36" rx="4"/></g>';
+    return g + '<circle cx="0" cy="-42" r="10.5"/><rect x="-5" y="-32" width="10" height="6"/><path d="M -17 -26 L 17 -26 L 15 18 L -15 18 Z"/><path d="M -17 -24 L -23 -6 L -7 -12 L -5 -21 Z"/><path d="M 17 -24 L 22 -6 L 7 -12 L 5 -21 Z"/><rect x="-5" y="-21" width="10" height="13" rx="2" fill="#526071"/><circle cx="0" cy="-14.5" r="3.5" fill="#1b2128" stroke="#8b949e"/><rect x="-17" y="18" width="13" height="42" rx="4"/><rect x="4" y="18" width="13" height="42" rx="4"/></g>';
+  }
+  if (aspect === 'side') return g + '<path d="M -82 4 L -12 -4 L 18 -6 L 20 8 L -82 10 Z"/><circle cx="20" cy="-12" r="9.5"/><path d="M 14 -4 L 38 8 L 44 -4 L 26 -7 Z"/><rect x="12" y="-9" width="66" height="4" rx="1" fill="#526071"/></g>';
+  if (aspect === 'oblique') return g + '<ellipse cx="-8" cy="4" rx="34" ry="11"/><circle cx="6" cy="-13" r="9.8"/><path d="M 2 -3 L 26 6 L 30 -3 L 14 -6 Z"/><rect x="2" y="-8" width="46" height="4" rx="1" transform="rotate(6 10 -6)" fill="#526071"/></g>';
+  return g + '<ellipse cx="0" cy="4" rx="26" ry="12"/><circle cx="0" cy="-14" r="10"/><path d="M -22 6 L -12 14 L -4 0 Z"/><path d="M 22 6 L 12 14 L 4 0 Z"/><rect x="-4" y="-4" width="8" height="12" rx="2" fill="#526071"/><circle cx="0" cy="2" r="3.2" fill="#1b2128" stroke="#8b949e"/></g>';
+}
+
+export function renderTargetSVG(coords, targetCombatant, aspect) {
   const container = document.getElementById('target-svg-container');
   const postureBadge = document.getElementById('target-posture-badge');
-
   const posture = targetCombatant ? targetCombatant.posture : 'Standing';
   const heightCm = targetCombatant ? targetCombatant.heightCm : 175;
   const scale = heightCm / 175;
+  const viewAspect = aspect || 'front';
 
   postureBadge.textContent = posture + ' (' + heightCm + 'cm)';
-
   const safeX = Number.isFinite(coords.xCm) ? coords.xCm : 0;
   const safeY = Number.isFinite(coords.yCm) ? coords.yCm : 0;
-
   const maxOffset = Math.max(110, Math.abs(safeX) + 35, Math.abs(safeY) + 35);
   const halfSpan = Math.ceil(maxOffset / 50) * 50;
-
   const step = halfSpan <= 150 ? 50 : halfSpan <= 350 ? 100 : 250;
 
   let gridLines = '';
@@ -170,78 +193,32 @@ export function renderTargetSVG(coords, targetCombatant) {
     const isAxis = v === 0;
     const stroke = isAxis ? '#4a5568' : '#1e2530';
     const width = isAxis ? 1.5 : 1;
-    gridLines += '<line x1="' + v + '" y1="' + (-halfSpan) + '" x2="' + v + '" y2="' + halfSpan + '" stroke="' + stroke + '" stroke-width="' + width + '" />';
-    gridLines += '<line x1="' + (-halfSpan) + '" y1="' + v + '" x2="' + halfSpan + '" y2="' + v + '" stroke="' + stroke + '" stroke-width="' + width + '" />';
-
+    gridLines += '<line x1="' + v + '" y1="' + (-halfSpan) + '" x2="' + v + '" y2="' + halfSpan + '" stroke="' + stroke + '" stroke-width="' + width + '"/>';
+    gridLines += '<line x1="' + (-halfSpan) + '" y1="' + v + '" x2="' + halfSpan + '" y2="' + v + '" stroke="' + stroke + '" stroke-width="' + width + '"/>';
     if (v !== 0 && Math.abs(v) < halfSpan) {
       gridLines += '<text x="' + v + '" y="' + (halfSpan - 6) + '" fill="#6e7681" font-size="' + (halfSpan * 0.065) + '" text-anchor="middle" font-family="monospace">' + v + '</text>';
       gridLines += '<text x="' + (-halfSpan + 6) + '" y="' + (-v + 3) + '" fill="#6e7681" font-size="' + (halfSpan * 0.065) + '" text-anchor="start" font-family="monospace">' + v + '</text>';
     }
   }
 
-  let silhouetteSvg = '';
-  if (posture === 'Standing') {
-    silhouetteSvg = [
-      '<g transform="scale(' + scale + ')" fill="#3b4654" stroke="#68788c" stroke-width="1.2" opacity="0.88">',
-      '  <circle cx="0" cy="-68" r="10.5" />',
-      '  <rect x="-5" y="-58" width="10" height="7" />',
-      '  <path d="M -18 -51 L 18 -51 L 16 15 L -16 15 Z" />',
-      '  <rect x="-25" y="-49" width="6.5" height="62" rx="3" />',
-      '  <rect x="18.5" y="-49" width="6.5" height="62" rx="3" />',
-      '  <rect x="-14.5" y="15" width="11" height="90" rx="3" />',
-      '  <rect x="3.5" y="15" width="11" height="90" rx="3" />',
-      '</g>'
-    ].join('\n');
-  } else if (posture === 'Crouched') {
-    silhouetteSvg = [
-      '<g transform="scale(' + scale + ')" fill="#3b4654" stroke="#68788c" stroke-width="1.2" opacity="0.88">',
-      '  <circle cx="0" cy="-42" r="10.5" />',
-      '  <rect x="-5" y="-32" width="10" height="6" />',
-      '  <path d="M -17 -26 L 17 -26 L 15 18 L -15 18 Z" />',
-      '  <rect x="-24" y="-24" width="6.5" height="40" rx="3" />',
-      '  <rect x="17.5" y="-24" width="6.5" height="40" rx="3" />',
-      '  <rect x="-17" y="18" width="13" height="42" rx="4" />',
-      '  <rect x="4" y="18" width="13" height="42" rx="4" />',
-      '</g>'
-    ].join('\n');
-  } else {
-    silhouetteSvg = [
-      '<g transform="scale(' + scale + ')" fill="#3b4654" stroke="#68788c" stroke-width="1.2" opacity="0.88">',
-      '  <ellipse cx="0" cy="4" rx="26" ry="12" />',
-      '  <circle cx="0" cy="-14" r="10" />',
-      '</g>'
-    ].join('\n');
-  }
+  const silhouetteSvg = buildSilhouettePaths(posture, viewAspect, scale);
+  const hitZone = detectHitZone(safeX, safeY, posture, heightCm, viewAspect);
+  const dotColor = hitZone !== 'Miss' ? '#ff4d4d' : '#f0ad4e';
 
-  const impactX = coords.xCm;
-  const impactY = -coords.yCm;
-  const hitZone = detectHitZone(coords.xCm, coords.yCm, posture, heightCm);
-  const isHit = hitZone !== 'Miss';
-  const dotColor = isHit ? '#ff4d4d' : '#f0ad4e';
-
-  container.innerHTML = [
-    '<svg viewBox="' + (-halfSpan) + ' ' + (-halfSpan) + ' ' + (halfSpan * 2) + ' ' + (halfSpan * 2) + '">',
-    gridLines,
-    silhouetteSvg,
-    '<circle cx="0" cy="0" r="' + (halfSpan * 0.045) + '" fill="none" stroke="#8b949e" stroke-width="1.2" />',
-    '<line x1="' + (-halfSpan * 0.08) + '" y1="0" x2="' + (halfSpan * 0.08) + '" y2="0" stroke="#8b949e" stroke-width="1.2" />',
-    '<line x1="0" y1="' + (-halfSpan * 0.08) + '" x2="0" y2="' + (halfSpan * 0.08) + '" stroke="#8b949e" stroke-width="1.2" />',
-    '<circle cx="' + impactX + '" cy="' + impactY + '" r="' + (halfSpan * 0.055) + '" fill="' + dotColor + '" fill-opacity="0.35" />',
-    '<circle cx="' + impactX + '" cy="' + impactY + '" r="' + (halfSpan * 0.025) + '" fill="' + dotColor + '" stroke="#fff" stroke-width="1" />',
-    '</svg>'
-  ].join('\n');
-
+  container.innerHTML = '<svg viewBox="' + (-halfSpan) + ' ' + (-halfSpan) + ' ' + (halfSpan * 2) + ' ' + (halfSpan * 2) + '">' +
+    gridLines + silhouetteSvg +
+    '<circle cx="0" cy="0" r="' + (halfSpan * 0.045) + '" fill="none" stroke="#8b949e" stroke-width="1.2"/>' +
+    '<line x1="' + (-halfSpan * 0.08) + '" y1="0" x2="' + (halfSpan * 0.08) + '" y2="0" stroke="#8b949e" stroke-width="1.2"/>' +
+    '<line x1="0" y1="' + (-halfSpan * 0.08) + '" x2="0" y2="' + (halfSpan * 0.08) + '" stroke="#8b949e" stroke-width="1.2"/>' +
+    '<circle cx="' + safeX + '" cy="' + (-safeY) + '" r="' + (halfSpan * 0.055) + '" fill="' + dotColor + '" fill-opacity="0.35"/>' +
+    '<circle cx="' + safeX + '" cy="' + (-safeY) + '" r="' + (halfSpan * 0.025) + '" fill="' + dotColor + '" stroke="#fff" stroke-width="1"/></svg>';
   return hitZone;
 }
 
-export function renderSimulationResults(result, sightMode, targetCombatant) {
+export function renderSimulationResults(result, sightMode, targetCombatant, targetAspect) {
   const coords = sightMode === 'zeroed' ? result.zeroedCoords : result.boreCoords;
-  const hitZone = renderTargetSVG(coords, targetCombatant);
-
-  const fmtSign = (n, dec) => {
-    const d = dec === undefined ? 1 : dec;
-    return (n >= 0 ? '+' : '') + n.toFixed(d);
-  };
+  const hitZone = renderTargetSVG(coords, targetCombatant, targetAspect);
+  const fmtSign = (n, dec) => (n >= 0 ? '+' : '') + n.toFixed(dec === undefined ? 1 : dec);
 
   document.getElementById('res-coords').textContent = '(' + fmtSign(coords.xCm) + ', ' + fmtSign(coords.yCm) + ') cm';
   const zoneEl = document.getElementById('res-hit-zone');

@@ -107,9 +107,16 @@
         </div>
 
         <div class="target-box">
-          <div class="target-header">
+                    <div class="target-header">
             <h3>Target Plane (cm)</h3>
-            <span class="badge" id="target-posture-badge">Standing</span>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <select id="target-aspect-select" class="input-sm" title="Target Facing Angle">
+                <option value="front">Front (0°)</option>
+                <option value="oblique">Oblique (45°)</option>
+                <option value="side">Side (90°)</option>
+              </select>
+              <span class="badge" id="target-posture-badge">Standing</span>
+            </div>
           </div>
           <div class="svg-wrapper" id="target-svg-container"></div>
           <div class="sight-toggle">
