@@ -1,3 +1,4 @@
+import { loadPartials } from './loader.js';
 import {
   loadDatabase,
   saveDatabase,
@@ -61,8 +62,8 @@ function persistAndRefresh() {
 function populateEnvironmentDropdown() {
   const select = document.getElementById('env-preset-select');
   const currentVal = select.value;
-  select.innerHTML = '<option value="">Environment Presets...</option>' +
-    db.environments.map((e) => '<option value="' + e.id + '">' + e.name + '</option>').join('');
+  select.replaceChildren(new Option('Environment Presets...', ''));
+  db.environments.forEach((e) => select.add(new Option(e.name, e.id)));
   select.value = currentVal;
 }
 
@@ -335,6 +336,17 @@ function bindEvents() {
   });
 }
 
-bindEvents();
-persistAndRefresh();
-runBallistics();
+async function init() {
+  await loadPartials([
+    { url: 'partials/tracker.html', mountId: 'mount-tracker' },
+    { url: 'partials/ballistics.html', mountId: 'mount-ballistics' },
+    { url: 'partials/timeline.html', mountId: 'mount-timeline' },
+    { url: 'partials/modals.html', mountId: 'mount-modals' }
+  ]);
+
+  bindEvents();
+  persistAndRefresh();
+  await runBallistics();
+}
+
+init();

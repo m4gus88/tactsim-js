@@ -11,12 +11,13 @@ export function formatClock(seconds) {
 export function renderCombatantTracker(db, callbacks) {
   const listEl = document.getElementById('combatant-list');
   const matchupBadge = document.getElementById('active-matchup-label');
+  const tpl = document.getElementById('tpl-combatant-card');
 
   const shooter = db.combatants.find((c) => c.id === db.shooterId);
   const target = db.combatants.find((c) => c.id === db.targetId);
   matchupBadge.textContent = (shooter ? shooter.name : 'None') + ' → ' + (target ? target.name : 'None');
 
-  listEl.innerHTML = '';
+  listEl.replaceChildren();
 
   db.combatants.forEach((char) => {
     const weapon = db.weapons.find((w) => w.id === char.weaponId);
@@ -28,96 +29,72 @@ export function renderCombatantTracker(db, callbacks) {
     const remaining = currentAct ? Math.max(0, currentAct.duration - currentAct.elapsed) : 0;
     const pct = currentAct ? Math.min(100, (currentAct.elapsed / currentAct.duration) * 100) : 100;
 
-    const card = document.createElement('div');
-    card.className = 'combatant-card' + (isShooter ? ' is-shooter' : '') + (isTarget ? ' is-target' : '');
+    const frag = tpl.content.cloneNode(true);
+    const card = frag.querySelector('.combatant-card');
+    if (isShooter) card.classList.add('is-shooter');
+    if (isTarget) card.classList.add('is-target');
 
-    card.innerHTML = [
-      '<div class="card-top">',
-      '  <div>',
-      '    <div class="card-name">' + char.name + '</div>',
-      '    <div class="card-gear">' + (weapon ? weapon.name : 'Unarmed') + ' • ' + (ammo ? ammo.name : 'No Ammo') + '</div>',
-      '  </div>',
-      '  <select class="input-sm posture-select" data-id="' + char.id + '" title="Change Posture">',
-      '    <option value="Standing"' + (char.posture === 'Standing' ? ' selected' : '') + '>Standing</option>',
-      '    <option value="Crouched"' + (char.posture === 'Crouched' ? ' selected' : '') + '>Crouched</option>',
-      '    <option value="Prone"' + (char.posture === 'Prone' ? ' selected' : '') + '>Prone</option>',
-      '  </select>',
-      '</div>',
-      '<div class="card-action-status">',
-      '  <span>' + (currentAct ? currentAct.label + ': ' + remaining.toFixed(1) + 's remaining' : 'Ready / Idle') + '</span>',
-      '  <span>' + (char.actionQueue.length > 1 ? '+' + (char.actionQueue.length - 1) + ' queued' : '') + '</span>',
-      '</div>',
-      '<div class="progress-track">',
-      '  <div class="progress-fill" style="width: ' + pct + '%"></div>',
-      '</div>',
-      '<div class="card-controls">',
-      '  <button class="btn btn-sm btn-add-act" data-id="' + char.id + '">+ Action</button>',
-      '  <div class="role-buttons">',
-      '    <button class="btn btn-sm btn-role' + (isShooter ? ' active-shooter' : '') + '" data-role="shooter" data-id="' + char.id + '">Set Shooter</button>',
-      '    <button class="btn btn-sm btn-role' + (isTarget ? ' active-target' : '') + '" data-role="target" data-id="' + char.id + '">Set Target</button>',
-      '  </div>',
-      '</div>'
-    ].join('\n');
+    card.querySelector('.card-name').textContent = char.name;
+    card.querySelector('.card-gear').textContent = (weapon ? weapon.name : 'Unarmed') + ' • ' + (ammo ? ammo.name : 'No Ammo');
 
-    card.querySelector('.posture-select').addEventListener('change', (e) => {
-      callbacks.onPostureChange(char.id, e.target.value);
-    });
+    const postureSel = card.querySelector('.posture-select');
+    postureSel.value = char.posture;
+    postureSel.addEventListener('change', (e) => callbacks.onPostureChange(char.id, e.target.value));
 
-    card.querySelector('.btn-add-act').addEventListener('click', () => {
-      callbacks.onOpenActionModal(char.id);
-    });
+    card.querySelector('.status-text').textContent = currentAct ? currentAct.label + ': ' + remaining.toFixed(1) + 's remaining' : 'Ready / Idle';
+    card.querySelector('.queued-count').textContent = char.actionQueue.length > 1 ? '+' + (char.actionQueue.length - 1) + ' queued' : '';
+    card.querySelector('.progress-fill').style.width = pct + '%';
 
-    card.querySelectorAll('.btn-role').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        callbacks.onSelectRole(btn.dataset.role, char.id);
-      });
-    });
+    card.querySelector('.btn-add-act').addEventListener('click', () => callbacks.onOpenActionModal(char.id));
 
-    listEl.appendChild(card);
+    const shooterBtn = card.querySelector('[data-role="shooter"]');
+    const targetBtn = card.querySelector('[data-role="target"]');
+    if (isShooter) shooterBtn.classList.add('active-shooter');
+    if (isTarget) targetBtn.classList.add('active-target');
+    shooterBtn.addEventListener('click', () => callbacks.onSelectRole('shooter', char.id));
+    targetBtn.addEventListener('click', () => callbacks.onSelectRole('target', char.id));
+
+    listEl.appendChild(frag);
   });
 }
 
 export function renderTimeline(db, callbacks) {
   const container = document.getElementById('timeline-swimlanes');
   const summary = document.getElementById('timeline-summary');
+  const rowTpl = document.getElementById('tpl-swimlane-row');
+  const chipTpl = document.getElementById('tpl-action-chip');
 
   const totalQueued = db.combatants.reduce((acc, c) => acc + c.actionQueue.length, 0);
   summary.textContent = totalQueued > 0 ? '(' + totalQueued + ' active/queued actions)' : '(No queued actions)';
 
-  container.innerHTML = '';
+  container.replaceChildren();
 
   db.combatants.forEach((char) => {
-    const row = document.createElement('div');
-    row.className = 'swimlane-row';
+    const rowFrag = rowTpl.content.cloneNode(true);
+    rowFrag.querySelector('.lane-name').textContent = char.name;
+    rowFrag.querySelector('.btn-lane-add').addEventListener('click', () => callbacks.onOpenActionModal(char.id));
 
-    const labelDiv = document.createElement('div');
-    labelDiv.className = 'swimlane-label';
-    labelDiv.innerHTML = '<span>' + char.name + '</span><button class="btn btn-sm">+ Add</button>';
-    labelDiv.querySelector('button').addEventListener('click', () => callbacks.onOpenActionModal(char.id));
-
-    const trackDiv = document.createElement('div');
-    trackDiv.className = 'swimlane-track';
-
+    const trackDiv = rowFrag.querySelector('.swimlane-track');
     if (char.actionQueue.length === 0) {
-      trackDiv.innerHTML = '<span class="muted-text">Idle — click + Add to queue an action</span>';
+      const emptyMsg = document.createElement('span');
+      emptyMsg.className = 'muted-text';
+      emptyMsg.textContent = 'Idle — click + Add to queue an action';
+      trackDiv.appendChild(emptyMsg);
     } else {
       char.actionQueue.forEach((act, idx) => {
         const rem = Math.max(0, act.duration - act.elapsed).toFixed(1);
-        const chip = document.createElement('div');
-        chip.className = 'action-chip' + (idx === 0 ? ' active-first' : '');
-        chip.title = 'Click to remove action';
-        chip.innerHTML = '<span>' + act.label + ' (' + rem + 's)</span><strong>×</strong>';
+        const chipFrag = chipTpl.content.cloneNode(true);
+        const chip = chipFrag.querySelector('.action-chip');
+        if (idx === 0) chip.classList.add('active-first');
+        chip.querySelector('.chip-label').textContent = act.label + ' (' + rem + 's)';
         chip.addEventListener('click', () => callbacks.onRemoveAction(char.id, act.id));
-        trackDiv.appendChild(chip);
+        trackDiv.appendChild(chipFrag);
       });
     }
 
-    row.appendChild(labelDiv);
-    row.appendChild(trackDiv);
-    container.appendChild(row);
+    container.appendChild(rowFrag);
   });
 }
-
 const ZONE_PRIORITY = [
   'Head / Cranium',
   'Neck',
@@ -132,9 +109,7 @@ const ZONE_PRIORITY = [
 ];
 
 function detectHitZoneFromSvg(svgEl, unscaledX, unscaledY) {
-  const pt = svgEl.createSVGPoint();
-  pt.x = unscaledX;
-  pt.y = unscaledY;
+  const pt = new DOMPoint(unscaledX, unscaledY);
 
   const shapes = Array.from(svgEl.querySelectorAll('[data-zone]'));
   for (const zone of ZONE_PRIORITY) {
@@ -164,35 +139,48 @@ export async function renderTargetSVG(coords, targetCombatant, aspect) {
   const halfSpan = Math.ceil(maxOffset / 50) * 50;
   const step = halfSpan <= 150 ? 50 : halfSpan <= 350 ? 100 : 250;
 
-  let gridLines = '';
+  const NS = 'http://www.w3.org/2000/svg';
+  const svgEl = document.createElementNS(NS, 'svg');
+  svgEl.setAttribute('viewBox', (-halfSpan) + ' ' + (-halfSpan) + ' ' + (halfSpan * 2) + ' ' + (halfSpan * 2));
+
+  const addEl = (tag, attrs) => {
+    const el = document.createElementNS(NS, tag);
+    Object.entries(attrs).forEach(([k, val]) => el.setAttribute(k, String(val)));
+    svgEl.appendChild(el);
+    return el;
+  };
+
   for (let v = -halfSpan; v <= halfSpan; v += step) {
     const isAxis = v === 0;
     const stroke = isAxis ? '#4a5568' : '#1e2530';
     const width = isAxis ? 1.5 : 1;
-    gridLines += '<line x1="' + v + '" y1="' + (-halfSpan) + '" x2="' + v + '" y2="' + halfSpan + '" stroke="' + stroke + '" stroke-width="' + width + '"/>';
-    gridLines += '<line x1="' + (-halfSpan) + '" y1="' + v + '" x2="' + halfSpan + '" y2="' + v + '" stroke="' + stroke + '" stroke-width="' + width + '"/>';
+    addEl('line', { x1: v, y1: -halfSpan, x2: v, y2: halfSpan, stroke, 'stroke-width': width });
+    addEl('line', { x1: -halfSpan, y1: v, x2: halfSpan, y2: v, stroke, 'stroke-width': width });
     if (v !== 0 && Math.abs(v) < halfSpan) {
-      gridLines += '<text x="' + v + '" y="' + (halfSpan - 6) + '" fill="#6e7681" font-size="' + (halfSpan * 0.065) + '" text-anchor="middle" font-family="monospace">' + v + '</text>';
-      gridLines += '<text x="' + (-halfSpan + 6) + '" y="' + (-v + 3) + '" fill="#6e7681" font-size="' + (halfSpan * 0.065) + '" text-anchor="start" font-family="monospace">' + v + '</text>';
+      const tx = addEl('text', { x: v, y: halfSpan - 6, fill: '#6e7681', 'font-size': halfSpan * 0.065, 'text-anchor': 'middle', 'font-family': 'monospace' });
+      tx.textContent = String(v);
+      const ty = addEl('text', { x: -halfSpan + 6, y: -v + 3, fill: '#6e7681', 'font-size': halfSpan * 0.065, 'text-anchor': 'start', 'font-family': 'monospace' });
+      ty.textContent = String(v);
     }
   }
 
   const innerSvg = await loadSilhouetteSvg(posture, viewAspect);
-  const silhouetteGroup = '<g id="silhouette-root" transform="scale(' + scale + ')" fill="#3b4654" stroke="#68788c" stroke-width="1.2" opacity="0.9">' + innerSvg + '</g>';
+  const g = addEl('g', { transform: 'scale(' + scale + ')', fill: '#3b4654', stroke: '#68788c', 'stroke-width': '1.2', opacity: '0.9' });
+  g.innerHTML = innerSvg;
 
-  container.innerHTML = '<svg id="target-plane-svg" viewBox="' + (-halfSpan) + ' ' + (-halfSpan) + ' ' + (halfSpan * 2) + ' ' + (halfSpan * 2) + '">' +
-    gridLines + silhouetteGroup +
-    '<circle cx="0" cy="0" r="' + (halfSpan * 0.045) + '" fill="none" stroke="#8b949e" stroke-width="1.2"/>' +
-    '<line x1="' + (-halfSpan * 0.08) + '" y1="0" x2="' + (halfSpan * 0.08) + '" y2="0" stroke="#8b949e" stroke-width="1.2"/>' +
-    '<line x1="0" y1="' + (-halfSpan * 0.08) + '" x2="0" y2="' + (halfSpan * 0.08) + '" stroke="#8b949e" stroke-width="1.2"/>' +
-    '<circle id="impact-halo" cx="' + safeX + '" cy="' + (-safeY) + '" r="' + (halfSpan * 0.055) + '" fill="#f0ad4e" fill-opacity="0.35"/>' +
-    '<circle id="impact-dot" cx="' + safeX + '" cy="' + (-safeY) + '" r="' + (halfSpan * 0.025) + '" fill="#f0ad4e" stroke="#fff" stroke-width="1"/></svg>';
+  addEl('circle', { cx: 0, cy: 0, r: halfSpan * 0.045, fill: 'none', stroke: '#8b949e', 'stroke-width': '1.2' });
+  addEl('line', { x1: -halfSpan * 0.08, y1: 0, x2: halfSpan * 0.08, y2: 0, stroke: '#8b949e', 'stroke-width': '1.2' });
+  addEl('line', { x1: 0, y1: -halfSpan * 0.08, x2: 0, y2: halfSpan * 0.08, stroke: '#8b949e', 'stroke-width': '1.2' });
 
-  const svgEl = document.getElementById('target-plane-svg');
+  const halo = addEl('circle', { cx: safeX, cy: -safeY, r: halfSpan * 0.055, 'fill-opacity': '0.35' });
+  const dot = addEl('circle', { cx: safeX, cy: -safeY, r: halfSpan * 0.025, stroke: '#fff', 'stroke-width': '1' });
+
+  container.replaceChildren(svgEl);
+
   const hitZone = detectHitZoneFromSvg(svgEl, safeX / scale, -safeY / scale);
   const dotColor = hitZone !== 'Miss' ? '#ff4d4d' : '#f0ad4e';
-  document.getElementById('impact-halo').setAttribute('fill', dotColor);
-  document.getElementById('impact-dot').setAttribute('fill', dotColor);
+  halo.setAttribute('fill', dotColor);
+  dot.setAttribute('fill', dotColor);
 
   return hitZone;
 }
@@ -218,15 +206,6 @@ export async function renderSimulationResults(result, sightMode, targetCombatant
   document.getElementById('res-angle').textContent = result.angleOfFallDeg.toFixed(2) + '°';
 }
 
-function buildFormButtons(hasExisting) {
-  return [
-    '<div class="form-actions">',
-    '  <button type="submit" class="btn btn-primary">Save Entry</button>',
-    hasExisting ? '  <button type="button" class="btn btn-danger" id="btn-dm-delete">Delete</button>' : '',
-    '</div>'
-  ].join('\n');
-}
-
 export function renderDataManager(db, activeTab, selectedId, callbacks) {
   const listEl = document.getElementById('modal-entry-list');
   const formEl = document.getElementById('modal-entry-form');
@@ -234,8 +213,11 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   const collection = db[activeTab];
   const currentItem = collection.find((item) => item.id === selectedId) || null;
 
-  listEl.innerHTML = '<button class="btn btn-primary btn-sm" id="btn-dm-new">+ New Entry</button>';
-  listEl.querySelector('#btn-dm-new').addEventListener('click', () => callbacks.onSelectEntry(null));
+  const newBtn = document.createElement('button');
+  newBtn.className = 'btn btn-primary btn-sm';
+  newBtn.textContent = '+ New Entry';
+  newBtn.addEventListener('click', () => callbacks.onSelectEntry(null));
+  listEl.replaceChildren(newBtn);
 
   collection.forEach((item) => {
     const btn = document.createElement('button');
@@ -245,76 +227,40 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
     listEl.appendChild(btn);
   });
 
-  if (activeTab === 'characters') {
-    const wpnOptions = db.weapons
-      .map((w) => '<option value="' + w.id + '"' + (currentItem && currentItem.weaponId === w.id ? ' selected' : '') + '>' + w.name + '</option>')
-      .join('');
-    const ammoOptions = db.ammo
-      .map((a) => '<option value="' + a.id + '"' + (currentItem && currentItem.ammoId === a.id ? ' selected' : '') + '>' + a.name + '</option>')
-      .join('');
+  const formTpl = document.getElementById('tpl-form-' + activeTab);
+  const actionsTpl = document.getElementById('tpl-form-actions');
+  formEl.replaceChildren(formTpl.content.cloneNode(true), actionsTpl.content.cloneNode(true));
 
-    formEl.innerHTML = [
-      '<div class="form-row"><label>Character Name</label><input name="name" required value="' + (currentItem ? currentItem.name : '') + '" /></div>',
-      '<div class="form-row"><label>Equipped Weapon</label><select name="weaponId">' + wpnOptions + '</select></div>',
-      '<div class="form-row"><label>Loaded Ammo</label><select name="ammoId">' + ammoOptions + '</select></div>',
-      '<div class="form-row"><label>Default Posture</label><select name="posture">',
-      '  <option value="Standing"' + (currentItem && currentItem.posture === 'Standing' ? ' selected' : '') + '>Standing</option>',
-      '  <option value="Crouched"' + (currentItem && currentItem.posture === 'Crouched' ? ' selected' : '') + '>Crouched</option>',
-      '  <option value="Prone"' + (currentItem && currentItem.posture === 'Prone' ? ' selected' : '') + '>Prone</option>',
-      '</select></div>',
-      '<div class="form-row"><label>Height (cm)</label><input type="number" name="heightCm" required value="' + (currentItem ? currentItem.heightCm : 175) + '" /></div>',
-      '<div class="form-row"><label>Body Mass (kg)</label><input type="number" name="massKg" required value="' + (currentItem ? currentItem.massKg : 78) + '" /></div>',
-      buildFormButtons(Boolean(currentItem))
-    ].join('\n');
-  } else if (activeTab === 'weapons') {
-    formEl.innerHTML = [
-      '<div class="form-row"><label>Weapon Name</label><input name="name" required value="' + (currentItem ? currentItem.name : '') + '" /></div>',
-      '<div class="form-row"><label>Sight Height (mm)</label><input type="number" step="0.5" name="sightHeightMm" required value="' + (currentItem ? currentItem.sightHeightMm : 48) + '" /></div>',
-      '<div class="form-row"><label>Barrel Twist (in)</label><input type="number" step="0.05" name="barrelTwistInches" required value="' + (currentItem ? currentItem.barrelTwistInches : 11.25) + '" /></div>',
-      '<div class="form-row"><label>Twist Direction</label><select name="twistDirection">',
-      '  <option value="right"' + (currentItem && currentItem.twistDirection === 'right' ? ' selected' : '') + '>Right-Hand</option>',
-      '  <option value="left"' + (currentItem && currentItem.twistDirection === 'left' ? ' selected' : '') + '>Left-Hand</option>',
-      '</select></div>',
-      '<div class="form-row"><label>Velocity Mod (%)</label><input type="number" step="0.5" name="velocityModifierPct" required value="' + (currentItem ? currentItem.velocityModifierPct : 0) + '" /></div>',
-      '<div class="form-row"><label>Zero Range (m)</label><input type="number" step="5" name="zeroRangeM" required value="' + (currentItem ? currentItem.zeroRangeM : 100) + '" /></div>',
-      buildFormButtons(Boolean(currentItem))
-    ].join('\n');
-  } else if (activeTab === 'ammo') {
-    formEl.innerHTML = [
-      '<div class="form-row"><label>Cartridge Name</label><input name="name" required value="' + (currentItem ? currentItem.name : '') + '" /></div>',
-      '<div class="form-row"><label>Bullet Mass (gr)</label><input type="number" step="0.1" name="massGrains" required value="' + (currentItem ? currentItem.massGrains : 175) + '" /></div>',
-      '<div class="form-row"><label>Diameter (mm)</label><input type="number" step="0.01" name="diameterMm" required value="' + (currentItem ? currentItem.diameterMm : 7.82) + '" /></div>',
-      '<div class="form-row"><label>Length (mm)</label><input type="number" step="0.1" name="lengthMm" required value="' + (currentItem ? currentItem.lengthMm : 31.5) + '" /></div>',
-      '<div class="form-row"><label>Ballistic Coeff</label><input type="number" step="0.001" name="ballisticCoefficient" required value="' + (currentItem ? currentItem.ballisticCoefficient : 0.505) + '" /></div>',
-      '<div class="form-row"><label>Drag Model</label><select name="dragModel">',
-      '  <option value="G1"' + (currentItem && currentItem.dragModel === 'G1' ? ' selected' : '') + '>G1</option>',
-      '  <option value="G7"' + (currentItem && currentItem.dragModel === 'G7' ? ' selected' : '') + '>G7</option>',
-      '</select></div>',
-      '<div class="form-row"><label>Muzzle Vel (m/s)</label><input type="number" step="1" name="muzzleVelocityMs" required value="' + (currentItem ? currentItem.muzzleVelocityMs : 790) + '" /></div>',
-      buildFormButtons(Boolean(currentItem))
-    ].join('\n');
-  } else if (activeTab === 'environments') {
-    formEl.innerHTML = [
-      '<div class="form-row"><label>Preset Name</label><input name="name" required value="' + (currentItem ? currentItem.name : '') + '" /></div>',
-      '<div class="form-row"><label>Temp (°C)</label><input type="number" step="0.5" name="tempC" required value="' + (currentItem ? currentItem.tempC : 15) + '" /></div>',
-      '<div class="form-row"><label>Pressure (hPa)</label><input type="number" step="0.5" name="pressureHpa" required value="' + (currentItem ? currentItem.pressureHpa : 1013) + '" /></div>',
-      '<div class="form-row"><label>Humidity (%)</label><input type="number" step="1" name="humidityPct" required value="' + (currentItem ? currentItem.humidityPct : 50) + '" /></div>',
-      '<div class="form-row"><label>Wind Speed (m/s)</label><input type="number" step="0.1" name="windSpeedMs" required value="' + (currentItem ? currentItem.windSpeedMs : 0) + '" /></div>',
-      '<div class="form-row"><label>Wind Dir (° From)</label><input type="number" step="1" name="windDirDeg" required value="' + (currentItem ? currentItem.windDirDeg : 0) + '" /></div>',
-      '<div class="form-row"><label>Latitude (°)</label><input type="number" step="0.5" name="latitudeDeg" required value="' + (currentItem ? currentItem.latitudeDeg : 45) + '" /></div>',
-      buildFormButtons(Boolean(currentItem))
-    ].join('\n');
+  if (activeTab === 'characters') {
+    const wpnSel = formEl.querySelector('[name="weaponId"]');
+    const ammoSel = formEl.querySelector('[name="ammoId"]');
+    db.weapons.forEach((w) => wpnSel.add(new Option(w.name, w.id)));
+    db.ammo.forEach((a) => ammoSel.add(new Option(a.name, a.id)));
   }
+
+  const defaults = {
+    characters: { name: '', weaponId: db.weapons.at(0)?.id, ammoId: db.ammo.at(0)?.id, posture: 'Standing', heightCm: 175, massKg: 78 },
+    weapons: { name: '', sightHeightMm: 48, barrelTwistInches: 11.25, twistDirection: 'right', velocityModifierPct: 0, zeroRangeM: 100 },
+    ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, ballisticCoefficient: 0.505, dragModel: 'G1', muzzleVelocityMs: 790 },
+    environments: { name: '', tempC: 15, pressureHpa: 1013, humidityPct: 50, windSpeedMs: 0, windDirDeg: 0, latitudeDeg: 45 }
+  }[activeTab];
+
+  const source = currentItem || defaults;
+  Object.entries(source).forEach(([key, val]) => {
+    const field = formEl.elements.namedItem(key);
+    if (field && val !== undefined) field.value = val;
+  });
 
   formEl.onsubmit = (e) => {
     e.preventDefault();
-    const fd = new FormData(formEl);
-    const data = Object.fromEntries(fd.entries());
+    const data = Object.fromEntries(new FormData(formEl).entries());
     callbacks.onSaveEntry(activeTab, currentItem ? currentItem.id : null, data);
   };
 
   const delBtn = formEl.querySelector('#btn-dm-delete');
-  if (delBtn && currentItem) {
+  if (!currentItem) {
+    delBtn.remove();
+  } else {
     delBtn.addEventListener('click', () => callbacks.onDeleteEntry(activeTab, currentItem.id));
   }
 }

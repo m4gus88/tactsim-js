@@ -1,0 +1,32 @@
+<footer class="timeline-drawer collapsed" id="timeline-drawer">
+  <div class="timeline-bar" id="timeline-toggle-bar">
+    <div class="timeline-title">
+      <span id="timeline-chevron">▲</span>
+      <strong>Action Timeline</strong>
+      <span class="muted-text" id="timeline-summary">(Click to expand swimlanes)</span>
+    </div>
+    <div class="timeline-quick-actions" onclick="event.stopPropagation()">
+      <button class="btn btn-sm" id="btn-tl-step-01">+0.1s</button>
+      <button class="btn btn-sm" id="btn-tl-step-10">+1.0s</button>
+      <button class="btn btn-sm btn-accent-outline" id="btn-tl-next">Next Event</button>
+    </div>
+  </div>
+  <div class="timeline-body" id="timeline-swimlanes"></div>
+</footer>
+
+<template id="tpl-swimlane-row">
+  <div class="swimlane-row">
+    <div class="swimlane-label">
+      <span class="lane-name"></span>
+      <button class="btn btn-sm btn-lane-add">+ Add</button>
+    </div>
+    <div class="swimlane-track"></div>
+  </div>
+</template>
+
+<template id="tpl-action-chip">
+  <div class="action-chip" title="Click to remove action">
+    <span class="chip-label"></span>
+    <strong>×</strong>
+  </div>
+</template>

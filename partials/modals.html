@@ -1,0 +1,116 @@
+<div class="modal-backdrop hidden" id="data-modal">
+  <div class="modal-window">
+    <div class="modal-header">
+      <h2>Data Manager</h2>
+      <button class="btn btn-sm" id="btn-close-data">✕ Close</button>
+    </div>
+    <div class="modal-tabs" id="modal-tabs">
+      <button class="tab-btn active" data-tab="characters">Characters</button>
+      <button class="tab-btn" data-tab="weapons">Weapons</button>
+      <button class="tab-btn" data-tab="ammo">Ammunition</button>
+      <button class="tab-btn" data-tab="environments">Environment</button>
+    </div>
+    <div class="modal-content">
+      <div class="modal-list" id="modal-entry-list"></div>
+      <form class="modal-form" id="modal-entry-form"></form>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop hidden" id="action-modal">
+  <div class="modal-window modal-sm">
+    <div class="modal-header">
+      <h3 id="action-modal-title">Queue Action</h3>
+      <button class="btn btn-sm" id="btn-close-action">✕</button>
+    </div>
+    <form id="action-form" class="modal-form-single">
+      <input type="hidden" id="action-combatant-id" />
+      <div class="form-row">
+        <label for="action-preset">Preset</label>
+        <select id="action-preset">
+          <option value="">— Custom Action —</option>
+          <option value="Aim|1.2">Aim (1.2s)</option>
+          <option value="Fire Shot|0.2">Fire Shot (0.2s)</option>
+          <option value="Reload|2.5">Reload (2.5s)</option>
+          <option value="Change Posture|1.0">Change Posture (1.0s)</option>
+          <option value="Move to Cover|1.5">Move to Cover (1.5s)</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label for="action-label">Action Name</label>
+        <input type="text" id="action-label" required placeholder="e.g., Aim, Fire, Reload" />
+      </div>
+      <div class="form-row">
+        <label for="action-duration">Time Cost (s)</label>
+        <input type="number" id="action-duration" required min="0.1" max="60" step="0.1" value="1.0" />
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">Add to Queue</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<template id="tpl-form-characters">
+  <div class="form-row"><label>Character Name</label><input name="name" required /></div>
+  <div class="form-row"><label>Equipped Weapon</label><select name="weaponId"></select></div>
+  <div class="form-row"><label>Loaded Ammo</label><select name="ammoId"></select></div>
+  <div class="form-row">
+    <label>Default Posture</label>
+    <select name="posture">
+      <option value="Standing">Standing</option>
+      <option value="Crouched">Crouched</option>
+      <option value="Prone">Prone</option>
+    </select>
+  </div>
+  <div class="form-row"><label>Height (cm)</label><input type="number" name="heightCm" required /></div>
+  <div class="form-row"><label>Body Mass (kg)</label><input type="number" name="massKg" required /></div>
+</template>
+
+<template id="tpl-form-weapons">
+  <div class="form-row"><label>Weapon Name</label><input name="name" required /></div>
+  <div class="form-row"><label>Sight Height (mm)</label><input type="number" step="0.5" name="sightHeightMm" required /></div>
+  <div class="form-row"><label>Barrel Twist (in)</label><input type="number" step="0.05" name="barrelTwistInches" required /></div>
+  <div class="form-row">
+    <label>Twist Direction</label>
+    <select name="twistDirection">
+      <option value="right">Right-Hand</option>
+      <option value="left">Left-Hand</option>
+    </select>
+  </div>
+  <div class="form-row"><label>Velocity Mod (%)</label><input type="number" step="0.5" name="velocityModifierPct" required /></div>
+  <div class="form-row"><label>Zero Range (m)</label><input type="number" step="5" name="zeroRangeM" required /></div>
+</template>
+
+<template id="tpl-form-ammo">
+  <div class="form-row"><label>Cartridge Name</label><input name="name" required /></div>
+  <div class="form-row"><label>Bullet Mass (gr)</label><input type="number" step="0.1" name="massGrains" required /></div>
+  <div class="form-row"><label>Diameter (mm)</label><input type="number" step="0.01" name="diameterMm" required /></div>
+  <div class="form-row"><label>Length (mm)</label><input type="number" step="0.1" name="lengthMm" required /></div>
+  <div class="form-row"><label>Ballistic Coeff</label><input type="number" step="0.001" name="ballisticCoefficient" required /></div>
+  <div class="form-row">
+    <label>Drag Model</label>
+    <select name="dragModel">
+      <option value="G1">G1</option>
+      <option value="G7">G7</option>
+    </select>
+  </div>
+  <div class="form-row"><label>Muzzle Vel (m/s)</label><input type="number" step="1" name="muzzleVelocityMs" required /></div>
+</template>
+
+<template id="tpl-form-environments">
+  <div class="form-row"><label>Preset Name</label><input name="name" required /></div>
+  <div class="form-row"><label>Temp (°C)</label><input type="number" step="0.5" name="tempC" required /></div>
+  <div class="form-row"><label>Pressure (hPa)</label><input type="number" step="0.5" name="pressureHpa" required /></div>
+  <div class="form-row"><label>Humidity (%)</label><input type="number" step="1" name="humidityPct" required /></div>
+  <div class="form-row"><label>Wind Speed (m/s)</label><input type="number" step="0.1" name="windSpeedMs" required /></div>
+  <div class="form-row"><label>Wind Dir (° From)</label><input type="number" step="1" name="windDirDeg" required /></div>
+  <div class="form-row"><label>Latitude (°)</label><input type="number" step="0.5" name="latitudeDeg" required /></div>
+</template>
+
+<template id="tpl-form-actions">
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary">Save Entry</button>
+    <button type="button" class="btn btn-danger" id="btn-dm-delete">Delete</button>
+  </div>
+</template>
