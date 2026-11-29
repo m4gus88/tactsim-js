@@ -1,0 +1,14 @@
+<svg xmlns="http://w3.org" viewBox="-40 -90 80 205">
+  <g fill="#3b4654" stroke="#68788c" stroke-width="1.2" opacity="0.9">
+    <circle data-zone="Head / Cranium" cx="0" cy="-68" r="10.5" />
+    <rect data-zone="Neck" x="-5" y="-58" width="10" height="7" />
+    <path data-zone="Thorax (Center Mass)" d="M -18 -51 L 18 -51 L 16 -15 L -16 -15 Z" />
+    <path data-zone="Abdomen / Pelvis" d="M -16 -15 L 16 -15 L 16 15 L -16 15 Z" />
+    <rect data-zone="Legs" x="-14.5" y="15" width="11" height="90" rx="3" />
+    <rect data-zone="Legs" x="3.5" y="15" width="11" height="90" rx="3" />
+    <path data-zone="Arms / Weapon" d="M -18 -49 L -24 -28 L -8 -34 L -6 -44 Z" />
+    <path data-zone="Arms / Weapon" d="M 18 -49 L 23 -27 L 7 -34 L 6 -44 Z" />
+    <rect data-zone="Arms / Weapon" x="-5" y="-44" width="10" height="14" rx="2" fill="#526071" />
+    <circle data-zone="Arms / Weapon" cx="0" cy="-37" r="3.5" fill="#1b2128" stroke="#8b949e" />
+  </g>
+</svg>

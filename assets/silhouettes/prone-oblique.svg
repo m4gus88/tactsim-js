@@ -1,0 +1,8 @@
+<svg xmlns="http://w3.org" viewBox="-50 -35 110 60">
+  <g fill="#3b4654" stroke="#68788c" stroke-width="1.2" opacity="0.9">
+    <circle data-zone="Head / Cranium" cx="6" cy="-13" r="9.8" />
+    <ellipse data-zone="Upper Thorax / Shoulders" cx="-8" cy="4" rx="34" ry="11" />
+    <path data-zone="Arms / Weapon" d="M 2 -3 L 26 6 L 30 -3 L 14 -6 Z" />
+    <rect data-zone="Arms / Weapon" x="2" y="-8" width="46" height="4" rx="1" transform="rotate(6 10 -6)" fill="#526071" />
+  </g>
+</svg>
