@@ -141,7 +141,7 @@ function runBallistics() {
     windDirDeg: parseFloat(document.getElementById('sim-wind-dir').value) || 0
   };
 
-  lastSimResult = simulateExternalBallistics({ weapon, ammo, geometry, environment });
+  lastSimResult = simulateExternalBallistics({ shooter, weapon, ammo, geometry, environment });
   renderSimulationResults(lastSimResult, db.sightMode, target, db.targetAspect);
 }
 

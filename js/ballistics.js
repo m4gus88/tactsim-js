@@ -182,7 +182,7 @@ function solveZeroAngle(params, zeroRangeM) {
   return 0.5 * (low + high);
 }
 
-export function simulateExternalBallistics({ weapon, ammo, geometry, environment }) {
+export function simulateExternalBallistics({ shooter, weapon, ammo, geometry, environment }) {
   const muzzleVel = ammo.muzzleVelocityMs * (1 + (weapon.velocityModifierPct || 0) / 100);
   const massKg = ammo.massGrains * 0.00006479891;
   const bcMetric = ammo.ballisticCoefficient * LB_IN2_TO_KG_M2;
@@ -216,7 +216,7 @@ export function simulateExternalBallistics({ weapon, ammo, geometry, environment
 
   const zeroAngleRad = solveZeroAngle(
     Object.assign({}, baseParams, { rho: AIR_DENSITY_ICAO, speedOfSound: 340.3 }),
-    weapon.zeroRangeM || 100
+    (shooter && shooter.zeroRangeM) || 100
   );
 
   const zeroedImpact = integrateTrajectory(Object.assign({}, baseParams, {
