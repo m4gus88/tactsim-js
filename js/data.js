@@ -1,0 +1,180 @@
+const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
+
+export const DEFAULT_DATABASE = {
+  clock: 0.0,
+  shooterId: 'char_miller',
+  targetId: 'char_rashid',
+  sightMode: 'zeroed',
+  combatants: [
+    {
+      id: 'char_miller',
+      name: 'Sgt. Miller',
+      weaponId: 'wpn_m110',
+      ammoId: 'ammo_m118lr',
+      posture: 'Prone',
+      heightCm: 180,
+      massKg: 82,
+      actionQueue: [
+        { id: 'act_1', label: 'Aim', duration: 1.2, elapsed: 0.0 },
+        { id: 'act_2', label: 'Fire Shot', duration: 0.2, elapsed: 0.0 },
+        { id: 'act_3', label: 'Reload', duration: 2.5, elapsed: 0.0 }
+      ]
+    },
+    {
+      id: 'char_rashid',
+      name: 'Insurgent Rashid',
+      weaponId: 'wpn_ak74m',
+      ammoId: 'ammo_7n6',
+      posture: 'Standing',
+      heightCm: 175,
+      massKg: 74,
+      actionQueue: [
+        { id: 'act_4', label: 'Reload', duration: 0.8, elapsed: 0.0 },
+        { id: 'act_5', label: 'Move to Cover', duration: 1.5, elapsed: 0.0 }
+      ]
+    },
+    {
+      id: 'char_davis',
+      name: 'Cpl. Davis',
+      weaponId: 'wpn_m110',
+      ammoId: 'ammo_m80',
+      posture: 'Crouched',
+      heightCm: 178,
+      massKg: 80,
+      actionQueue: []
+    }
+  ],
+  weapons: [
+    {
+      id: 'wpn_m110',
+      name: 'M110 SASS',
+      sightHeightMm: 48,
+      barrelTwistInches: 11.25,
+      twistDirection: 'right',
+      velocityModifierPct: 0,
+      zeroRangeM: 100
+    },
+    {
+      id: 'wpn_ak74m',
+      name: 'AK-74M',
+      sightHeightMm: 52,
+      barrelTwistInches: 7.87,
+      twistDirection: 'right',
+      velocityModifierPct: 0,
+      zeroRangeM: 100
+    }
+  ],
+  ammo: [
+    {
+      id: 'ammo_m118lr',
+      name: '7.62x51mm M118LR (175gr)',
+      massGrains: 175,
+      diameterMm: 7.82,
+      lengthMm: 31.5,
+      ballisticCoefficient: 0.505,
+      dragModel: 'G1',
+      muzzleVelocityMs: 790
+    },
+    {
+      id: 'ammo_m80',
+      name: '7.62x51mm M80 Ball (147gr)',
+      massGrains: 147,
+      diameterMm: 7.82,
+      lengthMm: 28.9,
+      ballisticCoefficient: 0.393,
+      dragModel: 'G1',
+      muzzleVelocityMs: 838
+    },
+    {
+      id: 'ammo_7n6',
+      name: '5.45x39mm 7N6 (53gr)',
+      massGrains: 53,
+      diameterMm: 5.62,
+      lengthMm: 25.4,
+      ballisticCoefficient: 0.329,
+      dragModel: 'G1',
+      muzzleVelocityMs: 880
+    }
+  ],
+  environments: [
+    {
+      id: 'env_icao',
+      name: 'ICAO Standard Sea Level',
+      tempC: 15,
+      pressureHpa: 1013.25,
+      humidityPct: 0,
+      windSpeedMs: 0,
+      windDirDeg: 0,
+      latitudeDeg: 45
+    },
+    {
+      id: 'env_arid',
+      name: 'Arid Highland (650m Crosswind)',
+      tempC: 18,
+      pressureHpa: 1013,
+      humidityPct: 55,
+      windSpeedMs: 4.2,
+      windDirDeg: 270,
+      latitudeDeg: 32
+    },
+    {
+      id: 'env_alpine',
+      name: 'Cold Alpine (2000m)',
+      tempC: -5,
+      pressureHpa: 795,
+      humidityPct: 35,
+      windSpeedMs: 6.5,
+      windDirDeg: 45,
+      latitudeDeg: 47
+    }
+  ]
+};
+
+export function loadDatabase() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return structuredClone(DEFAULT_DATABASE);
+    const parsed = JSON.parse(raw);
+    return Object.assign(structuredClone(DEFAULT_DATABASE), parsed);
+  } catch (err) {
+    console.warn('Failed to parse localStorage database, loading defaults:', err);
+    return structuredClone(DEFAULT_DATABASE);
+  }
+}
+
+export function saveDatabase(db) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+  } catch (err) {
+    console.error('Failed to save database to localStorage:', err);
+  }
+}
+
+export function exportDatabaseToJson(db) {
+  const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'ballistica-ttrpg-' + new Date().toISOString().slice(0, 10) + '.json';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export function importDatabaseFromFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(reader.result);
+        if (!parsed.combatants || !parsed.weapons || !parsed.ammo) {
+          throw new Error('Invalid Ballistica JSON schema.');
+        }
+        resolve(Object.assign(structuredClone(DEFAULT_DATABASE), parsed));
+      } catch (err) {
+        reject(err);
+      }
+    };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(file);
+  });
+}

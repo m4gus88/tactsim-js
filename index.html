@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ballistica TTRPG — Tactical & External Ballistics Workbench</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="clock-display" id="encounter-clock" title="Master Encounter Clock">T+ 00:00.0s</div>
+      <div class="clock-controls">
+        <button class="btn btn-sm" id="btn-step-01">+0.1s</button>
+        <button class="btn btn-sm" id="btn-step-10">+1.0s</button>
+        <button class="btn btn-sm btn-accent-outline" id="btn-next-event">Next Event</button>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <button class="btn" id="btn-open-data">Data Manager</button>
+      <button class="btn" id="btn-export-json">Export JSON</button>
+      <button class="btn" id="btn-import-json">Import JSON</button>
+      <input type="file" id="file-import-input" accept=".json" hidden />
+    </div>
+  </header>
+
+  <main class="workbench">
+    <section class="panel tracker-panel">
+      <div class="panel-header">
+        <h2>Combatant Tracker</h2>
+        <span class="badge" id="active-matchup-label">No Shooter / Target</span>
+      </div>
+      <div class="combatant-list" id="combatant-list"></div>
+    </section>
+
+    <section class="panel simulator-panel">
+      <div class="panel-header">
+        <h2>External Ballistics Simulator</h2>
+        <select id="env-preset-select" class="input-sm" title="Load Environment Preset"></select>
+      </div>
+
+      <div class="sim-inputs-grid">
+        <div class="input-group-box">
+          <h3>Engagement Geometry</h3>
+          <div class="form-row">
+            <label for="sim-range">Range (m)</label>
+            <input type="number" id="sim-range" value="650" min="1" max="5000" step="1" />
+          </div>
+          <div class="form-row">
+            <label for="sim-elevation">Elevation (°)</label>
+            <input type="number" id="sim-elevation" value="0.0" min="-89" max="89" step="0.1" />
+          </div>
+          <div class="form-row">
+            <label for="sim-azimuth">Azimuth (° True)</label>
+            <input type="number" id="sim-azimuth" value="90" min="0" max="359" step="1" />
+          </div>
+          <div class="form-row">
+            <label for="sim-latitude">Latitude (°)</label>
+            <input type="number" id="sim-latitude" value="32" min="-90" max="90" step="0.5" />
+          </div>
+        </div>
+
+        <div class="input-group-box">
+          <h3>Atmosphere &amp; Wind</h3>
+          <div class="form-row">
+            <label for="sim-temp">Temp (°C)</label>
+            <input type="number" id="sim-temp" value="18" min="-60" max="60" step="0.5" />
+          </div>
+          <div class="form-row">
+            <label for="sim-pressure">Pressure (hPa)</label>
+            <input type="number" id="sim-pressure" value="1013" min="500" max="1100" step="1" />
+          </div>
+          <div class="form-row">
+            <label for="sim-humidity">Humidity (%)</label>
+            <input type="number" id="sim-humidity" value="55" min="0" max="100" step="1" />
+          </div>
+          <div class="form-row">
+            <label for="sim-wind-speed">Wind (m/s @ °)</label>
+            <div class="split-input">
+              <input type="number" id="sim-wind-speed" value="4.2" min="0" max="60" step="0.1" title="Wind Speed (m/s)" />
+              <input type="number" id="sim-wind-dir" value="270" min="0" max="359" step="1" title="Wind Coming From (°)" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <button class="btn btn-primary btn-block" id="btn-simulate">Simulate Shot</button>
+
+      <div class="sim-results-grid">
+        <div class="readout-box">
+          <h3>Ballistics Readout</h3>
+          <table class="readout-table">
+            <tbody>
+              <tr><td>Impact Coords (X, Y)</td><td id="res-coords">—</td></tr>
+              <tr><td>Hit Location</td><td id="res-hit-zone">—</td></tr>
+              <tr><td>Time of Flight</td><td id="res-tof">—</td></tr>
+              <tr><td>Impact Velocity</td><td id="res-vel">—</td></tr>
+              <tr><td>Impact Energy</td><td id="res-energy">—</td></tr>
+              <tr><td>Vertical Drop</td><td id="res-drop">—</td></tr>
+              <tr><td>Windage Drift</td><td id="res-wind">—</td></tr>
+              <tr><td>Coriolis Drift (H / V)</td><td id="res-coriolis">—</td></tr>
+              <tr><td>Spin Drift (Gyro)</td><td id="res-spin">—</td></tr>
+              <tr><td>Terminal Mach</td><td id="res-mach">—</td></tr>
+              <tr><td>Angle of Fall</td><td id="res-angle">—</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="target-box">
+          <div class="target-header">
+            <h3>Target Plane (cm)</h3>
+            <span class="badge" id="target-posture-badge">Standing</span>
+          </div>
+          <div class="svg-wrapper" id="target-svg-container"></div>
+          <div class="sight-toggle">
+            <button class="toggle-btn active" id="btn-mode-zeroed">Zeroed Sight Offset</button>
+            <button class="toggle-btn" id="btn-mode-bore">Raw Bore Line</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="timeline-drawer collapsed" id="timeline-drawer">
+    <div class="timeline-bar" id="timeline-toggle-bar">
+      <div class="timeline-title">
+        <span id="timeline-chevron">▲</span>
+        <strong>Action Timeline</strong>
+        <span class="muted-text" id="timeline-summary">(Click to expand swimlanes)</span>
+      </div>
+      <div class="timeline-quick-actions" onclick="event.stopPropagation()">
+        <button class="btn btn-sm" id="btn-tl-step-01">+0.1s</button>
+        <button class="btn btn-sm" id="btn-tl-step-10">+1.0s</button>
+        <button class="btn btn-sm btn-accent-outline" id="btn-tl-next">Next Event</button>
+      </div>
+    </div>
+    <div class="timeline-body" id="timeline-swimlanes"></div>
+  </footer>
+
+  <div class="modal-backdrop hidden" id="data-modal">
+    <div class="modal-window">
+      <div class="modal-header">
+        <h2>Data Manager</h2>
+        <button class="btn btn-sm" id="btn-close-data">✕ Close</button>
+      </div>
+      <div class="modal-tabs" id="modal-tabs">
+        <button class="tab-btn active" data-tab="characters">Characters</button>
+        <button class="tab-btn" data-tab="weapons">Weapons</button>
+        <button class="tab-btn" data-tab="ammo">Ammunition</button>
+        <button class="tab-btn" data-tab="environments">Environment</button>
+      </div>
+      <div class="modal-content">
+        <div class="modal-list" id="modal-entry-list"></div>
+        <form class="modal-form" id="modal-entry-form"></form>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop hidden" id="action-modal">
+    <div class="modal-window modal-sm">
+      <div class="modal-header">
+        <h3 id="action-modal-title">Queue Action</h3>
+        <button class="btn btn-sm" id="btn-close-action">✕</button>
+      </div>
+      <form id="action-form" class="modal-form-single">
+        <input type="hidden" id="action-combatant-id" />
+        <div class="form-row">
+          <label for="action-preset">Preset</label>
+          <select id="action-preset">
+            <option value="">— Custom Action —</option>
+            <option value="Aim|1.2">Aim (1.2s)</option>
+            <option value="Fire Shot|0.2">Fire Shot (0.2s)</option>
+            <option value="Reload|2.5">Reload (2.5s)</option>
+            <option value="Change Posture|1.0">Change Posture (1.0s)</option>
+            <option value="Move to Cover|1.5">Move to Cover (1.5s)</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="action-label">Action Name</label>
+          <input type="text" id="action-label" required placeholder="e.g., Aim, Fire, Reload" />
+        </div>
+        <div class="form-row">
+          <label for="action-duration">Time Cost (s)</label>
+          <input type="number" id="action-duration" required min="0.1" max="60" step="0.1" value="1.0" />
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Add to Queue</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

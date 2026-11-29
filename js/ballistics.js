@@ -1,0 +1,282 @@
+const G1_TABLE = [
+  [0.0, 0.2629], [0.5, 0.2558], [0.7, 0.2487], [0.8, 0.2497],
+  [0.85, 0.2564], [0.9, 0.2810], [0.925, 0.3052], [0.95, 0.3383],
+  [0.975, 0.3812], [1.0, 0.4310], [1.025, 0.4783], [1.05, 0.5112],
+  [1.1, 0.5484], [1.2, 0.5855], [1.3, 0.6012], [1.4, 0.6036],
+  [1.5, 0.5985], [1.6, 0.5891], [1.8, 0.5637], [2.0, 0.5356],
+  [2.2, 0.5082], [2.5, 0.4728], [3.0, 0.4271], [4.0, 0.3698],
+  [5.0, 0.3380]
+];
+
+const G7_TABLE = [
+  [0.0, 0.1198], [0.5, 0.1197], [0.7, 0.1196], [0.8, 0.1194],
+  [0.85, 0.1193], [0.9, 0.1202], [0.925, 0.1251], [0.95, 0.1381],
+  [0.975, 0.1654], [1.0, 0.2144], [1.025, 0.2738], [1.05, 0.3146],
+  [1.1, 0.3511], [1.2, 0.3712], [1.3, 0.3736], [1.4, 0.3688],
+  [1.5, 0.3601], [1.6, 0.3497], [1.8, 0.3282], [2.0, 0.3075],
+  [2.2, 0.2886], [2.5, 0.2641], [3.0, 0.2335], [4.0, 0.1965],
+  [5.0, 0.1753]
+];
+
+const DEG_TO_RAD = Math.PI / 180;
+const RAD_TO_DEG = 180 / Math.PI;
+const GRAVITY = 9.80665;
+const EARTH_OMEGA = 7.2921159e-5;
+const AIR_DENSITY_ICAO = 1.225;
+const LB_IN2_TO_KG_M2 = 703.06958;
+
+function interpolateTable(table, mach) {
+  if (mach <= table.at(0).at(0)) return table.at(0).at(1);
+  const last = table.at(-1);
+  if (mach >= last.at(0)) return last.at(1);
+
+  for (let i = 0; i < table.length - 1; i++) {
+    const row0 = table.at(i);
+    const row1 = table.at(i + 1);
+    const m0 = row0.at(0);
+    const cd0 = row0.at(1);
+    const m1 = row1.at(0);
+    const cd1 = row1.at(1);
+    if (mach >= m0 && mach <= m1) {
+      const t = (mach - m0) / (m1 - m0);
+      return cd0 + t * (cd1 - cd0);
+    }
+  }
+  return last.at(1);
+}
+
+export function computeAtmosphere(tempC, pressureHpa, humidityPct) {
+  const tempK = tempC + 273.15;
+  const pressurePa = pressureHpa * 100;
+
+  const satVaporPa = 610.78 * Math.exp((17.27 * tempC) / (tempC + 237.3));
+  const vaporPa = (humidityPct / 100) * satVaporPa;
+  const dryPa = Math.max(0, pressurePa - vaporPa);
+
+  const R_DRY = 287.058;
+  const R_VAPOR = 461.495;
+  const rho = dryPa / (R_DRY * tempK) + vaporPa / (R_VAPOR * tempK);
+  const speedOfSound = 331.3 * Math.sqrt(tempK / 273.15) * (1 + 0.0016 * (vaporPa / pressurePa));
+
+  return { rho, speedOfSound };
+}
+
+function computeSpinDriftMeters(ammo, weapon, muzzleVelMs, timeOfFlight) {
+  const dInches = ammo.diameterMm / 25.4;
+  const lCalibers = ammo.lengthMm / ammo.diameterMm;
+  const twistCalibers = weapon.barrelTwistInches / dInches;
+
+  const num = 30 * ammo.massGrains;
+  const den = Math.pow(twistCalibers, 2) * Math.pow(dInches, 3) * lCalibers * (1 + Math.pow(lCalibers, 2));
+  const velFactor = Math.pow((muzzleVelMs * 3.28084) / 2800, 1 / 3);
+  const sg = Math.max(1.0, (num / den) * velFactor);
+
+  const driftInches = 1.25 * (sg + 1.2) * Math.pow(timeOfFlight, 1.83);
+  const sign = weapon.twistDirection === 'left' ? -1 : 1;
+  return sign * driftInches * 0.0254;
+}
+
+function integrateTrajectory(opts) {
+  let x = 0;
+  let y = -opts.sightHeightM;
+  let z = 0;
+
+  const totalPitch = opts.boreAngleRad + opts.elevationRad;
+  let vx = opts.muzzleVel * Math.cos(totalPitch);
+  let vy = opts.muzzleVel * Math.sin(totalPitch);
+  let vz = 0;
+
+  const cosLat = Math.cos(opts.latitudeRad);
+  const sinLat = Math.sin(opts.latitudeRad);
+  const cosAz = Math.cos(opts.azimuthRad);
+  const sinAz = Math.sin(opts.azimuthRad);
+
+  const omegaX = EARTH_OMEGA * cosLat * cosAz;
+  const omegaY = EARTH_OMEGA * sinLat;
+  const omegaZ = -EARTH_OMEGA * cosLat * sinAz;
+
+  const dt = 0.001;
+  let t = 0;
+  const maxTime = 15.0;
+  const kDrag = opts.rho / (2 * opts.bcMetric);
+
+  function derivatives(px, py, pz, vvx, vvy, vvz) {
+    const vRelX = vvx - opts.windDownrange;
+    const vRelY = vvy;
+    const vRelZ = vvz - opts.windCross;
+    const vRelMag = Math.hypot(vRelX, vRelY, vRelZ);
+
+    const mach = vRelMag / opts.speedOfSound;
+    const cd = interpolateTable(opts.dragTable, mach);
+    const dragFactor = kDrag * cd * vRelMag;
+
+    const corX = -2 * (omegaY * vvz - omegaZ * vvy);
+    const corY = -2 * (omegaZ * vvx - omegaX * vvz);
+    const corZ = -2 * (omegaX * vvy - omegaY * vvx);
+
+    const ax = -dragFactor * vRelX + corX;
+    const ay = -dragFactor * vRelY - GRAVITY + corY;
+    const az = -dragFactor * vRelZ + corZ;
+
+    return { dx: vvx, dy: vvy, dz: vvz, dvx: ax, dvy: ay, dvz: az };
+  }
+
+  let prevState = { t: t, x: x, y: y, z: z, vx: vx, vy: vy, vz: vz };
+
+  while (x < opts.targetRangeM && t < maxTime && vx > 1) {
+    prevState = { t: t, x: x, y: y, z: z, vx: vx, vy: vy, vz: vz };
+
+    const k1 = derivatives(x, y, z, vx, vy, vz);
+    const k2 = derivatives(
+      x + 0.5 * dt * k1.dx, y + 0.5 * dt * k1.dy, z + 0.5 * dt * k1.dz,
+      vx + 0.5 * dt * k1.dvx, vy + 0.5 * dt * k1.dvy, vz + 0.5 * dt * k1.dvz
+    );
+    const k3 = derivatives(
+      x + 0.5 * dt * k2.dx, y + 0.5 * dt * k2.dy, z + 0.5 * dt * k2.dz,
+      vx + 0.5 * dt * k2.dvx, vy + 0.5 * dt * k2.dvy, vz + 0.5 * dt * k2.dvz
+    );
+    const k4 = derivatives(
+      x + dt * k3.dx, y + dt * k3.dy, z + dt * k3.dz,
+      vx + dt * k3.dvx, vy + dt * k3.dvy, vz + dt * k3.dvz
+    );
+
+    x += (dt / 6) * (k1.dx + 2 * k2.dx + 2 * k3.dx + k4.dx);
+    y += (dt / 6) * (k1.dy + 2 * k2.dy + 2 * k3.dy + k4.dy);
+    z += (dt / 6) * (k1.dz + 2 * k2.dz + 2 * k3.dz + k4.dz);
+    vx += (dt / 6) * (k1.dvx + 2 * k2.dvx + 2 * k3.dvx + k4.dvx);
+    vy += (dt / 6) * (k1.dvy + 2 * k2.dvy + 2 * k3.dvy + k4.dvy);
+    vz += (dt / 6) * (k1.dvz + 2 * k2.dvz + 2 * k3.dvz + k4.dvz);
+    t += dt;
+  }
+
+  const span = x - prevState.x;
+  const alpha = span > 0 ? (opts.targetRangeM - prevState.x) / span : 0;
+
+  return {
+    t: prevState.t + alpha * (t - prevState.t),
+    x: opts.targetRangeM,
+    y: prevState.y + alpha * (y - prevState.y),
+    z: prevState.z + alpha * (z - prevState.z),
+    vx: prevState.vx + alpha * (vx - prevState.vx),
+    vy: prevState.vy + alpha * (vy - prevState.vy),
+    vz: prevState.vz + alpha * (vz - prevState.vz)
+  };
+}
+
+function solveZeroAngle(params, zeroRangeM) {
+  let low = -0.05;
+  let high = 0.15;
+
+  for (let i = 0; i < 24; i++) {
+    const mid = 0.5 * (low + high);
+    const res = integrateTrajectory(Object.assign({}, params, {
+      boreAngleRad: mid,
+      elevationRad: 0,
+      windDownrange: 0,
+      windCross: 0,
+      targetRangeM: zeroRangeM
+    }));
+    if (res.y < 0) low = mid;
+    else high = mid;
+  }
+  return 0.5 * (low + high);
+}
+
+export function simulateExternalBallistics({ weapon, ammo, geometry, environment }) {
+  const muzzleVel = ammo.muzzleVelocityMs * (1 + (weapon.velocityModifierPct || 0) / 100);
+  const massKg = ammo.massGrains * 0.00006479891;
+  const bcMetric = ammo.ballisticCoefficient * LB_IN2_TO_KG_M2;
+  const dragTable = ammo.dragModel === 'G7' ? G7_TABLE : G1_TABLE;
+  const sightHeightM = (weapon.sightHeightMm || 45) / 1000;
+
+  const atm = computeAtmosphere(
+    environment.tempC,
+    environment.pressureHpa,
+    environment.humidityPct
+  );
+
+  const relWindRad = (environment.windDirDeg - geometry.azimuthDeg) * DEG_TO_RAD;
+  const windDownrange = -environment.windSpeedMs * Math.cos(relWindRad);
+  const windCross = -environment.windSpeedMs * Math.sin(relWindRad);
+
+  const elevationRad = geometry.elevationDeg * DEG_TO_RAD;
+  const azimuthRad = geometry.azimuthDeg * DEG_TO_RAD;
+  const latitudeRad = geometry.latitudeDeg * DEG_TO_RAD;
+
+  const baseParams = {
+    muzzleVel: muzzleVel,
+    sightHeightM: sightHeightM,
+    bcMetric: bcMetric,
+    dragTable: dragTable,
+    rho: atm.rho,
+    speedOfSound: atm.speedOfSound,
+    latitudeRad: latitudeRad,
+    azimuthRad: azimuthRad
+  };
+
+  const zeroAngleRad = solveZeroAngle(
+    Object.assign({}, baseParams, { rho: AIR_DENSITY_ICAO, speedOfSound: 340.3 }),
+    weapon.zeroRangeM || 100
+  );
+
+  const zeroedImpact = integrateTrajectory(Object.assign({}, baseParams, {
+    boreAngleRad: zeroAngleRad,
+    elevationRad: elevationRad,
+    windDownrange: windDownrange,
+    windCross: windCross,
+    targetRangeM: geometry.rangeM
+  }));
+
+  const boreImpact = integrateTrajectory(Object.assign({}, baseParams, {
+    boreAngleRad: 0,
+    elevationRad: elevationRad,
+    windDownrange: windDownrange,
+    windCross: windCross,
+    targetRangeM: geometry.rangeM
+  }));
+
+  const noWindImpact = integrateTrajectory(Object.assign({}, baseParams, {
+    boreAngleRad: zeroAngleRad,
+    elevationRad: elevationRad,
+    windDownrange: 0,
+    windCross: 0,
+    targetRangeM: geometry.rangeM
+  }));
+
+  const spinDriftM = computeSpinDriftMeters(ammo, weapon, muzzleVel, zeroedImpact.t);
+
+  const coriolisHorizCm = noWindImpact.z * 100;
+  const coriolisVertCm =
+    -2 * EARTH_OMEGA * Math.cos(latitudeRad) * Math.sin(azimuthRad) * muzzleVel * zeroedImpact.t * 50;
+
+  const windageDriftCm = (zeroedImpact.z - noWindImpact.z) * 100;
+  const spinDriftCm = spinDriftM * 100;
+
+  const losHeightM = geometry.rangeM * Math.tan(elevationRad);
+
+  const zeroedXCm = zeroedImpact.z * 100 + spinDriftCm;
+  const zeroedYCm = (zeroedImpact.y - losHeightM) * 100;
+
+  const boreXCm = boreImpact.z * 100 + spinDriftCm;
+  const boreYCm = (boreImpact.y - losHeightM) * 100;
+
+  const impactSpeed = Math.hypot(zeroedImpact.vx, zeroedImpact.vy, zeroedImpact.vz);
+  const impactEnergyJ = 0.5 * massKg * impactSpeed * impactSpeed;
+  const terminalMach = impactSpeed / atm.speedOfSound;
+  const angleOfFallDeg = Math.atan2(zeroedImpact.vy, zeroedImpact.vx) * RAD_TO_DEG - geometry.elevationDeg;
+
+  return {
+    timeOfFlight: zeroedImpact.t,
+    impactVelocity: impactSpeed,
+    impactEnergyJ: impactEnergyJ,
+    terminalMach: terminalMach,
+    angleOfFallDeg: angleOfFallDeg,
+    verticalDropCm: boreYCm,
+    windageDriftCm: windageDriftCm,
+    coriolisHorizCm: coriolisHorizCm,
+    coriolisVertCm: coriolisVertCm,
+    spinDriftCm: spinDriftCm,
+    zeroedCoords: { xCm: zeroedXCm, yCm: zeroedYCm },
+    boreCoords: { xCm: boreXCm, yCm: boreYCm }
+  };
+}
