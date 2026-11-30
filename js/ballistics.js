@@ -20,6 +20,7 @@ const G7_TABLE = [
 
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
+const MOA_TO_RAD = Math.PI / (180 * 60);
 const GRAVITY = 9.80665;
 const EARTH_OMEGA = 7.2921159e-5;
 const AIR_DENSITY_ICAO = 1.225;
@@ -76,15 +77,127 @@ function computeSpinDriftMeters(ammo, weapon, muzzleVelMs, timeOfFlight) {
   return sign * driftInches * 0.0254;
 }
 
+function sampleStandardNormal(rng) {
+  let u1 = 0;
+  while (u1 <= 1e-12) u1 = rng();
+  const u2 = rng();
+  return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+}
+
+function sampleWeaponDispersionMoa(accuracyMoa, rng) {
+  const maxRadius = Math.max(0, Number.isFinite(accuracyMoa) ? accuracyMoa : 2.0) * 0.5;
+  if (maxRadius <= 0) return { xMoa: 0, yMoa: 0, radialMoa: 0, maxRadiusMoa: 0 };
+
+  // Rejection-sampled 2D Gaussian bounded strictly within accuracyMoa/2 radius
+  const sigma = maxRadius * 0.5;
+  for (let i = 0; i < 16; i++) {
+    const x = sampleStandardNormal(rng) * sigma;
+    const y = sampleStandardNormal(rng) * sigma;
+    const r = Math.hypot(x, y);
+    if (r <= maxRadius) {
+      return { xMoa: x, yMoa: y, radialMoa: r, maxRadiusMoa: maxRadius };
+    }
+  }
+  const angle = rng() * 2 * Math.PI;
+  const r = maxRadius * Math.sqrt(rng()) * 0.85;
+  return {
+    xMoa: r * Math.cos(angle),
+    yMoa: r * Math.sin(angle),
+    radialMoa: r,
+    maxRadiusMoa: maxRadius
+  };
+}
+
+function computeShooterDispersionParams(shooter, aimTimeSec) {
+  const rawSkill = shooter && Number.isFinite(shooter.skill) ? shooter.skill : 5;
+  const skill = Math.min(10, Math.max(1, rawSkill));
+  const s = (skill - 1) / 9;
+
+  const posture = shooter && shooter.posture ? shooter.posture : 'Standing';
+  const postureMult = posture === 'Prone' ? 1.0 : posture === 'Crouched' ? 1.8 : 3.0;
+
+  // Heart rate & breathing wobble (1-sigma MOA), mitigated by skill and stable posture
+  const baseProneSway = 0.35 + 2.15 * Math.pow(1 - s, 1.5);
+  const safeAimTime = Math.max(0, Number.isFinite(aimTimeSec) ? aimTimeSec : 1.2);
+  const fatigueThreshold = posture === 'Prone' ? 10.0 : posture === 'Crouched' ? 6.0 : 4.0;
+  const fatigueRate = posture === 'Prone' ? 0.03 : 0.08;
+  const fatigueMult =
+    safeAimTime > fatigueThreshold
+      ? Math.min(2.5, 1 + fatigueRate * (safeAimTime - fatigueThreshold))
+      : 1.0;
+  const swaySigmaMoa = baseProneSway * postureMult * fatigueMult;
+
+  // Grip, trigger control, and recoil anticipation/overcompensation
+  const handlingSigmaMoa = 0.15 + 3.0 * Math.pow(1 - s, 1.8);
+
+  // Sight-picture acquisition settling curve over aim time
+  const snapSigmaMoa = 6.0 + 24.0 * Math.pow(1 - s, 1.4);
+  const tauSec = 0.25 + 0.55 * (1 - s);
+  const aimAcquireSigmaMoa = snapSigmaMoa * Math.exp(-safeAimTime / tauSec);
+
+  const totalSigmaMoa = Math.hypot(swaySigmaMoa, handlingSigmaMoa, aimAcquireSigmaMoa);
+
+  return {
+    skill,
+    aimTimeSec: safeAimTime,
+    swaySigmaMoa,
+    handlingSigmaMoa,
+    aimAcquireSigmaMoa,
+    totalSigmaMoa
+  };
+}
+
+function angleRadToClockLabel(thetaRad) {
+  const deg = (((thetaRad * 180) / Math.PI) % 360 + 360) % 360;
+  const totalHalfHours = Math.round(deg / 15) % 24;
+  const hour = Math.floor(totalHalfHours / 2) || 12;
+  const mins = (totalHalfHours % 2) * 30;
+  return hour + ':' + String(mins).padStart(2, '0');
+}
+
+function sampleShooterDispersionMoa(shooter, shot, rng) {
+  const aimTimeSec = shot && Number.isFinite(shot.aimTimeSec) ? shot.aimTimeSec : 1.2;
+  const params = computeShooterDispersionParams(shooter, aimTimeSec);
+
+  const hasCustomRoll = shot && Number.isFinite(shot.d100Roll);
+  const d100Roll = hasCustomRoll
+    ? Math.min(100, Math.max(1, Math.round(shot.d100Roll)))
+    : Math.floor(rng() * 100) + 1;
+
+  // Low roll is better (1 = near center, 100 = outer edge of Rayleigh distribution)
+  const percentile = (d100Roll - 0.5) / 100;
+  const radialMoa = params.totalSigmaMoa * Math.sqrt(-2 * Math.log(1 - percentile));
+
+  const hasClockHour = shot && Number.isFinite(shot.clockHour);
+  const thetaRad = hasClockHour
+    ? ((shot.clockHour % 12) * 30 * Math.PI) / 180
+    : rng() * 2 * Math.PI;
+
+  const xMoa = radialMoa * Math.sin(thetaRad);
+  const yMoa = radialMoa * Math.cos(thetaRad);
+
+  return Object.assign(params, {
+    d100Roll,
+    isAutoRoll: !hasCustomRoll,
+    clockLabel: angleRadToClockLabel(thetaRad),
+    isAutoClock: !hasClockHour,
+    xMoa,
+    yMoa,
+    radialMoa
+  });
+}
+
 function integrateTrajectory(opts) {
   let x = 0;
   let y = -opts.sightHeightM;
   let z = 0;
 
-  const totalPitch = opts.boreAngleRad + opts.elevationRad;
-  let vx = opts.muzzleVel * Math.cos(totalPitch);
+  const totalPitch = opts.boreAngleRad + opts.elevationRad + (opts.pitchDispersionRad || 0);
+  const yawDisp = opts.yawDispersionRad || 0;
+  const horizSpeed = opts.muzzleVel * Math.cos(totalPitch);
+  let vx = horizSpeed * Math.cos(yawDisp);
   let vy = opts.muzzleVel * Math.sin(totalPitch);
-  let vz = 0;
+  let vz = horizSpeed * Math.sin(yawDisp);
 
   const cosLat = Math.cos(opts.latitudeRad);
   const sinLat = Math.sin(opts.latitudeRad);
@@ -182,7 +295,7 @@ function solveZeroAngle(params, zeroRangeM) {
   return 0.5 * (low + high);
 }
 
-export function simulateExternalBallistics({ shooter, weapon, ammo, geometry, environment }) {
+export function simulateExternalBallistics({ shooter, weapon, ammo, geometry, environment, shot, rng = Math.random }) {
   const muzzleVel = ammo.muzzleVelocityMs * (1 + (weapon.velocityModifierPct || 0) / 100);
   const massKg = ammo.massGrains * 0.00006479891;
   const bcMetric = ammo.ballisticCoefficient * LB_IN2_TO_KG_M2;
@@ -203,6 +316,15 @@ export function simulateExternalBallistics({ shooter, weapon, ammo, geometry, en
   const azimuthRad = geometry.azimuthDeg * DEG_TO_RAD;
   const latitudeRad = geometry.latitudeDeg * DEG_TO_RAD;
 
+  const weaponDisp = sampleWeaponDispersionMoa(weapon.accuracyMoa, rng);
+  const shooterDisp = sampleShooterDispersionMoa(shooter, shot, rng);
+
+  const totalDispXMoa = weaponDisp.xMoa + shooterDisp.xMoa;
+  const totalDispYMoa = weaponDisp.yMoa + shooterDisp.yMoa;
+  const totalDispRadialMoa = Math.hypot(totalDispXMoa, totalDispYMoa);
+  const yawDispersionRad = totalDispXMoa * MOA_TO_RAD;
+  const pitchDispersionRad = totalDispYMoa * MOA_TO_RAD;
+
   const baseParams = {
     muzzleVel: muzzleVel,
     sightHeightM: sightHeightM,
@@ -222,6 +344,8 @@ export function simulateExternalBallistics({ shooter, weapon, ammo, geometry, en
   const zeroedImpact = integrateTrajectory(Object.assign({}, baseParams, {
     boreAngleRad: zeroAngleRad,
     elevationRad: elevationRad,
+    pitchDispersionRad: pitchDispersionRad,
+    yawDispersionRad: yawDispersionRad,
     windDownrange: windDownrange,
     windCross: windCross,
     targetRangeM: geometry.rangeM
@@ -230,6 +354,8 @@ export function simulateExternalBallistics({ shooter, weapon, ammo, geometry, en
   const boreImpact = integrateTrajectory(Object.assign({}, baseParams, {
     boreAngleRad: 0,
     elevationRad: elevationRad,
+    pitchDispersionRad: pitchDispersionRad,
+    yawDispersionRad: yawDispersionRad,
     windDownrange: windDownrange,
     windCross: windCross,
     targetRangeM: geometry.rangeM
@@ -238,8 +364,20 @@ export function simulateExternalBallistics({ shooter, weapon, ammo, geometry, en
   const noWindImpact = integrateTrajectory(Object.assign({}, baseParams, {
     boreAngleRad: zeroAngleRad,
     elevationRad: elevationRad,
+    pitchDispersionRad: 0,
+    yawDispersionRad: 0,
     windDownrange: 0,
     windCross: 0,
+    targetRangeM: geometry.rangeM
+  }));
+
+  const nominalZeroedImpact = integrateTrajectory(Object.assign({}, baseParams, {
+    boreAngleRad: zeroAngleRad,
+    elevationRad: elevationRad,
+    pitchDispersionRad: 0,
+    yawDispersionRad: 0,
+    windDownrange: windDownrange,
+    windCross: windCross,
     targetRangeM: geometry.rangeM
   }));
 
@@ -249,7 +387,7 @@ export function simulateExternalBallistics({ shooter, weapon, ammo, geometry, en
   const coriolisVertCm =
     -2 * EARTH_OMEGA * Math.cos(latitudeRad) * Math.sin(azimuthRad) * muzzleVel * zeroedImpact.t * 50;
 
-  const windageDriftCm = (zeroedImpact.z - noWindImpact.z) * 100;
+  const windageDriftCm = (nominalZeroedImpact.z - noWindImpact.z) * 100;
   const spinDriftCm = spinDriftM * 100;
 
   const losHeightM = geometry.rangeM * Math.tan(elevationRad);
@@ -259,6 +397,9 @@ export function simulateExternalBallistics({ shooter, weapon, ammo, geometry, en
 
   const boreXCm = boreImpact.z * 100 + spinDriftCm;
   const boreYCm = (boreImpact.y - losHeightM) * 100;
+
+  const dispCmX = (zeroedImpact.z - nominalZeroedImpact.z) * 100;
+  const dispCmY = (zeroedImpact.y - nominalZeroedImpact.y) * 100;
 
   const impactSpeed = Math.hypot(zeroedImpact.vx, zeroedImpact.vy, zeroedImpact.vz);
   const impactEnergyJ = 0.5 * massKg * impactSpeed * impactSpeed;
@@ -277,6 +418,20 @@ export function simulateExternalBallistics({ shooter, weapon, ammo, geometry, en
     coriolisVertCm: coriolisVertCm,
     spinDriftCm: spinDriftCm,
     zeroedCoords: { xCm: zeroedXCm, yCm: zeroedYCm },
-    boreCoords: { xCm: boreXCm, yCm: boreYCm }
+    boreCoords: { xCm: boreXCm, yCm: boreYCm },
+    dispersion: {
+      weapon: weaponDisp,
+      shooter: shooterDisp,
+      totalMoa: {
+        xMoa: totalDispXMoa,
+        yMoa: totalDispYMoa,
+        radialMoa: totalDispRadialMoa
+      },
+      linearCm: {
+        xCm: dispCmX,
+        yCm: dispCmY,
+        radialCm: Math.hypot(dispCmX, dispCmY)
+      }
+    }
   };
 }

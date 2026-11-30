@@ -333,17 +333,18 @@ export async function renderTargetSVG(coords, targetCombatant, aspect, aimPoint)
         yCm: aimPoint && Number.isFinite(aimPoint.yCm) ? aimPoint.yCm : 0
       };
 
-  const relX = Number.isFinite(coords.xCm) ? coords.xCm : 0;
-  const relY = Number.isFinite(coords.yCm) ? coords.yCm : 0;
-  const impactXCm = resolvedAim.xCm + relX;
-  const impactYCm = resolvedAim.yCm + relY;
+  const hasImpact = Boolean(coords && Number.isFinite(coords.xCm) && Number.isFinite(coords.yCm));
+  const relX = hasImpact ? coords.xCm : 0;
+  const relY = hasImpact ? coords.yCm : 0;
+  const impactXCm = hasImpact ? resolvedAim.xCm + relX : null;
+  const impactYCm = hasImpact ? resolvedAim.yCm + relY : null;
 
   const maxOffset = Math.max(
     110,
     Math.abs(resolvedAim.xCm) + 35,
     Math.abs(resolvedAim.yCm) + 35,
-    Math.abs(impactXCm) + 35,
-    Math.abs(impactYCm) + 35
+    hasImpact ? Math.abs(impactXCm) + 35 : 0,
+    hasImpact ? Math.abs(impactYCm) + 35 : 0
   );
   const halfSpan = Math.ceil(maxOffset / 50) * 50;
   const step = halfSpan <= 150 ? 50 : halfSpan <= 350 ? 100 : 250;
@@ -377,7 +378,7 @@ export async function renderTargetSVG(coords, targetCombatant, aspect, aimPoint)
     }
   }
 
-  if (Math.hypot(relX, relY) > 2) {
+  if (hasImpact && Math.hypot(relX, relY) > 2) {
     createSvgEl('line', {
       x1: resolvedAim.xCm,
       y1: -resolvedAim.yCm,
@@ -394,25 +395,28 @@ export async function renderTargetSVG(coords, targetCombatant, aspect, aimPoint)
   const reticleEl = buildReticleGroup(overlayLayer, halfSpan, false);
   reticleEl.setAttribute('transform', 'translate(' + resolvedAim.xCm + ' ' + (-resolvedAim.yCm) + ')');
 
-  const hitZone = detectHitZoneFromSvg(svgEl, impactXCm / scale, -impactYCm / scale);
-  const dotColor = hitZone !== 'Miss' ? '#ff4d4d' : '#f0ad4e';
-  createSvgEl('circle', {
-    cx: impactXCm,
-    cy: -impactYCm,
-    r: halfSpan * 0.055,
-    fill: dotColor,
-    'fill-opacity': '0.35',
-    'pointer-events': 'none'
-  }, overlayLayer);
-  createSvgEl('circle', {
-    cx: impactXCm,
-    cy: -impactYCm,
-    r: halfSpan * 0.025,
-    fill: dotColor,
-    stroke: '#fff',
-    'stroke-width': Math.max(1, halfSpan * 0.006),
-    'pointer-events': 'none'
-  }, overlayLayer);
+  let hitZone = null;
+  if (hasImpact) {
+    hitZone = detectHitZoneFromSvg(svgEl, impactXCm / scale, -impactYCm / scale);
+    const dotColor = hitZone !== 'Miss' ? '#ff4d4d' : '#f0ad4e';
+    createSvgEl('circle', {
+      cx: impactXCm,
+      cy: -impactYCm,
+      r: halfSpan * 0.055,
+      fill: dotColor,
+      'fill-opacity': '0.35',
+      'pointer-events': 'none'
+    }, overlayLayer);
+    createSvgEl('circle', {
+      cx: impactXCm,
+      cy: -impactYCm,
+      r: halfSpan * 0.025,
+      fill: dotColor,
+      stroke: '#fff',
+      'stroke-width': Math.max(1, halfSpan * 0.006),
+      'pointer-events': 'none'
+    }, overlayLayer);
+  }
 
   targetViewState.svgEl = svgEl;
   targetViewState.scale = scale;
@@ -428,7 +432,7 @@ export async function renderTargetSVG(coords, targetCombatant, aspect, aimPoint)
 }
 
 export async function renderSimulationResults(result, sightMode, targetCombatant, targetAspect, aimPoint) {
-  const coords = sightMode === 'zeroed' ? result.zeroedCoords : result.boreCoords;
+  const coords = result ? (sightMode === 'zeroed' ? result.zeroedCoords : result.boreCoords) : null;
   const renderInfo = await renderTargetSVG(coords, targetCombatant, targetAspect, aimPoint);
   if (!renderInfo) return;
 
@@ -440,14 +444,56 @@ export async function renderSimulationResults(result, sightMode, targetCombatant
 
   document.getElementById('res-aim').textContent =
     '(' + fmtSigned(renderInfo.aimXCm) + ', ' + fmtSigned(renderInfo.aimYCm) + ') cm';
+
+  const zoneEl = document.getElementById('res-hit-zone');
+  if (!result) {
+    [
+      'res-coords',
+      'res-impact-coords',
+      'res-dispersion',
+      'res-dispersion-detail',
+      'res-shooter-roll',
+      'res-tof',
+      'res-vel',
+      'res-energy',
+      'res-drop',
+      'res-wind',
+      'res-coriolis',
+      'res-spin',
+      'res-mach',
+      'res-angle'
+    ].forEach((id) => {
+      document.getElementById(id).textContent = '—';
+    });
+    zoneEl.textContent = 'Ready';
+    zoneEl.style.color = '#8b949e';
+    return;
+  }
+
   document.getElementById('res-coords').textContent =
     '(' + fmtSigned(coords.xCm) + ', ' + fmtSigned(coords.yCm) + ') cm';
   document.getElementById('res-impact-coords').textContent =
     '(' + fmtSigned(renderInfo.impactXCm) + ', ' + fmtSigned(renderInfo.impactYCm) + ') cm';
 
-  const zoneEl = document.getElementById('res-hit-zone');
   zoneEl.textContent = renderInfo.hitZone;
   zoneEl.style.color = renderInfo.hitZone === 'Miss' ? '#8b949e' : '#ff6b6b';
+
+  if (result.dispersion) {
+    const d = result.dispersion;
+    const s = d.shooter;
+    document.getElementById('res-dispersion').textContent =
+      d.totalMoa.radialMoa.toFixed(2) + ' MOA (' + d.linearCm.radialCm.toFixed(1) + ' cm)';
+    document.getElementById('res-dispersion-detail').textContent =
+      d.weapon.radialMoa.toFixed(2) + ' / ' + s.radialMoa.toFixed(2) + ' MOA';
+    const rollTag = (s.isAutoRoll ? 'Auto ' : '') + s.d100Roll;
+    const clkTag = (s.isAutoClock ? 'Auto ' : '') + s.clockLabel;
+    document.getElementById('res-shooter-roll').textContent =
+      'd100: ' + rollTag + ' @ ' + clkTag + ' (1σ ' + s.totalSigmaMoa.toFixed(2) + ' MOA)';
+  } else {
+    document.getElementById('res-dispersion').textContent = '—';
+    document.getElementById('res-dispersion-detail').textContent = '—';
+    document.getElementById('res-shooter-roll').textContent = '—';
+  }
 
   document.getElementById('res-tof').textContent = result.timeOfFlight.toFixed(3) + ' s';
   document.getElementById('res-vel').textContent = result.impactVelocity.toFixed(1) + ' m/s';
@@ -494,8 +540,8 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   }
   
   const defaults = {
-    characters: { name: '', weaponId: db.weapons.at(0)?.id, ammoId: db.ammo.at(0)?.id, posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 100 },
-    weapons: { name: '', sightHeightMm: 48, barrelTwistInches: 11.25, twistDirection: 'right', velocityModifierPct: 0 },
+    characters: { name: '', weaponId: db.weapons.at(0)?.id, ammoId: db.ammo.at(0)?.id, posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 100, skill: 5 },
+    weapons: { name: '', sightHeightMm: 48, barrelTwistInches: 11.25, twistDirection: 'right', velocityModifierPct: 0, accuracyMoa: 2.0 },
     ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, ballisticCoefficient: 0.505, dragModel: 'G1', muzzleVelocityMs: 790 },
     environments: { name: '', tempC: 15, pressureHpa: 1013, humidityPct: 50, windSpeedMs: 0, windDirDeg: 0, latitudeDeg: 45 }
   }[activeTab];

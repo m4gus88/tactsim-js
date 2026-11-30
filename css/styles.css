@@ -269,6 +269,27 @@ input:focus, select:focus {
   gap: 12px;
 }
 
+.shot-params-box {
+  margin-top: 10px;
+}
+
+.shot-params-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.shot-param-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.shot-param-field label {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
 .input-group-box, .readout-box, .target-box {
   background: var(--bg-card);
   border: 1px solid var(--border-color);

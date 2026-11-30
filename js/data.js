@@ -17,6 +17,7 @@ export const DEFAULT_DATABASE = {
       heightCm: 180,
       massKg: 82,
       zeroRangeM: 100,
+      skill: 8,
       actionQueue: [
         { id: 'act_1', label: 'Aim', duration: 1.2, elapsed: 0.0 },
         { id: 'act_2', label: 'Fire Shot', duration: 0.2, elapsed: 0.0 },
@@ -32,6 +33,7 @@ export const DEFAULT_DATABASE = {
       heightCm: 175,
       massKg: 74,
       zeroRangeM: 100,
+      skill: 4,
       actionQueue: [
         { id: 'act_4', label: 'Reload', duration: 0.8, elapsed: 0.0 },
         { id: 'act_5', label: 'Move to Cover', duration: 1.5, elapsed: 0.0 }
@@ -46,6 +48,7 @@ export const DEFAULT_DATABASE = {
       heightCm: 178,
       massKg: 80,
       zeroRangeM: 100,
+      skill: 6,
       actionQueue: []
     }
   ],
@@ -56,7 +59,8 @@ export const DEFAULT_DATABASE = {
       sightHeightMm: 48,
       barrelTwistInches: 11.25,
       twistDirection: 'right',
-      velocityModifierPct: 0
+      velocityModifierPct: 0,
+      accuracyMoa: 1.0
     },
     {
       id: 'wpn_ak74m',
@@ -64,7 +68,8 @@ export const DEFAULT_DATABASE = {
       sightHeightMm: 52,
       barrelTwistInches: 7.87,
       twistDirection: 'right',
-      velocityModifierPct: 0
+      velocityModifierPct: 0,
+      accuracyMoa: 3.0
     }
   ],
   ammo: [
@@ -147,6 +152,17 @@ function normalizeDatabase(parsed) {
   if (!merged.targetAspect) {
     merged.targetAspect = DEFAULT_DATABASE.targetAspect;
   }
+  merged.combatants = (merged.combatants || []).map((c) =>
+    Object.assign({}, c, {
+      skill: Number.isFinite(c.skill) ? c.skill : 5,
+      zeroRangeM: Number.isFinite(c.zeroRangeM) ? c.zeroRangeM : 100
+    })
+  );
+  merged.weapons = (merged.weapons || []).map((w) =>
+    Object.assign({}, w, {
+      accuracyMoa: Number.isFinite(w.accuracyMoa) ? w.accuracyMoa : 2.0
+    })
+  );
   return merged;
 }
 

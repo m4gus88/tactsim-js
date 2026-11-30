@@ -30,8 +30,9 @@ function persistAndRefresh() {
       const char = db.combatants.find((c) => c.id === charId);
       if (char) {
         char.posture = newPosture;
+        lastSimResult = null;
         persistAndRefresh();
-        runBallistics();
+        refreshBallisticsView();
       }
     },
     onOpenActionModal(charId) {
@@ -40,8 +41,9 @@ function persistAndRefresh() {
     onSelectRole(role, charId) {
       if (role === 'shooter') db.shooterId = charId;
       if (role === 'target') db.targetId = charId;
+      lastSimResult = null;
       persistAndRefresh();
-      runBallistics();
+      refreshBallisticsView();
     }
   });
 
@@ -78,7 +80,8 @@ function applyEnvironmentPreset(envId) {
   document.getElementById('sim-wind-speed').value = env.windSpeedMs;
   document.getElementById('sim-wind-dir').value = env.windDirDeg;
   document.getElementById('sim-latitude').value = env.latitudeDeg;
-  runBallistics();
+  lastSimResult = null;
+  refreshBallisticsView();
 }
 
 function advanceClock(deltaSeconds) {
@@ -120,7 +123,6 @@ function advanceToNextEvent() {
 }
 
 async function refreshBallisticsView() {
-  if (!lastSimResult) return;
   const target = db.combatants.find((c) => c.id === db.targetId) || null;
   await renderSimulationResults(lastSimResult, db.sightMode, target, db.targetAspect, db.aimPoint);
   saveDatabase(db);
@@ -163,7 +165,17 @@ function runBallistics() {
     windDirDeg: parseFloat(document.getElementById('sim-wind-dir').value) || 0
   };
 
-  lastSimResult = simulateExternalBallistics({ shooter, weapon, ammo, geometry, environment });
+  const rawAimTime = parseFloat(document.getElementById('sim-aim-time').value);
+  const rawD100 = parseFloat(document.getElementById('sim-d100').value);
+  const clockVal = document.getElementById('sim-clock-dir').value;
+  const parsedClock = parseInt(clockVal, 10);
+  const shot = {
+    aimTimeSec: Number.isFinite(rawAimTime) ? Math.max(0, rawAimTime) : 1.2,
+    d100Roll: Number.isFinite(rawD100) ? rawD100 : null,
+    clockHour: clockVal !== 'random' && Number.isFinite(parsedClock) ? parsedClock : null
+  };
+
+  lastSimResult = simulateExternalBallistics({ shooter, weapon, ammo, geometry, environment, shot });
   return refreshBallisticsView();
 }
 
@@ -212,9 +224,10 @@ function refreshDataManager() {
         }
 
         dmSelectedId = id;
+        lastSimResult = null;
         persistAndRefresh();
         refreshDataManager();
-        runBallistics();
+        refreshBallisticsView();
       },
       onDeleteEntry(tab, id) {
         const targetKey = tab === 'characters' ? 'combatants' : tab;
@@ -227,9 +240,10 @@ function refreshDataManager() {
         if (db.targetId === id) db.targetId = db.combatants.at(0).id;
         dmSelectedId = db[targetKey].at(0) ? db[targetKey].at(0).id : null;
 
+        lastSimResult = null;
         persistAndRefresh();
         refreshDataManager();
-        runBallistics();
+        refreshBallisticsView();
       }
     }
   );
@@ -273,6 +287,7 @@ function bindEvents() {
   if (aimPresetSelect) {
     aimPresetSelect.addEventListener('change', (e) => {
       db.aimPoint.preset = e.target.value;
+      lastSimResult = null;
       saveDatabase(db);
       refreshBallisticsView();
     });
@@ -284,6 +299,7 @@ function bindEvents() {
     if (!Number.isFinite(xVal) || !Number.isFinite(yVal)) return;
     db.aimPoint = { preset: 'custom', xCm: xVal, yCm: yVal };
     if (aimPresetSelect) aimPresetSelect.value = 'custom';
+    lastSimResult = null;
     saveDatabase(db);
     refreshBallisticsView();
   };
@@ -294,6 +310,7 @@ function bindEvents() {
   bindTargetInteraction((xCm, yCm) => {
     db.aimPoint = { preset: 'custom', xCm, yCm };
     syncAimControls(db.aimPoint);
+    lastSimResult = null;
     saveDatabase(db);
     refreshBallisticsView();
   });
@@ -374,9 +391,10 @@ function bindEvents() {
     if (!file) return;
     try {
       db = await importDatabaseFromFile(file);
+      lastSimResult = null;
       syncTargetControls();
       persistAndRefresh();
-      runBallistics();
+      refreshBallisticsView();
     } catch (err) {
       alert('Import failed: ' + err.message);
     }
@@ -394,7 +412,7 @@ async function init() {
 
   bindEvents();
   persistAndRefresh();
-  await runBallistics();
+  await refreshBallisticsView();
 }
 
 init();
