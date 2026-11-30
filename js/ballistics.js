@@ -1,3 +1,5 @@
+import { simulateInternalBallistics } from './internal-ballistics.js';
+
 const G1_TABLE = [
   [0.0, 0.2629], [0.5, 0.2558], [0.7, 0.2487], [0.8, 0.2497],
   [0.85, 0.2564], [0.9, 0.2810], [0.925, 0.3052], [0.95, 0.3383],
@@ -296,7 +298,14 @@ function solveZeroAngle(params, zeroRangeM) {
 }
 
 export function simulateExternalBallistics({ shooter, weapon, ammo, geometry, environment, shot, rng = Math.random }) {
-  const muzzleVel = ammo.muzzleVelocityMs * (1 + (weapon.velocityModifierPct || 0) / 100);
+  const actualInternal = simulateInternalBallistics({ weapon, ammo, tempC: environment.tempC });
+  const zeroInternal =
+    Math.abs((environment.tempC ?? 15) - 15) < 0.05
+      ? actualInternal
+      : simulateInternalBallistics({ weapon, ammo, tempC: 15.0 });
+
+  const muzzleVel = actualInternal.muzzleVelocityMs;
+  const zeroMuzzleVel = zeroInternal.muzzleVelocityMs;
   const massKg = ammo.massGrains * 0.00006479891;
   const bcMetric = ammo.ballisticCoefficient * LB_IN2_TO_KG_M2;
   const dragTable = ammo.dragModel === 'G7' ? G7_TABLE : G1_TABLE;
@@ -337,7 +346,7 @@ export function simulateExternalBallistics({ shooter, weapon, ammo, geometry, en
   };
 
   const zeroAngleRad = solveZeroAngle(
-    Object.assign({}, baseParams, { rho: AIR_DENSITY_ICAO, speedOfSound: 340.3 }),
+    Object.assign({}, baseParams, { muzzleVel: zeroMuzzleVel, rho: AIR_DENSITY_ICAO, speedOfSound: 340.3 }),
     (shooter && shooter.zeroRangeM) || 50
   );
 
@@ -419,6 +428,7 @@ export function simulateExternalBallistics({ shooter, weapon, ammo, geometry, en
     spinDriftCm: spinDriftCm,
     zeroedCoords: { xCm: zeroedXCm, yCm: zeroedYCm },
     boreCoords: { xCm: boreXCm, yCm: boreYCm },
+    internal: actualInternal,
     dispersion: {
       weapon: weaponDisp,
       shooter: shooterDisp,

@@ -219,7 +219,7 @@ function refreshDataManager() {
 
         const entry = Object.assign({ id: id }, formData);
         Object.keys(entry).forEach((k) => {
-          if (!['id', 'name', 'weaponId', 'ammoId', 'posture', 'twistDirection', 'dragModel'].includes(k)) {
+          if (!['id', 'name', 'weaponId', 'ammoId', 'posture', 'twistDirection', 'dragModel', 'propellantClass'].includes(k)) {
             entry[k] = parseFloat(entry[k]);
           }
         });

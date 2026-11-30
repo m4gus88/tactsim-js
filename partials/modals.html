@@ -72,6 +72,7 @@
 <template id="tpl-form-weapons">
   <div class="form-row"><label>Weapon Name</label><input name="name" required /></div>
   <div class="form-row"><label>Sight Height (mm)</label><input type="number" step="0.5" name="sightHeightMm" required /></div>
+  <div class="form-row"><label>Barrel Length (mm)</label><input type="number" min="40" max="1500" step="1" name="barrelLengthMm" required /></div>
   <div class="form-row"><label>Barrel Twist (in)</label><input type="number" step="0.05" name="barrelTwistInches" required /></div>
   <div class="form-row">
     <label>Twist Direction</label>
@@ -80,7 +81,6 @@
       <option value="left">Left-Hand</option>
     </select>
   </div>
-  <div class="form-row"><label>Velocity Mod (%)</label><input type="number" step="0.5" name="velocityModifierPct" required /></div>
   <div class="form-row"><label>Accuracy (MOA)</label><input type="number" min="0.1" max="30" step="0.1" name="accuracyMoa" required /></div>
 </template>
 
@@ -97,7 +97,17 @@
       <option value="G7">G7</option>
     </select>
   </div>
-  <div class="form-row"><label>Muzzle Vel (m/s)</label><input type="number" step="1" name="muzzleVelocityMs" required /></div>
+  <div class="form-row"><label>Case Cap (gr H2O)</label><input type="number" min="2" max="300" step="0.5" name="caseCapacityGrH2O" required /></div>
+  <div class="form-row"><label>Charge Mass (gr)</label><input type="number" min="0.5" max="250" step="0.1" name="propellantMassGrains" required /></div>
+  <div class="form-row">
+    <label>Propellant Class</label>
+    <select name="propellantClass">
+      <option value="fast_pistol">Fast Pistol / SMG</option>
+      <option value="intermediate_rifle">Intermediate Rifle (5.45 / 5.56)</option>
+      <option value="medium_rifle">Medium Rifle (7.62 NATO / .308)</option>
+      <option value="slow_magnum">Slow Magnum (.300 WM / .338 LM)</option>
+    </select>
+  </div>
 </template>
 
 <template id="tpl-form-environments">

@@ -453,6 +453,9 @@ export async function renderSimulationResults(result, sightMode, targetCombatant
       'res-dispersion',
       'res-dispersion-detail',
       'res-shooter-roll',
+      'res-muzzle-vel',
+      'res-chamber-pressure',
+      'res-muzzle-pressure',
       'res-tof',
       'res-vel',
       'res-energy',
@@ -493,6 +496,18 @@ export async function renderSimulationResults(result, sightMode, targetCombatant
     document.getElementById('res-dispersion').textContent = '—';
     document.getElementById('res-dispersion-detail').textContent = '—';
     document.getElementById('res-shooter-roll').textContent = '—';
+  }
+
+  if (result.internal) {
+    const ib = result.internal;
+    document.getElementById('res-muzzle-vel').textContent = ib.muzzleVelocityMs.toFixed(1) + ' m/s';
+    document.getElementById('res-chamber-pressure').textContent =
+      ib.peakPressureMpa.toFixed(1) + ' MPa (' + ib.propellantBurnPct.toFixed(1) + '%)';
+    document.getElementById('res-muzzle-pressure').textContent = ib.muzzlePressureMpa.toFixed(1) + ' MPa';
+  } else {
+    document.getElementById('res-muzzle-vel').textContent = '—';
+    document.getElementById('res-chamber-pressure').textContent = '—';
+    document.getElementById('res-muzzle-pressure').textContent = '—';
   }
 
   document.getElementById('res-tof').textContent = result.timeOfFlight.toFixed(3) + ' s';
@@ -541,8 +556,8 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   
   const defaults = {
     characters: { name: '', weaponId: db.weapons.at(0)?.id, ammoId: db.ammo.at(0)?.id, posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5 },
-    weapons: { name: '', sightHeightMm: 48, barrelTwistInches: 11.25, twistDirection: 'right', velocityModifierPct: 0, accuracyMoa: 2.0 },
-    ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, ballisticCoefficient: 0.505, dragModel: 'G1', muzzleVelocityMs: 790 },
+    weapons: { name: '', sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0 },
+    ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, ballisticCoefficient: 0.505, dragModel: 'G1', caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
     environments: { name: '', tempC: 15, pressureHpa: 1013, humidityPct: 50, windSpeedMs: 0, windDirDeg: 0, latitudeDeg: 45 }
   }[activeTab];
 

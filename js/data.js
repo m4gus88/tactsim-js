@@ -57,18 +57,18 @@ export const DEFAULT_DATABASE = {
       id: 'wpn_m110',
       name: 'M110 SASS',
       sightHeightMm: 48,
+      barrelLengthMm: 508,
       barrelTwistInches: 11.25,
       twistDirection: 'right',
-      velocityModifierPct: 0,
       accuracyMoa: 1.0
     },
     {
       id: 'wpn_ak74m',
       name: 'AK-74M',
       sightHeightMm: 52,
+      barrelLengthMm: 415,
       barrelTwistInches: 7.87,
       twistDirection: 'right',
-      velocityModifierPct: 0,
       accuracyMoa: 3.0
     }
   ],
@@ -81,7 +81,9 @@ export const DEFAULT_DATABASE = {
       lengthMm: 31.5,
       ballisticCoefficient: 0.505,
       dragModel: 'G1',
-      muzzleVelocityMs: 790
+      caseCapacityGrH2O: 54.0,
+      propellantMassGrains: 44.0,
+      propellantClass: 'medium_rifle'
     },
     {
       id: 'ammo_m80',
@@ -91,7 +93,9 @@ export const DEFAULT_DATABASE = {
       lengthMm: 28.9,
       ballisticCoefficient: 0.393,
       dragModel: 'G1',
-      muzzleVelocityMs: 838
+      caseCapacityGrH2O: 54.0,
+      propellantMassGrains: 46.0,
+      propellantClass: 'medium_rifle'
     },
     {
       id: 'ammo_7n6',
@@ -101,7 +105,9 @@ export const DEFAULT_DATABASE = {
       lengthMm: 25.4,
       ballisticCoefficient: 0.329,
       dragModel: 'G1',
-      muzzleVelocityMs: 880
+      caseCapacityGrH2O: 30.5,
+      propellantMassGrains: 24.5,
+      propellantClass: 'intermediate_rifle'
     }
   ],
   environments: [
@@ -160,7 +166,15 @@ function normalizeDatabase(parsed) {
   );
   merged.weapons = (merged.weapons || []).map((w) =>
     Object.assign({}, w, {
-      accuracyMoa: Number.isFinite(w.accuracyMoa) ? w.accuracyMoa : 2.0
+      accuracyMoa: Number.isFinite(w.accuracyMoa) ? w.accuracyMoa : 2.0,
+      barrelLengthMm: Number.isFinite(w.barrelLengthMm) ? w.barrelLengthMm : 508
+    })
+  );
+  merged.ammo = (merged.ammo || []).map((a) =>
+    Object.assign({}, a, {
+      caseCapacityGrH2O: Number.isFinite(a.caseCapacityGrH2O) ? a.caseCapacityGrH2O : 54.0,
+      propellantMassGrains: Number.isFinite(a.propellantMassGrains) ? a.propellantMassGrains : 44.0,
+      propellantClass: a.propellantClass || 'medium_rifle'
     })
   );
   return merged;
