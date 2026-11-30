@@ -51,4 +51,4 @@ tactsim-js/
 * **Terminal Ballistics & Medical Prognosis:**
   * Solves barriers sequentially (`Cover → Body Armor/Helmet → Body Tissues`), supporting terminal-only overrides (`#btn-rerun-terminal`) without re-rolling external coordinates.
   * Computes permanent crush cavity, temporary cavitation envelope, Behind-Armor Blunt Trauma (BFD), incapacitation %, critical window before survival roll, healing time, and 4-tier survival (`Untreated`, `First Aid / TCCC`, `Aid Station / Trauma`, `Hospital / Surgery`), plus cumulative multi-hit aggregation via `combineBurstTerminalResults()`.
-* **Combatant-Owned Gear & Zero:** `zeroRangeM`, `bodyArmor`, and `helmet` belong to each `combatant` object, not `weapon`.
+* **Combatant-Owned Gear & Setup:** `zeroRangeM`, `muzzleDevice`, `choke`, `bodyArmor`, and `helmet` belong to each `combatant` object, not `weapon` (weapons act as base templates that characters customize).

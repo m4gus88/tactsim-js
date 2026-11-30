@@ -1,7 +1,7 @@
 const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 2,
+  schemaVersion: 4,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -39,6 +39,8 @@ export const DEFAULT_DATABASE = {
       massKg: 82,
       zeroRangeM: 50,
       skill: 8,
+      muzzleDevice: 'flash_hider',
+      choke: 'none',
       bodyArmor: 'ceramic_iv',
       helmet: 'uhmwpe_fast',
       actionQueue: [
@@ -57,6 +59,8 @@ export const DEFAULT_DATABASE = {
       massKg: 74,
       zeroRangeM: 50,
       skill: 4,
+      muzzleDevice: 'brake',
+      choke: 'none',
       bodyArmor: 'none',
       helmet: 'none',
       actionQueue: [
@@ -74,90 +78,270 @@ export const DEFAULT_DATABASE = {
       massKg: 80,
       zeroRangeM: 50,
       skill: 6,
+      muzzleDevice: 'none',
+      choke: 'improved_cylinder',
       bodyArmor: 'kevlar_iiia',
       helmet: 'kevlar_ach',
       actionQueue: []
     }
   ],
   weapons: [
+    // --- Military Service Rifles (NATO & Eastern) ---
     {
-      id: 'wpn_m110',
-      name: 'M110 SASS',
-      sightHeightMm: 48,
-      barrelLengthMm: 508,
-      barrelTwistInches: 11.25,
+      id: 'wpn_m4a1',
+      name: 'M4A1 Carbine (NATO 5.56x45mm)',
+      sightHeightMm: 66,
+      barrelLengthMm: 368,
+      barrelTwistInches: 7.0,
       twistDirection: 'right',
-      accuracyMoa: 1.0,
-      massKg: 4.5,
-      cyclicRpm: 240,
-      muzzleDevice: 'flash_hider',
-      choke: 'none'
+      accuracyMoa: 2.0,
+      massKg: 3.1,
+      cyclicRpm: 800
     },
     {
       id: 'wpn_ak74m',
-      name: 'AK-74M',
+      name: 'AK-74M (Eastern 5.45x39mm)',
       sightHeightMm: 52,
       barrelLengthMm: 415,
       barrelTwistInches: 7.87,
       twistDirection: 'right',
       accuracyMoa: 3.0,
       massKg: 3.4,
-      cyclicRpm: 650,
-      muzzleDevice: 'brake',
-      choke: 'none'
+      cyclicRpm: 650
     },
     {
+      id: 'wpn_akm',
+      name: 'AKM (Eastern 7.62x39mm)',
+      sightHeightMm: 52,
+      barrelLengthMm: 415,
+      barrelTwistInches: 9.45,
+      twistDirection: 'right',
+      accuracyMoa: 3.8,
+      massKg: 3.3,
+      cyclicRpm: 600
+    },
+    // --- Sniper & DMR Rifles (NATO & Eastern) ---
+    {
+      id: 'wpn_m110',
+      name: 'M110 SASS (NATO 7.62x51mm DMR)',
+      sightHeightMm: 48,
+      barrelLengthMm: 508,
+      barrelTwistInches: 11.25,
+      twistDirection: 'right',
+      accuracyMoa: 1.0,
+      massKg: 4.5,
+      cyclicRpm: 240
+    },
+    {
+      id: 'wpn_m2010',
+      name: 'M2010 ESR (NATO .300 WM Sniper)',
+      sightHeightMm: 48,
+      barrelLengthMm: 610,
+      barrelTwistInches: 10.0,
+      twistDirection: 'right',
+      accuracyMoa: 0.5,
+      massKg: 5.5,
+      cyclicRpm: 45
+    },
+    {
+      id: 'wpn_svd',
+      name: 'SVD Dragunov (Eastern 7.62x54mmR DMR)',
+      sightHeightMm: 62,
+      barrelLengthMm: 620,
+      barrelTwistInches: 9.45,
+      twistDirection: 'right',
+      accuracyMoa: 1.5,
+      massKg: 4.3,
+      cyclicRpm: 180
+    },
+    // --- Military Sidearms (NATO & Eastern) ---
+    {
+      id: 'wpn_m17',
+      name: 'SIG M17 (NATO 9x19mm Sidearm)',
+      sightHeightMm: 18,
+      barrelLengthMm: 119,
+      barrelTwistInches: 9.84,
+      twistDirection: 'right',
+      accuracyMoa: 5.5,
+      massKg: 0.84,
+      cyclicRpm: 300
+    },
+    {
+      id: 'wpn_makarov',
+      name: 'Makarov PM (Eastern 9x18mm Sidearm)',
+      sightHeightMm: 16,
+      barrelLengthMm: 93.5,
+      barrelTwistInches: 9.45,
+      twistDirection: 'right',
+      accuracyMoa: 7.5,
+      massKg: 0.73,
+      cyclicRpm: 240
+    },
+    {
+      id: 'wpn_1911',
+      name: 'Colt M1911A1 (US .45 ACP Sidearm)',
+      sightHeightMm: 18,
+      barrelLengthMm: 127,
+      barrelTwistInches: 16.0,
+      twistDirection: 'left',
+      accuracyMoa: 5.5,
+      massKg: 1.1,
+      cyclicRpm: 240
+    },
+    // --- Civilian Rifles & Handguns ---
+    {
+      id: 'wpn_ar15_civ',
+      name: 'AR-15 Sporter (Civ .223 Rem)',
+      sightHeightMm: 60,
+      barrelLengthMm: 406,
+      barrelTwistInches: 8.0,
+      twistDirection: 'right',
+      accuracyMoa: 1.5,
+      massKg: 3.0,
+      cyclicRpm: 240
+    },
+    {
+      id: 'wpn_rem700',
+      name: 'Remington 700 SPS (Civ .308 Win)',
+      sightHeightMm: 45,
+      barrelLengthMm: 610,
+      barrelTwistInches: 10.0,
+      twistDirection: 'right',
+      accuracyMoa: 0.8,
+      massKg: 3.7,
+      cyclicRpm: 45
+    },
+    {
+      id: 'wpn_ruger1022',
+      name: 'Ruger 10/22 (Civ .22 LR)',
+      sightHeightMm: 32,
+      barrelLengthMm: 470,
+      barrelTwistInches: 16.0,
+      twistDirection: 'right',
+      accuracyMoa: 2.5,
+      massKg: 2.3,
+      cyclicRpm: 240
+    },
+    {
+      id: 'wpn_sw686',
+      name: 'S&W Model 686 (Civ .357 Mag Revolver)',
+      sightHeightMm: 18,
+      barrelLengthMm: 102,
+      barrelTwistInches: 18.75,
+      twistDirection: 'right',
+      accuracyMoa: 5.0,
+      massKg: 1.13,
+      cyclicRpm: 180
+    },
+    // --- Shotguns (NATO, Eastern & Civilian) ---
+    {
       id: 'wpn_benelli_m4',
-      name: 'Benelli M4 (12ga Smoothbore)',
+      name: 'Benelli M4 (NATO 12ga Tactical)',
       sightHeightMm: 22,
       barrelLengthMm: 470,
       barrelTwistInches: 0,
       twistDirection: 'right',
       accuracyMoa: 4.5,
       massKg: 3.8,
-      cyclicRpm: 240,
-      muzzleDevice: 'none',
-      choke: 'improved_cylinder'
+      cyclicRpm: 240
+    },
+    {
+      id: 'wpn_saiga12',
+      name: 'Saiga-12K (Eastern 12ga Tactical)',
+      sightHeightMm: 30,
+      barrelLengthMm: 430,
+      barrelTwistInches: 0,
+      twistDirection: 'right',
+      accuracyMoa: 5.0,
+      massKg: 3.6,
+      cyclicRpm: 300
+    },
+    {
+      id: 'wpn_rem870_field',
+      name: 'Remington 870 Wingmaster (Civ 12ga Pump)',
+      sightHeightMm: 14,
+      barrelLengthMm: 711,
+      barrelTwistInches: 0,
+      twistDirection: 'right',
+      accuracyMoa: 4.0,
+      massKg: 3.4,
+      cyclicRpm: 120
     }
   ],
   ammo: [
+    // --- 5.56x45mm NATO / .223 Rem ---
     {
-      id: 'ammo_m118lr',
-      name: '7.62x51mm M118LR (175gr)',
-      massGrains: 175,
-      diameterMm: 7.82,
-      lengthMm: 31.5,
-      ballisticCoefficient: 0.505,
-      dragModel: 'G1',
-      bulletType: 'OTM',
-      caseCapacityGrH2O: 54.0,
-      propellantMassGrains: 44.0,
-      propellantClass: 'medium_rifle',
-      pelletCount: 1,
-      boreDiameterMm: 0,
-      wadMassGrains: 0,
-      patternModifier: 1.0
-    },
-    {
-      id: 'ammo_m80',
-      name: '7.62x51mm M80 Ball (147gr)',
-      massGrains: 147,
-      diameterMm: 7.82,
-      lengthMm: 28.9,
-      ballisticCoefficient: 0.393,
+      id: 'ammo_m855',
+      name: '5.56x45mm M855 Ball (62gr Mil FMJ)',
+      massGrains: 62,
+      diameterMm: 5.70,
+      lengthMm: 23.0,
+      ballisticCoefficient: 0.304,
       dragModel: 'G1',
       bulletType: 'FMJ',
-      caseCapacityGrH2O: 54.0,
-      propellantMassGrains: 46.0,
-      propellantClass: 'medium_rifle',
+      caseCapacityGrH2O: 30.2,
+      propellantMassGrains: 25.0,
+      propellantClass: 'intermediate_rifle',
       pelletCount: 1,
       boreDiameterMm: 0,
       wadMassGrains: 0,
       patternModifier: 1.0
     },
     {
+      id: 'ammo_m855a1',
+      name: '5.56x45mm M855A1 EPR (62gr Mil AP)',
+      massGrains: 62,
+      diameterMm: 5.70,
+      lengthMm: 23.4,
+      ballisticCoefficient: 0.312,
+      dragModel: 'G1',
+      bulletType: 'AP',
+      caseCapacityGrH2O: 30.2,
+      propellantMassGrains: 25.8,
+      propellantClass: 'intermediate_rifle',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    {
+      id: 'ammo_mk262',
+      name: '5.56x45mm Mk 262 Mod 1 (77gr Mil OTM)',
+      massGrains: 77,
+      diameterMm: 5.70,
+      lengthMm: 25.2,
+      ballisticCoefficient: 0.372,
+      dragModel: 'G1',
+      bulletType: 'OTM',
+      caseCapacityGrH2O: 30.2,
+      propellantMassGrains: 23.8,
+      propellantClass: 'intermediate_rifle',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    {
+      id: 'ammo_223_sp',
+      name: '.223 Rem Power-Shok (55gr Civ JHP)',
+      massGrains: 55,
+      diameterMm: 5.70,
+      lengthMm: 18.8,
+      ballisticCoefficient: 0.243,
+      dragModel: 'G1',
+      bulletType: 'JHP',
+      caseCapacityGrH2O: 30.2,
+      propellantMassGrains: 24.5,
+      propellantClass: 'intermediate_rifle',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    // --- 5.45x39mm (Eastern) ---
+    {
       id: 'ammo_7n6',
-      name: '5.45x39mm 7N6 (53gr)',
+      name: '5.45x39mm 7N6 (53gr Mil FMJ)',
       massGrains: 53,
       diameterMm: 5.62,
       lengthMm: 25.4,
@@ -173,8 +357,460 @@ export const DEFAULT_DATABASE = {
       patternModifier: 1.0
     },
     {
+      id: 'ammo_7n22',
+      name: '5.45x39mm 7N22 (57gr Mil AP)',
+      massGrains: 57,
+      diameterMm: 5.62,
+      lengthMm: 26.2,
+      ballisticCoefficient: 0.350,
+      dragModel: 'G1',
+      bulletType: 'AP',
+      caseCapacityGrH2O: 30.5,
+      propellantMassGrains: 24.8,
+      propellantClass: 'intermediate_rifle',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    {
+      id: 'ammo_545_civ',
+      name: '5.45x39mm Hornady V-MAX (60gr Civ JHP)',
+      massGrains: 60,
+      diameterMm: 5.62,
+      lengthMm: 22.8,
+      ballisticCoefficient: 0.285,
+      dragModel: 'G1',
+      bulletType: 'JHP',
+      caseCapacityGrH2O: 30.5,
+      propellantMassGrains: 23.8,
+      propellantClass: 'intermediate_rifle',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    // --- 7.62x39mm (Eastern) ---
+    {
+      id: 'ammo_m43_ps',
+      name: '7.62x39mm 57-N-231 PS (123gr Mil FMJ)',
+      massGrains: 123,
+      diameterMm: 7.92,
+      lengthMm: 26.8,
+      ballisticCoefficient: 0.275,
+      dragModel: 'G1',
+      bulletType: 'FMJ',
+      caseCapacityGrH2O: 35.6,
+      propellantMassGrains: 28.2,
+      propellantClass: 'intermediate_rifle',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    {
+      id: 'ammo_7n23_bz',
+      name: '7.62x39mm 7N23 / BZ (122gr Mil AP)',
+      massGrains: 122,
+      diameterMm: 7.92,
+      lengthMm: 27.6,
+      ballisticCoefficient: 0.285,
+      dragModel: 'G1',
+      bulletType: 'AP',
+      caseCapacityGrH2O: 35.6,
+      propellantMassGrains: 28.6,
+      propellantClass: 'intermediate_rifle',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    {
+      id: 'ammo_762x39_sp',
+      name: '7.62x39mm Hunting Soft Point (123gr Civ JHP)',
+      massGrains: 123,
+      diameterMm: 7.92,
+      lengthMm: 24.5,
+      ballisticCoefficient: 0.255,
+      dragModel: 'G1',
+      bulletType: 'JHP',
+      caseCapacityGrH2O: 35.6,
+      propellantMassGrains: 27.6,
+      propellantClass: 'intermediate_rifle',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    // --- 7.62x51mm NATO / .308 Win ---
+    {
+      id: 'ammo_m80',
+      name: '7.62x51mm M80 Ball (147gr Mil FMJ)',
+      massGrains: 147,
+      diameterMm: 7.82,
+      lengthMm: 28.9,
+      ballisticCoefficient: 0.393,
+      dragModel: 'G1',
+      bulletType: 'FMJ',
+      caseCapacityGrH2O: 54.0,
+      propellantMassGrains: 46.0,
+      propellantClass: 'medium_rifle',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    {
+      id: 'ammo_m118lr',
+      name: '7.62x51mm M118LR (175gr Mil OTM)',
+      massGrains: 175,
+      diameterMm: 7.82,
+      lengthMm: 31.5,
+      ballisticCoefficient: 0.505,
+      dragModel: 'G1',
+      bulletType: 'OTM',
+      caseCapacityGrH2O: 54.0,
+      propellantMassGrains: 44.0,
+      propellantClass: 'medium_rifle',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    {
+      id: 'ammo_m993',
+      name: '7.62x51mm M993 WC (126gr Mil AP)',
+      massGrains: 126,
+      diameterMm: 7.82,
+      lengthMm: 31.8,
+      ballisticCoefficient: 0.375,
+      dragModel: 'G1',
+      bulletType: 'AP',
+      caseCapacityGrH2O: 54.0,
+      propellantMassGrains: 47.0,
+      propellantClass: 'medium_rifle',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    {
+      id: 'ammo_308_sp',
+      name: '.308 Win Core-Lokt (150gr Civ JHP)',
+      massGrains: 150,
+      diameterMm: 7.82,
+      lengthMm: 27.5,
+      ballisticCoefficient: 0.380,
+      dragModel: 'G1',
+      bulletType: 'JHP',
+      caseCapacityGrH2O: 54.0,
+      propellantMassGrains: 44.5,
+      propellantClass: 'medium_rifle',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    // --- 7.62x54mmR (Eastern) ---
+    {
+      id: 'ammo_7n1',
+      name: '7.62x54mmR 7N1 Sniper (151gr Mil FMJ)',
+      massGrains: 151,
+      diameterMm: 7.92,
+      lengthMm: 32.0,
+      ballisticCoefficient: 0.415,
+      dragModel: 'G1',
+      bulletType: 'FMJ',
+      caseCapacityGrH2O: 64.0,
+      propellantMassGrains: 48.0,
+      propellantClass: 'medium_rifle',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    {
+      id: 'ammo_7n13',
+      name: '7.62x54mmR 7N13 PP (145gr Mil AP)',
+      massGrains: 145,
+      diameterMm: 7.92,
+      lengthMm: 33.4,
+      ballisticCoefficient: 0.405,
+      dragModel: 'G1',
+      bulletType: 'AP',
+      caseCapacityGrH2O: 64.0,
+      propellantMassGrains: 49.0,
+      propellantClass: 'medium_rifle',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    {
+      id: 'ammo_54r_sp',
+      name: '7.62x54mmR Hunting SP (180gr Civ JHP)',
+      massGrains: 180,
+      diameterMm: 7.92,
+      lengthMm: 31.0,
+      ballisticCoefficient: 0.435,
+      dragModel: 'G1',
+      bulletType: 'JHP',
+      caseCapacityGrH2O: 64.0,
+      propellantMassGrains: 46.5,
+      propellantClass: 'medium_rifle',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    // --- .300 Winchester Magnum ---
+    {
+      id: 'ammo_mk248',
+      name: '.300 Win Mag Mk 248 Mod 1 (220gr Mil OTM)',
+      massGrains: 220,
+      diameterMm: 7.82,
+      lengthMm: 38.6,
+      ballisticCoefficient: 0.310,
+      dragModel: 'G7',
+      bulletType: 'OTM',
+      caseCapacityGrH2O: 92.5,
+      propellantMassGrains: 71.0,
+      propellantClass: 'slow_magnum',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    {
+      id: 'ammo_300wm_ap',
+      name: '.300 Win Mag M948 / AP (196gr Mil AP)',
+      massGrains: 196,
+      diameterMm: 7.82,
+      lengthMm: 37.5,
+      ballisticCoefficient: 0.295,
+      dragModel: 'G7',
+      bulletType: 'AP',
+      caseCapacityGrH2O: 92.5,
+      propellantMassGrains: 73.0,
+      propellantClass: 'slow_magnum',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    {
+      id: 'ammo_300wm_hunt',
+      name: '.300 Win Mag Nosler Partition (180gr Civ JHP)',
+      massGrains: 180,
+      diameterMm: 7.82,
+      lengthMm: 33.2,
+      ballisticCoefficient: 0.474,
+      dragModel: 'G1',
+      bulletType: 'JHP',
+      caseCapacityGrH2O: 92.5,
+      propellantMassGrains: 70.0,
+      propellantClass: 'slow_magnum',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    // --- 9x19mm NATO / Parabellum ---
+    {
+      id: 'ammo_m882',
+      name: '9x19mm M882 NATO (124gr Mil FMJ)',
+      massGrains: 124,
+      diameterMm: 9.02,
+      lengthMm: 15.6,
+      ballisticCoefficient: 0.145,
+      dragModel: 'G1',
+      bulletType: 'FMJ',
+      caseCapacityGrH2O: 13.3,
+      propellantMassGrains: 5.8,
+      propellantClass: 'fast_pistol',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    {
+      id: 'ammo_7n21',
+      name: '9x19mm 7N21 +P+ (80gr Eastern AP)',
+      massGrains: 80,
+      diameterMm: 9.02,
+      lengthMm: 16.5,
+      ballisticCoefficient: 0.115,
+      dragModel: 'G1',
+      bulletType: 'AP',
+      caseCapacityGrH2O: 13.3,
+      propellantMassGrains: 7.0,
+      propellantClass: 'fast_pistol',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    {
+      id: 'ammo_9mm_hst',
+      name: '9x19mm Federal HST +P (124gr Civ/LE JHP)',
+      massGrains: 124,
+      diameterMm: 9.02,
+      lengthMm: 14.8,
+      ballisticCoefficient: 0.140,
+      dragModel: 'G1',
+      bulletType: 'JHP',
+      caseCapacityGrH2O: 13.3,
+      propellantMassGrains: 6.2,
+      propellantClass: 'fast_pistol',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    // --- 9x18mm Makarov (Eastern) ---
+    {
+      id: 'ammo_9x18_pst',
+      name: '9x18mm 57-N-181S Pst (93gr Mil FMJ)',
+      massGrains: 93,
+      diameterMm: 9.27,
+      lengthMm: 12.1,
+      ballisticCoefficient: 0.110,
+      dragModel: 'G1',
+      bulletType: 'FMJ',
+      caseCapacityGrH2O: 10.2,
+      propellantMassGrains: 4.1,
+      propellantClass: 'fast_pistol',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    {
+      id: 'ammo_9x18_jhp',
+      name: '9x18mm Critical Defense (95gr Civ JHP)',
+      massGrains: 95,
+      diameterMm: 9.27,
+      lengthMm: 11.8,
+      ballisticCoefficient: 0.105,
+      dragModel: 'G1',
+      bulletType: 'JHP',
+      caseCapacityGrH2O: 10.2,
+      propellantMassGrains: 4.3,
+      propellantClass: 'fast_pistol',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    // --- .45 ACP ---
+    {
+      id: 'ammo_m1911_ball',
+      name: '.45 ACP M1911 Ball (230gr Mil FMJ)',
+      massGrains: 230,
+      diameterMm: 11.48,
+      lengthMm: 16.8,
+      ballisticCoefficient: 0.195,
+      dragModel: 'G1',
+      bulletType: 'FMJ',
+      caseCapacityGrH2O: 26.5,
+      propellantMassGrains: 6.3,
+      propellantClass: 'fast_pistol',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    {
+      id: 'ammo_45acp_jhp',
+      name: '.45 ACP Federal HST +P (230gr Civ JHP)',
+      massGrains: 230,
+      diameterMm: 11.48,
+      lengthMm: 16.2,
+      ballisticCoefficient: 0.188,
+      dragModel: 'G1',
+      bulletType: 'JHP',
+      caseCapacityGrH2O: 26.5,
+      propellantMassGrains: 6.9,
+      propellantClass: 'fast_pistol',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    // --- .357 Magnum ---
+    {
+      id: 'ammo_357_fmj',
+      name: '.357 Mag Hardcast JSP (158gr Civ FMJ)',
+      massGrains: 158,
+      diameterMm: 9.07,
+      lengthMm: 18.0,
+      ballisticCoefficient: 0.206,
+      dragModel: 'G1',
+      bulletType: 'FMJ',
+      caseCapacityGrH2O: 26.2,
+      propellantMassGrains: 9.6,
+      propellantClass: 'fast_pistol',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    {
+      id: 'ammo_357_jhp',
+      name: '.357 Mag Golden Saber (125gr Civ JHP)',
+      massGrains: 125,
+      diameterMm: 9.07,
+      lengthMm: 15.2,
+      ballisticCoefficient: 0.151,
+      dragModel: 'G1',
+      bulletType: 'JHP',
+      caseCapacityGrH2O: 26.2,
+      propellantMassGrains: 10.4,
+      propellantClass: 'fast_pistol',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    // --- .22 LR ---
+    {
+      id: 'ammo_22lr_hv',
+      name: '.22 LR CCI Mini-Mag (40gr Civ FMJ)',
+      massGrains: 40,
+      diameterMm: 5.66,
+      lengthMm: 11.5,
+      ballisticCoefficient: 0.125,
+      dragModel: 'G1',
+      bulletType: 'FMJ',
+      caseCapacityGrH2O: 5.4,
+      propellantMassGrains: 1.5,
+      propellantClass: 'fast_pistol',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    {
+      id: 'ammo_22lr_hp',
+      name: '.22 LR CCI Stinger (32gr Civ JHP)',
+      massGrains: 32,
+      diameterMm: 5.66,
+      lengthMm: 10.2,
+      ballisticCoefficient: 0.088,
+      dragModel: 'G1',
+      bulletType: 'JHP',
+      caseCapacityGrH2O: 5.4,
+      propellantMassGrains: 1.8,
+      propellantClass: 'fast_pistol',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    // --- 12-Gauge Shotgun ---
+    {
       id: 'ammo_12ga_00buck',
-      name: '12ga 00 Buckshot (9-Pellet)',
+      name: '12ga 00 Buckshot (9-Pellet, Mil M162)',
       massGrains: 53.8,
       diameterMm: 8.38,
       lengthMm: 8.38,
@@ -190,8 +826,25 @@ export const DEFAULT_DATABASE = {
       patternModifier: 1.0
     },
     {
+      id: 'ammo_12ga_00_fc',
+      name: '12ga FliteControl 00 Buck (9-Pellet, Tight Wad)',
+      massGrains: 53.8,
+      diameterMm: 8.38,
+      lengthMm: 8.38,
+      ballisticCoefficient: 0.048,
+      dragModel: 'SPHERE',
+      bulletType: 'Pellet',
+      caseCapacityGrH2O: 225.0,
+      propellantMassGrains: 33.5,
+      propellantClass: 'shotgun_flake',
+      pelletCount: 9,
+      boreDiameterMm: 18.53,
+      wadMassGrains: 34.0,
+      patternModifier: 0.55
+    },
+    {
       id: 'ammo_12ga_4buck',
-      name: '12ga #4 Buckshot (27-Pellet)',
+      name: '12ga #4 Buckshot (27-Pellet, Civ Defense)',
       massGrains: 20.6,
       diameterMm: 6.10,
       lengthMm: 6.10,
@@ -208,7 +861,7 @@ export const DEFAULT_DATABASE = {
     },
     {
       id: 'ammo_12ga_75bird',
-      name: '12ga #7.5 Birdshot (350-Pellet)',
+      name: '12ga #7.5 Birdshot (350-Pellet, Civ Target)',
       massGrains: 1.40,
       diameterMm: 2.41,
       lengthMm: 2.41,
@@ -225,7 +878,7 @@ export const DEFAULT_DATABASE = {
     },
     {
       id: 'ammo_12ga_slug',
-      name: '12ga 1oz Foster Slug (437.5gr)',
+      name: '12ga 1oz Foster Slug (437.5gr, Civ/LE)',
       massGrains: 437.5,
       diameterMm: 18.4,
       lengthMm: 19.5,
@@ -293,20 +946,23 @@ function normalizeDatabase(parsed) {
     Object.assign({}, c, {
       skill: Number.isFinite(c.skill) ? c.skill : 5,
       zeroRangeM: Number.isFinite(c.zeroRangeM) ? c.zeroRangeM : 50,
+      muzzleDevice: c.muzzleDevice || 'none',
+      choke: c.choke || 'none',
       bodyArmor: c.bodyArmor || 'none',
       helmet: c.helmet || 'none'
     })
   );
-  merged.weapons = (merged.weapons || []).map((w) =>
-    Object.assign({}, w, {
+  merged.weapons = (merged.weapons || []).map((w) => {
+    const clean = Object.assign({}, w, {
       accuracyMoa: Number.isFinite(w.accuracyMoa) ? w.accuracyMoa : 2.0,
       barrelLengthMm: Number.isFinite(w.barrelLengthMm) ? w.barrelLengthMm : 508,
       massKg: Number.isFinite(w.massKg) ? w.massKg : 3.8,
-      cyclicRpm: Number.isFinite(w.cyclicRpm) ? w.cyclicRpm : 600,
-      muzzleDevice: w.muzzleDevice || 'none',
-      choke: w.choke || 'none'
-    })
-  );
+      cyclicRpm: Number.isFinite(w.cyclicRpm) ? w.cyclicRpm : 600
+    });
+    delete clean.muzzleDevice;
+    delete clean.choke;
+    return clean;
+  });
   merged.ammo = (merged.ammo || []).map((a) =>
     Object.assign({}, a, {
       bulletType: a.bulletType || 'FMJ',
@@ -345,19 +1001,49 @@ function normalizeDatabase(parsed) {
   };
   const prevVersion = Number(parsed && parsed.schemaVersion) || 1;
   if (prevVersion < 2) {
-    const existingWeaponIds = new Set(merged.weapons.map((w) => w.id));
-    DEFAULT_DATABASE.weapons.forEach((w) => {
-      if (!existingWeaponIds.has(w.id)) merged.weapons.push(structuredClone(w));
-    });
-    const existingAmmoIds = new Set(merged.ammo.map((a) => a.id));
-    DEFAULT_DATABASE.ammo.forEach((a) => {
-      if (!existingAmmoIds.has(a.id)) merged.ammo.push(structuredClone(a));
-    });
     const davis = merged.combatants.find((c) => c.id === 'char_davis');
     if (davis && davis.weaponId === 'wpn_m110' && davis.ammoId === 'ammo_m80') {
       davis.weaponId = 'wpn_benelli_m4';
       davis.ammoId = 'ammo_12ga_00buck';
     }
+  }
+  if (prevVersion < 3) {
+    const sortWithCatalogOrder = (existingList, defaultList) => {
+      const orderIndex = new Map(defaultList.map((item, idx) => [item.id, idx]));
+      const byId = new Map(existingList.map((item) => [item.id, item]));
+      const result = [];
+      defaultList.forEach((defItem) => {
+        const cur = byId.get(defItem.id);
+        result.push(cur ? Object.assign({}, cur, { name: defItem.name }) : structuredClone(defItem));
+      });
+      existingList.forEach((item) => {
+        if (!orderIndex.has(item.id)) result.push(item);
+      });
+      return result;
+    };
+    merged.weapons = sortWithCatalogOrder(merged.weapons, DEFAULT_DATABASE.weapons);
+    merged.ammo = sortWithCatalogOrder(merged.ammo, DEFAULT_DATABASE.ammo);
+  }
+  if (prevVersion < 4) {
+    const legacyWpnAttachments = {
+      wpn_m4a1: { muzzleDevice: 'flash_hider', choke: 'none' },
+      wpn_ak74m: { muzzleDevice: 'brake', choke: 'none' },
+      wpn_akm: { muzzleDevice: 'brake', choke: 'none' },
+      wpn_m110: { muzzleDevice: 'flash_hider', choke: 'none' },
+      wpn_m2010: { muzzleDevice: 'brake', choke: 'none' },
+      wpn_svd: { muzzleDevice: 'flash_hider', choke: 'none' },
+      wpn_ar15_civ: { muzzleDevice: 'flash_hider', choke: 'none' },
+      wpn_benelli_m4: { muzzleDevice: 'none', choke: 'improved_cylinder' },
+      wpn_saiga12: { muzzleDevice: 'none', choke: 'cylinder' },
+      wpn_rem870_field: { muzzleDevice: 'none', choke: 'modified' }
+    };
+    merged.combatants.forEach((c) => {
+      const legacy = legacyWpnAttachments[c.weaponId];
+      if (legacy) {
+        if (c.muzzleDevice === 'none' && legacy.muzzleDevice !== 'none') c.muzzleDevice = legacy.muzzleDevice;
+        if (c.choke === 'none' && legacy.choke !== 'none') c.choke = legacy.choke;
+      }
+    });
   }
   merged.schemaVersion = DEFAULT_DATABASE.schemaVersion;
   return merged;

@@ -559,7 +559,8 @@ export function computeBurstShotCount(weapon, fireMode = 'single', customShotCou
 
 /** Compute weapon recoil impulse, uncompensated angular climb per shot, and shooter recovery rate. */
 export function computeRecoilDynamics({ shooter, weapon, ammo, muzzleVelMs }) {
-  const dev = MUZZLE_DEVICE_MODIFIERS[weapon && weapon.muzzleDevice] || MUZZLE_DEVICE_MODIFIERS.none;
+  const devKey = (shooter && shooter.muzzleDevice) || (weapon && weapon.muzzleDevice) || 'none';
+  const dev = MUZZLE_DEVICE_MODIFIERS[devKey] || MUZZLE_DEVICE_MODIFIERS.none;
   const ejectaMassKg = getTotalPayloadGrains(ammo) * 0.00006479891;
   const propMassKg = (Number.isFinite(ammo?.propellantMassGrains) ? ammo.propellantMassGrains : 40) * 0.00006479891;
   const impulseNs = (ejectaMassKg + dev.kGas * propMassKg) * muzzleVelMs;
@@ -617,7 +618,8 @@ export function simulateBurstBallistics({
     muzzleVelMs: ctx.muzzleVel
   });
 
-  const chokeKey = weapon && CHOKE_PRESETS[weapon.choke] ? weapon.choke : 'cylinder';
+  const rawChoke = (shooter && shooter.choke) || (weapon && weapon.choke);
+  const chokeKey = rawChoke && CHOKE_PRESETS[rawChoke] ? rawChoke : 'cylinder';
   const baseChokeSigmaMoa = isMultiPellet ? CHOKE_PRESETS[chokeKey === 'none' ? 'cylinder' : chokeKey].sigmaMoa : 0;
   const patternMod = ammo && Number.isFinite(ammo.patternModifier) ? Math.max(0.1, ammo.patternModifier) : 1.0;
   const patternSigmaMoa = baseChokeSigmaMoa * patternMod;
