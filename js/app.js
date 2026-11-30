@@ -124,14 +124,19 @@ function advanceToNextEvent() {
 }
 
 async function refreshBallisticsView() {
+  const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
+  const ammo = shooter ? (db.ammo.find((a) => a.id === shooter.ammoId) || db.ammo.at(0)) : db.ammo.at(0);
   const target = db.combatants.find((c) => c.id === db.targetId) || null;
-  await renderSimulationResults(lastSimResult, db.sightMode, target, db.targetAspect, db.aimPoint);
+  await renderSimulationResults(lastSimResult, db.sightMode, target, db.targetAspect, db.aimPoint, ammo, db.showAnatomy);
   saveDatabase(db);
 }
 
 function syncTargetControls() {
   const aspectSelect = document.getElementById('target-aspect-select');
   if (aspectSelect) aspectSelect.value = db.targetAspect || 'front';
+
+  const xrayBtn = document.getElementById('btn-toggle-xray');
+  if (xrayBtn) xrayBtn.classList.toggle('active', Boolean(db.showAnatomy));
 
   const zeroedBtn = document.getElementById('btn-mode-zeroed');
   const boreBtn = document.getElementById('btn-mode-bore');
@@ -219,7 +224,7 @@ function refreshDataManager() {
 
         const entry = Object.assign({ id: id }, formData);
         Object.keys(entry).forEach((k) => {
-          if (!['id', 'name', 'weaponId', 'ammoId', 'posture', 'twistDirection', 'dragModel', 'propellantClass'].includes(k)) {
+          if (!['id', 'name', 'weaponId', 'ammoId', 'posture', 'twistDirection', 'dragModel', 'propellantClass', 'bulletType'].includes(k)) {
             entry[k] = parseFloat(entry[k]);
           }
         });
@@ -288,6 +293,16 @@ function bindEvents() {
   if (aspectSelect) {
     aspectSelect.addEventListener('change', (e) => {
       db.targetAspect = e.target.value;
+      saveDatabase(db);
+      refreshBallisticsView();
+    });
+  }
+
+  const xrayBtn = document.getElementById('btn-toggle-xray');
+  if (xrayBtn) {
+    xrayBtn.addEventListener('click', () => {
+      db.showAnatomy = !db.showAnatomy;
+      xrayBtn.classList.toggle('active', db.showAnatomy);
       saveDatabase(db);
       refreshBallisticsView();
     });

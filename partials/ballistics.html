@@ -115,6 +115,7 @@
       <div class="target-header">
         <h3>Target Plane (cm)</h3>
         <div style="display:flex; gap:6px; align-items:center;">
+          <button type="button" class="toggle-btn btn-xray" id="btn-toggle-xray" title="Toggle internal organ & bone X-Ray overlay">X-Ray</button>
           <select id="target-aspect-select" class="input-sm" title="Target Facing Angle">
             <option value="front">Front (0°)</option>
             <option value="oblique">Oblique (45°)</option>
@@ -147,4 +148,41 @@
       </div>
     </div>
   </div>
+
+  <div class="terminal-box" id="terminal-panel">
+    <div class="terminal-header">
+      <h3>Terminal Ballistics &amp; Wound Profile</h3>
+      <span class="badge" id="term-trauma-badge">Standby</span>
+    </div>
+    <div class="terminal-summary-grid">
+      <div class="term-stat"><span class="term-label">Penetration</span><span class="term-val" id="term-penetration">—</span></div>
+      <div class="term-stat"><span class="term-label">Energy Deposited</span><span class="term-val" id="term-energy">—</span></div>
+      <div class="term-stat"><span class="term-label">Crush / Temp Cav</span><span class="term-val" id="term-cavity">—</span></div>
+      <div class="term-stat"><span class="term-label">Bleed Rate</span><span class="term-val" id="term-bleed">—</span></div>
+    </div>
+    <div class="term-flags" id="term-flags"></div>
+    <div class="wound-svg-wrapper" id="wound-profile-svg"></div>
+    <table class="readout-table terminal-table">
+      <thead>
+        <tr>
+          <th>Tissue Layer</th>
+          <th>Depth</th>
+          <th>Energy</th>
+          <th>Crush / Peak TC</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody id="terminal-layer-rows"></tbody>
+    </table>
+  </div>
+
+  <template id="tpl-terminal-layer-row">
+    <tr>
+      <td class="tl-tissue"></td>
+      <td class="tl-depth"></td>
+      <td class="tl-energy"></td>
+      <td class="tl-cavity"></td>
+      <td class="tl-status"></td>
+    </tr>
+  </template>
 </section>

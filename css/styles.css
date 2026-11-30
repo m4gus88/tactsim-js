@@ -381,6 +381,130 @@ input:focus, select:focus {
   display: block;
 }
 
+.svg-wrapper svg [data-layer="anatomy"] {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+
+.svg-wrapper svg.show-anatomy [data-layer="anatomy"] {
+  opacity: 0.92;
+}
+
+.svg-wrapper svg.show-anatomy .silhouette-layer [data-zone] {
+  fill-opacity: 0.32;
+}
+
+.btn-xray {
+  padding: 3px 8px;
+  font-size: 0.72rem;
+}
+
+.terminal-box {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 10px;
+  margin-top: 12px;
+}
+
+.terminal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+  gap: 8px;
+}
+
+.terminal-header h3 {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin: 0;
+}
+
+.terminal-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.term-stat {
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.term-label {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.term-val {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.term-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.term-flag-chip {
+  background: rgba(217, 83, 79, 0.18);
+  border: 1px solid var(--danger);
+  color: #ff9c99;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  padding: 2px 7px;
+  border-radius: 10px;
+}
+
+.wound-svg-wrapper {
+  background: #0e1217;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  width: 100%;
+  min-height: 120px;
+  margin-bottom: 8px;
+  overflow: hidden;
+}
+
+.wound-svg-wrapper svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.terminal-table th {
+  text-align: left;
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 4px 4px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.terminal-table th:nth-child(n+2),
+.terminal-table td:nth-child(n+2) {
+  text-align: right;
+  font-family: var(--font-mono);
+}
+
+.terminal-table td:first-child {
+  font-weight: 600;
+}
+
 .aim-controls {
   display: flex;
   justify-content: space-between;
@@ -652,6 +776,10 @@ input:focus, select:focus {
   .sim-inputs-grid,
   .sim-results-grid {
     grid-template-columns: 1fr;
+  }
+
+  .terminal-summary-grid {
+    grid-template-columns: 1fr 1fr;
   }
 
   .modal-content {

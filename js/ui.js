@@ -1,4 +1,5 @@
 import { loadSilhouetteSvg } from './loader.js';
+import { simulateTerminalBallistics, TISSUE_PROPERTIES, parseZRangesAttr } from './terminal.js';
 
 export function formatClock(seconds) {
   const mins = Math.floor(seconds / 60);
@@ -147,12 +148,39 @@ function detectHitZoneFromSvg(svgEl, unscaledX, unscaledY) {
     for (const shape of shapes) {
       if (shape.getAttribute('data-zone') === zone && typeof shape.isPointInFill === 'function') {
         if (shape.isPointInFill(pt)) {
-          return zone;
+          return {
+            zone,
+            zoneProfile: {
+              depthCm: parseFloat(shape.getAttribute('data-depth-cm')),
+              skinCm: parseFloat(shape.getAttribute('data-skin-cm')),
+              fillTissue: shape.getAttribute('data-fill-tissue') || 'muscle'
+            }
+          };
         }
       }
     }
   }
-  return 'Miss';
+  return { zone: 'Miss', zoneProfile: null };
+}
+
+function detectAnatomyFromSvg(svgEl, unscaledX, unscaledY) {
+  const pt = new DOMPoint(unscaledX, unscaledY);
+  const shapes = Array.from(svgEl.querySelectorAll('[data-layer="anatomy"] [data-organ]'));
+  const hits = [];
+  const seen = new Set();
+  for (const shape of shapes) {
+    if (typeof shape.isPointInFill === 'function' && shape.isPointInFill(pt)) {
+      const organ = shape.getAttribute('data-organ');
+      const tissue = shape.getAttribute('data-tissue') || 'muscle';
+      const zRanges = parseZRangesAttr(shape.getAttribute('data-z-ranges'));
+      const key = organ + '|' + tissue + '|' + (shape.getAttribute('data-z-ranges') || '');
+      if (organ && !seen.has(key)) {
+        seen.add(key);
+        hits.push({ organ, tissue, zRanges });
+      }
+    }
+  }
+  return hits;
 }
 
 function resolvePresetAimPointFromSvg(silhouetteLayer, preset, scale) {
@@ -261,8 +289,11 @@ export function bindTargetInteraction(onSelectAimPoint) {
       previewEl.removeAttribute('display');
     }
     if (hoverEl) {
-      const zone = detectHitZoneFromSvg(svgEl, pt.xCm / scale, -pt.yCm / scale);
-      hoverEl.textContent = 'Cursor: (' + fmtSigned(pt.xCm) + ', ' + fmtSigned(pt.yCm) + ') cm • ' + zone;
+      const { zone } = detectHitZoneFromSvg(svgEl, pt.xCm / scale, -pt.yCm / scale);
+      const hits = zone !== 'Miss' ? detectAnatomyFromSvg(svgEl, pt.xCm / scale, -pt.yCm / scale) : [];
+      const organNames = [...new Set(hits.map((h) => h.organ))];
+      const organStr = organNames.length > 0 ? ' [' + organNames.join(', ') + ']' : '';
+      hoverEl.textContent = 'Cursor: (' + fmtSigned(pt.xCm) + ', ' + fmtSigned(pt.yCm) + ') cm • ' + zone + organStr;
     }
   });
 
@@ -301,7 +332,7 @@ export function syncAimControls(aimPoint) {
   }
 }
 
-export async function renderTargetSVG(coords, targetCombatant, aspect, aimPoint) {
+export async function renderTargetSVG(coords, targetCombatant, aspect, aimPoint, showAnatomy = false) {
   const seq = ++targetViewState.renderSeq;
   const container = document.getElementById('target-svg-container');
   const postureBadge = document.getElementById('target-posture-badge');
@@ -313,10 +344,11 @@ export async function renderTargetSVG(coords, targetCombatant, aspect, aimPoint)
   postureBadge.textContent = posture + ' (' + heightCm + 'cm)';
 
   const svgEl = document.createElementNS(SVG_NS, 'svg');
+  svgEl.classList.toggle('show-anatomy', Boolean(showAnatomy));
   const gridLayer = createSvgEl('g', {}, svgEl);
   const silhouetteLayer = createSvgEl(
     'g',
-    { transform: 'scale(' + scale + ')', fill: '#3b4654', stroke: '#68788c', 'stroke-width': '1.2', opacity: '0.9' },
+    { class: 'silhouette-layer', transform: 'scale(' + scale + ')', fill: '#3b4654', stroke: '#68788c', 'stroke-width': '1.2', opacity: '0.9' },
     svgEl
   );
   const overlayLayer = createSvgEl('g', {}, svgEl);
@@ -396,8 +428,13 @@ export async function renderTargetSVG(coords, targetCombatant, aspect, aimPoint)
   reticleEl.setAttribute('transform', 'translate(' + resolvedAim.xCm + ' ' + (-resolvedAim.yCm) + ')');
 
   let hitZone = null;
+  let zoneProfile = null;
+  let anatomyHits = [];
   if (hasImpact) {
-    hitZone = detectHitZoneFromSvg(svgEl, impactXCm / scale, -impactYCm / scale);
+    const hitInfo = detectHitZoneFromSvg(svgEl, impactXCm / scale, -impactYCm / scale);
+    hitZone = hitInfo.zone;
+    zoneProfile = hitInfo.zoneProfile;
+    anatomyHits = hitZone !== 'Miss' ? detectAnatomyFromSvg(svgEl, impactXCm / scale, -impactYCm / scale) : [];
     const dotColor = hitZone !== 'Miss' ? '#ff4d4d' : '#f0ad4e';
     createSvgEl('circle', {
       cx: impactXCm,
@@ -424,6 +461,8 @@ export async function renderTargetSVG(coords, targetCombatant, aspect, aimPoint)
 
   return {
     hitZone,
+    zoneProfile,
+    anatomyHits,
     aimXCm: resolvedAim.xCm,
     aimYCm: resolvedAim.yCm,
     impactXCm,
@@ -431,9 +470,202 @@ export async function renderTargetSVG(coords, targetCombatant, aspect, aimPoint)
   };
 }
 
-export async function renderSimulationResults(result, sightMode, targetCombatant, targetAspect, aimPoint) {
+function renderWoundProfileSVG(terminal, hitZone) {
+  const container = document.getElementById('wound-profile-svg');
+  if (!container) return;
+
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 600 150');
+
+  if (!terminal) {
+    const msg = createSvgEl('text', {
+      x: 300,
+      y: 79,
+      fill: '#6e7681',
+      'font-size': 12,
+      'text-anchor': 'middle',
+      'font-family': 'monospace'
+    }, svg);
+    msg.textContent = hitZone === 'Miss'
+      ? 'Target Missed — no tissue penetration'
+      : 'Standby — click Simulate Shot to compute wound channel';
+    container.replaceChildren(svg);
+    return;
+  }
+
+  const left = 34;
+  const plotW = 548;
+  const top = 22;
+  const plotH = 100;
+  const cy = top + plotH * 0.5;
+  const maxDepthCm = Math.max(8, terminal.totalDepthCm * 1.04);
+  const halfMaxRadCm = Math.max(8, terminal.maxTempCavityCm * 0.56);
+  const toX = (dCm) => left + (dCm / maxDepthCm) * plotW;
+  const toDy = (rCm) => Math.min(plotH * 0.48, (rCm / halfMaxRadCm) * (plotH * 0.46));
+
+  let cursorCm = 0;
+  terminal.layers.forEach((layer) => {
+    const tInfo = TISSUE_PROPERTIES[layer.type] || { color: '#526071' };
+    const x0 = toX(cursorCm);
+    const x1 = toX(cursorCm + layer.thicknessCm);
+    const w = Math.max(1, x1 - x0);
+    createSvgEl('rect', {
+      x: x0,
+      y: top,
+      width: w,
+      height: plotH,
+      fill: tInfo.color,
+      'fill-opacity': '0.26',
+      stroke: 'rgba(230,237,243,0.14)',
+      'stroke-width': 0.8
+    }, svg);
+
+    if (w >= 34) {
+      const lbl = createSvgEl('text', {
+        x: x0 + w * 0.5,
+        y: 14,
+        fill: '#9aa4b2',
+        'font-size': 8.5,
+        'text-anchor': 'middle',
+        'font-family': 'monospace'
+      }, svg);
+      lbl.textContent = layer.label.length > 12 ? layer.label.slice(0, 11) + '…' : layer.label;
+    }
+    cursorCm += layer.thicknessCm;
+  });
+
+  createSvgEl('line', {
+    x1: left,
+    y1: cy,
+    x2: toX(terminal.totalDepthCm),
+    y2: cy,
+    stroke: 'rgba(255,255,255,0.22)',
+    'stroke-dasharray': '4 3',
+    'stroke-width': 1
+  }, svg);
+
+  for (let cm = 0; cm <= Math.ceil(maxDepthCm); cm += 5) {
+    const tx = toX(cm);
+    if (tx > left + plotW) break;
+    createSvgEl('line', { x1: tx, y1: top + plotH, x2: tx, y2: top + plotH + 4, stroke: '#485466', 'stroke-width': 1 }, svg);
+    const lbl = createSvgEl('text', {
+      x: tx,
+      y: top + plotH + 15,
+      fill: '#6e7681',
+      'font-size': 9,
+      'text-anchor': 'middle',
+      'font-family': 'monospace'
+    }, svg);
+    lbl.textContent = cm + 'cm';
+  }
+
+  const pts = terminal.profile;
+  if (pts.length > 1) {
+    const tempUpper = pts.map((p) => toX(p.depthCm).toFixed(1) + ',' + (cy - toDy(p.tempRadiusCm)).toFixed(1));
+    const tempLower = pts.slice().reverse().map((p) => toX(p.depthCm).toFixed(1) + ',' + (cy + toDy(p.tempRadiusCm)).toFixed(1));
+    createSvgEl('polygon', {
+      points: tempUpper.concat(tempLower).join(' '),
+      fill: '#ff6b8b',
+      'fill-opacity': '0.32',
+      stroke: '#ff8da6',
+      'stroke-width': 1
+    }, svg);
+
+    const permUpper = pts.map((p) => toX(p.depthCm).toFixed(1) + ',' + (cy - Math.max(1.2, toDy(p.permRadiusCm))).toFixed(1));
+    const permLower = pts.slice().reverse().map((p) => toX(p.depthCm).toFixed(1) + ',' + (cy + Math.max(1.2, toDy(p.permRadiusCm))).toFixed(1));
+    createSvgEl('polygon', {
+      points: permUpper.concat(permLower).join(' '),
+      fill: '#d92b3a',
+      'fill-opacity': '0.88',
+      stroke: '#ffb3b8',
+      'stroke-width': 0.7
+    }, svg);
+  }
+
+  const endX = toX(terminal.penetrationCm);
+  if (terminal.exited) {
+    createSvgEl('line', { x1: endX - 6, y1: cy, x2: endX + 10, y2: cy, stroke: '#f0ad4e', 'stroke-width': 2 }, svg);
+    const exitLbl = createSvgEl('text', {
+      x: Math.min(580, endX - 4),
+      y: top + 13,
+      fill: '#f0ad4e',
+      'font-size': 9.5,
+      'text-anchor': 'end',
+      'font-family': 'monospace',
+      'font-weight': 'bold'
+    }, svg);
+    exitLbl.textContent = 'EXIT ' + terminal.exitVelocityMs.toFixed(0) + ' m/s';
+  } else {
+    createSvgEl('circle', { cx: endX, cy, r: 4, fill: '#f0ad4e', stroke: '#fff', 'stroke-width': 1 }, svg);
+    const stopLbl = createSvgEl('text', {
+      x: Math.min(570, endX + 6),
+      y: cy - 7,
+      fill: '#f0ad4e',
+      'font-size': 9.5,
+      'text-anchor': endX > 460 ? 'end' : 'start',
+      'font-family': 'monospace',
+      'font-weight': 'bold'
+    }, svg);
+    stopLbl.textContent = 'STOP @ ' + terminal.penetrationCm.toFixed(1) + ' cm';
+  }
+
+  container.replaceChildren(svg);
+}
+
+function renderTerminalPanel(terminal, hitZone) {
+  const badge = document.getElementById('term-trauma-badge');
+  const penEl = document.getElementById('term-penetration');
+  const engEl = document.getElementById('term-energy');
+  const cavEl = document.getElementById('term-cavity');
+  const bleedEl = document.getElementById('term-bleed');
+  const flagsEl = document.getElementById('term-flags');
+  const tbody = document.getElementById('terminal-layer-rows');
+  const rowTpl = document.getElementById('tpl-terminal-layer-row');
+
+  renderWoundProfileSVG(terminal, hitZone);
+
+  if (!terminal) {
+    badge.textContent = hitZone === 'Miss' ? 'Miss' : 'Standby';
+    badge.style.color = '#8b949e';
+    penEl.textContent = '—';
+    engEl.textContent = '—';
+    cavEl.textContent = '—';
+    bleedEl.textContent = '—';
+    flagsEl.replaceChildren();
+    tbody.replaceChildren();
+    return;
+  }
+
+  badge.textContent = terminal.trauma.incapacitation;
+  badge.style.color = '#ff807c';
+  penEl.textContent = terminal.penetrationCm.toFixed(1) + ' / ' + terminal.totalDepthCm.toFixed(1) + ' cm' + (terminal.exited ? ' (Exit)' : '');
+  engEl.textContent = Math.round(terminal.totalEnergyDepositedJ) + ' J' + (terminal.exited ? ' (Exit ' + Math.round(terminal.exitEnergyJ) + ' J)' : '');
+  cavEl.textContent = terminal.totalCrushCm3.toFixed(1) + ' cm³ / ' + terminal.maxTempCavityCm.toFixed(1) + ' cm';
+  bleedEl.textContent = terminal.trauma.bleedRate;
+
+  flagsEl.replaceChildren();
+  terminal.trauma.flags.forEach((flag) => {
+    const chip = document.createElement('span');
+    chip.className = 'term-flag-chip';
+    chip.textContent = flag;
+    flagsEl.appendChild(chip);
+  });
+
+  tbody.replaceChildren();
+  terminal.layerResults.forEach((layer) => {
+    const frag = rowTpl.content.cloneNode(true);
+    frag.querySelector('.tl-tissue').textContent = layer.label;
+    frag.querySelector('.tl-depth').textContent = layer.startDepthCm.toFixed(1) + '–' + layer.endDepthCm.toFixed(1) + ' cm';
+    frag.querySelector('.tl-energy').textContent = Math.round(layer.energyDepositedJ) + ' J';
+    frag.querySelector('.tl-cavity').textContent = layer.crushVolCm3.toFixed(1) + ' cm³ / ' + layer.tempCavityPeakCm.toFixed(1) + ' cm';
+    frag.querySelector('.tl-status').textContent = layer.status;
+    tbody.appendChild(frag);
+  });
+}
+
+export async function renderSimulationResults(result, sightMode, targetCombatant, targetAspect, aimPoint, ammo = null, showAnatomy = false) {
   const coords = result ? (sightMode === 'zeroed' ? result.zeroedCoords : result.boreCoords) : null;
-  const renderInfo = await renderTargetSVG(coords, targetCombatant, targetAspect, aimPoint);
+  const renderInfo = await renderTargetSVG(coords, targetCombatant, targetAspect, aimPoint, showAnatomy);
   if (!renderInfo) return;
 
   if (aimPoint) {
@@ -470,6 +702,7 @@ export async function renderSimulationResults(result, sightMode, targetCombatant
     });
     zoneEl.textContent = 'Ready';
     zoneEl.style.color = '#8b949e';
+    renderTerminalPanel(null, null);
     return;
   }
 
@@ -478,7 +711,9 @@ export async function renderSimulationResults(result, sightMode, targetCombatant
   document.getElementById('res-impact-coords').textContent =
     '(' + fmtSigned(renderInfo.impactXCm) + ', ' + fmtSigned(renderInfo.impactYCm) + ') cm';
 
-  zoneEl.textContent = renderInfo.hitZone;
+  const organNames = [...new Set((renderInfo.anatomyHits || []).map((h) => h.organ))];
+  const organsLabel = organNames.length > 0 ? ' (' + organNames.join(', ') + ')' : '';
+  zoneEl.textContent = renderInfo.hitZone + organsLabel;
   zoneEl.style.color = renderInfo.hitZone === 'Miss' ? '#8b949e' : '#ff6b6b';
 
   if (result.dispersion) {
@@ -520,6 +755,17 @@ export async function renderSimulationResults(result, sightMode, targetCombatant
   document.getElementById('res-spin').textContent = fmtSigned(result.spinDriftCm) + ' cm';
   document.getElementById('res-mach').textContent = 'Mach ' + result.terminalMach.toFixed(2);
   document.getElementById('res-angle').textContent = result.angleOfFallDeg.toFixed(2) + '°';
+
+  const terminal = simulateTerminalBallistics({
+    ammo,
+    impactVelocityMs: result.impactVelocity,
+    hitZone: renderInfo.hitZone,
+    zoneProfile: renderInfo.zoneProfile,
+    anatomyHits: renderInfo.anatomyHits,
+    angleOfFallDeg: result.angleOfFallDeg,
+    target: targetCombatant
+  });
+  renderTerminalPanel(terminal, renderInfo.hitZone);
 }
 
 export function renderDataManager(db, activeTab, selectedId, callbacks) {
@@ -557,7 +803,7 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   const defaults = {
     characters: { name: '', weaponId: db.weapons.at(0)?.id, ammoId: db.ammo.at(0)?.id, posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5 },
     weapons: { name: '', sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0 },
-    ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, ballisticCoefficient: 0.505, dragModel: 'G1', caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
+    ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, ballisticCoefficient: 0.505, dragModel: 'G1', bulletType: 'FMJ', caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
     environments: { name: '', tempC: 15, pressureHpa: 1013, humidityPct: 50, windSpeedMs: 0, windDirDeg: 0, latitudeDeg: 45 }
   }[activeTab];
 

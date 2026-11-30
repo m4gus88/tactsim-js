@@ -4,5 +4,15 @@
     <ellipse data-zone="Upper Thorax / Shoulders" cx="-8" cy="4" rx="34" ry="11" />
     <path data-zone="Arms / Weapon" d="M 2 -3 L 26 6 L 30 -3 L 14 -6 Z" />
     <rect data-zone="Arms / Weapon" x="2" y="-8" width="46" height="4" rx="1" transform="rotate(6 10 -6)" fill="#526071" />
+    <g data-layer="anatomy" stroke="none">
+      <circle data-organ="Skull" cx="6" cy="-13" r="8.8" fill="#d8d0be" fill-opacity="0.45" />
+      <ellipse data-organ="Brain" cx="6" cy="-15" rx="6.6" ry="6.8" fill="#d46a8e" fill-opacity="0.7" />
+      <ellipse data-organ="Lung" cx="-2" cy="4" rx="10" ry="7.5" fill="#a8556a" fill-opacity="0.65" />
+      <ellipse data-organ="Heart" cx="2" cy="5" rx="4.8" ry="5.0" fill="#c93b4b" fill-opacity="0.85" />
+      <ellipse data-organ="Abdominal Viscera" cx="-18" cy="4" rx="12" ry="7.0" fill="#9e6258" fill-opacity="0.55" />
+      <ellipse data-organ="Liver" cx="-12" cy="3" rx="5.0" ry="4.5" fill="#8c3b4a" fill-opacity="0.8" />
+      <rect data-organ="Thoracic Spine" x="-14" y="-3" width="24" height="3.6" rx="1.5" fill="#d8d0be" fill-opacity="0.6" />
+      <rect data-organ="Pelvic Bone" x="-34" y="0" width="10" height="8" rx="2.5" fill="#d8d0be" fill-opacity="0.7" />
+    </g>
   </g>
 </svg>

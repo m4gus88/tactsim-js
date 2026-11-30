@@ -6,6 +6,7 @@ export const DEFAULT_DATABASE = {
   targetId: 'char_rashid',
   sightMode: 'zeroed',
   targetAspect: 'front',
+  showAnatomy: false,
   aimPoint: { preset: 'center_mass', xCm: 0, yCm: 33 },
   combatants: [
     {
@@ -81,6 +82,7 @@ export const DEFAULT_DATABASE = {
       lengthMm: 31.5,
       ballisticCoefficient: 0.505,
       dragModel: 'G1',
+      bulletType: 'OTM',
       caseCapacityGrH2O: 54.0,
       propellantMassGrains: 44.0,
       propellantClass: 'medium_rifle'
@@ -93,6 +95,7 @@ export const DEFAULT_DATABASE = {
       lengthMm: 28.9,
       ballisticCoefficient: 0.393,
       dragModel: 'G1',
+      bulletType: 'FMJ',
       caseCapacityGrH2O: 54.0,
       propellantMassGrains: 46.0,
       propellantClass: 'medium_rifle'
@@ -105,6 +108,7 @@ export const DEFAULT_DATABASE = {
       lengthMm: 25.4,
       ballisticCoefficient: 0.329,
       dragModel: 'G1',
+      bulletType: 'FMJ',
       caseCapacityGrH2O: 30.5,
       propellantMassGrains: 24.5,
       propellantClass: 'intermediate_rifle'
@@ -172,11 +176,13 @@ function normalizeDatabase(parsed) {
   );
   merged.ammo = (merged.ammo || []).map((a) =>
     Object.assign({}, a, {
+      bulletType: a.bulletType || 'FMJ',
       caseCapacityGrH2O: Number.isFinite(a.caseCapacityGrH2O) ? a.caseCapacityGrH2O : 54.0,
       propellantMassGrains: Number.isFinite(a.propellantMassGrains) ? a.propellantMassGrains : 44.0,
       propellantClass: a.propellantClass || 'medium_rifle'
     })
   );
+  merged.showAnatomy = Boolean(merged.showAnatomy);
   return merged;
 }
 
