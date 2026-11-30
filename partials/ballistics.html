@@ -245,14 +245,43 @@
     </div>
   </div>
 
+  <div class="multi-target-panel hidden" id="multi-target-panel">
+    <div class="multi-target-header">
+      <h3>Downrange &amp; Multi-Target Hits</h3>
+      <span class="badge" id="multi-target-summary-badge">1 Target Struck</span>
+    </div>
+    <div class="multi-target-list" id="multi-target-list"></div>
+  </div>
+
   <div class="terminal-box" id="terminal-panel">
     <div class="terminal-header">
-      <h3>Terminal Ballistics &amp; Wound Profile</h3>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <h3>Terminal Ballistics &amp; Wound Profile</h3>
+        <span class="badge hidden" id="term-inspect-badge">Viewing Secondary Hit</span>
+        <button type="button" class="btn btn-sm hidden" id="btn-term-reset-inspect" title="Return wound view to Primary Target">Back to Primary</button>
+      </div>
       <div style="display:flex; gap:6px; align-items:center;">
         <button type="button" class="btn btn-sm btn-accent-outline" id="btn-rerun-terminal" title="Recalculate only terminal ballistics using current cover &amp; armor overrides">Recalculate Terminal</button>
         <span class="badge" id="term-trauma-badge">Standby</span>
       </div>
     </div>
+
+    <template id="tpl-victim-card">
+      <div class="victim-card">
+        <div class="victim-card-top">
+          <div class="victim-title-wrap">
+            <strong class="victim-name"></strong>
+            <span class="badge victim-role-badge"></span>
+          </div>
+          <button type="button" class="btn btn-sm btn-victim-inspect">Inspect Wound</button>
+        </div>
+        <div class="victim-meta-grid">
+          <span class="victim-hits"></span>
+          <span class="victim-incap"></span>
+          <span class="victim-surv"></span>
+        </div>
+      </div>
+    </template>
 
     <div class="terminal-overrides-bar">
       <div class="shot-param-field">

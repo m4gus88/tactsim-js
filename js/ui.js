@@ -1,8 +1,10 @@
 import { loadSilhouetteSvg } from './loader.js';
 import { CHOKE_PRESETS } from './ballistics.js';
-import { traceMapCoversForShot } from './map.js';
+import { collectRayMapEvents } from './map.js';
 import {
   simulateTerminalBallistics,
+  evaluateSingleCoverBarrier,
+  buildCoverStopResult,
   combineBurstTerminalResults,
   TISSUE_PROPERTIES,
   COVER_MATERIALS,
@@ -827,8 +829,22 @@ function setSurvivalCard(pctId, barId, pct) {
   barEl.style.backgroundColor = color;
 }
 
-function renderTerminalPanel(terminal, hitZone) {
+function renderTerminalPanel(terminal, hitZone, inspectCombatant = null, onResetInspect = null) {
   const badge = document.getElementById('term-trauma-badge');
+  const inspectBadge = document.getElementById('term-inspect-badge');
+  const resetInspectBtn = document.getElementById('btn-term-reset-inspect');
+  if (inspectBadge && resetInspectBtn) {
+    if (inspectCombatant) {
+      inspectBadge.textContent = 'Viewing: ' + inspectCombatant.name;
+      inspectBadge.classList.remove('hidden');
+      resetInspectBtn.classList.remove('hidden');
+      resetInspectBtn.onclick = () => onResetInspect?.(null);
+    } else {
+      inspectBadge.classList.add('hidden');
+      resetInspectBtn.classList.add('hidden');
+      resetInspectBtn.onclick = null;
+    }
+  }
   const penEl = document.getElementById('term-penetration');
   const engEl = document.getElementById('term-energy');
   const cavEl = document.getElementById('term-cavity');
@@ -1162,13 +1178,468 @@ function renderBurstSummaryBar(burstData, shotInfos, terminalResults, selectedSh
   });
 }
 
+const silhouetteEvalCache = new Map();
+
+function ensureHitScratchContainer() {
+  let box = document.getElementById('svg-hit-scratch');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'svg-hit-scratch';
+    box.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;overflow:hidden;pointer-events:none;visibility:hidden;';
+    document.body.appendChild(box);
+  }
+  return box;
+}
+
+async function getCachedSilhouetteEvaluator(posture, aspect) {
+  const key = (posture || 'Standing') + '|' + (aspect || 'front');
+  if (silhouetteEvalCache.has(key)) {
+    return silhouetteEvalCache.get(key);
+  }
+
+  const innerSvg = await loadSilhouetteSvg(posture || 'Standing', aspect || 'front');
+  const svgEl = document.createElementNS(SVG_NS, 'svg');
+  svgEl.setAttribute('viewBox', '-120 -120 240 240');
+  const g = createSvgEl('g', {}, svgEl);
+  g.innerHTML = innerSvg;
+  ensureHitScratchContainer().appendChild(svgEl);
+
+  const rawZoneShapes = Array.from(svgEl.querySelectorAll('[data-zone]'));
+  const zoneEntries = [];
+  for (const zone of ZONE_PRIORITY) {
+    for (const shape of rawZoneShapes) {
+      if (shape.getAttribute('data-zone') === zone && typeof shape.isPointInFill === 'function') {
+        zoneEntries.push({
+          zone,
+          shape,
+          zoneProfile: {
+            depthCm: parseFloat(shape.getAttribute('data-depth-cm')),
+            skinCm: parseFloat(shape.getAttribute('data-skin-cm')),
+            fillTissue: shape.getAttribute('data-fill-tissue') || 'muscle'
+          }
+        });
+      }
+    }
+  }
+
+  const anatomyEntries = [];
+  const seenAnat = new Set();
+  for (const shape of svgEl.querySelectorAll('[data-layer="anatomy"] [data-organ]')) {
+    if (typeof shape.isPointInFill !== 'function') continue;
+    const organ = shape.getAttribute('data-organ');
+    const tissue = shape.getAttribute('data-tissue') || 'muscle';
+    const rawRanges = shape.getAttribute('data-z-ranges') || '';
+    const dkey = organ + '|' + tissue + '|' + rawRanges;
+    if (organ && !seenAnat.has(dkey)) {
+      seenAnat.add(dkey);
+      anatomyEntries.push({
+        shape,
+        organ,
+        tissue,
+        zRanges: parseZRangesAttr(rawRanges)
+      });
+    }
+  }
+
+  const entry = { svgEl, zoneEntries, anatomyEntries };
+  silhouetteEvalCache.set(key, entry);
+  return entry;
+}
+
+function evaluateCachedSilhouetteHit(evaluator, heightCm, impactXCm, impactYCm) {
+  if (!evaluator) return { hitZone: 'Miss', zoneProfile: null, anatomyHits: [], impactXCm, impactYCm };
+  const scale = (Number.isFinite(heightCm) ? heightCm : 175) / 175;
+  const pt = new DOMPoint(impactXCm / scale, -impactYCm / scale);
+
+  let hitZone = 'Miss';
+  let zoneProfile = null;
+  for (const entry of evaluator.zoneEntries) {
+    if (entry.shape.isPointInFill(pt)) {
+      hitZone = entry.zone;
+      zoneProfile = entry.zoneProfile;
+      break;
+    }
+  }
+  if (hitZone === 'Miss') {
+    return { hitZone: 'Miss', zoneProfile: null, anatomyHits: [], impactXCm, impactYCm };
+  }
+
+  const anatomyHits = [];
+  for (const a of evaluator.anatomyEntries) {
+    if (a.shape.isPointInFill(pt)) {
+      anatomyHits.push({ organ: a.organ, tissue: a.tissue, zRanges: a.zRanges });
+    }
+  }
+  return { hitZone, zoneProfile, anatomyHits, impactXCm, impactYCm };
+}
+
+async function propagateMapShots({
+  shotInputs,
+  targetCombatant,
+  terminalOverrides = null,
+  mapContext = null,
+  isDirectMode = false
+}) {
+  const shooter = mapContext?.shooter || null;
+  const obstacles = Array.isArray(mapContext?.obstacles) ? mapContext.obstacles : [];
+  const combatants = Array.isArray(mapContext?.combatants) ? mapContext.combatants : [];
+  const canMapTrace = Boolean(shooter && targetCombatant && shooter.id !== targetCombatant.id);
+  const manualCoverMode = Boolean(terminalOverrides?.coverMaterial && terminalOverrides.coverMaterial !== 'auto');
+
+  const preRays = canMapTrace
+    ? shotInputs.map((s) =>
+        collectRayMapEvents({
+          shooter,
+          target: targetCombatant,
+          obstacles,
+          combatants,
+          impactXCm: Number.isFinite(s.info?.impactXCm) ? s.info.impactXCm : 0,
+          impactYCm: Number.isFinite(s.info?.impactYCm) ? s.info.impactYCm : 33
+        })
+      )
+    : shotInputs.map(() => null);
+
+  const evalTasks = [];
+  const neededKeys = new Set();
+  for (const ray of preRays) {
+    if (!ray) continue;
+    for (const ev of ray.events) {
+      if (ev.kind === 'combatant' && !ev.isPrimaryTarget) {
+        const k = (ev.combatant.posture || 'Standing') + '|' + ev.aspect;
+        if (!neededKeys.has(k) && !silhouetteEvalCache.has(k)) {
+          neededKeys.add(k);
+          evalTasks.push(getCachedSilhouetteEvaluator(ev.combatant.posture || 'Standing', ev.aspect));
+        }
+      }
+    }
+  }
+  if (evalTasks.length > 0) await Promise.all(evalTasks);
+
+  const primaryTerminalResults = new Array(shotInputs.length).fill(null);
+  const rayTraces = new Array(shotInputs.length).fill(null);
+  const victimsMap = new Map();
+
+  const recordVictimHit = (combatant, isPrimaryTarget, distanceM, hitZone, terminal, shotIdx) => {
+    if (!combatant || !terminal) return;
+    let bucket = victimsMap.get(combatant.id);
+    if (!bucket) {
+      bucket = {
+        combatantId: combatant.id,
+        combatant,
+        isPrimaryTarget,
+        minDistanceM: distanceM,
+        hits: []
+      };
+      victimsMap.set(combatant.id, bucket);
+    }
+    bucket.minDistanceM = Math.min(bucket.minDistanceM, distanceM);
+    bucket.hits.push({
+      shotIdx,
+      distanceM,
+      hitZone,
+      terminal
+    });
+  };
+
+  shotInputs.forEach((s, idx) => {
+    const info = s.info || { hitZone: 'Miss', zoneProfile: null, anatomyHits: [], impactXCm: 0, impactYCm: 33 };
+    const ray = preRays[idx];
+
+    if (!ray) {
+      const prot = resolveTerminalProtection(targetCombatant, terminalOverrides, []);
+      const term = simulateTerminalBallistics({
+        ammo: s.ammo,
+        impactVelocityMs: s.impactVelocity,
+        hitZone: info.hitZone,
+        zoneProfile: info.zoneProfile,
+        anatomyHits: info.anatomyHits,
+        angleOfFallDeg: s.angleOfFallDeg,
+        target: targetCombatant,
+        covers: prot.covers,
+        bodyArmorId: prot.bodyArmorId,
+        helmetId: prot.helmetId
+      });
+      primaryTerminalResults[idx] = term;
+      if (term) recordVictimHit(targetCombatant, true, 0, info.hitZone, term, idx);
+      return;
+    }
+
+    const refVel = Math.max(1, s.impactVelocity);
+    const muzzleVel = !isDirectMode && s.muzzleVelMs > refVel ? s.muzzleVelMs : refVel;
+    const kAir = !isDirectMode && muzzleVel > refVel
+      ? Math.log(muzzleVel / refVel) / Math.max(0.5, ray.targetRangeM)
+      : 0;
+
+    let vCur = isDirectMode ? refVel : muzzleVel;
+    let lastDistM = 0;
+    let preDestab = false;
+    let terminated = false;
+    let hasPassedPrimary = false;
+    let primaryOutcome = null;
+    let segStart = { xM: ray.origin.xM, yM: ray.origin.yM };
+    let segPhase = 'flight';
+    const pendingCovers = [];
+    const segments = [];
+    const markers = [];
+    let stopReason = ray.maxEnd.hitGround ? 'ground' : 'max_range';
+
+    for (const ev of ray.events) {
+      if (ev.kind === 'obstacle') {
+        if (!ev.blocked || manualCoverMode) continue;
+
+        vCur *= Math.exp(-kAir * Math.max(0, ev.distanceM - lastDistM));
+        lastDistM = ev.distanceM;
+
+        const covStep = evaluateSingleCoverBarrier({
+          ammo: s.ammo,
+          velocityMs: vCur,
+          angleOfFallDeg: s.angleOfFallDeg,
+          cover: ev,
+          preDestabilized: preDestab
+        });
+        if (!covStep) continue;
+
+        pendingCovers.push(covStep.coverResult);
+        vCur = covStep.exitVelMs;
+        preDestab = covStep.destabilized;
+
+        if (!covStep.penetrated) {
+          segments.push({ x1M: segStart.xM, y1M: segStart.yM, x2M: ev.xM, y2M: ev.yM, phase: segPhase });
+          markers.push({
+            xM: ev.xM,
+            yM: ev.yM,
+            kind: 'cover_stop',
+            label: covStep.coverResult.sourceLabel || covStep.coverResult.label
+          });
+          if (!hasPassedPrimary && !primaryOutcome && info.hitZone && info.hitZone !== 'Miss') {
+            primaryOutcome = buildCoverStopResult({
+              ammo: s.ammo,
+              hitZone: info.hitZone,
+              zoneProfile: info.zoneProfile,
+              anatomyHits: info.anatomyHits,
+              angleOfFallDeg: s.angleOfFallDeg,
+              target: targetCombatant,
+              coverResults: [...pendingCovers]
+            });
+            recordVictimHit(targetCombatant, true, ray.targetRangeM, info.hitZone, primaryOutcome, idx);
+          }
+          stopReason = 'cover';
+          terminated = true;
+          break;
+        }
+
+        markers.push({
+          xM: ev.xM,
+          yM: ev.yM,
+          kind: 'cover_pen',
+          label: (covStep.coverResult.sourceLabel || covStep.coverResult.label) + ' (' + Math.round(covStep.exitVelMs) + ' m/s)'
+        });
+        continue;
+      }
+
+      if (ev.kind === 'combatant') {
+        const cHit = ev.isPrimaryTarget
+          ? { hitZone: info.hitZone, zoneProfile: info.zoneProfile, anatomyHits: info.anatomyHits }
+          : evaluateCachedSilhouetteHit(
+              silhouetteEvalCache.get((ev.combatant.posture || 'Standing') + '|' + ev.aspect),
+              ev.combatant.heightCm,
+              ev.localXCm,
+              ev.localYCm
+            );
+
+        if (!cHit.hitZone || cHit.hitZone === 'Miss') {
+          if (ev.isPrimaryTarget) {
+            hasPassedPrimary = true;
+            segPhase = 'overpen';
+          }
+          continue;
+        }
+
+        vCur *= Math.exp(-kAir * Math.max(0, ev.distanceM - lastDistM));
+        lastDistM = ev.distanceM;
+
+        const prot = ev.isPrimaryTarget
+          ? resolveTerminalProtection(targetCombatant, terminalOverrides, [])
+          : {
+              covers: [],
+              bodyArmorId: ev.combatant.bodyArmor || 'none',
+              helmetId: ev.combatant.helmet || 'none'
+            };
+
+        const term = simulateTerminalBallistics({
+          ammo: s.ammo,
+          impactVelocityMs: vCur,
+          hitZone: cHit.hitZone,
+          zoneProfile: cHit.zoneProfile,
+          anatomyHits: cHit.anatomyHits,
+          angleOfFallDeg: s.angleOfFallDeg,
+          target: ev.combatant,
+          covers: ev.isPrimaryTarget && manualCoverMode ? prot.covers : [],
+          preCoverResults: ev.isPrimaryTarget && manualCoverMode ? [] : pendingCovers,
+          preDestabilized: preDestab,
+          bodyArmorId: prot.bodyArmorId,
+          helmetId: prot.helmetId
+        });
+        pendingCovers.length = 0;
+
+        segments.push({ x1M: segStart.xM, y1M: segStart.yM, x2M: ev.xM, y2M: ev.yM, phase: segPhase });
+
+        if (term) {
+          recordVictimHit(ev.combatant, ev.isPrimaryTarget, ev.distanceM, cHit.hitZone, term, idx);
+        }
+        if (ev.isPrimaryTarget) {
+          hasPassedPrimary = true;
+          primaryOutcome = term;
+        }
+
+        if (!term || !term.exited || term.exitVelocityMs <= 15) {
+          stopReason = term?.stoppedBy === 'armor' ? 'armor' : term?.stoppedBy === 'cover' ? 'cover' : 'body';
+          markers.push({
+            xM: ev.xM,
+            yM: ev.yM,
+            kind: stopReason === 'armor' ? 'armor_stop' : stopReason === 'cover' ? 'cover_stop' : 'body_stop',
+            label: ev.combatant.name
+          });
+          terminated = true;
+          break;
+        }
+
+        markers.push({
+          xM: ev.xM,
+          yM: ev.yM,
+          kind: 'body_exit',
+          label: ev.combatant.name + ' (Exit ' + Math.round(term.exitVelocityMs) + ' m/s)'
+        });
+        segStart = { xM: ev.xM, yM: ev.yM };
+        segPhase = 'overpen';
+        vCur = term.exitVelocityMs;
+        preDestab = true;
+      }
+    }
+
+    if (!terminated) {
+      segments.push({
+        x1M: segStart.xM,
+        y1M: segStart.yM,
+        x2M: ray.maxEnd.xM,
+        y2M: ray.maxEnd.yM,
+        phase: segPhase
+      });
+      if (ray.maxEnd.hitGround) {
+        markers.push({ xM: ray.maxEnd.xM, yM: ray.maxEnd.yM, kind: 'ground', label: 'Ground Impact' });
+      }
+    }
+
+    primaryTerminalResults[idx] = primaryOutcome;
+    rayTraces[idx] = {
+      shotIdx: idx,
+      origin: ray.origin,
+      rayAzDeg: ray.dir.rayAzDeg,
+      segments,
+      markers,
+      stopReason
+    };
+  });
+
+  const victimSummaries = [...victimsMap.values()]
+    .map((v) => ({
+      combatantId: v.combatantId,
+      combatant: v.combatant,
+      isPrimaryTarget: v.isPrimaryTarget,
+      distanceM: v.minDistanceM,
+      hits: v.hits,
+      combined: combineBurstTerminalResults(v.hits.map((h) => h.terminal))
+    }))
+    .sort((a, b) => a.distanceM - b.distanceM);
+
+  return {
+    primaryTerminalResults,
+    rayTraces,
+    victimSummaries,
+    totalShots: shotInputs.length
+  };
+}
+
+function renderMultiTargetPanel(engagement, selectedShotIdx, targetCombatant, mapContext) {
+  const panel = document.getElementById('multi-target-panel');
+  const listEl = document.getElementById('multi-target-list');
+  const badgeEl = document.getElementById('multi-target-summary-badge');
+  const tpl = document.getElementById('tpl-victim-card');
+  if (!panel || !listEl || !tpl) return null;
+
+  const victims = engagement?.victimSummaries || [];
+  const hasSecondaryHit = victims.some((v) => !v.isPrimaryTarget);
+  const inspectedId = mapContext?.inspectedCombatantId || null;
+  const activeInspect = inspectedId ? victims.find((v) => v.combatantId === inspectedId) : null;
+
+  if (!hasSecondaryHit && victims.length <= 1) {
+    panel.classList.add('hidden');
+    listEl.replaceChildren();
+    return null;
+  }
+
+  panel.classList.remove('hidden');
+  const anyOverpen = (engagement?.rayTraces || []).some((rt) =>
+    rt?.markers?.some((m) => m.kind === 'body_exit')
+  );
+  badgeEl.textContent = victims.length + ' Combatants Struck' + (anyOverpen ? ' • Overpenetration' : '');
+
+  listEl.replaceChildren();
+  victims.forEach((v) => {
+    const frag = tpl.content.cloneNode(true);
+    const card = frag.querySelector('.victim-card');
+    const isInspecting = Boolean(activeInspect && activeInspect.combatantId === v.combatantId);
+    if (isInspecting) card.classList.add('is-inspecting');
+
+    card.querySelector('.victim-name').textContent = v.combatant.name;
+    const roleBadge = card.querySelector('.victim-role-badge');
+    roleBadge.textContent = v.isPrimaryTarget
+      ? 'Primary @ ' + v.distanceM.toFixed(1) + 'm'
+      : 'Downrange @ ' + v.distanceM.toFixed(1) + 'm';
+    roleBadge.style.color = v.isPrimaryTarget ? '#d9534f' : '#f0ad4e';
+
+    const hitZones = [...new Set(v.hits.map((h) => h.hitZone.split(' ')[0]))].join(', ');
+    card.querySelector('.victim-hits').textContent =
+      v.hits.length + '/' + engagement.totalShots + ' Hits (' + hitZones + ')';
+
+    const c = v.combined;
+    const incapEl = card.querySelector('.victim-incap');
+    incapEl.textContent = 'Incap ' + c.incapacitationPct + '% (' + c.bleedRate + ')';
+    incapEl.style.color = c.incapacitationPct >= 75 ? '#ff6b6b' : c.incapacitationPct >= 40 ? '#d99b38' : '#3fb950';
+
+    const sr = c.survivalRates;
+    card.querySelector('.victim-surv').textContent =
+      'Surv ' + sr.untreatedPct + '/' + sr.firstAidPct + '/' + sr.aidStationPct + '/' + sr.hospitalPct + '%';
+
+    const btn = card.querySelector('.btn-victim-inspect');
+    btn.textContent = isInspecting ? 'Viewing' : 'Inspect Wound';
+    btn.classList.toggle('btn-primary', isInspecting);
+    btn.addEventListener('click', () => {
+      mapContext?.onInspectVictim?.(isInspecting ? null : v.combatantId);
+    });
+
+    listEl.appendChild(frag);
+  });
+
+  if (!activeInspect) return null;
+  const hitForShot = activeInspect.hits.find((h) => h.shotIdx === selectedShotIdx);
+  const picked = hitForShot || activeInspect.hits.reduce((best, h) =>
+    (h.terminal?.totalEnergyDepositedJ || 0) > (best?.terminal?.totalEnergyDepositedJ || -1) ? h : best
+  , activeInspect.hits[0]);
+
+  return picked
+    ? { combatant: activeInspect.combatant, hitZone: picked.hitZone, terminal: picked.terminal }
+    : null;
+}
+
 export async function renderDirectShotResults(directShot, targetCombatant, targetAspect, showAnatomy = false, terminalOverrides = null, mapContext = null) {
   document.getElementById('burst-results-bar')?.classList.add('hidden');
+  document.getElementById('multi-target-panel')?.classList.add('hidden');
   const coords = directShot && directShot.placed
     ? { xCm: directShot.xCm, yCm: directShot.yCm }
     : null;
   const renderInfo = await renderTargetSVG(coords, targetCombatant, targetAspect, null, showAnatomy, true);
-  if (!renderInfo) return;
+  if (!renderInfo) return null;
 
   clearReadoutFields();
   document.getElementById('res-aim').textContent = 'Direct Placement';
@@ -1178,7 +1649,7 @@ export async function renderDirectShotResults(directShot, targetCombatant, targe
     zoneEl.textContent = 'Click Target';
     zoneEl.style.color = '#8b949e';
     renderTerminalPanel(null, null);
-    return;
+    return null;
   }
 
   const impactSpeed = Math.max(0, Number(directShot.impactVelocityMs) || 0);
@@ -1204,29 +1675,29 @@ export async function renderDirectShotResults(directShot, targetCombatant, targe
     diameterMm: Math.max(1, Number(directShot.diameterMm) || 7.82),
     lengthMm: Math.max(1, Number(directShot.lengthMm) || 31.5)
   };
-  const mapCovs = mapContext && mapContext.shooter && Array.isArray(mapContext.obstacles)
-    ? traceMapCoversForShot({
-        shooter: mapContext.shooter,
-        target: targetCombatant,
-        obstacles: mapContext.obstacles,
-        impactXCm: renderInfo.impactXCm,
-        impactYCm: renderInfo.impactYCm
-      }).filter((h) => h.blocked)
-    : [];
-  const prot = resolveTerminalProtection(targetCombatant, terminalOverrides, mapCovs);
-  const terminal = simulateTerminalBallistics({
-    ammo: syntheticAmmo,
-    impactVelocityMs: impactSpeed,
-    hitZone: renderInfo.hitZone,
-    zoneProfile: renderInfo.zoneProfile,
-    anatomyHits: renderInfo.anatomyHits,
-    angleOfFallDeg: angleDeg,
-    target: targetCombatant,
-    covers: prot.covers,
-    bodyArmorId: prot.bodyArmorId,
-    helmetId: prot.helmetId
+  const engagement = await propagateMapShots({
+    shotInputs: [{
+      shotIdx: 0,
+      ammo: syntheticAmmo,
+      impactVelocity: impactSpeed,
+      muzzleVelMs: impactSpeed,
+      angleOfFallDeg: angleDeg,
+      info: renderInfo
+    }],
+    targetCombatant,
+    terminalOverrides,
+    mapContext,
+    isDirectMode: true
   });
-  renderTerminalPanel(terminal, renderInfo.hitZone);
+  engagement.selectedShotIdx = 0;
+  const inspectView = renderMultiTargetPanel(engagement, 0, targetCombatant, mapContext);
+  const primaryTerm = engagement.primaryTerminalResults[0] || null;
+  if (inspectView) {
+    renderTerminalPanel(inspectView.terminal, inspectView.hitZone, inspectView.combatant, mapContext?.onInspectVictim);
+  } else {
+    renderTerminalPanel(primaryTerm, renderInfo.hitZone, null, mapContext?.onInspectVictim);
+  }
+  return engagement;
 }
 
 export async function renderSimulationResults(
@@ -1265,7 +1736,7 @@ export async function renderSimulationResults(
     onSelectShot,
     patternPois
   );
-  if (!renderInfo) return;
+  if (!renderInfo) return null;
 
   if (aimPoint) {
     aimPoint.xCm = renderInfo.aimXCm;
@@ -1279,49 +1750,47 @@ export async function renderSimulationResults(
   const zoneEl = document.getElementById('res-hit-zone');
   if (shots.length === 0) {
     document.getElementById('burst-results-bar')?.classList.add('hidden');
+    document.getElementById('multi-target-panel')?.classList.add('hidden');
     clearReadoutFields();
     zoneEl.textContent = 'Ready';
     zoneEl.style.color = '#8b949e';
     renderTerminalPanel(null, null);
-    return;
+    return null;
   }
 
-  const terminalResults = shots.map((shotRes, idx) => {
-    const info = renderInfo.shotInfos[idx];
-    if (!info) return null;
-    const mapCovs = mapContext && mapContext.shooter && Array.isArray(mapContext.obstacles)
-      ? traceMapCoversForShot({
-          shooter: mapContext.shooter,
-          target: targetCombatant,
-          obstacles: mapContext.obstacles,
-          impactXCm: info.impactXCm,
-          impactYCm: info.impactYCm
-        }).filter((h) => h.blocked)
-      : [];
-    const prot = resolveTerminalProtection(targetCombatant, terminalOverrides, mapCovs);
-    const term = simulateTerminalBallistics({
+  const engagement = await propagateMapShots({
+    shotInputs: shots.map((shotRes, idx) => ({
+      shotIdx: idx,
       ammo,
-      impactVelocityMs: shotRes.impactVelocity,
-      hitZone: info.hitZone,
-      zoneProfile: info.zoneProfile,
-      anatomyHits: info.anatomyHits,
+      impactVelocity: shotRes.impactVelocity,
+      muzzleVelMs: shotRes.internal?.muzzleVelocityMs || shotRes.impactVelocity,
       angleOfFallDeg: shotRes.angleOfFallDeg,
-      target: targetCombatant,
-      covers: prot.covers,
-      bodyArmorId: prot.bodyArmorId,
-      helmetId: prot.helmetId
-    });
-    if (info.marker) {
-      const dotColor = info.hitZone === 'Miss' ? '#f0ad4e' : (term && term.stoppedBy ? '#3fb950' : '#ff4d4d');
+      info: renderInfo.shotInfos[idx]
+    })),
+    targetCombatant,
+    terminalOverrides,
+    mapContext,
+    isDirectMode: false
+  });
+  engagement.selectedShotIdx = safeIdx;
+  const terminalResults = engagement.primaryTerminalResults;
+
+  shots.forEach((_, idx) => {
+    const info = renderInfo.shotInfos[idx];
+    const term = terminalResults[idx];
+    if (info && info.marker) {
+      const dotColor = info.hitZone === 'Miss'
+        ? '#f0ad4e'
+        : (!term ? '#8b949e' : (term.stoppedBy ? '#3fb950' : '#ff4d4d'));
       info.marker.core.setAttribute('fill', dotColor);
       if (!info.marker.isSelected) {
         info.marker.halo.setAttribute('fill', dotColor);
       }
     }
-    return term;
   });
 
   renderBurstSummaryBar(burstData, renderInfo.shotInfos, terminalResults, safeIdx, onSelectShot);
+  const inspectView = renderMultiTargetPanel(engagement, safeIdx, targetCombatant, mapContext);
 
   const result = shots[safeIdx];
   const coords = coordsList[safeIdx];
@@ -1388,7 +1857,12 @@ export async function renderSimulationResults(
   document.getElementById('res-mach').textContent = 'Mach ' + result.terminalMach.toFixed(2);
   document.getElementById('res-angle').textContent = result.angleOfFallDeg.toFixed(2) + '°';
 
-  renderTerminalPanel(selTerminal, selInfo.hitZone);
+  if (inspectView) {
+    renderTerminalPanel(inspectView.terminal, inspectView.hitZone, inspectView.combatant, mapContext?.onInspectVictim);
+  } else {
+    renderTerminalPanel(selTerminal, selInfo.hitZone, null, mapContext?.onInspectVictim);
+  }
+  return engagement;
 }
 
 export function renderDataManager(db, activeTab, selectedId, callbacks) {

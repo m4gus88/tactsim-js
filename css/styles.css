@@ -738,6 +738,73 @@ input:focus, select:focus {
   font-weight: 700;
 }
 
+.multi-target-panel {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.multi-target-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.multi-target-header h3 {
+  font-size: 0.85rem;
+  color: var(--accent);
+}
+
+.multi-target-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.victim-card {
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 5px;
+  padding: 7px 9px;
+}
+
+.victim-card.is-inspecting {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+}
+
+.victim-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.victim-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.victim-name {
+  font-size: 0.82rem;
+}
+
+.victim-meta-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
 .term-flags {
   display: flex;
   flex-wrap: wrap;

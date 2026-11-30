@@ -617,6 +617,95 @@ function buildBluntTraumaResult({ btypeKey, hitZone, armorResult, armorPreset, c
   };
 }
 
+function resolveProjectileProps(ammo) {
+  const btypeKey = ammo && BULLET_TERMINAL_TYPES[ammo.bulletType] ? ammo.bulletType : 'FMJ';
+  const bt = BULLET_TERMINAL_TYPES[btypeKey];
+  const mKg = ((ammo && Number.isFinite(ammo.massGrains) ? ammo.massGrains : 175) * GRAINS_TO_KG);
+  const dM = ((ammo && Number.isFinite(ammo.diameterMm) ? ammo.diameterMm : 7.82) * 0.001);
+  const lM = ((ammo && Number.isFinite(ammo.lengthMm) ? ammo.lengthMm : 31.5) * 0.001);
+  const aFront = Math.PI * Math.pow(dM * 0.5, 2);
+  const aSide = Math.max(aFront, dM * lM);
+  const isSpitzer = lM / dM >= 2.2;
+  const neckM = Math.max(0.03, lM * 3.8 * bt.neckFactor);
+  return { btypeKey, bt, mKg, dM, lM, aFront, aSide, isSpitzer, neckM };
+}
+
+export function evaluateSingleCoverBarrier({
+  ammo,
+  velocityMs,
+  angleOfFallDeg = 0,
+  cover,
+  preDestabilized = false
+}) {
+  if (!cover || !cover.material || cover.material === 'none' || Number(cover.thicknessMm) <= 0) {
+    return null;
+  }
+  const coverMat = COVER_MATERIALS[cover.material];
+  if (!coverMat || coverMat.ryieldMpa <= 0) return null;
+
+  const { btypeKey, mKg, aFront, isSpitzer } = resolveProjectileProps(ammo);
+  const totalObliqDeg = Math.min(62, Math.hypot(angleOfFallDeg || 0, cover.obliquityDeg || 0));
+  const cRes = penetrateBarrier({
+    mKg,
+    areaM2: aFront,
+    isSpitzer,
+    bulletType: btypeKey,
+    velocityMs: Math.max(0, Number.isFinite(velocityMs) ? velocityMs : 0),
+    material: coverMat,
+    nominalThicknessMm: Number(cover.thicknessMm),
+    angleOfFallDeg: totalObliqDeg,
+    isArmor: false
+  });
+  if (cover.label) cRes.sourceLabel = cover.label;
+  return {
+    coverResult: cRes,
+    exitVelMs: cRes.exitVelMs,
+    penetrated: cRes.penetrated,
+    destabilized: Boolean(preDestabilized || cRes.destabilized)
+  };
+}
+
+export function buildCoverStopResult({
+  ammo,
+  hitZone,
+  zoneProfile = null,
+  anatomyHits = [],
+  angleOfFallDeg = 0,
+  target = null,
+  coverResults = []
+}) {
+  const btypeKey = ammo && BULLET_TERMINAL_TYPES[ammo.bulletType] ? ammo.bulletType : 'FMJ';
+  const layers = hitZone && hitZone !== 'Miss' && zoneProfile
+    ? buildTissueStack({ hitZone, zoneProfile, anatomyHits, angleOfFallDeg, target })
+    : [];
+  return {
+    bulletType: btypeKey,
+    hitZone: hitZone || 'Thorax (Center Mass)',
+    organs: [],
+    stoppedBy: 'cover',
+    coverResult: coverResults[0] || null,
+    coverResults,
+    armorResult: null,
+    totalDepthCm: Math.round(layers.reduce((acc, l) => acc + l.thicknessCm, 0) * 10) / 10,
+    penetrationCm: 0,
+    exited: false,
+    exitVelocityMs: 0,
+    exitEnergyJ: 0,
+    totalEnergyDepositedJ: 0,
+    totalCrushCm3: 0,
+    maxTempCavityCm: 0,
+    layers,
+    layerResults: [],
+    profile: [],
+    trauma: {
+      flags: ['Stopped by Cover'],
+      bleedRate: 'None',
+      incapacitation: 'Uninjured (Cover Stopped)'
+    },
+    prognosis: null
+  };
+}
+
 export function simulateTerminalBallistics({
   ammo,
   impactVelocityMs,
@@ -627,6 +716,8 @@ export function simulateTerminalBallistics({
   target = null,
   cover = null,
   covers = null,
+  preCoverResults = null,
+  preDestabilized: initialDestabilized = false,
   bodyArmorId = 'none',
   helmetId = 'none'
 }) {
@@ -635,72 +726,37 @@ export function simulateTerminalBallistics({
   const layers = buildTissueStack({ hitZone, zoneProfile, anatomyHits, angleOfFallDeg, target });
   if (layers.length === 0) return null;
 
-  const btypeKey = ammo && BULLET_TERMINAL_TYPES[ammo.bulletType] ? ammo.bulletType : 'FMJ';
-  const bt = BULLET_TERMINAL_TYPES[btypeKey];
-  const mKg = ((ammo && Number.isFinite(ammo.massGrains) ? ammo.massGrains : 175) * GRAINS_TO_KG);
-  const dM = ((ammo && Number.isFinite(ammo.diameterMm) ? ammo.diameterMm : 7.82) * 0.001);
-  const lM = ((ammo && Number.isFinite(ammo.lengthMm) ? ammo.lengthMm : 31.5) * 0.001);
-
-  const aFront = Math.PI * Math.pow(dM * 0.5, 2);
-  const aSide = Math.max(aFront, dM * lM);
-  const isSpitzer = lM / dM >= 2.2;
-  const neckM = Math.max(0.03, lM * 3.8 * bt.neckFactor);
+  const { btypeKey, bt, mKg, dM, lM, aFront, aSide, isSpitzer, neckM } = resolveProjectileProps(ammo);
 
   let currentVel = Math.max(0, Number.isFinite(impactVelocityMs) ? impactVelocityMs : 0);
-  let preDestabilized = false;
+  let preDestabilized = Boolean(initialDestabilized);
 
-  // Step 1: Sequential Cover Penetration (supports 1 manual override or N map obstacles)
+  // Step 1: Sequential Cover Penetration (supports pre-evaluated map covers + explicit override/obstacles)
   const coverInputs = Array.isArray(covers) ? covers : (cover ? [cover] : []);
-  const coverResults = [];
+  const coverResults = Array.isArray(preCoverResults) ? [...preCoverResults] : [];
   for (const cov of coverInputs) {
-    if (!cov || !cov.material || cov.material === 'none' || Number(cov.thicknessMm) <= 0) continue;
-    const coverMat = COVER_MATERIALS[cov.material];
-    if (!coverMat || coverMat.ryieldMpa <= 0) continue;
-
-    const totalObliqDeg = Math.min(62, Math.hypot(angleOfFallDeg || 0, cov.obliquityDeg || 0));
-    const cRes = penetrateBarrier({
-      mKg,
-      areaM2: aFront,
-      isSpitzer,
-      bulletType: btypeKey,
+    const step = evaluateSingleCoverBarrier({
+      ammo,
       velocityMs: currentVel,
-      material: coverMat,
-      nominalThicknessMm: Number(cov.thicknessMm),
-      angleOfFallDeg: totalObliqDeg,
-      isArmor: false
+      angleOfFallDeg,
+      cover: cov,
+      preDestabilized
     });
-    if (cov.label) cRes.sourceLabel = cov.label;
-    coverResults.push(cRes);
-    currentVel = cRes.exitVelMs;
-    if (cRes.destabilized) preDestabilized = true;
+    if (!step) continue;
+    coverResults.push(step.coverResult);
+    currentVel = step.exitVelMs;
+    preDestabilized = step.destabilized;
 
-    if (!cRes.penetrated) {
-      return {
-        bulletType: btypeKey,
+    if (!step.penetrated) {
+      return buildCoverStopResult({
+        ammo,
         hitZone,
-        organs: [],
-        stoppedBy: 'cover',
-        coverResult: coverResults[0],
-        coverResults,
-        armorResult: null,
-        totalDepthCm: Math.round(layers.reduce((acc, l) => acc + l.thicknessCm, 0) * 10) / 10,
-        penetrationCm: 0,
-        exited: false,
-        exitVelocityMs: 0,
-        exitEnergyJ: 0,
-        totalEnergyDepositedJ: 0,
-        totalCrushCm3: 0,
-        maxTempCavityCm: 0,
-        layers,
-        layerResults: [],
-        profile: [],
-        trauma: {
-          flags: ['Stopped by Cover'],
-          bleedRate: 'None',
-          incapacitation: 'Uninjured (Cover Stopped)'
-        },
-        prognosis: null
-      };
+        zoneProfile,
+        anatomyHits,
+        angleOfFallDeg,
+        target,
+        coverResults
+      });
     }
   }
   const coverResult = coverResults.at(0) || null;

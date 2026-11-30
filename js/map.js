@@ -21,18 +21,61 @@ export function getShooterWeaponHeightM(shooter) {
   return roundTenth(hM * 0.84);
 }
 
-export function getTargetImpactHeightM(target, impactYCm = 33) {
+export function getTargetImpactHeightM(target, impactYCm = 33, clampGround = true) {
   const scale = ((target && Number.isFinite(target.heightCm) ? target.heightCm : 175) / 175);
   const posture = target && target.posture ? target.posture : 'Standing';
   const groundYCm = posture === 'Prone' ? -16 * scale : posture === 'Crouched' ? -60 * scale : -105 * scale;
   const safeY = Number.isFinite(impactYCm) ? impactYCm : (posture === 'Prone' ? 4 : posture === 'Crouched' ? 12 : 33);
-  return Math.max(0.05, (safeY - groundYCm) * 0.01);
+  const raw = (safeY - groundYCm) * 0.01;
+  return clampGround ? Math.max(0.05, raw) : raw;
+}
+
+export function resolveRelativeAspect(targetFacingDeg, incomingFromAzDeg) {
+  const signedDeg = (((targetFacingDeg - incomingFromAzDeg) + 540) % 360) - 180;
+  if (signedDeg >= -22.5 && signedDeg < 22.5) return 'front';
+  if (signedDeg >= -67.5 && signedDeg < -22.5) return 'front-right';
+  if (signedDeg >= -112.5 && signedDeg < -67.5) return 'side-right';
+  if (signedDeg >= -157.5 && signedDeg < -112.5) return 'back-right';
+  if (signedDeg >= 22.5 && signedDeg < 67.5) return 'front-left';
+  if (signedDeg >= 67.5 && signedDeg < 112.5) return 'side-left';
+  if (signedDeg >= 112.5 && signedDeg < 157.5) return 'back-left';
+  return 'back';
+}
+
+function intersectObstacleRay(sx, sy, rdx, rdy, rayLen, obs) {
+  const wdx = obs.x2M - obs.x1M;
+  const wdy = obs.y2M - obs.y1M;
+  const wLen = Math.hypot(wdx, wdy);
+  if (wLen < 0.05) return null;
+
+  const denom = rdx * wdy - rdy * wdx;
+  if (Math.abs(denom) < 1e-8) return null;
+
+  const qpx = obs.x1M - sx;
+  const qpy = obs.y1M - sy;
+  const u = (qpx * wdy - qpy * wdx) / denom;
+  const v = (qpx * rdy - qpy * rdx) / denom;
+  if (u <= 0.005 || v < 0 || v > 1) return null;
+
+  const cosInc = Math.min(1, Math.max(0.1, Math.abs((wdx / wLen) * (rdy / rayLen) - (wdy / wLen) * (rdx / rayLen))));
+  const obliquityDeg = (Math.acos(cosInc) * 180) / Math.PI;
+  const mat = COVER_MATERIALS[obs.material] || COVER_MATERIALS.concrete;
+  const tierInfo = COVER_HEIGHT_TIERS[obs.heightTier] || COVER_HEIGHT_TIERS.medium;
+  return {
+    u,
+    distanceM: u * rayLen,
+    hitXM: sx + u * rdx,
+    hitYM: sy + u * rdy,
+    obliquityDeg,
+    coverHeightM: tierInfo.heightM,
+    label: obs.label || mat.label
+  };
 }
 
 /**
  * Trace a 3D bullet ray from shooter muzzle height at (sx, sy) to target impact height at
  * lateral offset `impactXCm` and elevation `impactYCm` on the target plane.
- * Returns all intersected obstacles sorted by distance from shooter, noting ray height vs cover height.
+ * Returns all intersected obstacles between shooter and target sorted by distance, noting clearance.
  */
 export function traceMapCoversForShot({ shooter, target, obstacles = [], impactXCm = 0, impactYCm = 33 }) {
   if (!shooter || !target || shooter.id === target.id || !shooter.pos || !target.pos) return [];
@@ -49,7 +92,6 @@ export function traceMapCoversForShot({ shooter, target, obstacles = [], impactX
 
   const ux = dx / baseRange;
   const uy = dy / baseRange;
-  // Right-hand lateral unit vector matching Target Plane (+X right of shooter's LOS)
   const rx = uy;
   const ry = -ux;
   const latM = (Number(impactXCm) || 0) * 0.01;
@@ -62,52 +104,175 @@ export function traceMapCoversForShot({ shooter, target, obstacles = [], impactX
   if (rayLen < 0.1) return [];
 
   const hShooter = getShooterWeaponHeightM(shooter);
-  const hImpact = getTargetImpactHeightM(target, impactYCm);
+  const hImpact = getTargetImpactHeightM(target, impactYCm, true);
 
   const hits = [];
   for (const obs of obstacles) {
-    const wdx = obs.x2M - obs.x1M;
-    const wdy = obs.y2M - obs.y1M;
-    const wLen = Math.hypot(wdx, wdy);
-    if (wLen < 0.05) continue;
+    const isect = intersectObstacleRay(sx, sy, rdx, rdy, rayLen, obs);
+    if (!isect || isect.u >= 0.995) continue;
 
-    const denom = rdx * wdy - rdy * wdx;
-    if (Math.abs(denom) < 1e-8) continue;
-
-    const qpx = obs.x1M - sx;
-    const qpy = obs.y1M - sy;
-    const u = (qpx * wdy - qpy * wdx) / denom;
-    const v = (qpx * rdy - qpy * rdx) / denom;
-    if (u <= 0.005 || u >= 0.995 || v < 0 || v > 1) continue;
-
-    const rayHeightM = hShooter + u * (hImpact - hShooter);
-    const tierInfo = COVER_HEIGHT_TIERS[obs.heightTier] || COVER_HEIGHT_TIERS.medium;
-    const coverHeightM = tierInfo.heightM;
-    const blocked = rayHeightM <= coverHeightM;
-
-    const cosInc = Math.min(1, Math.max(0.1, Math.abs((wdx / wLen) * (rdy / rayLen) - (wdy / wLen) * (rdx / rayLen))));
-    const obliquityDeg = (Math.acos(cosInc) * 180) / Math.PI;
-    const mat = COVER_MATERIALS[obs.material] || COVER_MATERIALS.concrete;
-
+    const rayHeightM = hShooter + isect.u * (hImpact - hShooter);
+    const blocked = rayHeightM <= isect.coverHeightM;
     hits.push({
       obstacleId: obs.id,
-      label: obs.label || mat.label,
+      label: isect.label,
       material: obs.material,
       thicknessMm: obs.thicknessMm,
       heightTier: obs.heightTier,
-      coverHeightM,
+      coverHeightM: isect.coverHeightM,
       rayHeightM,
-      obliquityDeg,
+      obliquityDeg: isect.obliquityDeg,
       blocked,
-      u,
-      distanceM: u * rayLen,
-      hitXM: sx + u * rdx,
-      hitYM: sy + u * rdy
+      u: isect.u,
+      distanceM: isect.distanceM,
+      hitXM: isect.hitXM,
+      hitYM: isect.hitYM
     });
   }
 
   hits.sort((a, b) => a.u - b.u);
   return hits;
+}
+
+/**
+ * Collect all distance-ordered map events (obstacles + combatants + optional ground strike)
+ * along a full 3D ray extending beyond the primary target up to `maxRayDistM`.
+ */
+export function collectRayMapEvents({
+  shooter,
+  target,
+  obstacles = [],
+  combatants = [],
+  impactXCm = 0,
+  impactYCm = 33,
+  maxRayDistM = 120
+}) {
+  if (!shooter || !target || shooter.id === target.id || !shooter.pos || !target.pos) return null;
+
+  const sx = shooter.pos.xM;
+  const sy = shooter.pos.yM;
+  const tx = target.pos.xM;
+  const ty = target.pos.yM;
+  const dx = tx - sx;
+  const dy = ty - sy;
+  const baseRange = Math.hypot(dx, dy);
+  if (baseRange < 0.1) return null;
+
+  const ux = dx / baseRange;
+  const uy = dy / baseRange;
+  const rx = uy;
+  const ry = -ux;
+  const latM = (Number(impactXCm) || 0) * 0.01;
+  const ix = tx + rx * latM;
+  const iy = ty + ry * latM;
+
+  const rdx = ix - sx;
+  const rdy = iy - sy;
+  const rayLen = Math.hypot(rdx, rdy);
+  if (rayLen < 0.1) return null;
+
+  const rux = rdx / rayLen;
+  const ruy = rdy / rayLen;
+  const rrx = ruy;
+  const rry = -rux;
+  const rayAzDeg = ((Math.atan2(rux, ruy) * 180) / Math.PI + 360) % 360;
+  const incomingFromAz = (rayAzDeg + 180) % 360;
+
+  const hShooter = getShooterWeaponHeightM(shooter);
+  const hAtPlane = getTargetImpactHeightM(target, impactYCm, false);
+  const slopeDzDu = hAtPlane - hShooter;
+
+  const maxDistM = Math.max(maxRayDistM, baseRange * 2.5, rayLen + 45);
+  const maxU = maxDistM / rayLen;
+
+  let groundDistM = maxDistM;
+  let hasGroundStop = false;
+  if (slopeDzDu < -1e-4) {
+    const uGround = -hShooter / slopeDzDu;
+    if (uGround > 0.02 && uGround <= maxU) {
+      groundDistM = uGround * rayLen;
+      hasGroundStop = true;
+    }
+  }
+
+  const events = [];
+
+  for (const obs of obstacles) {
+    const isect = intersectObstacleRay(sx, sy, rdx, rdy, rayLen, obs);
+    if (!isect || isect.u > maxU) continue;
+    if (isect.distanceM > groundDistM) continue;
+
+    const rayHeightM = hShooter + isect.u * slopeDzDu;
+    const blocked = rayHeightM >= 0 && rayHeightM <= isect.coverHeightM;
+    events.push({
+      kind: 'obstacle',
+      u: isect.u,
+      distanceM: isect.distanceM,
+      xM: isect.hitXM,
+      yM: isect.hitYM,
+      rayHeightM,
+      blocked,
+      obstacleId: obs.id,
+      label: isect.label,
+      material: obs.material,
+      thicknessMm: obs.thicknessMm,
+      heightTier: obs.heightTier,
+      coverHeightM: isect.coverHeightM,
+      obliquityDeg: isect.obliquityDeg
+    });
+  }
+
+  for (const c of combatants) {
+    if (!c || c.id === shooter.id || !c.pos) continue;
+    const cx = c.pos.xM;
+    const cy = c.pos.yM;
+    const dAlong = (cx - sx) * rux + (cy - sy) * ruy;
+    const u = dAlong / rayLen;
+    if (dAlong <= 0.15 || u > maxU || dAlong > groundDistM + 0.05) continue;
+
+    const hitXM = sx + dAlong * rux;
+    const hitYM = sy + dAlong * ruy;
+    const localXCm = ((hitXM - cx) * rrx + (hitYM - cy) * rry) * 100;
+    if (Math.abs(localXCm) > 105) continue;
+
+    const rayHeightM = hShooter + u * slopeDzDu;
+    if (rayHeightM < -0.05 || rayHeightM > 2.2) continue;
+
+    const scale = (Number.isFinite(c.heightCm) ? c.heightCm : 175) / 175;
+    const posture = c.posture || 'Standing';
+    const groundYCm = posture === 'Prone' ? -16 * scale : posture === 'Crouched' ? -60 * scale : -105 * scale;
+    const localYCm = rayHeightM * 100 + groundYCm;
+    const aspect = resolveRelativeAspect(c.pos.facingDeg || 0, incomingFromAz);
+
+    events.push({
+      kind: 'combatant',
+      u,
+      distanceM: dAlong,
+      xM: hitXM,
+      yM: hitYM,
+      rayHeightM,
+      combatant: c,
+      isPrimaryTarget: c.id === target.id,
+      localXCm,
+      localYCm,
+      aspect
+    });
+  }
+
+  events.sort((a, b) => a.distanceM - b.distanceM);
+
+  return {
+    origin: { xM: sx, yM: sy, heightM: hShooter },
+    targetRangeM: rayLen,
+    dir: { x: rux, y: ruy, rayAzDeg },
+    maxEnd: {
+      xM: sx + groundDistM * rux,
+      yM: sy + groundDistM * ruy,
+      distanceM: groundDistM,
+      hitGround: hasGroundStop
+    },
+    events
+  };
 }
 
 export function evaluateLosCoverSummary(shooter, target, obstacles = []) {
@@ -148,15 +313,7 @@ export function computeShooterTargetGeometry(shooter, target) {
 
   // Signed angle (-180..+180) between target facing vector and vector pointing back toward shooter
   const incomingAz = (rawAz + 180) % 360;
-  const signedDeg = (((tp.facingDeg - incomingAz) + 540) % 360) - 180;
-  let aspect = 'back';
-  if (signedDeg >= -22.5 && signedDeg < 22.5) aspect = 'front';
-  else if (signedDeg >= -67.5 && signedDeg < -22.5) aspect = 'front-right';
-  else if (signedDeg >= -112.5 && signedDeg < -67.5) aspect = 'side-right';
-  else if (signedDeg >= -157.5 && signedDeg < -112.5) aspect = 'back-right';
-  else if (signedDeg >= 22.5 && signedDeg < 67.5) aspect = 'front-left';
-  else if (signedDeg >= 67.5 && signedDeg < 112.5) aspect = 'side-left';
-  else if (signedDeg >= 112.5 && signedDeg < 157.5) aspect = 'back-left';
+  const aspect = resolveRelativeAspect(tp.facingDeg, incomingAz);
 
   return { rangeM, azimuthDeg, aspect, dx, dy, exactRangeM: rawRange };
 }
@@ -186,7 +343,7 @@ function formatDeg(deg) {
   return String(((Math.round(deg) % 360) + 360) % 360).padStart(3, '0') + '°';
 }
 
-export function renderTacticalMap(db, lastSimResult = null) {
+export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
   const container = document.getElementById('tactical-map-container');
   if (!container) return;
 
@@ -447,29 +604,119 @@ export function renderTacticalMap(db, lastSimResult = null) {
       }, rayLayer);
     });
 
-    // Simulated shot rays overlay (when shot/burst/shotgun exists)
-    const simShots = lastSimResult && Array.isArray(lastSimResult.shots) ? lastSimResult.shots : [];
-    const baseAzRad = (geo.azimuthDeg * Math.PI) / 180;
-    const rangeM = geo.exactRangeM;
-    if (simShots.length > 0 && rangeM > 0.2) {
-      const displayLimit = simShots.length > 40 ? 40 : simShots.length;
-      const step = Math.max(1, Math.floor(simShots.length / displayLimit));
-      for (let i = 0; i < simShots.length; i += step) {
-        const s = simShots[i];
-        const xCm = s.zeroedCoords ? s.zeroedCoords.xCm : 0;
-        const latM = xCm * 0.01;
-        // Perpendicular unit vector to right of shot azimuth: (cos(az), -sin(az)) in map (+X East, +Y North) -> SVG (cos(az), +sin(az))
-        const endX = sx + Math.sin(baseAzRad) * rangeM + Math.cos(baseAzRad) * latM;
-        const endY = sy - Math.cos(baseAzRad) * rangeM + Math.sin(baseAzRad) * latM;
-        createSvgEl('line', {
-          x1: sx,
-          y1: sy,
-          x2: endX,
-          y2: endY,
-          stroke: 'rgba(255, 95, 86, 0.38)',
-          'stroke-width': 1.1 * pxScale,
-          'pointer-events': 'none'
-        }, rayLayer);
+    // Simulated shot rays & overpenetration traces overlay
+    const rayTraces = engagement && Array.isArray(engagement.rayTraces)
+      ? engagement.rayTraces.filter(Boolean)
+      : [];
+
+    if (rayTraces.length > 0) {
+      let chosenTraces = rayTraces;
+      if (rayTraces.length > 44) {
+        const important = new Set();
+        rayTraces.forEach((rt, i) => {
+          const hasOverpenOrMulti = rt.markers.some((m) => m.kind === 'body_exit' || m.kind === 'cover_stop');
+          if (i === engagement.selectedShotIdx || hasOverpenOrMulti) important.add(i);
+        });
+        const step = Math.max(1, Math.floor(rayTraces.length / 36));
+        for (let i = 0; i < rayTraces.length; i += step) important.add(i);
+        chosenTraces = [...important].sort((a, b) => a - b).map((i) => rayTraces[i]);
+      }
+
+      chosenTraces.forEach((rt) => {
+        const isSelShot = chosenTraces.length === 1 || rt.shotIdx === engagement.selectedShotIdx;
+        (rt.segments || []).forEach((seg) => {
+          const isOverpen = seg.phase === 'overpen';
+          createSvgEl('line', {
+            x1: seg.x1M,
+            y1: -seg.y1M,
+            x2: seg.x2M,
+            y2: -seg.y2M,
+            stroke: isOverpen
+              ? (isSelShot ? 'rgba(245, 158, 11, 0.88)' : 'rgba(245, 158, 11, 0.45)')
+              : (isSelShot ? 'rgba(255, 95, 86, 0.82)' : 'rgba(255, 95, 86, 0.34)'),
+            'stroke-width': (isSelShot ? 1.7 : 1.05) * pxScale,
+            'stroke-dasharray': isOverpen ? ((4 * pxScale) + ' ' + (2.5 * pxScale)) : 'none',
+            'pointer-events': 'none'
+          }, rayLayer);
+        });
+
+        (rt.markers || []).forEach((m) => {
+          if (m.kind === 'cover_stop' || m.kind === 'armor_stop') {
+            createSvgEl('circle', {
+              cx: m.xM,
+              cy: -m.yM,
+              r: Math.max(0.14, 3.8 * pxScale),
+              fill: '#3fb950',
+              stroke: '#0e1217',
+              'stroke-width': Math.max(0.05, 1.1 * pxScale),
+              'pointer-events': 'none'
+            }, rayLayer);
+          } else if (m.kind === 'body_stop') {
+            createSvgEl('circle', {
+              cx: m.xM,
+              cy: -m.yM,
+              r: Math.max(0.15, 4.0 * pxScale),
+              fill: '#ff4d4d',
+              stroke: '#ffffff',
+              'stroke-width': Math.max(0.05, 1.0 * pxScale),
+              'pointer-events': 'none'
+            }, rayLayer);
+          } else if (m.kind === 'body_exit') {
+            createSvgEl('circle', {
+              cx: m.xM,
+              cy: -m.yM,
+              r: Math.max(0.18, 4.6 * pxScale),
+              fill: 'none',
+              stroke: '#f59e0b',
+              'stroke-width': Math.max(0.06, 1.5 * pxScale),
+              'pointer-events': 'none'
+            }, rayLayer);
+          } else if (m.kind === 'cover_pen') {
+            createSvgEl('circle', {
+              cx: m.xM,
+              cy: -m.yM,
+              r: Math.max(0.11, 3.0 * pxScale),
+              fill: '#f0ad4e',
+              stroke: '#0e1217',
+              'stroke-width': Math.max(0.04, 0.9 * pxScale),
+              'pointer-events': 'none'
+            }, rayLayer);
+          } else if (m.kind === 'ground') {
+            createSvgEl('circle', {
+              cx: m.xM,
+              cy: -m.yM,
+              r: Math.max(0.11, 3.0 * pxScale),
+              fill: '#6e7681',
+              stroke: '#0e1217',
+              'stroke-width': Math.max(0.04, 0.9 * pxScale),
+              'pointer-events': 'none'
+            }, rayLayer);
+          }
+        });
+      });
+    } else {
+      const simShots = lastSimResult && Array.isArray(lastSimResult.shots) ? lastSimResult.shots : [];
+      const baseAzRad = (geo.azimuthDeg * Math.PI) / 180;
+      const rangeM = geo.exactRangeM;
+      if (simShots.length > 0 && rangeM > 0.2) {
+        const displayLimit = simShots.length > 40 ? 40 : simShots.length;
+        const step = Math.max(1, Math.floor(simShots.length / displayLimit));
+        for (let i = 0; i < simShots.length; i += step) {
+          const s = simShots[i];
+          const xCm = s.zeroedCoords ? s.zeroedCoords.xCm : 0;
+          const latM = xCm * 0.01;
+          const endX = sx + Math.sin(baseAzRad) * rangeM + Math.cos(baseAzRad) * latM;
+          const endY = sy - Math.cos(baseAzRad) * rangeM + Math.sin(baseAzRad) * latM;
+          createSvgEl('line', {
+            x1: sx,
+            y1: sy,
+            x2: endX,
+            y2: endY,
+            stroke: 'rgba(255, 95, 86, 0.38)',
+            'stroke-width': 1.1 * pxScale,
+            'pointer-events': 'none'
+          }, rayLayer);
+        }
       }
     }
 
@@ -504,6 +751,10 @@ export function renderTacticalMap(db, lastSimResult = null) {
   // Render Combatant Tokens (Posture Footprint + Facing Cone + Rotate Handle)
   const selectedId = mapState.selectedCombatantId;
   const minTokenScale = Math.max(1, viewW / 55);
+  const victimMap = new Map(
+    (engagement && Array.isArray(engagement.victimSummaries) ? engagement.victimSummaries : [])
+      .map((v) => [v.combatantId, v])
+  );
 
   db.combatants.forEach((c) => {
     const pos = c.pos || { xM: 0, yM: 0, facingDeg: 0 };
@@ -670,6 +921,22 @@ export function renderTacticalMap(db, lastSimResult = null) {
       'pointer-events': 'none'
     }, rootG);
     lbl.textContent = c.name + postTag + roleTag;
+
+    const vSum = victimMap.get(c.id);
+    if (vSum && vSum.hits.length > 0) {
+      const hitTxt = createSvgEl('text', {
+        x: 0,
+        y: lblY + 11 * pxScale,
+        fill: vSum.combined.incapacitationPct >= 40 ? '#ff807c' : '#3fb950',
+        'font-size': 8.5 * pxScale,
+        'font-weight': '700',
+        'font-family': 'monospace',
+        'text-anchor': 'middle',
+        'pointer-events': 'none'
+      }, rootG);
+      hitTxt.textContent =
+        vSum.hits.length + ' Hit' + (vSum.hits.length > 1 ? 's' : '') + ' • ' + vSum.combined.incapacitationPct + '% Incap';
+    }
   });
 
   container.replaceChildren(svg);

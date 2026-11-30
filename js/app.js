@@ -28,10 +28,23 @@ import {
 
 let db = loadDatabase();
 let lastSimResult = null;
+let lastMapEngagement = null;
+let inspectedVictimId = null;
 let selectedBurstShotIdx = 0;
 let customBurstShots = 3;
 let dmActiveTab = 'characters';
 let dmSelectedId = db.combatants.at(0) ? db.combatants.at(0).id : null;
+
+function drawMap() {
+  const activeEng = (db.simMode === 'direct' || lastSimResult) ? lastMapEngagement : null;
+  renderTacticalMap(db, lastSimResult, activeEng);
+}
+
+function clearSimState() {
+  lastSimResult = null;
+  lastMapEngagement = null;
+  inspectedVictimId = null;
+}
 
 function syncDockVisibility() {
   const showTracker = db.uiPanels?.tracker !== false;
@@ -45,7 +58,7 @@ function syncDockVisibility() {
 
   document.getElementById('btn-toggle-tracker')?.classList.toggle('active', showTracker);
   document.getElementById('btn-toggle-ballistics')?.classList.toggle('active', showBallistics);
-  requestAnimationFrame(() => renderTacticalMap(db, lastSimResult));
+  requestAnimationFrame(() => drawMap());
 }
 
 function syncMapGeometryToSimulator() {
@@ -96,7 +109,7 @@ function persistAndRefresh() {
       const char = db.combatants.find((c) => c.id === charId);
       if (char) {
         char.posture = newPosture;
-        lastSimResult = null;
+        if (charId === db.shooterId || charId === db.targetId) clearSimState();
         persistAndRefresh();
         refreshBallisticsView();
       }
@@ -108,7 +121,7 @@ function persistAndRefresh() {
       if (role === 'shooter') db.shooterId = charId;
       if (role === 'target') db.targetId = charId;
       db.map.selectedCombatantId = charId;
-      lastSimResult = null;
+      clearSimState();
       syncMapGeometryToSimulator();
       persistAndRefresh();
       refreshBallisticsView();
@@ -234,13 +247,22 @@ function populateMapObstacleDropdowns() {
 async function refreshBallisticsView() {
   const target = db.combatants.find((c) => c.id === db.targetId) || null;
   const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
-  const mapContext = { shooter, obstacles: db.map?.obstacles || [] };
+  const mapContext = {
+    shooter,
+    obstacles: db.map?.obstacles || [],
+    combatants: db.combatants,
+    inspectedCombatantId: inspectedVictimId,
+    onInspectVictim(cid) {
+      inspectedVictimId = cid || null;
+      refreshBallisticsView();
+    }
+  };
   populateTerminalOverrideOptions(target, db.terminalOverrides);
   if (db.simMode === 'direct') {
-    await renderDirectShotResults(db.directShot, target, db.targetAspect, db.showAnatomy, db.terminalOverrides, mapContext);
+    lastMapEngagement = await renderDirectShotResults(db.directShot, target, db.targetAspect, db.showAnatomy, db.terminalOverrides, mapContext);
   } else {
     const ammo = shooter ? (db.ammo.find((a) => a.id === shooter.ammoId) || db.ammo.at(0)) : db.ammo.at(0);
-    await renderSimulationResults(
+    lastMapEngagement = await renderSimulationResults(
       lastSimResult,
       db.sightMode,
       target,
@@ -257,7 +279,7 @@ async function refreshBallisticsView() {
       mapContext
     );
   }
-  renderTacticalMap(db, lastSimResult);
+  drawMap();
   saveDatabase(db);
 }
 
@@ -413,6 +435,7 @@ function runBallistics() {
     : computeBurstShotCount(weapon, fireMode, 1, 0.5);
 
   selectedBurstShotIdx = 0;
+  inspectedVictimId = null;
   lastSimResult = simulateBurstBallistics({
     shooter,
     weapon,
@@ -535,11 +558,11 @@ function bindEvents() {
     onSelectCombatant(cid) {
       db.map.selectedCombatantId = cid;
       db.map.selectedObstacleId = null;
-      renderTacticalMap(db, lastSimResult);
+      drawMap();
     },
     onSelectObstacle(oid) {
       db.map.selectedObstacleId = oid;
-      renderTacticalMap(db, lastSimResult);
+      drawMap();
     },
     onAddObstacle({ x1M, y1M, x2M, y2M }) {
       const def = db.map.drawDefaults || { material: 'concrete', thicknessMm: 100, heightTier: 'medium' };
@@ -571,7 +594,7 @@ function bindEvents() {
         obs.x2M = xM;
         obs.y2M = yM;
       }
-      renderTacticalMap(db, lastSimResult);
+      drawMap();
     },
     onMoveObstacle(oid, x1M, y1M, x2M, y2M) {
       const obs = db.map.obstacles.find((o) => o.id === oid);
@@ -580,29 +603,29 @@ function bindEvents() {
       obs.y1M = y1M;
       obs.x2M = x2M;
       obs.y2M = y2M;
-      renderTacticalMap(db, lastSimResult);
+      drawMap();
     },
     onMoveCombatant(cid, xM, yM) {
       const c = db.combatants.find((x) => x.id === cid);
       if (!c) return;
       c.pos.xM = xM;
       c.pos.yM = yM;
-      lastSimResult = null;
+      if (cid === db.shooterId || cid === db.targetId) clearSimState();
       syncMapGeometryToSimulator();
-      renderTacticalMap(db, lastSimResult);
+      drawMap();
     },
     onRotateCombatant(cid, facingDeg) {
       const c = db.combatants.find((x) => x.id === cid);
       if (!c) return;
       c.pos.facingDeg = facingDeg;
-      lastSimResult = null;
+      if (cid === db.shooterId || cid === db.targetId) clearSimState();
       syncMapGeometryToSimulator();
-      renderTacticalMap(db, lastSimResult);
+      drawMap();
     },
     onPan(centerX, centerY) {
       db.map.viewCenterX = centerX;
       db.map.viewCenterY = centerY;
-      renderTacticalMap(db, lastSimResult);
+      drawMap();
     },
     onZoom(factor, pivotWorld) {
       const oldW = db.map.viewWidthM;
@@ -614,7 +637,7 @@ function bindEvents() {
       }
       db.map.viewWidthM = newW;
       saveDatabase(db);
-      renderTacticalMap(db, lastSimResult);
+      drawMap();
     },
     onDragEnd() {
       saveDatabase(db);
@@ -625,12 +648,12 @@ function bindEvents() {
   document.getElementById('btn-map-tool-select')?.addEventListener('click', () => {
     db.map.tool = 'select';
     saveDatabase(db);
-    renderTacticalMap(db, lastSimResult);
+    drawMap();
   });
   document.getElementById('btn-map-tool-wall')?.addEventListener('click', () => {
     db.map.tool = 'wall';
     saveDatabase(db);
-    renderTacticalMap(db, lastSimResult);
+    drawMap();
   });
 
   document.getElementById('map-draw-material')?.addEventListener('change', (e) => {
@@ -706,17 +729,17 @@ function bindEvents() {
   document.getElementById('btn-map-zoom-in')?.addEventListener('click', () => {
     db.map.viewWidthM = Math.max(6, db.map.viewWidthM / 1.3);
     saveDatabase(db);
-    renderTacticalMap(db, lastSimResult);
+    drawMap();
   });
   document.getElementById('btn-map-zoom-out')?.addEventListener('click', () => {
     db.map.viewWidthM = Math.min(300, db.map.viewWidthM * 1.3);
     saveDatabase(db);
-    renderTacticalMap(db, lastSimResult);
+    drawMap();
   });
   document.getElementById('btn-map-center')?.addEventListener('click', () => {
     fitMapToCombatants();
     saveDatabase(db);
-    renderTacticalMap(db, lastSimResult);
+    drawMap();
   });
 
   const getSelectedMapCombatant = () => {
@@ -728,7 +751,7 @@ function bindEvents() {
     const c = getSelectedMapCombatant();
     if (!c || !Number.isFinite(val)) return;
     c.pos.xM = val;
-    lastSimResult = null;
+    if (c.id === db.shooterId || c.id === db.targetId) clearSimState();
     syncMapGeometryToSimulator();
     saveDatabase(db);
     refreshBallisticsView();
@@ -738,7 +761,7 @@ function bindEvents() {
     const c = getSelectedMapCombatant();
     if (!c || !Number.isFinite(val)) return;
     c.pos.yM = val;
-    lastSimResult = null;
+    if (c.id === db.shooterId || c.id === db.targetId) clearSimState();
     syncMapGeometryToSimulator();
     saveDatabase(db);
     refreshBallisticsView();
@@ -748,7 +771,7 @@ function bindEvents() {
     const c = getSelectedMapCombatant();
     if (!c || !Number.isFinite(val)) return;
     c.pos.facingDeg = ((val % 360) + 360) % 360;
-    lastSimResult = null;
+    if (c.id === db.shooterId || c.id === db.targetId) clearSimState();
     syncMapGeometryToSimulator();
     saveDatabase(db);
     refreshBallisticsView();
@@ -757,7 +780,7 @@ function bindEvents() {
     const c = getSelectedMapCombatant();
     if (!c) return;
     c.posture = e.target.value;
-    lastSimResult = null;
+    if (c.id === db.shooterId || c.id === db.targetId) clearSimState();
     persistAndRefresh();
     refreshBallisticsView();
   });
@@ -765,7 +788,7 @@ function bindEvents() {
     const c = getSelectedMapCombatant();
     if (!c) return;
     db.shooterId = c.id;
-    lastSimResult = null;
+    clearSimState();
     syncMapGeometryToSimulator();
     persistAndRefresh();
     refreshBallisticsView();
@@ -774,12 +797,12 @@ function bindEvents() {
     const c = getSelectedMapCombatant();
     if (!c) return;
     db.targetId = c.id;
-    lastSimResult = null;
+    clearSimState();
     syncMapGeometryToSimulator();
     persistAndRefresh();
     refreshBallisticsView();
   });
-  window.addEventListener('resize', () => renderTacticalMap(db, lastSimResult));
+  window.addEventListener('resize', () => drawMap());
 
   document.getElementById('btn-simulate').addEventListener('click', runBallistics);
   document.getElementById('sim-fire-mode')?.addEventListener('change', () => {
@@ -1043,7 +1066,7 @@ function bindEvents() {
       return;
     }
     db = resetDatabase();
-    lastSimResult = null;
+    clearSimState();
     dmSelectedId = db.combatants.at(0) ? db.combatants.at(0).id : null;
     resetSimulatorInputs();
     syncTargetControls();
