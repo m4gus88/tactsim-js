@@ -1,38 +1,54 @@
 # tactsim-js — Project Context & Engineering Guidelines
 
 ## Project Overview
-`tactsim-js` is a deterministic, physics-driven Game Master (GM) workbench for running realistic tactical tabletop RPGs (inspired by *Phoenix Command* and *GURPS*). It replaces traditional tabletop abstractions and hit-point pools with continuous real-time action timelines and real-world physical simulation models.
+`tactsim-js` is a deterministic, physics-driven Game Master (GM) workbench for running realistic tactical tabletop RPGs (inspired by *Phoenix Command* and *GURPS*). It replaces traditional abstractions and hit-point pools with continuous real-time action timelines and end-to-end internal, external, and terminal ballistics simulation.
 
 ## Tech Stack & Strict Architectural Rules
 * **Zero Build Step:** Pure vanilla HTML5, CSS3, and modular ES2022+ JavaScript (`<script type="module">`). Do not introduce npm bundlers, React, TypeScript, or external runtime dependencies.
-* **Offline-First & Portable:** All state persists in `localStorage` (`ballistica_ttrpg_db_v1`) with full JSON export/import support so the app runs cleanly on static hosting (GitHub Pages) or a local HTTP server.
+* **Offline-First & Portable:** All state persists in `localStorage` (`ballistica_ttrpg_db_v1`, migrated via `schemaVersion` in `normalizeDatabase()`) with full JSON export/import and **Reset Defaults** support so the app runs cleanly on static hosting or any local HTTP server.
 * **Zero HTML Strings in JavaScript:**
   * UI layouts live in `partials/*.html` and are mounted asynchronously at startup by `js/loader.js`.
-  * Repeated UI elements (combatant cards, swimlane rows, action chips, Data Manager forms) live inside native `<template>` tags in the HTML partials. `js/ui.js` clones them via `tpl.content.cloneNode(true)` and populates text/values via DOM APIs—never concatenate HTML strings inside `.js` files.
-  * Target silhouettes live as standalone `.svg` files in `assets/silhouettes/` with `data-zone` attributes on anatomical shapes. Hit detection uses native browser `shape.isPointInFill(new DOMPoint(x, y))` directly against the SVG geometry rather than hardcoded coordinate math.
+  * Repeated UI elements (combatant cards, swimlane rows, action chips, Data Manager forms, tissue layer rows) live inside native `<template>` tags in the HTML partials. `js/ui.js` clones them via `tpl.content.cloneNode(true)` and populates text/values via DOM APIs—never concatenate HTML strings inside `.js` files.
+  * Target silhouettes live as standalone `.svg` files in `assets/silhouettes/` with SVG data attributes driving both hit detection and terminal tissue depth/anatomy—never hardcode target hitboxes or organ depth tables in `.js`.
 
 ## Directory Structure
 ```text
 tactsim-js/
-├── index.html                  # Slim layout shell + top clock bar + partial mount points
+├── index.html                    # Slim layout shell + top clock bar + partial mount points
+├── README.md                     # GM usage manual & physics feature overview
 ├── partials/
-│   ├── tracker.html            # Combatant Tracker panel + <template id="tpl-combatant-card">
-│   ├── ballistics.html         # External Ballistics Simulator inputs, readout & target box
-│   ├── timeline.html           # Collapsible Action Timeline drawer + swimlane/chip templates
-│   └── modals.html             # Data Manager & Queue Action modals + form templates
+│   ├── tracker.html              # Combatant Tracker panel + <template id="tpl-combatant-card">
+│   ├── ballistics.html           # Workbench inputs (Full / Direct / Burst), Readout & Terminal panel
+│   ├── timeline.html             # Collapsible Action Timeline drawer + swimlane/chip templates
+│   └── modals.html               # Data Manager & Queue Action modals + form <template>s
 ├── assets/
-│   └── silhouettes/            # 9 standalone .svg files: {standing,crouched,prone}-{front,oblique,side}.svg
+│   └── silhouettes/              # 9 standalone .svg files: {standing,crouched,prone}-{front,oblique,side}.svg
 ├── css/
-│   └── styles.css              # Dark tactical theme (#12161b bg, #1b2128 panels, #d99b38 amber, #d9534f danger)
+│   └── styles.css                # Dark tactical theme (#12161b bg, #1b2128 panels, #d99b38 amber, #d9534f danger)
 └── js/
-    ├── loader.js               # Async loader for HTML partials + cached SVG silhouette loader
-    ├── data.js                 # Default presets, schemas, localStorage persistence & JSON I/O
-    ├── ballistics.js           # Pure physics & RK4 solver (zero DOM dependencies, SI units internally)
-    ├── ui.js                   # Template cloning, SVG target mounting, isPointInFill hit detection & forms
-    └── app.js                  # State controller, encounter clock loop, event binding & init()
+    ├── GEMINI.md                 # Project context, SVG contract & physics conventions
+    ├── loader.js                 # Async loader for HTML partials + cached SVG silhouette loader
+    ├── data.js                   # Default presets, schemaVersion migration, localStorage & JSON I/O
+    ├── internal-ballistics.js    # Nobel–Abel + Vieille + Lagrange RK4 chamber/barrel solver (zero DOM)
+    ├── ballistics.js             # External RK4 solver (G1/G7/SPHERE), dispersion, recoil & shotgun patterns
+    ├── terminal.js               # Cover/Armor/Poncelet tissue solver, wound profile & medical prognosis
+    ├── ui.js                     # Template cloning, SVG target/wound mounting, isPointInFill & forms
+    └── app.js                    # State controller, encounter clock loop, event binding & init()
 ```
 
+## SVG Hit-Zone & Anatomy Contract (`assets/silhouettes/*.svg`)
+* External silhouette shapes carry `data-zone` plus `data-depth-cm`, `data-skin-cm`, and `data-fill-tissue` (default tissue depth and surface/fill layer when no deep organ intersects the ray).
+* Internal anatomy shapes live inside `<g data-layer="anatomy">` and carry `data-organ`, `data-tissue`, and `data-z-ranges` (normalized `0.0–1.0` depth intervals along the shot ray, scaled by zone depth and `target.heightCm / 175`).
+* `js/ui.js` queries hits via `shape.isPointInFill(new DOMPoint(unscaledX, unscaledY))` and passes the resolved `zoneProfile` and `anatomyHits` to `js/terminal.js` (`buildTissueStack()`). Keep `const SVG_NS = 'http://www.w3.org/2000/svg'` as a plain string literal in `js/ui.js`.
+
 ## Domain & Physics Conventions
-* **Internal Units:** `js/ballistics.js` computes in metric SI (`m`, `m/s`, `kg`, `Pa`, `J`, `rad`) and converts shooter inputs (`grains`, `mm`, `inches`, `hPa`, `°C`, `°`) at the solver boundary.
-* **Combatant-Owned Zero:** `zeroRangeM` belongs to the `combatant` object (reflecting an individual shooter's optic zero), not the `weapon` object.
-* **TTRPG Mechanics Framing:** Frame terminal ballistics and trauma mechanics in objective physical and tabletop game terms (kinetic energy density, sectional density, RHA/NIJ armor penetration thresholds, permanent/temporary cavity dimensions in ballistic gelatin, and GURPS/Phoenix Command shock, incapacitation, and impairment modifiers).
+* **Internal Units:** Physics modules (`js/internal-ballistics.js`, `js/ballistics.js`, `js/terminal.js`) operate in metric SI (`m`, `m/s`, `kg`, `Pa`, `N·s`, `J`, `rad`) and convert shooter/cartridge units (`grains`, `mm`, `inches`, `hPa`, `°C`, `MOA`) at solver boundaries.
+* **Internal Ballistics:** Supports bottleneck rifles/pistols and cylindrical low-pressure 12ga shotgun hulls (`shotgun_flake`). Multi-pellet shells accelerate `pelletCount * massGrains + wadMassGrains` across `boreDiameterMm`, and `barrelTwistInches = 0` disables rotational mass inertia and gyroscopic spin drift.
+* **External Ballistics, Bursts & Shotguns:**
+  * Single projectiles use `G1` or `G7` drag tables; spherical pellets use `SPHERE` compressible drag derived from pellet mass and cross-sectional area.
+  * Shot #1 accepts optional `d100Roll` (Rayleigh quantile) and `clockHour`; burst follow-ups advance by `dt = 60 / cyclicRpm`, accumulate recoil climb/yaw with `skill`/`posture` recovery, and auto-roll random dispersion.
+  * Multi-pellet shells share weapon/shooter/recoil dispersion at the shell POI and sample independent 2D Gaussian choke spread + minor stack velocity jitter per pellet.
+* **Terminal Ballistics & Medical Prognosis:**
+  * Solves barriers sequentially (`Cover → Body Armor/Helmet → Body Tissues`), supporting terminal-only overrides (`#btn-rerun-terminal`) without re-rolling external coordinates.
+  * Computes permanent crush cavity, temporary cavitation envelope, Behind-Armor Blunt Trauma (BFD), incapacitation %, critical window before survival roll, healing time, and 4-tier survival (`Untreated`, `First Aid / TCCC`, `Aid Station / Trauma`, `Hospital / Surgery`), plus cumulative multi-hit aggregation via `combineBurstTerminalResults()`.
+* **Combatant-Owned Gear & Zero:** `zeroRangeM`, `bodyArmor`, and `helmet` belong to each `combatant` object, not `weapon`.
