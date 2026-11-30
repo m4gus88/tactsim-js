@@ -11,7 +11,9 @@ import {
   renderCombatantTracker,
   renderTimeline,
   renderSimulationResults,
-  renderDataManager
+  renderDataManager,
+  bindTargetInteraction,
+  syncAimControls
 } from './ui.js';
 
 let db = loadDatabase();
@@ -117,9 +119,29 @@ function advanceToNextEvent() {
   }
 }
 
+async function refreshBallisticsView() {
+  if (!lastSimResult) return;
+  const target = db.combatants.find((c) => c.id === db.targetId) || null;
+  await renderSimulationResults(lastSimResult, db.sightMode, target, db.targetAspect, db.aimPoint);
+  saveDatabase(db);
+}
+
+function syncTargetControls() {
+  const aspectSelect = document.getElementById('target-aspect-select');
+  if (aspectSelect) aspectSelect.value = db.targetAspect || 'front';
+
+  const zeroedBtn = document.getElementById('btn-mode-zeroed');
+  const boreBtn = document.getElementById('btn-mode-bore');
+  if (zeroedBtn && boreBtn) {
+    zeroedBtn.classList.toggle('active', db.sightMode !== 'bore');
+    boreBtn.classList.toggle('active', db.sightMode === 'bore');
+  }
+
+  syncAimControls(db.aimPoint);
+}
+
 function runBallistics() {
   const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
-  const target = db.combatants.find((c) => c.id === db.targetId) || null;
   if (!shooter) return;
 
   const weapon = db.weapons.find((w) => w.id === shooter.weaponId) || db.weapons.at(0);
@@ -142,7 +164,7 @@ function runBallistics() {
   };
 
   lastSimResult = simulateExternalBallistics({ shooter, weapon, ammo, geometry, environment });
-  renderSimulationResults(lastSimResult, db.sightMode, target, db.targetAspect);
+  return refreshBallisticsView();
 }
 
 function openActionModal(charId) {
@@ -233,27 +255,55 @@ function bindEvents() {
     if (e.target.value) applyEnvironmentPreset(e.target.value);
   });
 
-  const aspectSelect = document.getElementById("target-aspect-select");
+  syncTargetControls();
+
+  const aspectSelect = document.getElementById('target-aspect-select');
   if (aspectSelect) {
-    aspectSelect.value = db.targetAspect || "front";
-    aspectSelect.addEventListener("change", (e) => {
+    aspectSelect.addEventListener('change', (e) => {
       db.targetAspect = e.target.value;
       saveDatabase(db);
-      if (lastSimResult) {
-        const target = db.combatants.find((c) => c.id === db.targetId) || null;
-        renderSimulationResults(lastSimResult, db.sightMode, target, db.targetAspect);
-      }
+      refreshBallisticsView();
     });
   }
-  document.getElementById("btn-mode-zeroed").addEventListener('click', (e) => {
+
+  const aimPresetSelect = document.getElementById('aim-preset-select');
+  const aimXInput = document.getElementById('aim-x-input');
+  const aimYInput = document.getElementById('aim-y-input');
+
+  if (aimPresetSelect) {
+    aimPresetSelect.addEventListener('change', (e) => {
+      db.aimPoint.preset = e.target.value;
+      saveDatabase(db);
+      refreshBallisticsView();
+    });
+  }
+
+  const handleManualAimInput = () => {
+    const xVal = parseFloat(aimXInput.value);
+    const yVal = parseFloat(aimYInput.value);
+    if (!Number.isFinite(xVal) || !Number.isFinite(yVal)) return;
+    db.aimPoint = { preset: 'custom', xCm: xVal, yCm: yVal };
+    if (aimPresetSelect) aimPresetSelect.value = 'custom';
+    saveDatabase(db);
+    refreshBallisticsView();
+  };
+
+  if (aimXInput) aimXInput.addEventListener('input', handleManualAimInput);
+  if (aimYInput) aimYInput.addEventListener('input', handleManualAimInput);
+
+  bindTargetInteraction((xCm, yCm) => {
+    db.aimPoint = { preset: 'custom', xCm, yCm };
+    syncAimControls(db.aimPoint);
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
+
+  document.getElementById('btn-mode-zeroed').addEventListener('click', (e) => {
     db.sightMode = 'zeroed';
     e.target.classList.add('active');
     document.getElementById('btn-mode-bore').classList.remove('active');
     saveDatabase(db);
-    if (lastSimResult) {
-      const target = db.combatants.find((c) => c.id === db.targetId) || null;
-      renderSimulationResults(lastSimResult, db.sightMode, target, db.targetAspect);
-    }
+    refreshBallisticsView();
   });
 
   document.getElementById('btn-mode-bore').addEventListener('click', (e) => {
@@ -261,10 +311,7 @@ function bindEvents() {
     e.target.classList.add('active');
     document.getElementById('btn-mode-zeroed').classList.remove('active');
     saveDatabase(db);
-    if (lastSimResult) {
-      const target = db.combatants.find((c) => c.id === db.targetId) || null;
-      renderSimulationResults(lastSimResult, db.sightMode, target, db.targetAspect);
-    }
+    refreshBallisticsView();
   });
 
   document.getElementById('btn-open-data').addEventListener('click', () => {
@@ -327,6 +374,7 @@ function bindEvents() {
     if (!file) return;
     try {
       db = await importDatabaseFromFile(file);
+      syncTargetControls();
       persistAndRefresh();
       runBallistics();
     } catch (err) {

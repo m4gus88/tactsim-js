@@ -95,6 +95,8 @@ export function renderTimeline(db, callbacks) {
     container.appendChild(rowFrag);
   });
 }
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
 const ZONE_PRIORITY = [
   'Head / Cranium',
   'Neck',
@@ -107,6 +109,35 @@ const ZONE_PRIORITY = [
   'Legs (Crouched)',
   'Arms / Weapon'
 ];
+
+const AIM_PRESET_ZONES = {
+  center_mass: ['Thorax (Center Mass)', 'Thorax / Shoulders', 'Upper Thorax / Shoulders'],
+  head: ['Head / Cranium'],
+  neck: ['Neck', 'Head / Cranium'],
+  pelvis: ['Abdomen / Pelvis', 'Pelvis / Legs', 'Upper Thorax / Shoulders']
+};
+
+const targetViewState = {
+  svgEl: null,
+  scale: 1,
+  previewEl: null,
+  renderSeq: 0
+};
+
+function roundTenth(value) {
+  return Math.round(value * 10) / 10;
+}
+
+function fmtSigned(n, dec = 1) {
+  return (n >= 0 ? '+' : '') + n.toFixed(dec);
+}
+
+function createSvgEl(tag, attrs, parent) {
+  const el = document.createElementNS(SVG_NS, tag);
+  Object.entries(attrs).forEach(([k, val]) => el.setAttribute(k, String(val)));
+  if (parent) parent.appendChild(el);
+  return el;
+}
 
 function detectHitZoneFromSvg(svgEl, unscaledX, unscaledY) {
   const pt = new DOMPoint(unscaledX, unscaledY);
@@ -124,7 +155,154 @@ function detectHitZoneFromSvg(svgEl, unscaledX, unscaledY) {
   return 'Miss';
 }
 
-export async function renderTargetSVG(coords, targetCombatant, aspect) {
+function resolvePresetAimPointFromSvg(silhouetteLayer, preset, scale) {
+  if (preset === 'origin') {
+    return { xCm: 0, yCm: 0 };
+  }
+
+  const candidateZones = AIM_PRESET_ZONES[preset];
+  if (!candidateZones) {
+    return { xCm: 0, yCm: 0 };
+  }
+
+  const shapes = Array.from(silhouetteLayer.querySelectorAll('[data-zone]'));
+  for (const zone of candidateZones) {
+    const matching = shapes.filter((s) => s.getAttribute('data-zone') === zone);
+    if (matching.length === 0) continue;
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    matching.forEach((shape) => {
+      const box = shape.getBBox();
+      minX = Math.min(minX, box.x);
+      minY = Math.min(minY, box.y);
+      maxX = Math.max(maxX, box.x + box.width);
+      maxY = Math.max(maxY, box.y + box.height);
+    });
+
+    if (Number.isFinite(minX)) {
+      return {
+        xCm: roundTenth(((minX + maxX) / 2) * scale),
+        yCm: roundTenth(-((minY + maxY) / 2) * scale)
+      };
+    }
+  }
+
+  return { xCm: 0, yCm: 0 };
+}
+
+function buildReticleGroup(parent, halfSpan, isPreview) {
+  const stroke = isPreview ? 'rgba(56, 189, 248, 0.55)' : '#38bdf8';
+  const strokeWidth = Math.max(1.2, halfSpan * 0.008);
+  const gap = halfSpan * 0.016;
+  const arm = halfSpan * 0.09;
+  const ringR = halfSpan * 0.045;
+
+  const groupAttrs = { 'pointer-events': 'none' };
+  if (isPreview) {
+    groupAttrs.display = 'none';
+  }
+  const g = createSvgEl('g', groupAttrs, parent);
+
+  const ringAttrs = {
+    cx: 0,
+    cy: 0,
+    r: ringR,
+    fill: 'none',
+    stroke,
+    'stroke-width': strokeWidth
+  };
+  if (isPreview) {
+    ringAttrs['stroke-dasharray'] = `${halfSpan * 0.02} ${halfSpan * 0.015}`;
+  }
+  createSvgEl('circle', ringAttrs, g);
+
+  const segments = [
+    [-arm, 0, -gap, 0],
+    [gap, 0, arm, 0],
+    [0, -arm, 0, -gap],
+    [0, gap, 0, arm]
+  ];
+  segments.forEach(([x1, y1, x2, y2]) => {
+    createSvgEl('line', { x1, y1, x2, y2, stroke, 'stroke-width': strokeWidth }, g);
+  });
+
+  if (!isPreview) {
+    createSvgEl('circle', { cx: 0, cy: 0, r: Math.max(0.8, halfSpan * 0.007), fill: stroke }, g);
+  }
+  return g;
+}
+
+function clientPointToTargetCm(svgEl, clientX, clientY) {
+  const ctm = svgEl.getScreenCTM();
+  if (!ctm) return null;
+  const svgPt = new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse());
+  return {
+    xCm: roundTenth(svgPt.x),
+    yCm: roundTenth(-svgPt.y)
+  };
+}
+
+export function bindTargetInteraction(onSelectAimPoint) {
+  const container = document.getElementById('target-svg-container');
+  const hoverEl = document.getElementById('target-hover-readout');
+  if (!container) return;
+
+  container.addEventListener('mousemove', (e) => {
+    const { svgEl, scale, previewEl } = targetViewState;
+    if (!svgEl) return;
+    const pt = clientPointToTargetCm(svgEl, e.clientX, e.clientY);
+    if (!pt) return;
+
+    if (previewEl) {
+      previewEl.setAttribute('transform', 'translate(' + pt.xCm + ' ' + (-pt.yCm) + ')');
+      previewEl.removeAttribute('display');
+    }
+    if (hoverEl) {
+      const zone = detectHitZoneFromSvg(svgEl, pt.xCm / scale, -pt.yCm / scale);
+      hoverEl.textContent = 'Cursor: (' + fmtSigned(pt.xCm) + ', ' + fmtSigned(pt.yCm) + ') cm • ' + zone;
+    }
+  });
+
+  container.addEventListener('mouseleave', () => {
+    if (targetViewState.previewEl) {
+      targetViewState.previewEl.setAttribute('display', 'none');
+    }
+    if (hoverEl) {
+      hoverEl.textContent = 'Click target to set aim point';
+    }
+  });
+
+  container.addEventListener('click', (e) => {
+    const { svgEl } = targetViewState;
+    if (!svgEl) return;
+    const pt = clientPointToTargetCm(svgEl, e.clientX, e.clientY);
+    if (!pt) return;
+    onSelectAimPoint(pt.xCm, pt.yCm);
+  });
+}
+
+export function syncAimControls(aimPoint) {
+  const presetSel = document.getElementById('aim-preset-select');
+  const xInput = document.getElementById('aim-x-input');
+  const yInput = document.getElementById('aim-y-input');
+  if (!aimPoint) return;
+
+  if (presetSel) {
+    presetSel.value = aimPoint.preset || 'center_mass';
+  }
+  if (xInput && document.activeElement !== xInput) {
+    xInput.value = Number(aimPoint.xCm || 0).toFixed(1);
+  }
+  if (yInput && document.activeElement !== yInput) {
+    yInput.value = Number(aimPoint.yCm || 0).toFixed(1);
+  }
+}
+
+export async function renderTargetSVG(coords, targetCombatant, aspect, aimPoint) {
+  const seq = ++targetViewState.renderSeq;
   const container = document.getElementById('target-svg-container');
   const postureBadge = document.getElementById('target-posture-badge');
   const posture = targetCombatant ? targetCombatant.posture : 'Standing';
@@ -133,75 +311,152 @@ export async function renderTargetSVG(coords, targetCombatant, aspect) {
   const viewAspect = aspect || 'front';
 
   postureBadge.textContent = posture + ' (' + heightCm + 'cm)';
-  const safeX = Number.isFinite(coords.xCm) ? coords.xCm : 0;
-  const safeY = Number.isFinite(coords.yCm) ? coords.yCm : 0;
-  const maxOffset = Math.max(110, Math.abs(safeX) + 35, Math.abs(safeY) + 35);
+
+  const svgEl = document.createElementNS(SVG_NS, 'svg');
+  const gridLayer = createSvgEl('g', {}, svgEl);
+  const silhouetteLayer = createSvgEl(
+    'g',
+    { transform: 'scale(' + scale + ')', fill: '#3b4654', stroke: '#68788c', 'stroke-width': '1.2', opacity: '0.9' },
+    svgEl
+  );
+  const overlayLayer = createSvgEl('g', {}, svgEl);
+
+  const innerSvg = await loadSilhouetteSvg(posture, viewAspect);
+  if (seq !== targetViewState.renderSeq) return null;
+  silhouetteLayer.innerHTML = innerSvg;
+  container.replaceChildren(svgEl);
+
+  const resolvedAim = aimPoint && aimPoint.preset && aimPoint.preset !== 'custom'
+    ? resolvePresetAimPointFromSvg(silhouetteLayer, aimPoint.preset, scale)
+    : {
+        xCm: aimPoint && Number.isFinite(aimPoint.xCm) ? aimPoint.xCm : 0,
+        yCm: aimPoint && Number.isFinite(aimPoint.yCm) ? aimPoint.yCm : 0
+      };
+
+  const relX = Number.isFinite(coords.xCm) ? coords.xCm : 0;
+  const relY = Number.isFinite(coords.yCm) ? coords.yCm : 0;
+  const impactXCm = resolvedAim.xCm + relX;
+  const impactYCm = resolvedAim.yCm + relY;
+
+  const maxOffset = Math.max(
+    110,
+    Math.abs(resolvedAim.xCm) + 35,
+    Math.abs(resolvedAim.yCm) + 35,
+    Math.abs(impactXCm) + 35,
+    Math.abs(impactYCm) + 35
+  );
   const halfSpan = Math.ceil(maxOffset / 50) * 50;
   const step = halfSpan <= 150 ? 50 : halfSpan <= 350 ? 100 : 250;
-
-  const NS = 'http://www.w3.org/2000/svg';
-  const svgEl = document.createElementNS(NS, 'svg');
   svgEl.setAttribute('viewBox', (-halfSpan) + ' ' + (-halfSpan) + ' ' + (halfSpan * 2) + ' ' + (halfSpan * 2));
-
-  const addEl = (tag, attrs) => {
-    const el = document.createElementNS(NS, tag);
-    Object.entries(attrs).forEach(([k, val]) => el.setAttribute(k, String(val)));
-    svgEl.appendChild(el);
-    return el;
-  };
 
   for (let v = -halfSpan; v <= halfSpan; v += step) {
     const isAxis = v === 0;
-    const stroke = isAxis ? '#4a5568' : '#1e2530';
-    const width = isAxis ? 1.5 : 1;
-    addEl('line', { x1: v, y1: -halfSpan, x2: v, y2: halfSpan, stroke, 'stroke-width': width });
-    addEl('line', { x1: -halfSpan, y1: v, x2: halfSpan, y2: v, stroke, 'stroke-width': width });
+    const stroke = isAxis ? '#374151' : '#1e2530';
+    const width = isAxis ? 1.4 : 1;
+    createSvgEl('line', { x1: v, y1: -halfSpan, x2: v, y2: halfSpan, stroke, 'stroke-width': width }, gridLayer);
+    createSvgEl('line', { x1: -halfSpan, y1: v, x2: halfSpan, y2: v, stroke, 'stroke-width': width }, gridLayer);
     if (v !== 0 && Math.abs(v) < halfSpan) {
-      const tx = addEl('text', { x: v, y: halfSpan - 6, fill: '#6e7681', 'font-size': halfSpan * 0.065, 'text-anchor': 'middle', 'font-family': 'monospace' });
+      const tx = createSvgEl('text', {
+        x: v,
+        y: halfSpan - 6,
+        fill: '#6e7681',
+        'font-size': halfSpan * 0.065,
+        'text-anchor': 'middle',
+        'font-family': 'monospace'
+      }, gridLayer);
       tx.textContent = String(v);
-      const ty = addEl('text', { x: -halfSpan + 6, y: -v + 3, fill: '#6e7681', 'font-size': halfSpan * 0.065, 'text-anchor': 'start', 'font-family': 'monospace' });
+      const ty = createSvgEl('text', {
+        x: -halfSpan + 6,
+        y: -v + 3,
+        fill: '#6e7681',
+        'font-size': halfSpan * 0.065,
+        'text-anchor': 'start',
+        'font-family': 'monospace'
+      }, gridLayer);
       ty.textContent = String(v);
     }
   }
 
-  const innerSvg = await loadSilhouetteSvg(posture, viewAspect);
-  const g = addEl('g', { transform: 'scale(' + scale + ')', fill: '#3b4654', stroke: '#68788c', 'stroke-width': '1.2', opacity: '0.9' });
-  g.innerHTML = innerSvg;
+  if (Math.hypot(relX, relY) > 2) {
+    createSvgEl('line', {
+      x1: resolvedAim.xCm,
+      y1: -resolvedAim.yCm,
+      x2: impactXCm,
+      y2: -impactYCm,
+      stroke: 'rgba(230, 237, 243, 0.25)',
+      'stroke-width': Math.max(1, halfSpan * 0.006),
+      'stroke-dasharray': `${halfSpan * 0.02} ${halfSpan * 0.015}`,
+      'pointer-events': 'none'
+    }, overlayLayer);
+  }
 
-  addEl('circle', { cx: 0, cy: 0, r: halfSpan * 0.045, fill: 'none', stroke: '#8b949e', 'stroke-width': '1.2' });
-  addEl('line', { x1: -halfSpan * 0.08, y1: 0, x2: halfSpan * 0.08, y2: 0, stroke: '#8b949e', 'stroke-width': '1.2' });
-  addEl('line', { x1: 0, y1: -halfSpan * 0.08, x2: 0, y2: halfSpan * 0.08, stroke: '#8b949e', 'stroke-width': '1.2' });
+  const previewEl = buildReticleGroup(overlayLayer, halfSpan, true);
+  const reticleEl = buildReticleGroup(overlayLayer, halfSpan, false);
+  reticleEl.setAttribute('transform', 'translate(' + resolvedAim.xCm + ' ' + (-resolvedAim.yCm) + ')');
 
-  const halo = addEl('circle', { cx: safeX, cy: -safeY, r: halfSpan * 0.055, 'fill-opacity': '0.35' });
-  const dot = addEl('circle', { cx: safeX, cy: -safeY, r: halfSpan * 0.025, stroke: '#fff', 'stroke-width': '1' });
-
-  container.replaceChildren(svgEl);
-
-  const hitZone = detectHitZoneFromSvg(svgEl, safeX / scale, -safeY / scale);
+  const hitZone = detectHitZoneFromSvg(svgEl, impactXCm / scale, -impactYCm / scale);
   const dotColor = hitZone !== 'Miss' ? '#ff4d4d' : '#f0ad4e';
-  halo.setAttribute('fill', dotColor);
-  dot.setAttribute('fill', dotColor);
+  createSvgEl('circle', {
+    cx: impactXCm,
+    cy: -impactYCm,
+    r: halfSpan * 0.055,
+    fill: dotColor,
+    'fill-opacity': '0.35',
+    'pointer-events': 'none'
+  }, overlayLayer);
+  createSvgEl('circle', {
+    cx: impactXCm,
+    cy: -impactYCm,
+    r: halfSpan * 0.025,
+    fill: dotColor,
+    stroke: '#fff',
+    'stroke-width': Math.max(1, halfSpan * 0.006),
+    'pointer-events': 'none'
+  }, overlayLayer);
 
-  return hitZone;
+  targetViewState.svgEl = svgEl;
+  targetViewState.scale = scale;
+  targetViewState.previewEl = previewEl;
+
+  return {
+    hitZone,
+    aimXCm: resolvedAim.xCm,
+    aimYCm: resolvedAim.yCm,
+    impactXCm,
+    impactYCm
+  };
 }
 
-export async function renderSimulationResults(result, sightMode, targetCombatant, targetAspect) {
+export async function renderSimulationResults(result, sightMode, targetCombatant, targetAspect, aimPoint) {
   const coords = sightMode === 'zeroed' ? result.zeroedCoords : result.boreCoords;
-  const hitZone = await renderTargetSVG(coords, targetCombatant, targetAspect);
-  const fmtSign = (n, dec) => (n >= 0 ? '+' : '') + n.toFixed(dec === undefined ? 1 : dec);
+  const renderInfo = await renderTargetSVG(coords, targetCombatant, targetAspect, aimPoint);
+  if (!renderInfo) return;
 
-  document.getElementById('res-coords').textContent = '(' + fmtSign(coords.xCm) + ', ' + fmtSign(coords.yCm) + ') cm';
+  if (aimPoint) {
+    aimPoint.xCm = renderInfo.aimXCm;
+    aimPoint.yCm = renderInfo.aimYCm;
+    syncAimControls(aimPoint);
+  }
+
+  document.getElementById('res-aim').textContent =
+    '(' + fmtSigned(renderInfo.aimXCm) + ', ' + fmtSigned(renderInfo.aimYCm) + ') cm';
+  document.getElementById('res-coords').textContent =
+    '(' + fmtSigned(coords.xCm) + ', ' + fmtSigned(coords.yCm) + ') cm';
+  document.getElementById('res-impact-coords').textContent =
+    '(' + fmtSigned(renderInfo.impactXCm) + ', ' + fmtSigned(renderInfo.impactYCm) + ') cm';
+
   const zoneEl = document.getElementById('res-hit-zone');
-  zoneEl.textContent = hitZone;
-  zoneEl.style.color = hitZone === 'Miss' ? '#8b949e' : '#ff6b6b';
+  zoneEl.textContent = renderInfo.hitZone;
+  zoneEl.style.color = renderInfo.hitZone === 'Miss' ? '#8b949e' : '#ff6b6b';
 
   document.getElementById('res-tof').textContent = result.timeOfFlight.toFixed(3) + ' s';
   document.getElementById('res-vel').textContent = result.impactVelocity.toFixed(1) + ' m/s';
   document.getElementById('res-energy').textContent = Math.round(result.impactEnergyJ) + ' J';
-  document.getElementById('res-drop').textContent = fmtSign(result.verticalDropCm) + ' cm';
-  document.getElementById('res-wind').textContent = fmtSign(result.windageDriftCm) + ' cm';
-  document.getElementById('res-coriolis').textContent = fmtSign(result.coriolisHorizCm) + ' / ' + fmtSign(result.coriolisVertCm) + ' cm';
-  document.getElementById('res-spin').textContent = fmtSign(result.spinDriftCm) + ' cm';
+  document.getElementById('res-drop').textContent = fmtSigned(result.verticalDropCm) + ' cm';
+  document.getElementById('res-wind').textContent = fmtSigned(result.windageDriftCm) + ' cm';
+  document.getElementById('res-coriolis').textContent =
+    fmtSigned(result.coriolisHorizCm) + ' / ' + fmtSigned(result.coriolisVertCm) + ' cm';
+  document.getElementById('res-spin').textContent = fmtSigned(result.spinDriftCm) + ' cm';
   document.getElementById('res-mach').textContent = 'Mach ' + result.terminalMach.toFixed(2);
   document.getElementById('res-angle').textContent = result.angleOfFallDeg.toFixed(2) + '°';
 }

@@ -56,7 +56,9 @@
       <h3>Ballistics Readout</h3>
       <table class="readout-table">
         <tbody>
-          <tr><td>Impact Coords (X, Y)</td><td id="res-coords">—</td></tr>
+          <tr><td>Aim Point (POA)</td><td id="res-aim">—</td></tr>
+          <tr><td>Offset vs. Aim</td><td id="res-coords">—</td></tr>
+          <tr><td>Target Impact (X, Y)</td><td id="res-impact-coords">—</td></tr>
           <tr><td>Hit Location</td><td id="res-hit-zone">—</td></tr>
           <tr><td>Time of Flight</td><td id="res-tof">—</td></tr>
           <tr><td>Impact Velocity</td><td id="res-vel">—</td></tr>
@@ -83,7 +85,24 @@
           <span class="badge" id="target-posture-badge">Standing</span>
         </div>
       </div>
-      <div class="svg-wrapper" id="target-svg-container"></div>
+      <div class="aim-controls">
+        <select id="aim-preset-select" class="input-sm" title="Aim Point Preset">
+          <option value="center_mass">Center Mass</option>
+          <option value="head">Head</option>
+          <option value="neck">Neck</option>
+          <option value="pelvis">Pelvis</option>
+          <option value="origin">Origin (0, 0)</option>
+          <option value="custom">Custom (Click / X,Y)</option>
+        </select>
+        <div class="aim-xy-inputs">
+          <label for="aim-x-input">X</label>
+          <input type="number" id="aim-x-input" class="input-sm" step="0.5" value="0" title="Aim X Offset (cm)" />
+          <label for="aim-y-input">Y</label>
+          <input type="number" id="aim-y-input" class="input-sm" step="0.5" value="33" title="Aim Y Offset (cm)" />
+        </div>
+      </div>
+      <div class="svg-wrapper is-interactive" id="target-svg-container" title="Click target plane to set aim point"></div>
+      <div class="target-hover-bar" id="target-hover-readout">Click target to set aim point</div>
       <div class="sight-toggle">
         <button class="toggle-btn active" id="btn-mode-zeroed">Zeroed Sight Offset</button>
         <button class="toggle-btn" id="btn-mode-bore">Raw Bore Line</button>

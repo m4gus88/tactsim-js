@@ -5,6 +5,8 @@ export const DEFAULT_DATABASE = {
   shooterId: 'char_miller',
   targetId: 'char_rashid',
   sightMode: 'zeroed',
+  targetAspect: 'front',
+  aimPoint: { preset: 'center_mass', xCm: 0, yCm: 33 },
   combatants: [
     {
       id: 'char_miller',
@@ -131,12 +133,29 @@ export const DEFAULT_DATABASE = {
   ]
 };
 
+function normalizeDatabase(parsed) {
+  const merged = Object.assign(structuredClone(DEFAULT_DATABASE), parsed);
+  if (!merged.aimPoint || typeof merged.aimPoint !== 'object') {
+    merged.aimPoint = structuredClone(DEFAULT_DATABASE.aimPoint);
+  } else {
+    merged.aimPoint = {
+      preset: merged.aimPoint.preset || 'center_mass',
+      xCm: Number.isFinite(merged.aimPoint.xCm) ? merged.aimPoint.xCm : 0,
+      yCm: Number.isFinite(merged.aimPoint.yCm) ? merged.aimPoint.yCm : 0
+    };
+  }
+  if (!merged.targetAspect) {
+    merged.targetAspect = DEFAULT_DATABASE.targetAspect;
+  }
+  return merged;
+}
+
 export function loadDatabase() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return structuredClone(DEFAULT_DATABASE);
     const parsed = JSON.parse(raw);
-    return Object.assign(structuredClone(DEFAULT_DATABASE), parsed);
+    return normalizeDatabase(parsed);
   } catch (err) {
     console.warn('Failed to parse localStorage database, loading defaults:', err);
     return structuredClone(DEFAULT_DATABASE);
@@ -170,7 +189,7 @@ export function importDatabaseFromFile(file) {
         if (!parsed.combatants || !parsed.weapons || !parsed.ammo) {
           throw new Error('Invalid Ballistica JSON schema.');
         }
-        resolve(Object.assign(structuredClone(DEFAULT_DATABASE), parsed));
+        resolve(normalizeDatabase(parsed));
       } catch (err) {
         reject(err);
       }

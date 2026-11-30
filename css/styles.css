@@ -350,9 +350,53 @@ input:focus, select:focus {
   overflow: hidden;
 }
 
+.svg-wrapper.is-interactive {
+  cursor: crosshair;
+}
+
 .svg-wrapper svg {
   width: 100%;
   height: 100%;
+  display: block;
+}
+
+.aim-controls {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+
+.aim-controls select {
+  flex: 1 1 130px;
+}
+
+.aim-xy-inputs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.aim-xy-inputs label {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+.aim-xy-inputs input {
+  width: 64px;
+  text-align: right;
+}
+
+.target-hover-bar {
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  min-height: 1.2em;
+  text-align: center;
 }
 
 .sight-toggle {
