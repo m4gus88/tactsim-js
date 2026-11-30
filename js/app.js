@@ -2,6 +2,7 @@ import { loadPartials } from './loader.js';
 import {
   loadDatabase,
   saveDatabase,
+  resetDatabase,
   exportDatabaseToJson,
   importDatabaseFromFile
 } from './data.js';
@@ -140,6 +141,18 @@ function syncTargetControls() {
   }
 
   syncAimControls(db.aimPoint);
+}
+
+function resetSimulatorInputs() {
+  document.querySelectorAll('.simulator-panel input').forEach((input) => {
+    if (!['aim-x-input', 'aim-y-input'].includes(input.id)) {
+      input.value = input.defaultValue;
+    }
+  });
+  const envSelect = document.getElementById('env-preset-select');
+  if (envSelect) envSelect.value = '';
+  const clockSelect = document.getElementById('sim-clock-dir');
+  if (clockSelect) clockSelect.value = 'random';
 }
 
 function runBallistics() {
@@ -385,6 +398,18 @@ function bindEvents() {
   document.getElementById('btn-export-json').addEventListener('click', () => exportDatabaseToJson(db));
   document.getElementById('btn-import-json').addEventListener('click', () => {
     document.getElementById('file-import-input').click();
+  });
+  document.getElementById('btn-reset-defaults').addEventListener('click', () => {
+    if (!confirm('Reset all combatants, gear, encounter clock, and simulator inputs to default values?')) {
+      return;
+    }
+    db = resetDatabase();
+    lastSimResult = null;
+    dmSelectedId = db.combatants.at(0) ? db.combatants.at(0).id : null;
+    resetSimulatorInputs();
+    syncTargetControls();
+    persistAndRefresh();
+    refreshBallisticsView();
   });
   document.getElementById('file-import-input').addEventListener('change', async (e) => {
     const file = e.target.files.item(0);

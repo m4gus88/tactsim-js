@@ -16,7 +16,7 @@ export const DEFAULT_DATABASE = {
       posture: 'Prone',
       heightCm: 180,
       massKg: 82,
-      zeroRangeM: 100,
+      zeroRangeM: 50,
       skill: 8,
       actionQueue: [
         { id: 'act_1', label: 'Aim', duration: 1.2, elapsed: 0.0 },
@@ -32,7 +32,7 @@ export const DEFAULT_DATABASE = {
       posture: 'Standing',
       heightCm: 175,
       massKg: 74,
-      zeroRangeM: 100,
+      zeroRangeM: 50,
       skill: 4,
       actionQueue: [
         { id: 'act_4', label: 'Reload', duration: 0.8, elapsed: 0.0 },
@@ -47,7 +47,7 @@ export const DEFAULT_DATABASE = {
       posture: 'Crouched',
       heightCm: 178,
       massKg: 80,
-      zeroRangeM: 100,
+      zeroRangeM: 50,
       skill: 6,
       actionQueue: []
     }
@@ -155,7 +155,7 @@ function normalizeDatabase(parsed) {
   merged.combatants = (merged.combatants || []).map((c) =>
     Object.assign({}, c, {
       skill: Number.isFinite(c.skill) ? c.skill : 5,
-      zeroRangeM: Number.isFinite(c.zeroRangeM) ? c.zeroRangeM : 100
+      zeroRangeM: Number.isFinite(c.zeroRangeM) ? c.zeroRangeM : 50
     })
   );
   merged.weapons = (merged.weapons || []).map((w) =>
@@ -184,6 +184,15 @@ export function saveDatabase(db) {
   } catch (err) {
     console.error('Failed to save database to localStorage:', err);
   }
+}
+
+export function resetDatabase() {
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch (err) {
+    console.warn('Failed to clear localStorage database:', err);
+  }
+  return structuredClone(DEFAULT_DATABASE);
 }
 
 export function exportDatabaseToJson(db) {

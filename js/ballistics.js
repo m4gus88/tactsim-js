@@ -338,7 +338,7 @@ export function simulateExternalBallistics({ shooter, weapon, ammo, geometry, en
 
   const zeroAngleRad = solveZeroAngle(
     Object.assign({}, baseParams, { rho: AIR_DENSITY_ICAO, speedOfSound: 340.3 }),
-    (shooter && shooter.zeroRangeM) || 100
+    (shooter && shooter.zeroRangeM) || 50
   );
 
   const zeroedImpact = integrateTrajectory(Object.assign({}, baseParams, {

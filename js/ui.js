@@ -540,7 +540,7 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   }
   
   const defaults = {
-    characters: { name: '', weaponId: db.weapons.at(0)?.id, ammoId: db.ammo.at(0)?.id, posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 100, skill: 5 },
+    characters: { name: '', weaponId: db.weapons.at(0)?.id, ammoId: db.ammo.at(0)?.id, posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5 },
     weapons: { name: '', sightHeightMm: 48, barrelTwistInches: 11.25, twistDirection: 'right', velocityModifierPct: 0, accuracyMoa: 2.0 },
     ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, ballisticCoefficient: 0.505, dragModel: 'G1', muzzleVelocityMs: 790 },
     environments: { name: '', tempC: 15, pressureHpa: 1013, humidityPct: 50, windSpeedMs: 0, windDirDeg: 0, latitudeDeg: 45 }
