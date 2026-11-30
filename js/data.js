@@ -8,6 +8,12 @@ export const DEFAULT_DATABASE = {
   targetAspect: 'front',
   showAnatomy: false,
   simMode: 'full',
+  terminalOverrides: {
+    coverMaterial: 'none',
+    coverThicknessMm: 0,
+    bodyArmor: 'character',
+    helmet: 'character'
+  },
   directShot: {
     placed: false,
     ammoId: 'ammo_m118lr',
@@ -32,6 +38,8 @@ export const DEFAULT_DATABASE = {
       massKg: 82,
       zeroRangeM: 50,
       skill: 8,
+      bodyArmor: 'ceramic_iv',
+      helmet: 'uhmwpe_fast',
       actionQueue: [
         { id: 'act_1', label: 'Aim', duration: 1.2, elapsed: 0.0 },
         { id: 'act_2', label: 'Fire Shot', duration: 0.2, elapsed: 0.0 },
@@ -48,6 +56,8 @@ export const DEFAULT_DATABASE = {
       massKg: 74,
       zeroRangeM: 50,
       skill: 4,
+      bodyArmor: 'none',
+      helmet: 'none',
       actionQueue: [
         { id: 'act_4', label: 'Reload', duration: 0.8, elapsed: 0.0 },
         { id: 'act_5', label: 'Move to Cover', duration: 1.5, elapsed: 0.0 }
@@ -63,6 +73,8 @@ export const DEFAULT_DATABASE = {
       massKg: 80,
       zeroRangeM: 50,
       skill: 6,
+      bodyArmor: 'kevlar_iiia',
+      helmet: 'kevlar_ach',
       actionQueue: []
     }
   ],
@@ -178,7 +190,9 @@ function normalizeDatabase(parsed) {
   merged.combatants = (merged.combatants || []).map((c) =>
     Object.assign({}, c, {
       skill: Number.isFinite(c.skill) ? c.skill : 5,
-      zeroRangeM: Number.isFinite(c.zeroRangeM) ? c.zeroRangeM : 50
+      zeroRangeM: Number.isFinite(c.zeroRangeM) ? c.zeroRangeM : 50,
+      bodyArmor: c.bodyArmor || 'none',
+      helmet: c.helmet || 'none'
     })
   );
   merged.weapons = (merged.weapons || []).map((w) =>
@@ -210,6 +224,14 @@ function normalizeDatabase(parsed) {
     angleOfFallDeg: Number.isFinite(ds.angleOfFallDeg) ? ds.angleOfFallDeg : defDirect.angleOfFallDeg,
     xCm: Number.isFinite(ds.xCm) ? ds.xCm : defDirect.xCm,
     yCm: Number.isFinite(ds.yCm) ? ds.yCm : defDirect.yCm
+  };
+  const defOv = DEFAULT_DATABASE.terminalOverrides;
+  const ov = merged.terminalOverrides && typeof merged.terminalOverrides === 'object' ? merged.terminalOverrides : {};
+  merged.terminalOverrides = {
+    coverMaterial: ov.coverMaterial || defOv.coverMaterial,
+    coverThicknessMm: Number.isFinite(ov.coverThicknessMm) ? ov.coverThicknessMm : defOv.coverThicknessMm,
+    bodyArmor: ov.bodyArmor || defOv.bodyArmor,
+    helmet: ov.helmet || defOv.helmet
   };
   return merged;
 }

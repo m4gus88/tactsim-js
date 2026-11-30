@@ -439,6 +439,34 @@ input:focus, select:focus {
   margin: 0;
 }
 
+.terminal-overrides-bar {
+  display: grid;
+  grid-template-columns: 1.2fr 0.75fr 1.2fr 1.2fr;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+}
+
+.term-barrier-banner {
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: var(--text-main);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  padding: 6px 8px;
+  border-radius: 4px;
+  margin-bottom: 8px;
+}
+
+.term-barrier-banner.is-stopped {
+  background: rgba(63, 185, 80, 0.14);
+  border-color: var(--success);
+  color: #9be9a8;
+}
+
 .terminal-summary-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -857,7 +885,8 @@ input:focus, select:focus {
 
   .terminal-summary-grid,
   .survival-grid,
-  .direct-inputs-grid {
+  .direct-inputs-grid,
+  .terminal-overrides-bar {
     grid-template-columns: 1fr 1fr;
   }
 

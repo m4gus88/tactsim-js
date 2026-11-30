@@ -209,8 +209,33 @@
   <div class="terminal-box" id="terminal-panel">
     <div class="terminal-header">
       <h3>Terminal Ballistics &amp; Wound Profile</h3>
-      <span class="badge" id="term-trauma-badge">Standby</span>
+      <div style="display:flex; gap:6px; align-items:center;">
+        <button type="button" class="btn btn-sm btn-accent-outline" id="btn-rerun-terminal" title="Recalculate only terminal ballistics using current cover &amp; armor overrides">Recalculate Terminal</button>
+        <span class="badge" id="term-trauma-badge">Standby</span>
+      </div>
     </div>
+
+    <div class="terminal-overrides-bar">
+      <div class="shot-param-field">
+        <label for="term-cover-material">Cover Material</label>
+        <select id="term-cover-material"></select>
+      </div>
+      <div class="shot-param-field">
+        <label for="term-cover-thickness">Cover Thick (mm)</label>
+        <input type="number" id="term-cover-thickness" min="0" max="2000" step="1" value="0" />
+      </div>
+      <div class="shot-param-field">
+        <label for="term-override-body-armor">Body Armor Override</label>
+        <select id="term-override-body-armor"></select>
+      </div>
+      <div class="shot-param-field">
+        <label for="term-override-helmet">Helmet Override</label>
+        <select id="term-override-helmet"></select>
+      </div>
+    </div>
+
+    <div class="term-barrier-banner hidden" id="term-barrier-summary"></div>
+
     <div class="terminal-summary-grid">
       <div class="term-stat"><span class="term-label">Penetration</span><span class="term-val" id="term-penetration">—</span></div>
       <div class="term-stat"><span class="term-label">Energy Deposited</span><span class="term-val" id="term-energy">—</span></div>

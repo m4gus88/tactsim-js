@@ -7,6 +7,7 @@ import {
   importDatabaseFromFile
 } from './data.js';
 import { simulateExternalBallistics } from './ballistics.js';
+import { COVER_MATERIALS } from './terminal.js';
 import {
   formatClock,
   renderCombatantTracker,
@@ -15,7 +16,8 @@ import {
   renderDirectShotResults,
   renderDataManager,
   bindTargetInteraction,
-  syncAimControls
+  syncAimControls,
+  populateTerminalOverrideOptions
 } from './ui.js';
 
 let db = loadDatabase();
@@ -64,6 +66,8 @@ function persistAndRefresh() {
 
   populateEnvironmentDropdown();
   populateDirectAmmoDropdown();
+  const target = db.combatants.find((c) => c.id === db.targetId) || null;
+  populateTerminalOverrideOptions(target, db.terminalOverrides);
 }
 
 function populateEnvironmentDropdown() {
@@ -135,12 +139,13 @@ function advanceToNextEvent() {
 
 async function refreshBallisticsView() {
   const target = db.combatants.find((c) => c.id === db.targetId) || null;
+  populateTerminalOverrideOptions(target, db.terminalOverrides);
   if (db.simMode === 'direct') {
-    await renderDirectShotResults(db.directShot, target, db.targetAspect, db.showAnatomy);
+    await renderDirectShotResults(db.directShot, target, db.targetAspect, db.showAnatomy, db.terminalOverrides);
   } else {
     const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
     const ammo = shooter ? (db.ammo.find((a) => a.id === shooter.ammoId) || db.ammo.at(0)) : db.ammo.at(0);
-    await renderSimulationResults(lastSimResult, db.sightMode, target, db.targetAspect, db.aimPoint, ammo, db.showAnatomy);
+    await renderSimulationResults(lastSimResult, db.sightMode, target, db.targetAspect, db.aimPoint, ammo, db.showAnatomy, db.terminalOverrides);
   }
   saveDatabase(db);
 }
@@ -275,7 +280,7 @@ function refreshDataManager() {
 
         const entry = Object.assign({ id: id }, formData);
         Object.keys(entry).forEach((k) => {
-          if (!['id', 'name', 'weaponId', 'ammoId', 'posture', 'twistDirection', 'dragModel', 'propellantClass', 'bulletType'].includes(k)) {
+          if (!['id', 'name', 'weaponId', 'ammoId', 'posture', 'twistDirection', 'dragModel', 'propellantClass', 'bulletType', 'bodyArmor', 'helmet'].includes(k)) {
             entry[k] = parseFloat(entry[k]);
           }
         });
@@ -403,6 +408,45 @@ function bindEvents() {
 
   document.getElementById('btn-place-shot')?.addEventListener('click', () => {
     readDirectFields(true);
+  });
+
+  const coverMatEl = document.getElementById('term-cover-material');
+  const coverThickEl = document.getElementById('term-cover-thickness');
+  const bodyArmorOvEl = document.getElementById('term-override-body-armor');
+  const helmetOvEl = document.getElementById('term-override-helmet');
+
+  coverMatEl?.addEventListener('change', (e) => {
+    const matKey = e.target.value;
+    db.terminalOverrides.coverMaterial = matKey;
+    const mat = COVER_MATERIALS[matKey];
+    db.terminalOverrides.coverThicknessMm = mat ? mat.defaultMm : 0;
+    if (coverThickEl) coverThickEl.value = db.terminalOverrides.coverThicknessMm;
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
+
+  coverThickEl?.addEventListener('input', (e) => {
+    const val = parseFloat(e.target.value);
+    if (!Number.isFinite(val)) return;
+    db.terminalOverrides.coverThicknessMm = Math.max(0, val);
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
+
+  bodyArmorOvEl?.addEventListener('change', (e) => {
+    db.terminalOverrides.bodyArmor = e.target.value;
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
+
+  helmetOvEl?.addEventListener('change', (e) => {
+    db.terminalOverrides.helmet = e.target.value;
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
+
+  document.getElementById('btn-rerun-terminal')?.addEventListener('click', () => {
+    refreshBallisticsView();
   });
 
   syncTargetControls();

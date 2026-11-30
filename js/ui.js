@@ -1,5 +1,12 @@
 import { loadSilhouetteSvg } from './loader.js';
-import { simulateTerminalBallistics, TISSUE_PROPERTIES, parseZRangesAttr } from './terminal.js';
+import {
+  simulateTerminalBallistics,
+  TISSUE_PROPERTIES,
+  COVER_MATERIALS,
+  BODY_ARMOR_PRESETS,
+  HELMET_PRESETS,
+  parseZRangesAttr
+} from './terminal.js';
 
 export function formatClock(seconds) {
   const mins = Math.floor(seconds / 60);
@@ -494,13 +501,18 @@ function renderWoundProfileSVG(terminal, hitZone) {
     }, svg);
     msg.textContent = hitZone === 'Miss'
       ? 'Target Missed — no tissue penetration'
-      : 'Standby — click Simulate Shot to compute wound channel';
+      : 'Standby — simulate or place a shot to compute wound channel';
     container.replaceChildren(svg);
     return;
   }
 
-  const left = 34;
-  const plotW = 548;
+  const barriers = [];
+  if (terminal.coverResult) barriers.push(Object.assign({ kind: 'Cover' }, terminal.coverResult));
+  if (terminal.armorResult) barriers.push(Object.assign({ kind: 'Armor' }, terminal.armorResult));
+
+  const barrierZoneW = barriers.length * 46;
+  const left = 24 + barrierZoneW;
+  const plotW = 558 - barrierZoneW;
   const top = 22;
   const plotH = 100;
   const cy = top + plotH * 0.5;
@@ -508,6 +520,51 @@ function renderWoundProfileSVG(terminal, hitZone) {
   const halfMaxRadCm = Math.max(8, terminal.maxTempCavityCm * 0.56);
   const toX = (dCm) => left + (dCm / maxDepthCm) * plotW;
   const toDy = (rCm) => Math.min(plotH * 0.48, (rCm / halfMaxRadCm) * (plotH * 0.46));
+
+  // Draw Cover & Armor barrier slabs at entry (left of 0 cm body entry)
+  barriers.forEach((b, idx) => {
+    const bx = 20 + idx * 46;
+    const bw = 40;
+    createSvgEl('rect', {
+      x: bx,
+      y: top,
+      width: bw,
+      height: plotH,
+      fill: b.color || '#475569',
+      'fill-opacity': '0.45',
+      stroke: b.penetrated ? '#68788c' : '#3fb950',
+      'stroke-width': b.penetrated ? 1 : 1.8
+    }, svg);
+
+    const topLbl = createSvgEl('text', {
+      x: bx + bw * 0.5,
+      y: 14,
+      fill: b.penetrated ? '#9aa4b2' : '#9be9a8',
+      'font-size': 8.5,
+      'text-anchor': 'middle',
+      'font-family': 'monospace'
+    }, svg);
+    topLbl.textContent = b.kind.toUpperCase();
+
+    const subLbl = createSvgEl('text', {
+      x: bx + bw * 0.5,
+      y: top + plotH + 15,
+      fill: '#8b949e',
+      'font-size': 8,
+      'text-anchor': 'middle',
+      'font-family': 'monospace'
+    }, svg);
+    subLbl.textContent = b.nominalThicknessMm + 'mm';
+
+    if (b.penetrated) {
+      createSvgEl('line', { x1: bx, y1: cy, x2: bx + bw, y2: cy, stroke: '#d92b3a', 'stroke-width': 2.5 }, svg);
+    } else {
+      const ratio = Math.min(0.85, Math.max(0.25, b.penetratedMm / Math.max(1, b.effectiveThicknessMm)));
+      const stopX = bx + bw * ratio;
+      createSvgEl('line', { x1: bx, y1: cy, x2: stopX, y2: cy, stroke: '#f0ad4e', 'stroke-width': 2.5 }, svg);
+      createSvgEl('circle', { cx: stopX, cy, r: 4, fill: '#3fb950', stroke: '#fff', 'stroke-width': 1 }, svg);
+    }
+  });
 
   let cursorCm = 0;
   terminal.layers.forEach((layer) => {
@@ -563,6 +620,23 @@ function renderWoundProfileSVG(terminal, hitZone) {
       'font-family': 'monospace'
     }, svg);
     lbl.textContent = cm + 'cm';
+  }
+
+  if (terminal.stoppedBy) {
+    const stopMsg = createSvgEl('text', {
+      x: left + plotW * 0.5,
+      y: cy - 10,
+      fill: '#9be9a8',
+      'font-size': 11,
+      'text-anchor': 'middle',
+      'font-family': 'monospace',
+      'font-weight': 'bold'
+    }, svg);
+    stopMsg.textContent = terminal.stoppedBy === 'cover'
+      ? 'STOPPED BY COVER — 0 CM BODY PENETRATION'
+      : 'DEFEATED BY ARMOR (BFD ' + (terminal.armorResult ? terminal.armorResult.bfdMm : 0) + ' mm)';
+    container.replaceChildren(svg);
+    return;
   }
 
   const pts = terminal.profile;
@@ -653,6 +727,13 @@ function renderTerminalPanel(terminal, hitZone) {
   const incapEl = document.getElementById('term-incap-pct');
   const incapNoteEl = document.getElementById('term-incap-note');
 
+  const barrierEl = document.getElementById('term-barrier-summary');
+  if (barrierEl) {
+    barrierEl.classList.add('hidden');
+    barrierEl.classList.remove('is-stopped');
+    barrierEl.textContent = '';
+  }
+
   renderWoundProfileSVG(terminal, hitZone);
 
   if (!terminal) {
@@ -678,14 +759,52 @@ function renderTerminalPanel(terminal, hitZone) {
     return;
   }
 
+  if (barrierEl && (terminal.coverResult || terminal.armorResult)) {
+    const parts = [];
+    if (terminal.coverResult) {
+      const c = terminal.coverResult;
+      parts.push(
+        'Cover (' + c.label + ' ' + c.nominalThicknessMm + 'mm): ' +
+        (c.penetrated ? 'PENETRATED (' + c.entryVelMs.toFixed(0) + ' → ' + c.exitVelMs.toFixed(0) + ' m/s)' : 'STOPPED')
+      );
+    }
+    if (terminal.armorResult) {
+      const a = terminal.armorResult;
+      parts.push(
+        'Armor (' + a.label + '): ' +
+        (a.penetrated
+          ? 'PENETRATED (' + a.entryVelMs.toFixed(0) + ' → ' + a.exitVelMs.toFixed(0) + ' m/s)'
+          : 'STOPPED (BFD ' + a.bfdMm + ' mm)')
+      );
+    }
+    barrierEl.textContent = parts.join('  •  ');
+    barrierEl.classList.remove('hidden');
+    barrierEl.classList.toggle('is-stopped', Boolean(terminal.stoppedBy));
+  }
+
   badge.textContent = terminal.trauma.incapacitation;
-  badge.style.color = '#ff807c';
-  penEl.textContent = terminal.penetrationCm.toFixed(1) + ' / ' + terminal.totalDepthCm.toFixed(1) + ' cm' + (terminal.exited ? ' (Exit)' : '');
+  badge.style.color = terminal.stoppedBy ? '#3fb950' : '#ff807c';
+  penEl.textContent = terminal.stoppedBy
+    ? '0.0 / ' + terminal.totalDepthCm.toFixed(1) + ' cm (Stopped)'
+    : terminal.penetrationCm.toFixed(1) + ' / ' + terminal.totalDepthCm.toFixed(1) + ' cm' + (terminal.exited ? ' (Exit)' : '');
   engEl.textContent = Math.round(terminal.totalEnergyDepositedJ) + ' J' + (terminal.exited ? ' (Exit ' + Math.round(terminal.exitEnergyJ) + ' J)' : '');
   cavEl.textContent = terminal.totalCrushCm3.toFixed(1) + ' cm³ / ' + terminal.maxTempCavityCm.toFixed(1) + ' cm';
   bleedEl.textContent = terminal.trauma.bleedRate;
 
-  if (terminal.prognosis) {
+  if (terminal.stoppedBy === 'cover') {
+    incapEl.textContent = '0%';
+    incapEl.style.color = '#3fb950';
+    incapNoteEl.textContent = 'Stopped by cover';
+    critEl.textContent = 'Non-Critical';
+    critEl.style.color = '';
+    stabEl.textContent = 'No injury';
+    healEl.textContent = '0 days';
+    healNoteEl.textContent = 'Uninjured';
+    setSurvivalCard('term-surv-none', 'term-bar-none', 100);
+    setSurvivalCard('term-surv-firstaid', 'term-bar-firstaid', 100);
+    setSurvivalCard('term-surv-aidstation', 'term-bar-aidstation', 100);
+    setSurvivalCard('term-surv-hospital', 'term-bar-hospital', 100);
+  } else if (terminal.prognosis) {
     const prog = terminal.prognosis;
     incapEl.textContent = prog.incapacitationPct + '%';
     incapEl.style.color = prog.incapacitationPct >= 75 ? '#ff6b6b' : prog.incapacitationPct >= 40 ? '#d99b38' : '#e6edf3';
@@ -749,7 +868,54 @@ function clearReadoutFields() {
   });
 }
 
-export async function renderDirectShotResults(directShot, targetCombatant, targetAspect, showAnatomy = false) {
+function resolveTerminalProtection(targetCombatant, overrides) {
+  const ov = overrides || {};
+  const cover = ov.coverMaterial && ov.coverMaterial !== 'none'
+    ? { material: ov.coverMaterial, thicknessMm: Number(ov.coverThicknessMm) || 0 }
+    : null;
+  const bodyArmorId = ov.bodyArmor && ov.bodyArmor !== 'character'
+    ? ov.bodyArmor
+    : (targetCombatant && targetCombatant.bodyArmor ? targetCombatant.bodyArmor : 'none');
+  const helmetId = ov.helmet && ov.helmet !== 'character'
+    ? ov.helmet
+    : (targetCombatant && targetCombatant.helmet ? targetCombatant.helmet : 'none');
+  return { cover, bodyArmorId, helmetId };
+}
+
+export function populateTerminalOverrideOptions(targetCombatant, overrides) {
+  const coverSel = document.getElementById('term-cover-material');
+  const coverThickEl = document.getElementById('term-cover-thickness');
+  const armorSel = document.getElementById('term-override-body-armor');
+  const helmetSel = document.getElementById('term-override-helmet');
+  if (!coverSel || !armorSel || !helmetSel) return;
+
+  if (coverSel.options.length === 0) {
+    Object.entries(COVER_MATERIALS).forEach(([k, m]) => coverSel.add(new Option(m.label, k)));
+  }
+
+  const eqBody = targetCombatant && BODY_ARMOR_PRESETS[targetCombatant.bodyArmor]
+    ? BODY_ARMOR_PRESETS[targetCombatant.bodyArmor].label
+    : 'None';
+  const eqHelm = targetCombatant && HELMET_PRESETS[targetCombatant.helmet]
+    ? HELMET_PRESETS[targetCombatant.helmet].label
+    : 'None';
+
+  armorSel.replaceChildren(new Option('Equipped (' + eqBody + ')', 'character'));
+  Object.entries(BODY_ARMOR_PRESETS).forEach(([k, a]) => armorSel.add(new Option(a.label, k)));
+
+  helmetSel.replaceChildren(new Option('Equipped (' + eqHelm + ')', 'character'));
+  Object.entries(HELMET_PRESETS).forEach(([k, h]) => helmetSel.add(new Option(h.label, k)));
+
+  const ov = overrides || {};
+  coverSel.value = ov.coverMaterial || 'none';
+  if (coverThickEl && document.activeElement !== coverThickEl) {
+    coverThickEl.value = Number.isFinite(ov.coverThicknessMm) ? ov.coverThicknessMm : 0;
+  }
+  armorSel.value = ov.bodyArmor || 'character';
+  helmetSel.value = ov.helmet || 'character';
+}
+
+export async function renderDirectShotResults(directShot, targetCombatant, targetAspect, showAnatomy = false, terminalOverrides = null) {
   const coords = directShot && directShot.placed
     ? { xCm: directShot.xCm, yCm: directShot.yCm }
     : null;
@@ -790,6 +956,7 @@ export async function renderDirectShotResults(directShot, targetCombatant, targe
     diameterMm: Math.max(1, Number(directShot.diameterMm) || 7.82),
     lengthMm: Math.max(1, Number(directShot.lengthMm) || 31.5)
   };
+  const prot = resolveTerminalProtection(targetCombatant, terminalOverrides);
   const terminal = simulateTerminalBallistics({
     ammo: syntheticAmmo,
     impactVelocityMs: impactSpeed,
@@ -797,12 +964,15 @@ export async function renderDirectShotResults(directShot, targetCombatant, targe
     zoneProfile: renderInfo.zoneProfile,
     anatomyHits: renderInfo.anatomyHits,
     angleOfFallDeg: angleDeg,
-    target: targetCombatant
+    target: targetCombatant,
+    cover: prot.cover,
+    bodyArmorId: prot.bodyArmorId,
+    helmetId: prot.helmetId
   });
   renderTerminalPanel(terminal, renderInfo.hitZone);
 }
 
-export async function renderSimulationResults(result, sightMode, targetCombatant, targetAspect, aimPoint, ammo = null, showAnatomy = false) {
+export async function renderSimulationResults(result, sightMode, targetCombatant, targetAspect, aimPoint, ammo = null, showAnatomy = false, terminalOverrides = null) {
   const coords = result ? (sightMode === 'zeroed' ? result.zeroedCoords : result.boreCoords) : null;
   const renderInfo = await renderTargetSVG(coords, targetCombatant, targetAspect, aimPoint, showAnatomy, false);
   if (!renderInfo) return;
@@ -875,6 +1045,7 @@ export async function renderSimulationResults(result, sightMode, targetCombatant
   document.getElementById('res-mach').textContent = 'Mach ' + result.terminalMach.toFixed(2);
   document.getElementById('res-angle').textContent = result.angleOfFallDeg.toFixed(2) + '°';
 
+  const prot = resolveTerminalProtection(targetCombatant, terminalOverrides);
   const terminal = simulateTerminalBallistics({
     ammo,
     impactVelocityMs: result.impactVelocity,
@@ -882,7 +1053,10 @@ export async function renderSimulationResults(result, sightMode, targetCombatant
     zoneProfile: renderInfo.zoneProfile,
     anatomyHits: renderInfo.anatomyHits,
     angleOfFallDeg: result.angleOfFallDeg,
-    target: targetCombatant
+    target: targetCombatant,
+    cover: prot.cover,
+    bodyArmorId: prot.bodyArmorId,
+    helmetId: prot.helmetId
   });
   renderTerminalPanel(terminal, renderInfo.hitZone);
 }
@@ -915,12 +1089,16 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   if (activeTab === 'characters') {
     const wpnSel = formEl.querySelector('[name="weaponId"]');
     const ammoSel = formEl.querySelector('[name="ammoId"]');
+    const armorSel = formEl.querySelector('[name="bodyArmor"]');
+    const helmSel = formEl.querySelector('[name="helmet"]');
     db.weapons.forEach((w) => wpnSel.add(new Option(w.name, w.id)));
     db.ammo.forEach((a) => ammoSel.add(new Option(a.name, a.id)));
+    if (armorSel) Object.entries(BODY_ARMOR_PRESETS).forEach(([k, a]) => armorSel.add(new Option(a.label, k)));
+    if (helmSel) Object.entries(HELMET_PRESETS).forEach(([k, h]) => helmSel.add(new Option(h.label, k)));
   }
   
   const defaults = {
-    characters: { name: '', weaponId: db.weapons.at(0)?.id, ammoId: db.ammo.at(0)?.id, posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5 },
+    characters: { name: '', weaponId: db.weapons.at(0)?.id, ammoId: db.ammo.at(0)?.id, posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, bodyArmor: 'none', helmet: 'none' },
     weapons: { name: '', sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0 },
     ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, ballisticCoefficient: 0.505, dragModel: 'G1', bulletType: 'FMJ', caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
     environments: { name: '', tempC: 15, pressureHpa: 1013, humidityPct: 50, windSpeedMs: 0, windDirDeg: 0, latitudeDeg: 45 }

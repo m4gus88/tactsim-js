@@ -21,6 +21,36 @@ export const BULLET_TERMINAL_TYPES = {
   AP: { label: 'AP (Armor-Piercing)', cdPoint: 0.22, cdYaw: 0.98, maxExpand: 1.00, neckFactor: 1.45, fragThresholdMs: 1250.0 }
 };
 
+export const COVER_MATERIALS = {
+  none: { label: 'None (No Cover)', defaultMm: 0, rho: 0, ryieldMpa: 0, apFactor: 1.0, hard: false, color: '#3b4654' },
+  drywall: { label: 'Drywall / Gypsum', defaultMm: 13, rho: 800.0, ryieldMpa: 18.0, apFactor: 0.9, hard: false, color: '#9ca3af' },
+  softwood: { label: 'Pine / Softwood', defaultMm: 50, rho: 520.0, ryieldMpa: 55.0, apFactor: 0.75, hard: false, color: '#a17a4d' },
+  hardwood: { label: 'Oak / Hardwood', defaultMm: 50, rho: 750.0, ryieldMpa: 110.0, apFactor: 0.72, hard: true, color: '#7c5832' },
+  sandbag: { label: 'Sandbag / Packed Earth', defaultMm: 200, rho: 1650.0, ryieldMpa: 140.0, apFactor: 0.75, hard: true, color: '#b59f6b' },
+  brick: { label: 'Masonry Brick', defaultMm: 100, rho: 1950.0, ryieldMpa: 380.0, apFactor: 0.65, hard: true, color: '#a64d3d' },
+  concrete: { label: 'Concrete', defaultMm: 100, rho: 2350.0, ryieldMpa: 680.0, apFactor: 0.60, hard: true, color: '#6b7280' },
+  car_door: { label: 'Auto Door Steel', defaultMm: 2.0, rho: 7850.0, ryieldMpa: 1500.0, apFactor: 0.50, hard: true, color: '#64748b' },
+  mild_steel: { label: 'Mild Steel', defaultMm: 6.0, rho: 7850.0, ryieldMpa: 2400.0, apFactor: 0.45, hard: true, color: '#475569' },
+  rha_steel: { label: 'RHA Armor Steel', defaultMm: 8.0, rho: 7850.0, ryieldMpa: 7600.0, apFactor: 0.28, hard: true, color: '#334155' },
+  ballistic_glass: { label: 'Laminated Glass', defaultMm: 35, rho: 2500.0, ryieldMpa: 480.0, apFactor: 0.65, hard: true, color: '#38bdf8' }
+};
+
+export const BODY_ARMOR_PRESETS = {
+  none: { label: 'None (Unarmored)', thicknessMm: 0, rho: 0, ryieldMpa: 0, spitzerCut: 1.0, apFactor: 1.0, bfdScale: 0, covers: [], color: '#3b4654' },
+  kevlar_iiia: { label: 'NIJ IIIA Soft Kevlar', thicknessMm: 8.0, rho: 1440.0, ryieldMpa: 1350.0, spitzerCut: 0.18, apFactor: 0.45, bfdScale: 1.10, covers: ['Thorax', 'Abdomen'], color: '#5b7083' },
+  uhmwpe_iii: { label: 'NIJ III UHMWPE Plate', thicknessMm: 22.0, rho: 970.0, ryieldMpa: 3250.0, spitzerCut: 1.0, apFactor: 0.26, bfdScale: 0.55, covers: ['Thorax'], color: '#4b6378' },
+  steel_iii: { label: 'NIJ III AR500 Steel', thicknessMm: 7.0, rho: 7850.0, ryieldMpa: 9200.0, spitzerCut: 1.0, apFactor: 0.22, bfdScale: 0.08, covers: ['Thorax'], color: '#64748b' },
+  ceramic_iv: { label: 'NIJ IV Ceramic Plate', thicknessMm: 24.0, rho: 2550.0, ryieldMpa: 3600.0, spitzerCut: 1.0, apFactor: 0.85, bfdScale: 0.25, covers: ['Thorax'], color: '#3f5163' }
+};
+
+export const HELMET_PRESETS = {
+  none: { label: 'None (No Helmet)', thicknessMm: 0, rho: 0, ryieldMpa: 0, spitzerCut: 1.0, apFactor: 1.0, bfdScale: 0, covers: [], color: '#3b4654' },
+  kevlar_ach: { label: 'ACH Kevlar (IIIA)', thicknessMm: 9.0, rho: 1440.0, ryieldMpa: 1250.0, spitzerCut: 0.18, apFactor: 0.45, bfdScale: 0.95, covers: ['Head'], color: '#5b7083' },
+  uhmwpe_fast: { label: 'High-Cut UHMWPE (IIIA+)', thicknessMm: 10.0, rho: 970.0, ryieldMpa: 1450.0, spitzerCut: 0.24, apFactor: 0.42, bfdScale: 0.85, covers: ['Head'], color: '#4b6378' },
+  steel_ssh68: { label: 'Steel Helmet (SSh-68)', thicknessMm: 1.5, rho: 7850.0, ryieldMpa: 2600.0, spitzerCut: 1.0, apFactor: 0.45, bfdScale: 0.35, covers: ['Head'], color: '#64748b' },
+  titanium_altyn: { label: 'Titanium Assault (Altyn)', thicknessMm: 4.0, rho: 4430.0, ryieldMpa: 4200.0, spitzerCut: 1.0, apFactor: 0.48, bfdScale: 0.32, covers: ['Head'], color: '#6b7280' }
+};
+
 const TISSUE_PRIORITY = {
   muscle: 1,
   viscera: 2,
@@ -445,6 +475,139 @@ export function computeMedicalPrognosis({
   };
 }
 
+function penetrateBarrier({
+  mKg,
+  areaM2,
+  isSpitzer,
+  bulletType,
+  velocityMs,
+  material,
+  nominalThicknessMm,
+  angleOfFallDeg,
+  isArmor
+}) {
+  const obliq = 1.0 / Math.max(0.45, Math.cos(Math.min(62, Math.abs(angleOfFallDeg || 0)) * DEG_TO_RAD));
+  const effThicknessMm = Math.max(0.1, nominalThicknessMm * obliq);
+
+  let rMpa = material.ryieldMpa;
+  if (isArmor && isSpitzer && velocityMs > 480) {
+    rMpa *= material.spitzerCut ?? 1.0;
+  }
+  if (bulletType === 'AP') {
+    rMpa *= material.apFactor ?? 0.55;
+  } else if (bulletType === 'JHP') {
+    rMpa *= 1.15;
+  }
+
+  const rPa = rMpa * 1.0e6;
+  const cd = bulletType === 'JHP' ? 0.85 : (bulletType === 'AP' ? 0.55 : 0.72);
+  const ds = 0.00025;
+  const steps = Math.max(1, Math.round((effThicknessMm * 0.001) / ds));
+  const eIn = 0.5 * mKg * velocityMs * velocityMs;
+  let v = velocityMs;
+  let stepsDone = 0;
+
+  for (let i = 0; i < steps; i++) {
+    if (v <= 5.0) {
+      v = 0.0;
+      break;
+    }
+    stepsDone++;
+    const f = 0.5 * material.rho * cd * areaM2 * v * v + areaM2 * rPa;
+    const eNew = Math.max(0.0, 0.5 * mKg * v * v - f * ds);
+    v = Math.sqrt((2.0 * eNew) / mKg);
+  }
+
+  const eOut = 0.5 * mKg * v * v;
+  return {
+    label: material.label,
+    color: material.color,
+    nominalThicknessMm,
+    effectiveThicknessMm: Math.round(effThicknessMm * 10) / 10,
+    penetratedMm: Math.round(stepsDone * ds * 1000 * 10) / 10,
+    entryVelMs: velocityMs,
+    exitVelMs: v,
+    energyAbsorbedJ: Math.max(0, eIn - eOut),
+    penetrated: v > 0,
+    destabilized: (material.hard || isArmor) && bulletType !== 'AP'
+  };
+}
+
+function buildBluntTraumaResult({ btypeKey, hitZone, armorResult, armorPreset, coverResult, layers }) {
+  const bfdMm = Math.round(clamp(Math.sqrt(armorResult.energyAbsorbedJ) * (armorPreset.bfdScale || 0.2), 1, 55));
+  const isHead = hitZone === 'Head / Cranium';
+  let status = 'Armor Defeat (No Penetration)';
+  let incapPct = 4;
+  let incapDriver = 'Minor Blunt Impact';
+  let healLabel = '1–4 days';
+  let surv = [99, 99, 99, 99];
+  let critLabel = 'Non-Critical';
+  let critSec = null;
+  let stabNote = 'Bruising / mild contusion only';
+  const flags = ['Stopped by Armor'];
+
+  if (bfdMm >= 38) {
+    status = isHead ? 'Severe Concussion / Skull Trauma (BFD)' : 'Severe Blunt Trauma / Rib Fracture (BFD)';
+    incapPct = isHead ? 55 : 35;
+    incapDriver = isHead ? 'Behind-Armor Cranial Impulse' : 'Backface Deformation Shock';
+    healLabel = isHead ? '3–6 weeks' : '2–4 weeks';
+    surv = isHead ? [82, 88, 94, 98] : [92, 95, 98, 99];
+    critSec = isHead ? 3600 : 86400;
+    critLabel = formatMedicalDuration(critSec);
+    stabNote = 'Monitor for internal bruising / concussion';
+    flags.push('Behind-Armor Blunt Trauma');
+  } else if (bfdMm >= 22) {
+    status = isHead ? 'Mild Concussion (BFD)' : 'Chest Wall Contusion (BFD)';
+    incapPct = isHead ? 28 : 15;
+    incapDriver = 'Backface Deformation Impulse';
+    healLabel = '5–12 days';
+    surv = [97, 98, 99, 99];
+    flags.push('Behind-Armor Blunt Trauma');
+  }
+
+  return {
+    bulletType: btypeKey,
+    hitZone,
+    organs: [],
+    stoppedBy: 'armor',
+    coverResult,
+    armorResult: Object.assign({}, armorResult, { bfdMm }),
+    totalDepthCm: Math.round(layers.reduce((acc, l) => acc + l.thicknessCm, 0) * 10) / 10,
+    penetrationCm: 0,
+    exited: false,
+    exitVelocityMs: 0,
+    exitEnergyJ: 0,
+    totalEnergyDepositedJ: 0,
+    totalCrushCm3: 0,
+    maxTempCavityCm: 0,
+    layers,
+    layerResults: [],
+    profile: [],
+    trauma: {
+      flags,
+      bleedRate: 'None',
+      incapacitation: status
+    },
+    prognosis: {
+      incapacitationPct: incapPct,
+      incapacitationDriver: incapDriver,
+      criticalTimeSec: critSec,
+      criticalTimeLabel: critLabel,
+      stabilizationNote: stabNote,
+      healingDaysMin: bfdMm >= 38 ? 14 : 2,
+      healingDaysMax: bfdMm >= 38 ? 28 : 10,
+      healingLabel: healLabel,
+      survivalRates: {
+        untreatedPct: surv[0],
+        firstAidPct: surv[1],
+        aidStationPct: surv[2],
+        hospitalPct: surv[3]
+      },
+      flags
+    }
+  };
+}
+
 export function simulateTerminalBallistics({
   ammo,
   impactVelocityMs,
@@ -452,7 +615,10 @@ export function simulateTerminalBallistics({
   zoneProfile = null,
   anatomyHits = [],
   angleOfFallDeg = 0,
-  target = null
+  target = null,
+  cover = null,
+  bodyArmorId = 'none',
+  helmetId = 'none'
 }) {
   if (!hitZone || hitZone === 'Miss') return null;
 
@@ -470,7 +636,100 @@ export function simulateTerminalBallistics({
   const isSpitzer = lM / dM >= 2.2;
   const neckM = Math.max(0.03, lM * 3.8 * bt.neckFactor);
 
-  const vImpact = Math.max(0, Number.isFinite(impactVelocityMs) ? impactVelocityMs : 0);
+  let currentVel = Math.max(0, Number.isFinite(impactVelocityMs) ? impactVelocityMs : 0);
+  let preDestabilized = false;
+
+  // Step 1: Cover Penetration
+  let coverResult = null;
+  if (cover && cover.material && cover.material !== 'none' && Number(cover.thicknessMm) > 0) {
+    const coverMat = COVER_MATERIALS[cover.material];
+    if (coverMat && coverMat.ryieldMpa > 0) {
+      coverResult = penetrateBarrier({
+        mKg,
+        areaM2: aFront,
+        isSpitzer,
+        bulletType: btypeKey,
+        velocityMs: currentVel,
+        material: coverMat,
+        nominalThicknessMm: Number(cover.thicknessMm),
+        angleOfFallDeg,
+        isArmor: false
+      });
+      currentVel = coverResult.exitVelMs;
+      if (coverResult.destabilized) preDestabilized = true;
+
+      if (!coverResult.penetrated) {
+        return {
+          bulletType: btypeKey,
+          hitZone,
+          organs: [],
+          stoppedBy: 'cover',
+          coverResult,
+          armorResult: null,
+          totalDepthCm: Math.round(layers.reduce((acc, l) => acc + l.thicknessCm, 0) * 10) / 10,
+          penetrationCm: 0,
+          exited: false,
+          exitVelocityMs: 0,
+          exitEnergyJ: 0,
+          totalEnergyDepositedJ: 0,
+          totalCrushCm3: 0,
+          maxTempCavityCm: 0,
+          layers,
+          layerResults: [],
+          profile: [],
+          trauma: {
+            flags: ['Stopped by Cover'],
+            bleedRate: 'None',
+            incapacitation: 'Uninjured (Cover Stopped)'
+          },
+          prognosis: null
+        };
+      }
+    }
+  }
+
+  // Step 2: Armor Penetration (Helmet or Body Armor based on hitZone)
+  let armorResult = null;
+  let activeArmor = null;
+  if (hitZone === 'Head / Cranium') {
+    const hPreset = HELMET_PRESETS[helmetId];
+    if (hPreset && hPreset.thicknessMm > 0) activeArmor = hPreset;
+  } else {
+    const bPreset = BODY_ARMOR_PRESETS[bodyArmorId];
+    if (bPreset && bPreset.thicknessMm > 0 && bPreset.covers.some((prefix) => hitZone.includes(prefix))) {
+      activeArmor = bPreset;
+    }
+  }
+
+  if (activeArmor) {
+    armorResult = penetrateBarrier({
+      mKg,
+      areaM2: aFront,
+      isSpitzer,
+      bulletType: btypeKey,
+      velocityMs: currentVel,
+      material: activeArmor,
+      nominalThicknessMm: activeArmor.thicknessMm,
+      angleOfFallDeg,
+      isArmor: true
+    });
+    currentVel = armorResult.exitVelMs;
+    if (armorResult.destabilized) preDestabilized = true;
+
+    if (!armorResult.penetrated) {
+      return buildBluntTraumaResult({
+        btypeKey,
+        hitZone,
+        armorResult,
+        armorPreset: activeArmor,
+        coverResult,
+        layers
+      });
+    }
+  }
+
+  // Step 3: Body Tissue Penetration
+  const vImpact = currentVel;
   const expFactor =
     btypeKey === 'JHP'
       ? 1.0 + (bt.maxExpand - 1.0) * Math.max(0.0, Math.min(1.0, (vImpact - 250.0) / 140.0))
@@ -483,7 +742,7 @@ export function simulateTerminalBallistics({
   const ds = 0.001;
   let s = 0.0;
   let v = vImpact;
-  let boneHitBoost = 0.0;
+  let boneHitBoost = preDestabilized ? 0.35 : 0.0;
   const totalDepthCm = layers.reduce((acc, l) => acc + l.thicknessCm, 0);
 
   const profile = [{ depthCm: 0, permRadiusCm: Math.sqrt(aFront / Math.PI) * 100, tempRadiusCm: 0 }];
@@ -603,6 +862,9 @@ export function simulateTerminalBallistics({
     bulletType: btypeKey,
     hitZone,
     organs: anatomyHits.map((h) => h.organ),
+    stoppedBy: null,
+    coverResult,
+    armorResult,
     totalDepthCm: Math.round(totalDepthCm * 10) / 10,
     penetrationCm,
     exited,
