@@ -9,6 +9,15 @@ const ATM_PRESSURE_PA = 101325.0;
 const THERMAL_EFFICIENCY = 0.85;
 
 export const PROPELLANT_CLASSES = {
+  shotgun_flake: {
+    label: 'Shotgun Flake (12ga Low-P)',
+    impetusJkg: 1020000.0,
+    burnRate100Mpa: 2900.0,
+    pressureExp: 0.65,
+    shotStartMpa: 8.0,
+    lambda: 0.30,
+    theta: 0.00
+  },
   fast_pistol: {
     label: 'Fast Pistol / SMG',
     impetusJkg: 1060000.0,
@@ -47,16 +56,27 @@ export const PROPELLANT_CLASSES = {
   }
 };
 
+export function getTotalPayloadGrains(ammo) {
+  const pelletMass = ammo && Number.isFinite(ammo.massGrains) ? Math.max(0.1, ammo.massGrains) : 175;
+  const pelletCount = ammo && Number.isFinite(ammo.pelletCount) ? Math.max(1, Math.round(ammo.pelletCount)) : 1;
+  const wadMass = ammo && Number.isFinite(ammo.wadMassGrains) ? Math.max(0, ammo.wadMassGrains) : 0;
+  return pelletMass * pelletCount + wadMass;
+}
+
 export function simulateInternalBallistics({ weapon, ammo, tempC = 15.0 }) {
   const propKey = ammo && PROPELLANT_CLASSES[ammo.propellantClass] ? ammo.propellantClass : 'medium_rifle';
   const prop = PROPELLANT_CLASSES[propKey];
 
   const barrelLengthMm = weapon && Number.isFinite(weapon.barrelLengthMm) ? Math.max(40, weapon.barrelLengthMm) : 508;
-  const twistInches = weapon && Number.isFinite(weapon.barrelTwistInches) ? Math.max(1, weapon.barrelTwistInches) : 11.25;
+  const rawTwist = weapon && Number.isFinite(weapon.barrelTwistInches) ? weapon.barrelTwistInches : 11.25;
+  const twistInches = rawTwist > 0 ? Math.max(1, rawTwist) : 0;
 
-  const massGrains = ammo && Number.isFinite(ammo.massGrains) ? Math.max(1, ammo.massGrains) : 175;
-  const diameterMm = ammo && Number.isFinite(ammo.diameterMm) ? Math.max(1, ammo.diameterMm) : 7.82;
-  const lengthMm = ammo && Number.isFinite(ammo.lengthMm) ? Math.max(1, ammo.lengthMm) : 31.5;
+  const totalMassGrains = getTotalPayloadGrains(ammo);
+  const projectileDiamMm = ammo && Number.isFinite(ammo.diameterMm) ? Math.max(0.5, ammo.diameterMm) : 7.82;
+  const boreDiamMm = ammo && Number.isFinite(ammo.boreDiameterMm) && ammo.boreDiameterMm > 0
+    ? ammo.boreDiameterMm
+    : projectileDiamMm;
+  const lengthMm = ammo && Number.isFinite(ammo.lengthMm) ? Math.max(0.5, ammo.lengthMm) : 31.5;
   const caseCapGrH2O = ammo && Number.isFinite(ammo.caseCapacityGrH2O) ? Math.max(1, ammo.caseCapacityGrH2O) : 54.0;
   const chargeGrains = ammo && Number.isFinite(ammo.propellantMassGrains) ? Math.max(0, ammo.propellantMassGrains) : 44.0;
 
@@ -72,22 +92,26 @@ export function simulateInternalBallistics({ weapon, ammo, tempC = 15.0 }) {
     };
   }
 
-  const mb = massGrains * GRAINS_TO_KG;
+  const mb = totalMassGrains * GRAINS_TO_KG;
   const mp = chargeGrains * GRAINS_TO_KG;
-  const diameterM = diameterMm * MM_TO_M;
+  const diameterM = boreDiamMm * MM_TO_M;
   const radiusM = diameterM * 0.5;
   const boreAreaM2 = Math.PI * radiusM * radiusM;
 
-  const twistM = twistInches * IN_TO_M;
-  const axialInertia = 0.42 * mb * radiusM * radiusM;
-  const rotMassEq = axialInertia * Math.pow((2 * Math.PI) / twistM, 2);
+  let rotMassEq = 0;
+  if (twistInches > 0) {
+    const twistM = twistInches * IN_TO_M;
+    const axialInertia = 0.42 * mb * radiusM * radiusM;
+    rotMassEq = axialInertia * Math.pow((2 * Math.PI) / twistM, 2);
+  }
   const mEff = mb + rotMassEq;
 
   const vCase = caseCapGrH2O * GR_H2O_TO_M3;
   const vSeated = 0.35 * boreAreaM2 * (lengthMm * MM_TO_M);
   const v0 = Math.max((mp / PROPELLANT_DENSITY_KG_M3) * 1.05, vCase - vSeated);
 
-  const estCaseLenMm = Math.min(barrelLengthMm * 0.4, 15.0 + 0.68 * caseCapGrH2O);
+  const cylCaseLenMm = Math.max(45.0, (vCase / boreAreaM2) * 1000.0 * 1.15);
+  const estCaseLenMm = Math.min(barrelLengthMm * 0.4, 15.0 + 0.68 * caseCapGrH2O, cylCaseLenMm);
   const travelM = Math.max(0.03, (barrelLengthMm - estCaseLenMm) * MM_TO_M);
 
   const safeTempC = Number.isFinite(tempC) ? tempC : 15.0;

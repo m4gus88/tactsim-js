@@ -1,4 +1,5 @@
 import { loadSilhouetteSvg } from './loader.js';
+import { CHOKE_PRESETS } from './ballistics.js';
 import {
   simulateTerminalBallistics,
   combineBurstTerminalResults,
@@ -349,7 +350,8 @@ export async function renderTargetSVG(
   showAnatomy = false,
   directMode = false,
   selectedShotIdx = 0,
-  onSelectShot = null
+  onSelectShot = null,
+  patternPois = null
 ) {
   const seq = ++targetViewState.renderSeq;
   const container = document.getElementById('target-svg-container');
@@ -435,7 +437,40 @@ export async function renderTargetSVG(
   }
 
   const safeIdx = Math.min(Math.max(0, selectedShotIdx), Math.max(0, shotPositions.length - 1));
-  if (!directMode && shotPositions.length === 1 && Math.hypot(shotPositions[0].relX, shotPositions[0].relY) > 2) {
+  const hasPatterns = Array.isArray(patternPois) && patternPois.length > 0;
+  if (hasPatterns) {
+    if (patternPois.length > 1) {
+      const poiPts = patternPois
+        .map((p) => (resolvedAim.xCm + p.xCm) + ',' + (-(resolvedAim.yCm + p.yCm)))
+        .join(' ');
+      createSvgEl('polyline', {
+        points: poiPts,
+        fill: 'none',
+        stroke: 'rgba(217, 155, 56, 0.5)',
+        'stroke-width': Math.max(1, halfSpan * 0.007),
+        'stroke-dasharray': `${halfSpan * 0.025} ${halfSpan * 0.018}`,
+        'pointer-events': 'none'
+      }, overlayLayer);
+    }
+    patternPois.forEach((poi) => {
+      const px = resolvedAim.xCm + poi.xCm;
+      const py = -(resolvedAim.yCm + poi.yCm);
+      const r70 = Math.max(2, (poi.patternSigmaCm || 0) * 1.515);
+      createSvgEl('circle', {
+        cx: px,
+        cy: py,
+        r: r70,
+        fill: 'none',
+        stroke: 'rgba(217, 155, 56, 0.38)',
+        'stroke-width': Math.max(1, halfSpan * 0.006),
+        'stroke-dasharray': `${halfSpan * 0.03} ${halfSpan * 0.02}`,
+        'pointer-events': 'none'
+      }, overlayLayer);
+      const arm = halfSpan * 0.028;
+      createSvgEl('line', { x1: px - arm, y1: py, x2: px + arm, y2: py, stroke: 'rgba(217, 155, 56, 0.65)', 'stroke-width': Math.max(1, halfSpan * 0.006), 'pointer-events': 'none' }, overlayLayer);
+      createSvgEl('line', { x1: px, y1: py - arm, x2: px, y2: py + arm, stroke: 'rgba(217, 155, 56, 0.65)', 'stroke-width': Math.max(1, halfSpan * 0.006), 'pointer-events': 'none' }, overlayLayer);
+    });
+  } else if (!directMode && shotPositions.length === 1 && Math.hypot(shotPositions[0].relX, shotPositions[0].relY) > 2) {
     createSvgEl('line', {
       x1: resolvedAim.xCm,
       y1: -resolvedAim.yCm,
@@ -483,6 +518,9 @@ export async function renderTargetSVG(
   const drawOrder = shotInfos.map((_, i) => i).filter((i) => i !== safeIdx);
   if (shotInfos.length > 0) drawOrder.push(safeIdx);
 
+  const showNumbers = shotInfos.length > 1 && shotInfos.length <= 16;
+  const isDense = shotInfos.length > 40;
+
   drawOrder.forEach((idx) => {
     const info = shotInfos[idx];
     const isMulti = shotInfos.length > 1;
@@ -501,12 +539,15 @@ export async function renderTargetSVG(
       });
     }
 
+    const haloR = halfSpan * (isSelected ? 0.065 : isDense ? 0.018 : isMulti ? 0.040 : 0.055);
+    const coreR = halfSpan * (isDense && !isSelected ? 0.009 : isMulti ? 0.020 : 0.025);
+
     const halo = createSvgEl('circle', {
       cx: info.impactXCm,
       cy: -info.impactYCm,
-      r: halfSpan * (isSelected ? 0.072 : isMulti ? 0.042 : 0.055),
+      r: haloR,
       fill: isSelected ? '#38bdf8' : dotColor,
-      'fill-opacity': isSelected ? '0.32' : '0.35',
+      'fill-opacity': isSelected ? '0.35' : (isDense ? '0.22' : '0.35'),
       stroke: isSelected ? '#38bdf8' : 'none',
       'stroke-width': isSelected ? Math.max(1.2, halfSpan * 0.008) : 0
     }, g);
@@ -514,13 +555,13 @@ export async function renderTargetSVG(
     const core = createSvgEl('circle', {
       cx: info.impactXCm,
       cy: -info.impactYCm,
-      r: halfSpan * (isMulti ? 0.022 : 0.025),
+      r: coreR,
       fill: dotColor,
-      stroke: '#fff',
-      'stroke-width': Math.max(1, halfSpan * 0.006)
+      stroke: isDense && !isSelected ? 'rgba(255,255,255,0.45)' : '#fff',
+      'stroke-width': Math.max(isDense ? 0.5 : 1, halfSpan * (isDense ? 0.003 : 0.006))
     }, g);
 
-    if (isMulti) {
+    if (showNumbers || isSelected) {
       const numLbl = createSvgEl('text', {
         x: info.impactXCm + halfSpan * 0.032,
         y: -info.impactYCm - halfSpan * 0.024,
@@ -1014,17 +1055,47 @@ function renderBurstSummaryBar(burstData, shotInfos, terminalResults, selectedSh
   const survEl = document.getElementById('burst-comb-surv');
   const flagsEl = document.getElementById('burst-comb-flags');
 
-  const modeLabel = burstData.fireMode === 'auto_05' ? '0.5s Auto Burst' : 'Burst';
-  titleEl.textContent =
-    shots.length + '-Round ' + modeLabel + ' (' + burstData.burstDurationSec.toFixed(2) + ' s @ ' + burstData.rpm + ' RPM)';
+  const isPattern = Boolean(burstData.isMultiPellet);
+  if (isPattern) {
+    const chokeLbl = (CHOKE_PRESETS[burstData.chokeKey] || CHOKE_PRESETS.cylinder).label;
+    titleEl.textContent = burstData.shellCount > 1
+      ? burstData.shellCount + '-Shell Shotgun Burst (' + shots.length + ' Pellets @ ' + burstData.rpm + ' RPM)'
+      : 'Shotgun Pattern: ' + shots.length + ' Pellets (' + chokeLbl + ')';
+  } else {
+    const modeLabel = burstData.fireMode === 'auto_05' ? '0.5s Auto Burst' : 'Burst';
+    titleEl.textContent =
+      shots.length + '-Round ' + modeLabel + ' (' + burstData.burstDurationSec.toFixed(2) + ' s @ ' + burstData.rpm + ' RPM)';
+  }
 
   const rec = burstData.recoilSummary;
-  metaEl.textContent = rec
-    ? 'Impulse ' + rec.impulseNs.toFixed(1) + ' N·s • Peak Climb +' + rec.peakPitchMoa.toFixed(1) + '′'
-    : '';
+  const metaParts = [];
+  if (rec) {
+    metaParts.push('Impulse ' + rec.impulseNs.toFixed(1) + ' N·s');
+    if (burstData.shellCount > 1 || !isPattern) {
+      metaParts.push('Peak Climb +' + rec.peakPitchMoa.toFixed(1) + '′');
+    }
+  }
+  if (isPattern && Number.isFinite(burstData.patternSigmaMoa)) {
+    metaParts.push('Pattern 1σ ' + burstData.patternSigmaMoa.toFixed(1) + '′');
+  }
+  metaEl.textContent = metaParts.join(' • ');
 
   pillsEl.replaceChildren();
-  shots.forEach((shot, idx) => {
+  let pillIndices = shots.map((_, i) => i);
+  let omittedNote = null;
+  if (shots.length > 24) {
+    const hitIdx = pillIndices.filter((i) => shotInfos[i] && shotInfos[i].hitZone !== 'Miss');
+    hitIdx.sort((a, b) => (terminalResults[b]?.totalEnergyDepositedJ || 0) - (terminalResults[a]?.totalEnergyDepositedJ || 0));
+    const shown = new Set(hitIdx.slice(0, 24));
+    shown.add(selectedShotIdx);
+    pillIndices = [...shown].sort((a, b) => a - b);
+    const missCount = shots.length - hitIdx.length;
+    const omittedHits = Math.max(0, hitIdx.length - pillIndices.filter((i) => shotInfos[i]?.hitZone !== 'Miss').length);
+    omittedNote = (omittedHits > 0 ? '+' + omittedHits + ' more hits, ' : '') + missCount + ' misses (click dots on target to inspect)';
+  }
+
+  pillIndices.forEach((idx) => {
+    const shot = shots[idx];
     const info = shotInfos[idx];
     const term = terminalResults[idx];
     const isMiss = !info || info.hitZone === 'Miss';
@@ -1042,7 +1113,9 @@ function renderBurstSummaryBar(burstData, shotInfos, terminalResults, selectedSh
     dot.style.backgroundColor = dotColor;
 
     const txt = document.createElement('span');
-    txt.textContent = '#' + (idx + 1) + ' ' + shot.shotTimeSec.toFixed(2) + 's • ' + zoneShort;
+    txt.textContent = isPattern
+      ? ('P' + (shot.pelletNumber || idx + 1) + (burstData.shellCount > 1 ? ' (S' + shot.shellNumber + ')' : '') + ' • ' + zoneShort)
+      : ('#' + (idx + 1) + ' ' + shot.shotTimeSec.toFixed(2) + 's • ' + zoneShort);
 
     btn.append(dot, txt);
     btn.addEventListener('click', () => {
@@ -1050,6 +1123,14 @@ function renderBurstSummaryBar(burstData, shotInfos, terminalResults, selectedSh
     });
     pillsEl.appendChild(btn);
   });
+
+  if (omittedNote) {
+    const note = document.createElement('span');
+    note.className = 'burst-recoil-meta';
+    note.style.alignSelf = 'center';
+    note.textContent = omittedNote;
+    pillsEl.appendChild(note);
+  }
 
   hitsEl.textContent =
     combined.totalHits + ' / ' + shots.length + ' Hits (' + Math.round(combined.totalEnergyDepositedJ) + ' J)';
@@ -1144,6 +1225,13 @@ export async function renderSimulationResults(
   const shots = burstData ? burstData.shots : (burstOrSingleResult ? [burstOrSingleResult] : []);
   const safeIdx = Math.min(Math.max(0, selectedShotIdx), Math.max(0, shots.length - 1));
   const coordsList = shots.map((s) => (sightMode === 'zeroed' ? s.zeroedCoords : s.boreCoords));
+  const patternPois =
+    burstData && burstData.isMultiPellet && Array.isArray(burstData.shellPois)
+      ? burstData.shellPois.map((p) => {
+          const c = sightMode === 'zeroed' ? p.zeroedCoords : p.boreCoords;
+          return { xCm: c.xCm, yCm: c.yCm, patternSigmaCm: p.patternSigmaCm };
+        })
+      : null;
 
   const renderInfo = await renderTargetSVG(
     coordsList,
@@ -1153,7 +1241,8 @@ export async function renderSimulationResults(
     showAnatomy,
     false,
     safeIdx,
-    onSelectShot
+    onSelectShot,
+    patternPois
   );
   if (!renderInfo) return;
 
@@ -1210,9 +1299,11 @@ export async function renderSimulationResults(
   const selTerminal = terminalResults[safeIdx] || null;
 
   document.getElementById('res-burst-shot').textContent =
-    shots.length > 1
-      ? 'Shot #' + (safeIdx + 1) + ' / ' + shots.length + ' @ ' + (result.shotTimeSec || 0).toFixed(3) + ' s'
-      : 'Single Shot (0.000 s)';
+    burstData && burstData.isMultiPellet
+      ? 'Shell #' + (result.shellNumber || 1) + '/' + burstData.shellCount + ' • Pellet #' + (result.pelletNumber || 1) + '/' + burstData.pelletCount + ' @ ' + (result.shotTimeSec || 0).toFixed(3) + ' s'
+      : (shots.length > 1
+          ? 'Shot #' + (safeIdx + 1) + ' / ' + shots.length + ' @ ' + (result.shotTimeSec || 0).toFixed(3) + ' s'
+          : 'Single Shot (0.000 s)');
   const recOff = result.recoilOffsetMoa || { pitchMoa: 0, yawMoa: 0 };
   document.getElementById('res-recoil-offset').textContent =
     fmtSignedMoa(recOff.pitchMoa) + ' V / ' + fmtSignedMoa(recOff.yawMoa) + ' H';
@@ -1308,8 +1399,8 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   
   const defaults = {
     characters: { name: '', weaponId: db.weapons.at(0)?.id, ammoId: db.ammo.at(0)?.id, posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, bodyArmor: 'none', helmet: 'none' },
-    weapons: { name: '', sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0, massKg: 3.8, cyclicRpm: 600, muzzleDevice: 'none' },
-    ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, ballisticCoefficient: 0.505, dragModel: 'G1', bulletType: 'FMJ', caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
+    weapons: { name: '', sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0, massKg: 3.8, cyclicRpm: 600, muzzleDevice: 'none', choke: 'none' },
+    ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, pelletCount: 1, boreDiameterMm: 0, wadMassGrains: 0, patternModifier: 1.0, ballisticCoefficient: 0.505, dragModel: 'G1', bulletType: 'FMJ', caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
     environments: { name: '', tempC: 15, pressureHpa: 1013, humidityPct: 50, windSpeedMs: 0, windDirDeg: 0, latitudeDeg: 45 }
   }[activeTab];
 

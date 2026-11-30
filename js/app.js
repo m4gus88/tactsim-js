@@ -176,20 +176,25 @@ function syncFireModeControls() {
 
   const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
   const weapon = shooter ? (db.weapons.find((w) => w.id === shooter.weaponId) || db.weapons.at(0)) : db.weapons.at(0);
+  const ammo = shooter ? (db.ammo.find((a) => a.id === shooter.ammoId) || db.ammo.at(0)) : db.ammo.at(0);
+  const pellets = ammo && Number.isFinite(ammo.pelletCount) ? Math.max(1, Math.round(ammo.pelletCount)) : 1;
+  const pelletTag = pellets > 1 ? ' (' + pellets + ' pellets)' : '';
   const rpm = Math.min(2000, Math.max(30, Number(weapon && weapon.cyclicRpm) || 600));
   const mode = fireModeEl.value || 'single';
 
   if (mode === 'single') {
     shotsEl.disabled = true;
     shotsEl.value = 1;
-    if (lblEl) lblEl.textContent = 'Shot Count (Single)';
-    simBtn.textContent = 'Simulate Shot';
+    if (lblEl) lblEl.textContent = pellets > 1 ? 'Shell Count (Single)' : 'Shot Count (Single)';
+    simBtn.textContent = pellets > 1 ? 'Simulate Shell' + pelletTag : 'Simulate Shot';
   } else if (mode === 'auto_05') {
     const autoCount = computeBurstShotCount(weapon, 'auto_05', 1, 0.5);
     shotsEl.disabled = true;
     shotsEl.value = autoCount;
     if (lblEl) lblEl.textContent = '0.5s Auto (' + rpm + ' RPM)';
-    simBtn.textContent = 'Simulate 0.5s Burst (' + autoCount + ' rds)';
+    simBtn.textContent = pellets > 1
+      ? 'Simulate 0.5s Burst (' + autoCount + '×' + pellets + ' pellets)'
+      : 'Simulate 0.5s Burst (' + autoCount + ' rds)';
   } else {
     shotsEl.disabled = false;
     if (document.activeElement !== shotsEl) {
@@ -197,7 +202,9 @@ function syncFireModeControls() {
     }
     const count = Math.min(30, Math.max(1, parseInt(shotsEl.value, 10) || customBurstShots));
     if (lblEl) lblEl.textContent = 'Shot Count (' + rpm + ' RPM)';
-    simBtn.textContent = 'Simulate ' + count + '-Round Burst';
+    simBtn.textContent = pellets > 1
+      ? 'Simulate ' + count + '-Shell Burst (' + (count * pellets) + ' pellets)'
+      : 'Simulate ' + count + '-Round Burst';
   }
 }
 
@@ -353,7 +360,7 @@ function refreshDataManager() {
 
         const entry = Object.assign({ id: id }, formData);
         Object.keys(entry).forEach((k) => {
-          if (!['id', 'name', 'weaponId', 'ammoId', 'posture', 'twistDirection', 'muzzleDevice', 'dragModel', 'propellantClass', 'bulletType', 'bodyArmor', 'helmet'].includes(k)) {
+          if (!['id', 'name', 'weaponId', 'ammoId', 'posture', 'twistDirection', 'muzzleDevice', 'choke', 'dragModel', 'propellantClass', 'bulletType', 'bodyArmor', 'helmet'].includes(k)) {
             entry[k] = parseFloat(entry[k]);
           }
         });

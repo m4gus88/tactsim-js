@@ -1,4 +1,4 @@
-import { simulateInternalBallistics } from './internal-ballistics.js';
+import { simulateInternalBallistics, getTotalPayloadGrains } from './internal-ballistics.js';
 
 const G1_TABLE = [
   [0.0, 0.2629], [0.5, 0.2558], [0.7, 0.2487], [0.8, 0.2497],
@@ -19,6 +19,21 @@ const G7_TABLE = [
   [2.2, 0.2886], [2.5, 0.2641], [3.0, 0.2335], [4.0, 0.1965],
   [5.0, 0.1753]
 ];
+
+const SPHERE_TABLE = [
+  [0.0, 0.470], [0.5, 0.480], [0.7, 0.520], [0.85, 0.610],
+  [0.95, 0.740], [1.0, 0.840], [1.1, 0.940], [1.2, 0.980],
+  [1.4, 1.010], [1.6, 0.990], [2.0, 0.950], [3.0, 0.910],
+  [4.0, 0.890], [5.0, 0.880]
+];
+
+export const CHOKE_PRESETS = {
+  none: { label: 'None / Open Bore', sigmaMoa: 34.0 },
+  cylinder: { label: 'Cylinder (Open)', sigmaMoa: 34.0 },
+  improved_cylinder: { label: 'Improved Cylinder', sigmaMoa: 26.0 },
+  modified: { label: 'Modified', sigmaMoa: 20.0 },
+  full: { label: 'Full Choke', sigmaMoa: 14.0 }
+};
 
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
@@ -65,6 +80,12 @@ export function computeAtmosphere(tempC, pressureHpa, humidityPct) {
 }
 
 function computeSpinDriftMeters(ammo, weapon, muzzleVelMs, timeOfFlight) {
+  if (!weapon || !Number.isFinite(weapon.barrelTwistInches) || weapon.barrelTwistInches <= 0) {
+    return 0;
+  }
+  if (ammo && ammo.dragModel === 'SPHERE') {
+    return 0;
+  }
   const dInches = ammo.diameterMm / 25.4;
   const lCalibers = ammo.lengthMm / ammo.diameterMm;
   const twistCalibers = weapon.barrelTwistInches / dInches;
@@ -194,8 +215,8 @@ function sampleShooterDispersionMoa(shooter, shot, rng) {
 
 function integrateTrajectory(opts) {
   let x = 0;
-  let y = -opts.sightHeightM;
-  let z = 0;
+  let y = -opts.sightHeightM + (opts.startYOffsetM || 0);
+  let z = opts.startZOffsetM || 0;
 
   const totalPitch = opts.boreAngleRad + opts.elevationRad + (opts.pitchDispersionRad || 0);
   const yawDisp = opts.yawDispersionRad || 0;
@@ -300,7 +321,20 @@ function solveZeroAngle(params, zeroRangeM) {
   return 0.5 * (low + high);
 }
 
-export function simulateExternalBallistics({ shooter, weapon, ammo, geometry, environment, shot, rng = Math.random }) {
+function resolveExternalAerodynamics(ammo) {
+  const massKg = (Number(ammo?.massGrains) || 175) * 0.00006479891;
+  const dragModel = ammo?.dragModel || 'G1';
+  if (dragModel === 'SPHERE') {
+    const rM = (Number(ammo?.diameterMm) || 8.38) * 0.0005;
+    const areaM2 = Math.max(1e-8, Math.PI * rM * rM);
+    return { massKg, bcMetric: massKg / areaM2, dragTable: SPHERE_TABLE };
+  }
+  const bcMetric = (Number(ammo?.ballisticCoefficient) || 0.35) * LB_IN2_TO_KG_M2;
+  const dragTable = dragModel === 'G7' ? G7_TABLE : G1_TABLE;
+  return { massKg, bcMetric, dragTable };
+}
+
+function prepareExternalShotContext({ shooter, weapon, ammo, geometry, environment }) {
   const actualInternal = simulateInternalBallistics({ weapon, ammo, tempC: environment.tempC });
   const zeroInternal =
     Math.abs((environment.tempC ?? 15) - 15) < 0.05
@@ -309,9 +343,7 @@ export function simulateExternalBallistics({ shooter, weapon, ammo, geometry, en
 
   const muzzleVel = actualInternal.muzzleVelocityMs;
   const zeroMuzzleVel = zeroInternal.muzzleVelocityMs;
-  const massKg = ammo.massGrains * 0.00006479891;
-  const bcMetric = ammo.ballisticCoefficient * LB_IN2_TO_KG_M2;
-  const dragTable = ammo.dragModel === 'G7' ? G7_TABLE : G1_TABLE;
+  const { massKg, bcMetric, dragTable } = resolveExternalAerodynamics(ammo);
   const sightHeightM = (weapon.sightHeightMm || 45) / 1000;
 
   const atm = computeAtmosphere(
@@ -328,33 +360,15 @@ export function simulateExternalBallistics({ shooter, weapon, ammo, geometry, en
   const azimuthRad = geometry.azimuthDeg * DEG_TO_RAD;
   const latitudeRad = geometry.latitudeDeg * DEG_TO_RAD;
 
-  const weaponDisp = sampleWeaponDispersionMoa(weapon.accuracyMoa, rng);
-  const shooterDisp = sampleShooterDispersionMoa(shooter, shot, rng);
-
-  const recoilYawMoa =
-    shot && shot.recoilOffsetMoa && Number.isFinite(shot.recoilOffsetMoa.yawMoa)
-      ? shot.recoilOffsetMoa.yawMoa
-      : 0;
-  const recoilPitchMoa =
-    shot && shot.recoilOffsetMoa && Number.isFinite(shot.recoilOffsetMoa.pitchMoa)
-      ? shot.recoilOffsetMoa.pitchMoa
-      : 0;
-
-  const totalDispXMoa = weaponDisp.xMoa + shooterDisp.xMoa;
-  const totalDispYMoa = weaponDisp.yMoa + shooterDisp.yMoa;
-  const totalDispRadialMoa = Math.hypot(totalDispXMoa, totalDispYMoa);
-  const yawDispersionRad = (totalDispXMoa + recoilYawMoa) * MOA_TO_RAD;
-  const pitchDispersionRad = (totalDispYMoa + recoilPitchMoa) * MOA_TO_RAD;
-
   const baseParams = {
-    muzzleVel: muzzleVel,
-    sightHeightM: sightHeightM,
-    bcMetric: bcMetric,
-    dragTable: dragTable,
+    muzzleVel,
+    sightHeightM,
+    bcMetric,
+    dragTable,
     rho: atm.rho,
     speedOfSound: atm.speedOfSound,
-    latitudeRad: latitudeRad,
-    azimuthRad: azimuthRad
+    latitudeRad,
+    azimuthRad
   };
 
   const zeroAngleRad = solveZeroAngle(
@@ -362,29 +376,9 @@ export function simulateExternalBallistics({ shooter, weapon, ammo, geometry, en
     (shooter && shooter.zeroRangeM) || 50
   );
 
-  const zeroedImpact = integrateTrajectory(Object.assign({}, baseParams, {
-    boreAngleRad: zeroAngleRad,
-    elevationRad: elevationRad,
-    pitchDispersionRad: pitchDispersionRad,
-    yawDispersionRad: yawDispersionRad,
-    windDownrange: windDownrange,
-    windCross: windCross,
-    targetRangeM: geometry.rangeM
-  }));
-
-  const boreImpact = integrateTrajectory(Object.assign({}, baseParams, {
-    boreAngleRad: 0,
-    elevationRad: elevationRad,
-    pitchDispersionRad: pitchDispersionRad,
-    yawDispersionRad: yawDispersionRad,
-    windDownrange: windDownrange,
-    windCross: windCross,
-    targetRangeM: geometry.rangeM
-  }));
-
   const noWindImpact = integrateTrajectory(Object.assign({}, baseParams, {
     boreAngleRad: zeroAngleRad,
-    elevationRad: elevationRad,
+    elevationRad,
     pitchDispersionRad: 0,
     yawDispersionRad: 0,
     windDownrange: 0,
@@ -394,53 +388,129 @@ export function simulateExternalBallistics({ shooter, weapon, ammo, geometry, en
 
   const nominalZeroedImpact = integrateTrajectory(Object.assign({}, baseParams, {
     boreAngleRad: zeroAngleRad,
-    elevationRad: elevationRad,
+    elevationRad,
     pitchDispersionRad: 0,
     yawDispersionRad: 0,
-    windDownrange: windDownrange,
-    windCross: windCross,
+    windDownrange,
+    windCross,
     targetRangeM: geometry.rangeM
   }));
 
-  const spinDriftM = computeSpinDriftMeters(ammo, weapon, muzzleVel, zeroedImpact.t);
-
-  const coriolisHorizCm = noWindImpact.z * 100;
-  const coriolisVertCm =
-    -2 * EARTH_OMEGA * Math.cos(latitudeRad) * Math.sin(azimuthRad) * muzzleVel * zeroedImpact.t * 50;
-
   const windageDriftCm = (nominalZeroedImpact.z - noWindImpact.z) * 100;
-  const spinDriftCm = spinDriftM * 100;
-
   const losHeightM = geometry.rangeM * Math.tan(elevationRad);
 
+  return {
+    actualInternal,
+    muzzleVel,
+    massKg,
+    atm,
+    windDownrange,
+    windCross,
+    elevationRad,
+    azimuthRad,
+    latitudeRad,
+    baseParams,
+    zeroAngleRad,
+    noWindImpact,
+    nominalZeroedImpact,
+    windageDriftCm,
+    losHeightM
+  };
+}
+
+function simulateExternalFromContext(ctx, { weapon, ammo, geometry, shot, rng = Math.random }) {
+  const weaponDisp = shot && shot.sharedWeaponDisp ? shot.sharedWeaponDisp : sampleWeaponDispersionMoa(weapon.accuracyMoa, rng);
+  const shooterDisp = shot && shot.sharedShooterDisp ? shot.sharedShooterDisp : sampleShooterDispersionMoa(shot?.shooter, shot, rng);
+
+  const recoilYawMoa =
+    shot && shot.recoilOffsetMoa && Number.isFinite(shot.recoilOffsetMoa.yawMoa)
+      ? shot.recoilOffsetMoa.yawMoa
+      : 0;
+  const recoilPitchMoa =
+    shot && shot.recoilOffsetMoa && Number.isFinite(shot.recoilOffsetMoa.pitchMoa)
+      ? shot.recoilOffsetMoa.pitchMoa
+      : 0;
+  const patternYawMoa =
+    shot && shot.patternOffsetMoa && Number.isFinite(shot.patternOffsetMoa.xMoa)
+      ? shot.patternOffsetMoa.xMoa
+      : 0;
+  const patternPitchMoa =
+    shot && shot.patternOffsetMoa && Number.isFinite(shot.patternOffsetMoa.yMoa)
+      ? shot.patternOffsetMoa.yMoa
+      : 0;
+
+  const velMult = shot && Number.isFinite(shot.velMult) ? shot.velMult : 1.0;
+  const pelletMuzzleVel = Math.max(10, ctx.muzzleVel * velMult);
+  const startYOffsetM = shot && Number.isFinite(shot.startYOffsetM) ? shot.startYOffsetM : 0;
+  const startZOffsetM = shot && Number.isFinite(shot.startZOffsetM) ? shot.startZOffsetM : 0;
+
+  const totalDispXMoa = weaponDisp.xMoa + shooterDisp.xMoa;
+  const totalDispYMoa = weaponDisp.yMoa + shooterDisp.yMoa;
+  const totalDispRadialMoa = Math.hypot(totalDispXMoa, totalDispYMoa);
+  const yawDispersionRad = (totalDispXMoa + recoilYawMoa + patternYawMoa) * MOA_TO_RAD;
+  const pitchDispersionRad = (totalDispYMoa + recoilPitchMoa + patternPitchMoa) * MOA_TO_RAD;
+
+  const zeroedImpact = integrateTrajectory(Object.assign({}, ctx.baseParams, {
+    muzzleVel: pelletMuzzleVel,
+    startYOffsetM,
+    startZOffsetM,
+    boreAngleRad: ctx.zeroAngleRad,
+    elevationRad: ctx.elevationRad,
+    pitchDispersionRad,
+    yawDispersionRad,
+    windDownrange: ctx.windDownrange,
+    windCross: ctx.windCross,
+    targetRangeM: geometry.rangeM
+  }));
+
+  const boreImpact = integrateTrajectory(Object.assign({}, ctx.baseParams, {
+    muzzleVel: pelletMuzzleVel,
+    startYOffsetM,
+    startZOffsetM,
+    boreAngleRad: 0,
+    elevationRad: ctx.elevationRad,
+    pitchDispersionRad,
+    yawDispersionRad,
+    windDownrange: ctx.windDownrange,
+    windCross: ctx.windCross,
+    targetRangeM: geometry.rangeM
+  }));
+
+  const spinDriftM = computeSpinDriftMeters(ammo, weapon, pelletMuzzleVel, zeroedImpact.t);
+  const coriolisHorizCm = ctx.noWindImpact.z * 100;
+  const coriolisVertCm =
+    -2 * EARTH_OMEGA * Math.cos(ctx.latitudeRad) * Math.sin(ctx.azimuthRad) * pelletMuzzleVel * zeroedImpact.t * 50;
+  const spinDriftCm = spinDriftM * 100;
+
   const zeroedXCm = zeroedImpact.z * 100 + spinDriftCm;
-  const zeroedYCm = (zeroedImpact.y - losHeightM) * 100;
+  const zeroedYCm = (zeroedImpact.y - ctx.losHeightM) * 100;
 
   const boreXCm = boreImpact.z * 100 + spinDriftCm;
-  const boreYCm = (boreImpact.y - losHeightM) * 100;
+  const boreYCm = (boreImpact.y - ctx.losHeightM) * 100;
 
-  const dispCmX = (zeroedImpact.z - nominalZeroedImpact.z) * 100;
-  const dispCmY = (zeroedImpact.y - nominalZeroedImpact.y) * 100;
+  const dispCmX = (zeroedImpact.z - ctx.nominalZeroedImpact.z) * 100;
+  const dispCmY = (zeroedImpact.y - ctx.nominalZeroedImpact.y) * 100;
 
   const impactSpeed = Math.hypot(zeroedImpact.vx, zeroedImpact.vy, zeroedImpact.vz);
-  const impactEnergyJ = 0.5 * massKg * impactSpeed * impactSpeed;
-  const terminalMach = impactSpeed / atm.speedOfSound;
+  const impactEnergyJ = 0.5 * ctx.massKg * impactSpeed * impactSpeed;
+  const terminalMach = impactSpeed / ctx.atm.speedOfSound;
   const angleOfFallDeg = Math.atan2(zeroedImpact.vy, zeroedImpact.vx) * RAD_TO_DEG - geometry.elevationDeg;
 
   return {
     timeOfFlight: zeroedImpact.t,
     impactVelocity: impactSpeed,
-    impactEnergyJ: impactEnergyJ,
-    terminalMach: terminalMach,
-    angleOfFallDeg: angleOfFallDeg,
+    impactEnergyJ,
+    terminalMach,
+    angleOfFallDeg,
     verticalDropCm: boreYCm,
-    windageDriftCm: windageDriftCm,
-    coriolisHorizCm: coriolisHorizCm,
-    coriolisVertCm: coriolisVertCm,
-    spinDriftCm: spinDriftCm,
+    windageDriftCm: ctx.windageDriftCm,
+    coriolisHorizCm,
+    coriolisVertCm,
+    spinDriftCm,
     zeroedCoords: { xCm: zeroedXCm, yCm: zeroedYCm },
     boreCoords: { xCm: boreXCm, yCm: boreYCm },
-    internal: actualInternal,
+    internal: Object.assign({}, ctx.actualInternal, { muzzleVelocityMs: pelletMuzzleVel }),
+    patternOffsetMoa: { xMoa: patternYawMoa, yMoa: patternPitchMoa },
     dispersion: {
       weapon: weaponDisp,
       shooter: shooterDisp,
@@ -456,6 +526,17 @@ export function simulateExternalBallistics({ shooter, weapon, ammo, geometry, en
       }
     }
   };
+}
+
+export function simulateExternalBallistics({ shooter, weapon, ammo, geometry, environment, shot, rng = Math.random }) {
+  const ctx = prepareExternalShotContext({ shooter, weapon, ammo, geometry, environment });
+  return simulateExternalFromContext(ctx, {
+    weapon,
+    ammo,
+    geometry,
+    shot: Object.assign({}, shot, { shooter }),
+    rng
+  });
 }
 
 const MUZZLE_DEVICE_MODIFIERS = {
@@ -479,9 +560,9 @@ export function computeBurstShotCount(weapon, fireMode = 'single', customShotCou
 /** Compute weapon recoil impulse, uncompensated angular climb per shot, and shooter recovery rate. */
 export function computeRecoilDynamics({ shooter, weapon, ammo, muzzleVelMs }) {
   const dev = MUZZLE_DEVICE_MODIFIERS[weapon && weapon.muzzleDevice] || MUZZLE_DEVICE_MODIFIERS.none;
-  const bulletMassKg = (Number(ammo?.massGrains) || 175) * 0.00006479891;
+  const ejectaMassKg = getTotalPayloadGrains(ammo) * 0.00006479891;
   const propMassKg = (Number.isFinite(ammo?.propellantMassGrains) ? ammo.propellantMassGrains : 40) * 0.00006479891;
-  const impulseNs = (bulletMassKg + dev.kGas * propMassKg) * muzzleVelMs;
+  const impulseNs = (ejectaMassKg + dev.kGas * propMassKg) * muzzleVelMs;
 
   const weaponMassKg = Math.max(0.5, Number.isFinite(weapon?.massKg) ? weapon.massKg : 3.8);
   const posture = shooter && shooter.posture ? shooter.posture : 'Standing';
@@ -506,9 +587,9 @@ export function computeRecoilDynamics({ shooter, weapon, ammo, muzzleVelMs }) {
 }
 
 /**
- * Simulate single-shot, 0.5s automatic burst, or N-round burst fire.
- * Shot #1 uses optional player d100Roll/clockHour; follow-up shots advance by dt = 60/RPM,
- * accumulate weapon recoil, apply skill-based aim recovery toward POA, and roll random dispersion.
+ * Simulate single-shot, 0.5s automatic burst, or N-round burst fire, including
+ * multi-pellet shotgun loads where each pellet shares the trigger pull's weapon/shooter/recoil
+ * center of impact and disperses into an independent Gaussian choke pattern.
  */
 export function simulateBurstBallistics({
   shooter,
@@ -524,23 +605,32 @@ export function simulateBurstBallistics({
 }) {
   const rpm = Math.min(2000, Math.max(30, Number(weapon && weapon.cyclicRpm) || 600));
   const dt = 60 / rpm;
-  const totalShots = computeBurstShotCount(weapon, fireMode, shotCount, burstWindowSec);
+  const totalShells = computeBurstShotCount(weapon, fireMode, shotCount, burstWindowSec);
+  const pelletCount = ammo && Number.isFinite(ammo.pelletCount) ? Math.max(1, Math.round(ammo.pelletCount)) : 1;
+  const isMultiPellet = pelletCount > 1;
 
-  const baselineInternal = simulateInternalBallistics({ weapon, ammo, tempC: environment.tempC });
+  const ctx = prepareExternalShotContext({ shooter, weapon, ammo, geometry, environment });
   const dynamics = computeRecoilDynamics({
     shooter,
     weapon,
     ammo,
-    muzzleVelMs: baselineInternal.muzzleVelocityMs
+    muzzleVelMs: ctx.muzzleVel
   });
 
+  const chokeKey = weapon && CHOKE_PRESETS[weapon.choke] ? weapon.choke : 'cylinder';
+  const baseChokeSigmaMoa = isMultiPellet ? CHOKE_PRESETS[chokeKey === 'none' ? 'cylinder' : chokeKey].sigmaMoa : 0;
+  const patternMod = ammo && Number.isFinite(ammo.patternModifier) ? Math.max(0.1, ammo.patternModifier) : 1.0;
+  const patternSigmaMoa = baseChokeSigmaMoa * patternMod;
+  const boreRadiusM = ((ammo && ammo.boreDiameterMm > 0 ? ammo.boreDiameterMm : ammo?.diameterMm) || 18.5) * 0.0005;
+
   const shots = [];
+  const shellPois = [];
   let recoilPitchMoa = 0;
   let recoilYawMoa = 0;
   let peakPitchMoa = 0;
   let maxAbsYawMoa = 0;
 
-  for (let i = 0; i < totalShots; i++) {
+  for (let i = 0; i < totalShells; i++) {
     let extraSigmaMoa = 0;
     if (i > 0) {
       const pitchKick = dynamics.rawPitchKickMoa * (0.85 + 0.30 * rng());
@@ -554,7 +644,6 @@ export function simulateBurstBallistics({
       recoilPitchMoa = (recoilPitchMoa + pitchKick) * pitchDecay;
       recoilYawMoa = (recoilYawMoa + yawKick) * yawDecay;
 
-      // Rapid follow-up shots disrupt fine sight alignment proportional to unrecovered climb & skill
       extraSigmaMoa = Math.min(
         18,
         dynamics.rawPitchKickMoa * (1 - pitchDecay) * 0.18 * (1.2 - 0.65 * dynamics.skillFactor)
@@ -563,7 +652,7 @@ export function simulateBurstBallistics({
       maxAbsYawMoa = Math.max(maxAbsYawMoa, Math.abs(recoilYawMoa));
     }
 
-    const shotInput =
+    const baseShotInput =
       i === 0
         ? Object.assign({}, shot, { recoilOffsetMoa: { pitchMoa: 0, yawMoa: 0 }, extraSigmaMoa: 0 })
         : {
@@ -574,22 +663,91 @@ export function simulateBurstBallistics({
             extraSigmaMoa
           };
 
-    const res = simulateExternalBallistics({ shooter, weapon, ammo, geometry, environment, shot: shotInput, rng });
-    shots.push(
-      Object.assign(res, {
-        shotIndex: i,
-        shotNumber: i + 1,
-        shotTimeSec: Math.round(i * dt * 1000) / 1000,
-        recoilOffsetMoa: { pitchMoa: recoilPitchMoa, yawMoa: recoilYawMoa }
-      })
-    );
+    const sharedWeaponDisp = sampleWeaponDispersionMoa(weapon.accuracyMoa, rng);
+    const sharedShooterDisp = sampleShooterDispersionMoa(shooter, baseShotInput, rng);
+    const shellTimeSec = Math.round(i * dt * 1000) / 1000;
+
+    if (isMultiPellet) {
+      const poiRes = simulateExternalFromContext(ctx, {
+        weapon,
+        ammo,
+        geometry,
+        shot: {
+          sharedWeaponDisp,
+          sharedShooterDisp,
+          recoilOffsetMoa: baseShotInput.recoilOffsetMoa,
+          patternOffsetMoa: { xMoa: 0, yMoa: 0 }
+        },
+        rng
+      });
+      shellPois.push({
+        shellIndex: i,
+        zeroedCoords: poiRes.zeroedCoords,
+        boreCoords: poiRes.boreCoords,
+        patternSigmaCm: patternSigmaMoa * MOA_TO_RAD * geometry.rangeM * 100
+      });
+    }
+
+    for (let p = 0; p < pelletCount; p++) {
+      let patternXMoa = 0;
+      let patternYMoa = 0;
+      let velMult = 1.0;
+      let startYOffsetM = 0;
+      let startZOffsetM = 0;
+
+      if (isMultiPellet) {
+        patternXMoa = sampleStandardNormal(rng) * patternSigmaMoa;
+        patternYMoa = sampleStandardNormal(rng) * patternSigmaMoa;
+        velMult = Math.max(0.85, Math.min(1.12, 1.0 + 0.022 * sampleStandardNormal(rng)));
+        const rFrac = Math.sqrt(rng()) * boreRadiusM * 0.85;
+        const ang = rng() * 2 * Math.PI;
+        startYOffsetM = rFrac * Math.sin(ang);
+        startZOffsetM = rFrac * Math.cos(ang);
+      }
+
+      const res = simulateExternalFromContext(ctx, {
+        weapon,
+        ammo,
+        geometry,
+        shot: {
+          sharedWeaponDisp,
+          sharedShooterDisp,
+          recoilOffsetMoa: baseShotInput.recoilOffsetMoa,
+          patternOffsetMoa: { xMoa: patternXMoa, yMoa: patternYMoa },
+          velMult,
+          startYOffsetM,
+          startZOffsetM
+        },
+        rng
+      });
+
+      const idx = shots.length;
+      shots.push(
+        Object.assign(res, {
+          shotIndex: idx,
+          shotNumber: idx + 1,
+          shellIndex: i,
+          shellNumber: i + 1,
+          pelletIndex: p,
+          pelletNumber: p + 1,
+          shotTimeSec: shellTimeSec,
+          recoilOffsetMoa: { pitchMoa: recoilPitchMoa, yawMoa: recoilYawMoa }
+        })
+      );
+    }
   }
 
   return {
     fireMode,
     rpm,
     shotIntervalSec: dt,
-    burstDurationSec: Math.round((totalShots - 1) * dt * 1000) / 1000,
+    burstDurationSec: Math.round((totalShells - 1) * dt * 1000) / 1000,
+    shellCount: totalShells,
+    pelletCount,
+    isMultiPellet,
+    chokeKey,
+    patternSigmaMoa,
+    shellPois,
     recoilSummary: Object.assign({}, dynamics, {
       peakPitchMoa,
       maxAbsYawMoa

@@ -18,7 +18,9 @@ export const BULLET_TERMINAL_TYPES = {
   FMJ: { label: 'FMJ (Full Metal Jacket)', cdPoint: 0.24, cdYaw: 1.05, maxExpand: 1.02, neckFactor: 1.10, fragThresholdMs: 950.0 },
   OTM: { label: 'OTM / Match HPBT', cdPoint: 0.25, cdYaw: 1.15, maxExpand: 1.12, neckFactor: 0.72, fragThresholdMs: 640.0 },
   JHP: { label: 'JHP / Soft Point', cdPoint: 0.30, cdYaw: 1.05, maxExpand: 1.72, neckFactor: 0.35, fragThresholdMs: 500.0 },
-  AP: { label: 'AP (Armor-Piercing)', cdPoint: 0.22, cdYaw: 0.98, maxExpand: 1.00, neckFactor: 1.45, fragThresholdMs: 1250.0 }
+  AP: { label: 'AP (Armor-Piercing)', cdPoint: 0.22, cdYaw: 0.98, maxExpand: 1.00, neckFactor: 1.45, fragThresholdMs: 1250.0 },
+  Pellet: { label: 'Buckshot / Birdshot Pellet', cdPoint: 0.48, cdYaw: 0.52, maxExpand: 1.08, neckFactor: 2.00, fragThresholdMs: 2000.0 },
+  Slug: { label: 'Shotgun Lead Slug', cdPoint: 0.36, cdYaw: 0.65, maxExpand: 1.28, neckFactor: 0.60, fragThresholdMs: 650.0 }
 };
 
 export const COVER_MATERIALS = {
@@ -944,6 +946,10 @@ export function combineBurstTerminalResults(shotTerminals) {
   const flagsSet = new Set();
   const minDaysList = [];
   const maxDaysList = [];
+  let minorEnergyJ = 0;
+  let minorCrushCm3 = 0;
+  let minorCount = 0;
+  let majorCount = 0;
 
   wounds.forEach((t) => {
     totalEnergyJ += t.totalEnergyDepositedJ || 0;
@@ -956,7 +962,16 @@ export function combineBurstTerminalResults(shotTerminals) {
     if (bIdx > bestBleedIdx) bestBleedIdx = bIdx;
     if (bIdx >= 2) activeBleedCount++;
 
-    if (t.prognosis) {
+    const layers = t.layerResults || [];
+    const hasVitalOrBone = layers.some((l) => ['brain', 'heart', 'artery', 'liver', 'lung', 'viscera', 'bone', 'rib_bone'].includes(l.type) && !l.status.includes('Minor'));
+    const isMinorSuperficial = !t.stoppedBy && !hasVitalOrBone && (t.totalEnergyDepositedJ || 0) < 35;
+
+    if (isMinorSuperficial) {
+      minorEnergyJ += t.totalEnergyDepositedJ || 0;
+      minorCrushCm3 += t.totalCrushCm3 || 0;
+      minorCount++;
+    } else if (t.prognosis) {
+      majorCount++;
       const p = t.prognosis;
       ableProb *= 1 - clamp((p.incapacitationPct || 0) / 100, 0, 0.99);
       survUntreated *= clamp((p.survivalRates?.untreatedPct ?? 99) / 100, 0.01, 0.995);
@@ -972,6 +987,27 @@ export function combineBurstTerminalResults(shotTerminals) {
       if (Number.isFinite(p.healingDaysMax)) maxDaysList.push(p.healingDaysMax);
     }
   });
+
+  // Aggregate superficial low-energy pellets (e.g. birdshot) by cumulative trauma load
+  if (minorCount > 0) {
+    const load = clamp((minorEnergyJ / 2000) * 0.6 + (minorCrushCm3 / 42) * 0.4, 0, 1.2);
+    const minorShock = clamp((minorEnergyJ * 0.04 + minorCrushCm3 * 0.9 + minorCount * 0.18) / 100, 0.02, 0.68);
+    ableProb *= 1 - minorShock;
+    survUntreated *= clamp(0.99 - 0.25 * load, 0.35, 0.99);
+    survFirstAid *= clamp(0.995 - 0.12 * load, 0.60, 0.995);
+    survAid *= clamp(0.998 - 0.04 * load, 0.85, 0.998);
+    survHospital *= clamp(0.999 - 0.012 * load, 0.94, 0.999);
+    if (minorEnergyJ >= 150 && !Number.isFinite(minCriticalSec)) {
+      minCriticalSec = 86400;
+      stabilizationNote = 'Pellet extraction & infection prophylaxis';
+    }
+    const baseHeal = 5 + Math.round(minorCrushCm3 * 0.55 + minorEnergyJ * 0.008);
+    minDaysList.push(baseHeal);
+    maxDaysList.push(Math.round(baseHeal * 1.5) + 3);
+    if (majorCount === 0 && minorEnergyJ >= 250 && bestBleedIdx < 3) {
+      bestBleedIdx = 3;
+    }
+  }
 
   // Multiple concurrent bleeding wounds tighten the window before critical decompensation
   if (Number.isFinite(minCriticalSec) && activeBleedCount > 1) {

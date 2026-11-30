@@ -1,6 +1,7 @@
 const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
 
 export const DEFAULT_DATABASE = {
+  schemaVersion: 2,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -66,8 +67,8 @@ export const DEFAULT_DATABASE = {
     {
       id: 'char_davis',
       name: 'Cpl. Davis',
-      weaponId: 'wpn_m110',
-      ammoId: 'ammo_m80',
+      weaponId: 'wpn_benelli_m4',
+      ammoId: 'ammo_12ga_00buck',
       posture: 'Crouched',
       heightCm: 178,
       massKg: 80,
@@ -89,7 +90,8 @@ export const DEFAULT_DATABASE = {
       accuracyMoa: 1.0,
       massKg: 4.5,
       cyclicRpm: 240,
-      muzzleDevice: 'flash_hider'
+      muzzleDevice: 'flash_hider',
+      choke: 'none'
     },
     {
       id: 'wpn_ak74m',
@@ -101,7 +103,21 @@ export const DEFAULT_DATABASE = {
       accuracyMoa: 3.0,
       massKg: 3.4,
       cyclicRpm: 650,
-      muzzleDevice: 'brake'
+      muzzleDevice: 'brake',
+      choke: 'none'
+    },
+    {
+      id: 'wpn_benelli_m4',
+      name: 'Benelli M4 (12ga Smoothbore)',
+      sightHeightMm: 22,
+      barrelLengthMm: 470,
+      barrelTwistInches: 0,
+      twistDirection: 'right',
+      accuracyMoa: 4.5,
+      massKg: 3.8,
+      cyclicRpm: 240,
+      muzzleDevice: 'none',
+      choke: 'improved_cylinder'
     }
   ],
   ammo: [
@@ -116,7 +132,11 @@ export const DEFAULT_DATABASE = {
       bulletType: 'OTM',
       caseCapacityGrH2O: 54.0,
       propellantMassGrains: 44.0,
-      propellantClass: 'medium_rifle'
+      propellantClass: 'medium_rifle',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
     },
     {
       id: 'ammo_m80',
@@ -129,7 +149,11 @@ export const DEFAULT_DATABASE = {
       bulletType: 'FMJ',
       caseCapacityGrH2O: 54.0,
       propellantMassGrains: 46.0,
-      propellantClass: 'medium_rifle'
+      propellantClass: 'medium_rifle',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
     },
     {
       id: 'ammo_7n6',
@@ -142,7 +166,79 @@ export const DEFAULT_DATABASE = {
       bulletType: 'FMJ',
       caseCapacityGrH2O: 30.5,
       propellantMassGrains: 24.5,
-      propellantClass: 'intermediate_rifle'
+      propellantClass: 'intermediate_rifle',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    {
+      id: 'ammo_12ga_00buck',
+      name: '12ga 00 Buckshot (9-Pellet)',
+      massGrains: 53.8,
+      diameterMm: 8.38,
+      lengthMm: 8.38,
+      ballisticCoefficient: 0.048,
+      dragModel: 'SPHERE',
+      bulletType: 'Pellet',
+      caseCapacityGrH2O: 225.0,
+      propellantMassGrains: 33.0,
+      propellantClass: 'shotgun_flake',
+      pelletCount: 9,
+      boreDiameterMm: 18.53,
+      wadMassGrains: 32.0,
+      patternModifier: 1.0
+    },
+    {
+      id: 'ammo_12ga_4buck',
+      name: '12ga #4 Buckshot (27-Pellet)',
+      massGrains: 20.6,
+      diameterMm: 6.10,
+      lengthMm: 6.10,
+      ballisticCoefficient: 0.035,
+      dragModel: 'SPHERE',
+      bulletType: 'Pellet',
+      caseCapacityGrH2O: 225.0,
+      propellantMassGrains: 32.0,
+      propellantClass: 'shotgun_flake',
+      pelletCount: 27,
+      boreDiameterMm: 18.53,
+      wadMassGrains: 30.0,
+      patternModifier: 1.0
+    },
+    {
+      id: 'ammo_12ga_75bird',
+      name: '12ga #7.5 Birdshot (350-Pellet)',
+      massGrains: 1.40,
+      diameterMm: 2.41,
+      lengthMm: 2.41,
+      ballisticCoefficient: 0.014,
+      dragModel: 'SPHERE',
+      bulletType: 'Pellet',
+      caseCapacityGrH2O: 225.0,
+      propellantMassGrains: 29.0,
+      propellantClass: 'shotgun_flake',
+      pelletCount: 350,
+      boreDiameterMm: 18.53,
+      wadMassGrains: 32.0,
+      patternModifier: 1.1
+    },
+    {
+      id: 'ammo_12ga_slug',
+      name: '12ga 1oz Foster Slug (437.5gr)',
+      massGrains: 437.5,
+      diameterMm: 18.4,
+      lengthMm: 19.5,
+      ballisticCoefficient: 0.082,
+      dragModel: 'G1',
+      bulletType: 'Slug',
+      caseCapacityGrH2O: 225.0,
+      propellantMassGrains: 37.0,
+      propellantClass: 'shotgun_flake',
+      pelletCount: 1,
+      boreDiameterMm: 18.53,
+      wadMassGrains: 25.0,
+      patternModifier: 1.0
     }
   ],
   environments: [
@@ -207,7 +303,8 @@ function normalizeDatabase(parsed) {
       barrelLengthMm: Number.isFinite(w.barrelLengthMm) ? w.barrelLengthMm : 508,
       massKg: Number.isFinite(w.massKg) ? w.massKg : 3.8,
       cyclicRpm: Number.isFinite(w.cyclicRpm) ? w.cyclicRpm : 600,
-      muzzleDevice: w.muzzleDevice || 'none'
+      muzzleDevice: w.muzzleDevice || 'none',
+      choke: w.choke || 'none'
     })
   );
   merged.ammo = (merged.ammo || []).map((a) =>
@@ -215,7 +312,11 @@ function normalizeDatabase(parsed) {
       bulletType: a.bulletType || 'FMJ',
       caseCapacityGrH2O: Number.isFinite(a.caseCapacityGrH2O) ? a.caseCapacityGrH2O : 54.0,
       propellantMassGrains: Number.isFinite(a.propellantMassGrains) ? a.propellantMassGrains : 44.0,
-      propellantClass: a.propellantClass || 'medium_rifle'
+      propellantClass: a.propellantClass || 'medium_rifle',
+      pelletCount: Number.isFinite(a.pelletCount) ? Math.max(1, Math.round(a.pelletCount)) : 1,
+      boreDiameterMm: Number.isFinite(a.boreDiameterMm) ? Math.max(0, a.boreDiameterMm) : 0,
+      wadMassGrains: Number.isFinite(a.wadMassGrains) ? Math.max(0, a.wadMassGrains) : 0,
+      patternModifier: Number.isFinite(a.patternModifier) ? Math.max(0.1, a.patternModifier) : 1.0
     })
   );
   merged.showAnatomy = Boolean(merged.showAnatomy);
@@ -242,6 +343,23 @@ function normalizeDatabase(parsed) {
     bodyArmor: ov.bodyArmor || defOv.bodyArmor,
     helmet: ov.helmet || defOv.helmet
   };
+  const prevVersion = Number(parsed && parsed.schemaVersion) || 1;
+  if (prevVersion < 2) {
+    const existingWeaponIds = new Set(merged.weapons.map((w) => w.id));
+    DEFAULT_DATABASE.weapons.forEach((w) => {
+      if (!existingWeaponIds.has(w.id)) merged.weapons.push(structuredClone(w));
+    });
+    const existingAmmoIds = new Set(merged.ammo.map((a) => a.id));
+    DEFAULT_DATABASE.ammo.forEach((a) => {
+      if (!existingAmmoIds.has(a.id)) merged.ammo.push(structuredClone(a));
+    });
+    const davis = merged.combatants.find((c) => c.id === 'char_davis');
+    if (davis && davis.weaponId === 'wpn_m110' && davis.ammoId === 'ammo_m80') {
+      davis.weaponId = 'wpn_benelli_m4';
+      davis.ammoId = 'ammo_12ga_00buck';
+    }
+  }
+  merged.schemaVersion = DEFAULT_DATABASE.schemaVersion;
   return merged;
 }
 

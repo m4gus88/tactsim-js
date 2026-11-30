@@ -75,7 +75,7 @@
   <div class="form-row"><label>Weapon Name</label><input name="name" required /></div>
   <div class="form-row"><label>Sight Height (mm)</label><input type="number" step="0.5" name="sightHeightMm" required /></div>
   <div class="form-row"><label>Barrel Length (mm)</label><input type="number" min="40" max="1500" step="1" name="barrelLengthMm" required /></div>
-  <div class="form-row"><label>Barrel Twist (in)</label><input type="number" step="0.05" name="barrelTwistInches" required /></div>
+  <div class="form-row"><label>Barrel Twist (in, 0=Smooth)</label><input type="number" min="0" max="60" step="0.05" name="barrelTwistInches" required /></div>
   <div class="form-row">
     <label>Twist Direction</label>
     <select name="twistDirection">
@@ -95,19 +95,34 @@
       <option value="suppressor">Suppressor</option>
     </select>
   </div>
+  <div class="form-row">
+    <label>Shotgun Choke</label>
+    <select name="choke">
+      <option value="none">None / Rifle Bore</option>
+      <option value="cylinder">Cylinder (Open)</option>
+      <option value="improved_cylinder">Improved Cylinder</option>
+      <option value="modified">Modified</option>
+      <option value="full">Full Choke</option>
+    </select>
+  </div>
 </template>
 
 <template id="tpl-form-ammo">
   <div class="form-row"><label>Cartridge Name</label><input name="name" required /></div>
-  <div class="form-row"><label>Bullet Mass (gr)</label><input type="number" step="0.1" name="massGrains" required /></div>
-  <div class="form-row"><label>Diameter (mm)</label><input type="number" step="0.01" name="diameterMm" required /></div>
-  <div class="form-row"><label>Length (mm)</label><input type="number" step="0.1" name="lengthMm" required /></div>
+  <div class="form-row"><label>Proj. Mass (gr, each)</label><input type="number" min="0.1" step="0.05" name="massGrains" required /></div>
+  <div class="form-row"><label>Proj. Diam (mm, each)</label><input type="number" min="0.5" step="0.01" name="diameterMm" required /></div>
+  <div class="form-row"><label>Proj. Length (mm)</label><input type="number" min="0.5" step="0.1" name="lengthMm" required /></div>
+  <div class="form-row"><label>Pellet Count (1=Single)</label><input type="number" min="1" max="600" step="1" name="pelletCount" required /></div>
+  <div class="form-row"><label>Bore Diam (mm, 0=Auto)</label><input type="number" min="0" max="50" step="0.01" name="boreDiameterMm" /></div>
+  <div class="form-row"><label>Wad Mass (gr)</label><input type="number" min="0" max="200" step="0.5" name="wadMassGrains" /></div>
+  <div class="form-row"><label>Pattern Mult</label><input type="number" min="0.2" max="3" step="0.05" name="patternModifier" /></div>
   <div class="form-row"><label>Ballistic Coeff</label><input type="number" step="0.001" name="ballisticCoefficient" required /></div>
   <div class="form-row">
     <label>Drag Model</label>
     <select name="dragModel">
       <option value="G1">G1</option>
       <option value="G7">G7</option>
+      <option value="SPHERE">SPHERE (Shot Pellet)</option>
     </select>
   </div>
   <div class="form-row">
@@ -117,13 +132,16 @@
       <option value="OTM">OTM / Match HPBT</option>
       <option value="JHP">JHP / Soft Point</option>
       <option value="AP">AP (Armor-Piercing)</option>
+      <option value="Pellet">Buckshot / Birdshot Pellet</option>
+      <option value="Slug">Shotgun Lead Slug</option>
     </select>
   </div>
-  <div class="form-row"><label>Case Cap (gr H2O)</label><input type="number" min="2" max="300" step="0.5" name="caseCapacityGrH2O" required /></div>
+  <div class="form-row"><label>Case Cap (gr H2O)</label><input type="number" min="2" max="400" step="0.5" name="caseCapacityGrH2O" required /></div>
   <div class="form-row"><label>Charge Mass (gr)</label><input type="number" min="0.5" max="250" step="0.1" name="propellantMassGrains" required /></div>
   <div class="form-row">
     <label>Propellant Class</label>
     <select name="propellantClass">
+      <option value="shotgun_flake">Shotgun Flake (12ga Low-P)</option>
       <option value="fast_pistol">Fast Pistol / SMG</option>
       <option value="intermediate_rifle">Intermediate Rifle (5.45 / 5.56)</option>
       <option value="medium_rifle">Medium Rifle (7.62 NATO / .308)</option>
