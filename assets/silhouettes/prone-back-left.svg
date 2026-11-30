@@ -1,0 +1,18 @@
+<svg xmlns="http://w3.org" viewBox="-60 -35 110 60">
+  <g fill="#3b4654" stroke="#68788c" stroke-width="1.2" opacity="0.9">
+    <circle data-zone="Head / Cranium" data-depth-cm="17.5" data-skin-cm="0.4" data-fill-tissue="muscle" cx="-6" cy="-13" r="9.8" />
+    <ellipse data-zone="Upper Thorax / Shoulders" data-depth-cm="35.0" data-skin-cm="0.25" data-fill-tissue="muscle" cx="8" cy="4" rx="34" ry="11" />
+    <path data-zone="Arms / Weapon" data-depth-cm="10.0" data-skin-cm="0.2" data-fill-tissue="muscle" d="M -2 -3 L -26 6 L -30 -3 L -14 -6 Z" />
+    <rect data-zone="Arms / Weapon" data-depth-cm="10.0" data-skin-cm="0.2" data-fill-tissue="muscle" x="-48" y="-8" width="46" height="4" rx="1" transform="rotate(-6 -10 -6)" fill="#526071" />
+    <g data-layer="anatomy" stroke="none">
+      <circle data-organ="Skull" data-tissue="bone" data-z-ranges="0.4-1.1, 16.4-17.1" cx="-6" cy="-13" r="8.8" fill="#d8d0be" fill-opacity="0.45" />
+      <ellipse data-organ="Brain" data-tissue="brain" data-z-ranges="1.1-16.4" cx="-6" cy="-15" rx="6.6" ry="6.8" fill="#d46a8e" fill-opacity="0.7" />
+      <ellipse data-organ="Lung" data-tissue="lung" data-z-ranges="9.0-31.5" cx="2" cy="4" rx="10" ry="7.5" fill="#a8556a" fill-opacity="0.65" />
+      <ellipse data-organ="Heart" data-tissue="heart" data-z-ranges="19.5-27.5" cx="-4" cy="5" rx="4.8" ry="5.0" fill="#c93b4b" fill-opacity="0.85" />
+      <ellipse data-organ="Abdominal Viscera" data-tissue="viscera" data-z-ranges="11.0-32.0" cx="18" cy="4" rx="12" ry="7.0" fill="#9e6258" fill-opacity="0.55" />
+      <ellipse data-organ="Liver" data-tissue="liver" data-z-ranges="21.5-31.8" cx="10" cy="3" rx="5.0" ry="4.5" fill="#8c3b4a" fill-opacity="0.8" />
+      <rect data-organ="Thoracic Spine" data-tissue="bone" data-z-ranges="13.0-19.0" x="-10" y="-3" width="24" height="3.6" rx="1.5" fill="#d8d0be" fill-opacity="0.85" />
+      <rect data-organ="Pelvic Bone" data-tissue="bone" data-z-ranges="17.0-21.0" x="24" y="0" width="10" height="8" rx="2.5" fill="#d8d0be" fill-opacity="0.7" />
+    </g>
+  </g>
+</svg>

@@ -14,8 +14,14 @@ export async function loadPartials(partials) {
   );
 }
 
+const ASPECT_ALIASES = {
+  oblique: 'front-right',
+  side: 'side-right'
+};
+
 export async function loadSilhouetteSvg(posture, aspect) {
-  const key = (posture || 'Standing').toLowerCase() + '-' + (aspect || 'front').toLowerCase();
+  const normAspect = ASPECT_ALIASES[(aspect || 'front').toLowerCase()] || (aspect || 'front').toLowerCase();
+  const key = (posture || 'Standing').toLowerCase() + '-' + normAspect;
   if (svgCache.has(key)) {
     return svgCache.get(key);
   }

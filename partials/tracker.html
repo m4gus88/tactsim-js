@@ -1,7 +1,10 @@
 <section class="panel tracker-panel">
   <div class="panel-header">
     <h2>Combatant Tracker</h2>
-    <span class="badge" id="active-matchup-label">No Shooter / Target</span>
+    <div style="display:flex; gap:6px; align-items:center;">
+      <span class="badge" id="active-matchup-label">No Shooter / Target</span>
+      <button type="button" class="btn btn-sm" id="btn-hide-tracker" title="Hide Combatant Tracker panel">Hide</button>
+    </div>
   </div>
   <div class="combatant-list" id="combatant-list"></div>
 </section>

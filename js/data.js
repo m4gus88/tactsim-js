@@ -1,7 +1,7 @@
 const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 4,
+  schemaVersion: 5,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -9,6 +9,17 @@ export const DEFAULT_DATABASE = {
   targetAspect: 'front',
   showAnatomy: false,
   simMode: 'full',
+  uiPanels: {
+    tracker: true,
+    ballistics: true
+  },
+  map: {
+    viewCenterX: 0,
+    viewCenterY: 0,
+    viewWidthM: 32,
+    syncGeometry: true,
+    selectedCombatantId: 'char_miller'
+  },
   terminalOverrides: {
     coverMaterial: 'none',
     coverThicknessMm: 0,
@@ -43,6 +54,7 @@ export const DEFAULT_DATABASE = {
       choke: 'none',
       bodyArmor: 'ceramic_iv',
       helmet: 'uhmwpe_fast',
+      pos: { xM: -10.0, yM: 0.0, facingDeg: 90 },
       actionQueue: [
         { id: 'act_1', label: 'Aim', duration: 1.2, elapsed: 0.0 },
         { id: 'act_2', label: 'Fire Shot', duration: 0.2, elapsed: 0.0 },
@@ -63,6 +75,7 @@ export const DEFAULT_DATABASE = {
       choke: 'none',
       bodyArmor: 'none',
       helmet: 'none',
+      pos: { xM: 10.0, yM: 0.0, facingDeg: 270 },
       actionQueue: [
         { id: 'act_4', label: 'Reload', duration: 0.8, elapsed: 0.0 },
         { id: 'act_5', label: 'Move to Cover', duration: 1.5, elapsed: 0.0 }
@@ -82,6 +95,7 @@ export const DEFAULT_DATABASE = {
       choke: 'improved_cylinder',
       bodyArmor: 'kevlar_iiia',
       helmet: 'kevlar_ach',
+      pos: { xM: -4.0, yM: -6.0, facingDeg: 35 },
       actionQueue: []
     }
   ],
@@ -939,19 +953,45 @@ function normalizeDatabase(parsed) {
       yCm: Number.isFinite(merged.aimPoint.yCm) ? merged.aimPoint.yCm : 0
     };
   }
-  if (!merged.targetAspect) {
-    merged.targetAspect = DEFAULT_DATABASE.targetAspect;
-  }
-  merged.combatants = (merged.combatants || []).map((c) =>
-    Object.assign({}, c, {
+  const aspectMap = {
+    oblique: 'front-right',
+    side: 'side-right'
+  };
+  const validAspects = new Set(['front', 'front-right', 'side-right', 'back-right', 'back', 'back-left', 'side-left', 'front-left']);
+  const rawAspect = merged.targetAspect ? (aspectMap[merged.targetAspect] || merged.targetAspect) : DEFAULT_DATABASE.targetAspect;
+  merged.targetAspect = validAspects.has(rawAspect) ? rawAspect : 'front';
+  merged.combatants = (merged.combatants || []).map((c, idx) => {
+    const defPos = DEFAULT_DATABASE.combatants[idx]?.pos || { xM: (idx - 1) * 4, yM: -4, facingDeg: 0 };
+    const p = c.pos && typeof c.pos === 'object' ? c.pos : defPos;
+    return Object.assign({}, c, {
       skill: Number.isFinite(c.skill) ? c.skill : 5,
       zeroRangeM: Number.isFinite(c.zeroRangeM) ? c.zeroRangeM : 50,
       muzzleDevice: c.muzzleDevice || 'none',
       choke: c.choke || 'none',
       bodyArmor: c.bodyArmor || 'none',
-      helmet: c.helmet || 'none'
-    })
-  );
+      helmet: c.helmet || 'none',
+      pos: {
+        xM: Number.isFinite(p.xM) ? p.xM : defPos.xM,
+        yM: Number.isFinite(p.yM) ? p.yM : defPos.yM,
+        facingDeg: Number.isFinite(p.facingDeg) ? ((p.facingDeg % 360) + 360) % 360 : defPos.facingDeg
+      }
+    });
+  });
+  const defUi = DEFAULT_DATABASE.uiPanels;
+  const ui = merged.uiPanels && typeof merged.uiPanels === 'object' ? merged.uiPanels : {};
+  merged.uiPanels = {
+    tracker: ui.tracker !== undefined ? Boolean(ui.tracker) : defUi.tracker,
+    ballistics: ui.ballistics !== undefined ? Boolean(ui.ballistics) : defUi.ballistics
+  };
+  const defMap = DEFAULT_DATABASE.map;
+  const mp = merged.map && typeof merged.map === 'object' ? merged.map : {};
+  merged.map = {
+    viewCenterX: Number.isFinite(mp.viewCenterX) ? mp.viewCenterX : defMap.viewCenterX,
+    viewCenterY: Number.isFinite(mp.viewCenterY) ? mp.viewCenterY : defMap.viewCenterY,
+    viewWidthM: Number.isFinite(mp.viewWidthM) ? Math.min(300, Math.max(6, mp.viewWidthM)) : defMap.viewWidthM,
+    syncGeometry: mp.syncGeometry !== undefined ? Boolean(mp.syncGeometry) : defMap.syncGeometry,
+    selectedCombatantId: mp.selectedCombatantId || merged.combatants.at(0)?.id || null
+  };
   merged.weapons = (merged.weapons || []).map((w) => {
     const clean = Object.assign({}, w, {
       accuracyMoa: Number.isFinite(w.accuracyMoa) ? w.accuracyMoa : 2.0,

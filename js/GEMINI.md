@@ -17,18 +17,20 @@ tactsim-js/
 ├── index.html                    # Slim layout shell + top clock bar + partial mount points
 ├── README.md                     # GM usage manual & physics feature overview
 ├── partials/
-│   ├── tracker.html              # Combatant Tracker panel + <template id="tpl-combatant-card">
+│   ├── map.html                  # Main 2D overhead 1m-grid tactical map + token bar
+│   ├── tracker.html              # Hideable Combatant Tracker right-dock panel + card template
 │   ├── ballistics.html           # Workbench inputs (Full / Direct / Burst), Readout & Terminal panel
 │   ├── timeline.html             # Collapsible Action Timeline drawer + swimlane/chip templates
 │   └── modals.html               # Data Manager & Queue Action modals + form <template>s
 ├── assets/
-│   └── silhouettes/              # 9 standalone .svg files: {standing,crouched,prone}-{front,oblique,side}.svg
+│   └── silhouettes/              # 24 standalone .svg files: {standing,crouched,prone}-{front,front-right,side-right,back-right,back,back-left,side-left,front-left}.svg
 ├── css/
 │   └── styles.css                # Dark tactical theme (#12161b bg, #1b2128 panels, #d99b38 amber, #d9534f danger)
 └── js/
     ├── GEMINI.md                 # Project context, SVG contract & physics conventions
     ├── loader.js                 # Async loader for HTML partials + cached SVG silhouette loader
     ├── data.js                   # Default presets, schemaVersion migration, localStorage & JSON I/O
+    ├── map.js                    # 2D overhead SVG map, posture/facing tokens, pan/zoom & geo sync
     ├── internal-ballistics.js    # Nobel–Abel + Vieille + Lagrange RK4 chamber/barrel solver (zero DOM)
     ├── ballistics.js             # External RK4 solver (G1/G7/SPHERE), dispersion, recoil & shotgun patterns
     ├── terminal.js               # Cover/Armor/Poncelet tissue solver, wound profile & medical prognosis

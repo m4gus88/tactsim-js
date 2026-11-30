@@ -17,6 +17,10 @@
       </div>
     </div>
     <div class="topbar-right">
+      <div class="mode-switch">
+        <button class="btn btn-sm toggle-btn active" id="btn-toggle-tracker" title="Show/Hide Combatant Tracker panel">Combatants</button>
+        <button class="btn btn-sm toggle-btn active" id="btn-toggle-ballistics" title="Show/Hide Ballistics &amp; Medical panel">Ballistics &amp; Med</button>
+      </div>
       <button class="btn" id="btn-open-data">Data Manager</button>
       <button class="btn" id="btn-export-json">Export JSON</button>
       <button class="btn" id="btn-import-json">Import JSON</button>
@@ -25,9 +29,12 @@
     </div>
   </header>
 
-  <main class="workbench">
-    <div id="mount-tracker" style="display:contents"></div>
-    <div id="mount-ballistics" style="display:contents"></div>
+  <main class="workbench" id="workbench">
+    <div id="mount-map" class="map-column"></div>
+    <aside class="right-dock" id="right-dock">
+      <div id="mount-tracker" class="dock-slot"></div>
+      <div id="mount-ballistics" class="dock-slot"></div>
+    </aside>
   </main>
 
   <div id="mount-timeline" style="display:contents"></div>

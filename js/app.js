@@ -19,6 +19,12 @@ import {
   syncAimControls,
   populateTerminalOverrideOptions
 } from './ui.js';
+import {
+  renderTacticalMap,
+  bindMapInteractions,
+  computeShooterTargetGeometry,
+  syncMapSelectionBar
+} from './map.js';
 
 let db = loadDatabase();
 let lastSimResult = null;
@@ -26,6 +32,60 @@ let selectedBurstShotIdx = 0;
 let customBurstShots = 3;
 let dmActiveTab = 'characters';
 let dmSelectedId = db.combatants.at(0) ? db.combatants.at(0).id : null;
+
+function syncDockVisibility() {
+  const showTracker = db.uiPanels?.tracker !== false;
+  const showBallistics = db.uiPanels?.ballistics !== false;
+  document.getElementById('mount-tracker')?.classList.toggle('hidden', !showTracker);
+  document.getElementById('mount-ballistics')?.classList.toggle('hidden', !showBallistics);
+
+  const dockEmpty = !showTracker && !showBallistics;
+  document.getElementById('right-dock')?.classList.toggle('hidden', dockEmpty);
+  document.getElementById('workbench')?.classList.toggle('dock-hidden', dockEmpty);
+
+  document.getElementById('btn-toggle-tracker')?.classList.toggle('active', showTracker);
+  document.getElementById('btn-toggle-ballistics')?.classList.toggle('active', showBallistics);
+  requestAnimationFrame(() => renderTacticalMap(db, lastSimResult));
+}
+
+function syncMapGeometryToSimulator() {
+  if (!db.map || !db.map.syncGeometry) return;
+  const shooter = db.combatants.find((c) => c.id === db.shooterId);
+  const target = db.combatants.find((c) => c.id === db.targetId);
+  if (!shooter || !target || shooter.id === target.id) return;
+
+  const geo = computeShooterTargetGeometry(shooter, target);
+  const rangeEl = document.getElementById('sim-range');
+  const azEl = document.getElementById('sim-azimuth');
+  if (rangeEl) rangeEl.value = geo.rangeM;
+  if (azEl) azEl.value = geo.azimuthDeg;
+  if (db.targetAspect !== geo.aspect) {
+    db.targetAspect = geo.aspect;
+    const aspectSel = document.getElementById('target-aspect-select');
+    if (aspectSel) aspectSel.value = geo.aspect;
+  }
+}
+
+function fitMapToCombatants() {
+  const shooter = db.combatants.find((c) => c.id === db.shooterId);
+  const target = db.combatants.find((c) => c.id === db.targetId);
+  const list = shooter && target && shooter.id !== target.id ? [shooter, target] : db.combatants;
+  if (!list || list.length === 0) return;
+
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  list.forEach((c) => {
+    const p = c.pos || { xM: 0, yM: 0 };
+    minX = Math.min(minX, p.xM);
+    maxX = Math.max(maxX, p.xM);
+    minY = Math.min(minY, p.yM);
+    maxY = Math.max(maxY, p.yM);
+  });
+  db.map.viewCenterX = Math.round(((minX + maxX) * 0.5) * 10) / 10;
+  db.map.viewCenterY = Math.round(((minY + maxY) * 0.5) * 10) / 10;
+  const spanX = Math.max(10, (maxX - minX) * 1.55);
+  const spanY = Math.max(10, (maxY - minY) * 2.1);
+  db.map.viewWidthM = Math.min(300, Math.max(16, Math.round(Math.max(spanX, spanY))));
+}
 
 function persistAndRefresh() {
   saveDatabase(db);
@@ -47,7 +107,9 @@ function persistAndRefresh() {
     onSelectRole(role, charId) {
       if (role === 'shooter') db.shooterId = charId;
       if (role === 'target') db.targetId = charId;
+      db.map.selectedCombatantId = charId;
       lastSimResult = null;
+      syncMapGeometryToSimulator();
       persistAndRefresh();
       refreshBallisticsView();
     }
@@ -69,6 +131,8 @@ function persistAndRefresh() {
   populateEnvironmentDropdown();
   populateDirectAmmoDropdown();
   syncFireModeControls();
+  syncMapGeometryToSimulator();
+  syncDockVisibility();
   const target = db.combatants.find((c) => c.id === db.targetId) || null;
   populateTerminalOverrideOptions(target, db.terminalOverrides);
 }
@@ -164,6 +228,7 @@ async function refreshBallisticsView() {
       }
     );
   }
+  renderTacticalMap(db, lastSimResult);
   saveDatabase(db);
 }
 
@@ -368,6 +433,7 @@ function refreshDataManager() {
         if (targetKey === 'combatants') {
           const prev = db.combatants.find((c) => c.id === id);
           entry.actionQueue = prev ? prev.actionQueue : [];
+          entry.pos = prev && prev.pos ? prev.pos : { xM: 0, yM: -4, facingDeg: 0 };
         }
 
         if (existingId) {
@@ -417,6 +483,153 @@ function bindEvents() {
     drawer.classList.toggle('collapsed');
     chevron.textContent = drawer.classList.contains('collapsed') ? '▲' : '▼';
   });
+
+  const togglePanel = (panelKey) => {
+    db.uiPanels[panelKey] = !db.uiPanels[panelKey];
+    saveDatabase(db);
+    syncDockVisibility();
+  };
+  document.getElementById('btn-toggle-tracker')?.addEventListener('click', () => togglePanel('tracker'));
+  document.getElementById('btn-toggle-ballistics')?.addEventListener('click', () => togglePanel('ballistics'));
+  document.getElementById('btn-hide-tracker')?.addEventListener('click', () => {
+    db.uiPanels.tracker = false;
+    saveDatabase(db);
+    syncDockVisibility();
+  });
+  document.getElementById('btn-hide-ballistics')?.addEventListener('click', () => {
+    db.uiPanels.ballistics = false;
+    saveDatabase(db);
+    syncDockVisibility();
+  });
+
+  bindMapInteractions({
+    onSelectCombatant(cid) {
+      db.map.selectedCombatantId = cid;
+      renderTacticalMap(db, lastSimResult);
+    },
+    onMoveCombatant(cid, xM, yM) {
+      const c = db.combatants.find((x) => x.id === cid);
+      if (!c) return;
+      c.pos.xM = xM;
+      c.pos.yM = yM;
+      lastSimResult = null;
+      syncMapGeometryToSimulator();
+      renderTacticalMap(db, lastSimResult);
+    },
+    onRotateCombatant(cid, facingDeg) {
+      const c = db.combatants.find((x) => x.id === cid);
+      if (!c) return;
+      c.pos.facingDeg = facingDeg;
+      lastSimResult = null;
+      syncMapGeometryToSimulator();
+      renderTacticalMap(db, lastSimResult);
+    },
+    onPan(centerX, centerY) {
+      db.map.viewCenterX = centerX;
+      db.map.viewCenterY = centerY;
+      renderTacticalMap(db, lastSimResult);
+    },
+    onZoom(factor, pivotWorld) {
+      const oldW = db.map.viewWidthM;
+      const newW = Math.min(300, Math.max(6, oldW * factor));
+      if (pivotWorld && oldW > 0) {
+        const k = newW / oldW;
+        db.map.viewCenterX = pivotWorld.xM + (db.map.viewCenterX - pivotWorld.xM) * k;
+        db.map.viewCenterY = pivotWorld.yM + (db.map.viewCenterY - pivotWorld.yM) * k;
+      }
+      db.map.viewWidthM = newW;
+      saveDatabase(db);
+      renderTacticalMap(db, lastSimResult);
+    },
+    onDragEnd() {
+      saveDatabase(db);
+      refreshBallisticsView();
+    }
+  });
+
+  document.getElementById('btn-map-sync')?.addEventListener('click', () => {
+    db.map.syncGeometry = !db.map.syncGeometry;
+    syncMapGeometryToSimulator();
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
+  document.getElementById('btn-map-zoom-in')?.addEventListener('click', () => {
+    db.map.viewWidthM = Math.max(6, db.map.viewWidthM / 1.3);
+    saveDatabase(db);
+    renderTacticalMap(db, lastSimResult);
+  });
+  document.getElementById('btn-map-zoom-out')?.addEventListener('click', () => {
+    db.map.viewWidthM = Math.min(300, db.map.viewWidthM * 1.3);
+    saveDatabase(db);
+    renderTacticalMap(db, lastSimResult);
+  });
+  document.getElementById('btn-map-center')?.addEventListener('click', () => {
+    fitMapToCombatants();
+    saveDatabase(db);
+    renderTacticalMap(db, lastSimResult);
+  });
+
+  const getSelectedMapCombatant = () => {
+    const id = db.map?.selectedCombatantId || db.shooterId || db.combatants.at(0)?.id;
+    return db.combatants.find((c) => c.id === id) || null;
+  };
+  document.getElementById('map-sel-x')?.addEventListener('input', (e) => {
+    const val = parseFloat(e.target.value);
+    const c = getSelectedMapCombatant();
+    if (!c || !Number.isFinite(val)) return;
+    c.pos.xM = val;
+    lastSimResult = null;
+    syncMapGeometryToSimulator();
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
+  document.getElementById('map-sel-y')?.addEventListener('input', (e) => {
+    const val = parseFloat(e.target.value);
+    const c = getSelectedMapCombatant();
+    if (!c || !Number.isFinite(val)) return;
+    c.pos.yM = val;
+    lastSimResult = null;
+    syncMapGeometryToSimulator();
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
+  document.getElementById('map-sel-facing')?.addEventListener('input', (e) => {
+    const val = parseFloat(e.target.value);
+    const c = getSelectedMapCombatant();
+    if (!c || !Number.isFinite(val)) return;
+    c.pos.facingDeg = ((val % 360) + 360) % 360;
+    lastSimResult = null;
+    syncMapGeometryToSimulator();
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
+  document.getElementById('map-sel-posture')?.addEventListener('change', (e) => {
+    const c = getSelectedMapCombatant();
+    if (!c) return;
+    c.posture = e.target.value;
+    lastSimResult = null;
+    persistAndRefresh();
+    refreshBallisticsView();
+  });
+  document.getElementById('btn-map-set-shooter')?.addEventListener('click', () => {
+    const c = getSelectedMapCombatant();
+    if (!c) return;
+    db.shooterId = c.id;
+    lastSimResult = null;
+    syncMapGeometryToSimulator();
+    persistAndRefresh();
+    refreshBallisticsView();
+  });
+  document.getElementById('btn-map-set-target')?.addEventListener('click', () => {
+    const c = getSelectedMapCombatant();
+    if (!c) return;
+    db.targetId = c.id;
+    lastSimResult = null;
+    syncMapGeometryToSimulator();
+    persistAndRefresh();
+    refreshBallisticsView();
+  });
+  window.addEventListener('resize', () => renderTacticalMap(db, lastSimResult));
 
   document.getElementById('btn-simulate').addEventListener('click', runBallistics);
   document.getElementById('sim-fire-mode')?.addEventListener('change', () => {
@@ -705,6 +918,7 @@ function bindEvents() {
 
 async function init() {
   await loadPartials([
+    { url: 'partials/map.html', mountId: 'mount-map' },
     { url: 'partials/tracker.html', mountId: 'mount-tracker' },
     { url: 'partials/ballistics.html', mountId: 'mount-ballistics' },
     { url: 'partials/timeline.html', mountId: 'mount-timeline' },

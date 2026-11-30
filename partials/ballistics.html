@@ -7,6 +7,7 @@
         <button type="button" class="toggle-btn" id="btn-sim-mode-direct">Place Shot (Direct)</button>
       </div>
       <select id="env-preset-select" class="input-sm" title="Load Environment Preset"></select>
+      <button type="button" class="btn btn-sm" id="btn-hide-ballistics" title="Hide Ballistics &amp; Medical panel">Hide</button>
     </div>
   </div>
 
@@ -208,8 +209,13 @@
           <button type="button" class="toggle-btn btn-xray" id="btn-toggle-xray" title="Toggle internal organ & bone X-Ray overlay">X-Ray</button>
           <select id="target-aspect-select" class="input-sm" title="Target Facing Angle">
             <option value="front">Front (0°)</option>
-            <option value="oblique">Oblique (45°)</option>
-            <option value="side">Side (90°)</option>
+            <option value="front-right">Front-Right (45°)</option>
+            <option value="side-right">Side-Right (90°)</option>
+            <option value="back-right">Back-Right (135°)</option>
+            <option value="back">Back (180°)</option>
+            <option value="back-left">Back-Left (225°)</option>
+            <option value="side-left">Side-Left (270°)</option>
+            <option value="front-left">Front-Left (315°)</option>
           </select>
           <span class="badge" id="target-posture-badge">Standing</span>
         </div>

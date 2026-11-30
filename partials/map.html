@@ -1,0 +1,52 @@
+<section class="panel map-panel" id="tactical-map-panel">
+  <div class="panel-header map-header">
+    <div class="map-title-group">
+      <h2>2D Tactical Map (1m Grid)</h2>
+      <span class="badge" id="map-geometry-badge">20.0 m @ 090° • Front</span>
+    </div>
+    <div class="map-toolbar">
+      <button type="button" class="toggle-btn active" id="btn-map-sync" title="Automatically sync Range, Azimuth, and Target Aspect from map tokens">Sync Geo</button>
+      <div class="map-zoom-controls">
+        <button type="button" class="btn btn-sm" id="btn-map-zoom-out" title="Zoom Out">−</button>
+        <span class="map-zoom-label" id="map-zoom-label">32m</span>
+        <button type="button" class="btn btn-sm" id="btn-map-zoom-in" title="Zoom In">+</button>
+        <button type="button" class="btn btn-sm" id="btn-map-center" title="Center map on Shooter &amp; Target">Fit</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="map-svg-wrapper" id="tactical-map-container" title="Drag combatant to move • Drag forward nose handle to rotate • Scroll to zoom • Drag background to pan"></div>
+
+  <div class="map-token-bar" id="map-token-bar">
+    <div class="map-sel-header">
+      <span class="badge" id="map-sel-name">None Selected</span>
+      <span class="map-cursor-readout" id="map-cursor-readout">Cursor: (0.0, 0.0) m</span>
+    </div>
+    <div class="map-sel-controls">
+      <div class="map-field-inline">
+        <label for="map-sel-x">X (m)</label>
+        <input type="number" id="map-sel-x" step="0.5" value="0" />
+      </div>
+      <div class="map-field-inline">
+        <label for="map-sel-y">Y (m)</label>
+        <input type="number" id="map-sel-y" step="0.5" value="0" />
+      </div>
+      <div class="map-field-inline">
+        <label for="map-sel-facing">Facing (°)</label>
+        <input type="number" id="map-sel-facing" min="0" max="359" step="5" value="0" />
+      </div>
+      <div class="map-field-inline">
+        <label for="map-sel-posture">Posture</label>
+        <select id="map-sel-posture">
+          <option value="Standing">Standing</option>
+          <option value="Crouched">Crouched</option>
+          <option value="Prone">Prone</option>
+        </select>
+      </div>
+      <div class="map-role-actions">
+        <button type="button" class="btn btn-sm" id="btn-map-set-shooter">Set Shooter</button>
+        <button type="button" class="btn btn-sm" id="btn-map-set-target">Set Target</button>
+      </div>
+    </div>
+  </div>
+</section>

@@ -20,14 +20,19 @@ All combatants, gear, presets, overrides, and encounter clock state persist auto
 
 ## GM Usage Guide
 
-### 1. Encounter Clock & Combatant Tracker
+### 1. 2D Tactical Map, Encounter Clock & Combatant Panels
+* **2D Overhead Map (Main View)**:
+  * Displays all combatants on a **`1 m` grid** (thinning smoothly when zoomed out, zoom `6–300 m` via scroll wheel or `+`/`−`/`Fit`, drag background to pan).
+  * Tokens show **position**, **facing wedge/handle** (`0° = North`, `90° = East`), **role rings** (amber Shooter, red Target), and **posture footprint** (`Standing`, `Crouched`, `Prone`). Drag a token to move (`Shift` snaps to `0.5 m`), drag the forward nose dot to rotate (`Shift` snaps to `15°`), or edit coordinates/facing/posture in the selection bar below the map.
+  * When **Sync Geo** is active, **Range (`m`)**, **Azimuth (`°`)**, and **Target Aspect** (all 8 compass views: `Front`, `Front-Right`, `Side-Right`, `Back-Right`, `Back`, `Back-Left`, `Side-Left`, `Front-Left`) automatically follow Shooter ↔ Target placement and facing.
+* **Hideable Side & Bottom Panels**: Use **Hide** inside **Combatant Tracker** / **Ballistics Workbench**, or toggle **Combatants** / **Ballistics & Med** in the top bar and the **Action Timeline** drawer at the bottom to expand the map cleanly.
 * **Top Bar (`T+ MM:SS.Xs`)**: Advance real-time action queues by `+0.1s`, `+1.0s`, or jump directly to `Next Event` across all combatants.
 * **Combatant Cards**: Switch **Posture** (`Standing`, `Crouched`, `Prone`), queue timed actions (`+ Action`), and click **Set Shooter** / **Set Target** to assign the active matchup.
 * **Data Manager (`Manage Data`)**: Create or edit **Characters** (height, mass, skill `1–10`, zero range, muzzle device, shotgun choke, body armor, helmet), **Weapons** (base firearm templates: sight height, barrel length, twist `in` or `0` for smoothbore, MOA accuracy, mass, cyclic RPM), **Ammunition** (projectile mass/dimensions, pellet count, bore diameter, wad mass, pattern multiplier, BC, `G1`/`G7`/`SPHERE` drag model, terminal type, case capacity, propellant charge & class), and **Environment Presets**.
 
 ### 2. Target Plane, Aiming & X-Ray
 * Click anywhere on the **Target Plane** (or pick presets like `Center Mass`, `Head`, `Neck`, `Pelvis`, `Origin`) to move the Point of Aim (POA).
-* Switch target aspect between **Front (0°)**, **Oblique (45°)**, and **Side (90°)**.
+* Switch target aspect across all 8 directions (`Front`, `Front-Right`, `Side-Right`, `Back-Right`, `Back`, `Back-Left`, `Side-Left`, `Front-Left`), or let the 2D map pick it automatically.
 * Toggle **X-Ray** to inspect internal organ and bone geometry stored directly inside `assets/silhouettes/*.svg`.
 
 ### 3. Simulation Modes
