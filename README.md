@@ -14,7 +14,7 @@ python3 -m http.server 8000
 
 Then open `http://localhost:8000/index.html` in a modern browser.
 
-All combatants, gear, presets, overrides, and encounter clock state persist automatically in `localStorage` (`ballistica_ttrpg_db_v1`). Use **Export JSON** / **Import JSON** to back up encounters, or **Reset Defaults** in the top bar to restore factory presets (`schemaVersion: 4`).
+All combatants, gear, presets, overrides, and encounter clock state persist automatically in `localStorage` (`ballistica_ttrpg_db_v1`). Use **Export JSON** / **Import JSON** to back up encounters, or **Reset Defaults** in the top bar to restore factory presets (`schemaVersion: 6`).
 
 ---
 
@@ -22,8 +22,10 @@ All combatants, gear, presets, overrides, and encounter clock state persist auto
 
 ### 1. 2D Tactical Map, Encounter Clock & Combatant Panels
 * **2D Overhead Map (Main View)**:
-  * Displays all combatants on a **`1 m` grid** (thinning smoothly when zoomed out, zoom `6–300 m` via scroll wheel or `+`/`−`/`Fit`, drag background to pan).
+  * Displays all combatants and cover obstacles on a **`1 m` grid** (thinning smoothly when zoomed out, zoom `6–300 m` via scroll wheel or `+`/`−`/`Fit`, drag background to pan).
   * Tokens show **position**, **facing wedge/handle** (`0° = North`, `90° = East`), **role rings** (amber Shooter, red Target), and **posture footprint** (`Standing`, `Crouched`, `Prone`). Drag a token to move (`Shift` snaps to `0.5 m`), drag the forward nose dot to rotate (`Shift` snaps to `15°`), or edit coordinates/facing/posture in the selection bar below the map.
+  * **Walls & Stance-Height Cover**: Switch to **Add Wall / Cover**, pick material, thickness (`mm`), and stance height (**Prone `0.45 m`**, **Crouching `1.10 m`**, or **Standing Wall `2.40 m`**), and click-drag on the map to place cover segments. Click any wall to drag it, resize its endpoints, edit properties, or delete it.
+  * The Shooter → Target ray evaluates **3D bullet elevation (`rayHeightM`)** against each obstacle's height and incidence angle (`obliquityDeg`): shots aimed above crouching/prone cover pass cleanly over it, while lower shots hit the barrier first.
   * When **Sync Geo** is active, **Range (`m`)**, **Azimuth (`°`)**, and **Target Aspect** (all 8 compass views: `Front`, `Front-Right`, `Side-Right`, `Back-Right`, `Back`, `Back-Left`, `Side-Left`, `Front-Left`) automatically follow Shooter ↔ Target placement and facing.
 * **Hideable Side & Bottom Panels**: Use **Hide** inside **Combatant Tracker** / **Ballistics Workbench**, or toggle **Combatants** / **Ballistics & Med** in the top bar and the **Action Timeline** drawer at the bottom to expand the map cleanly.
 * **Top Bar (`T+ MM:SS.Xs`)**: Advance real-time action queues by `+0.1s`, `+1.0s`, or jump directly to `Next Event` across all combatants.
@@ -55,7 +57,7 @@ All combatants, gear, presets, overrides, and encounter clock state persist auto
 ### 5. Cover, Armor Overrides & Terminal Recalculation
 Penetration is evaluated in order: **Cover → Body Armor / Helmet → Body Tissues**.
 * Each character wears equipped `bodyArmor` and `helmet` presets (`NIJ IIIA Soft Kevlar`, `NIJ III UHMWPE`, `NIJ III AR500 Steel`, `NIJ IV Ceramic`, `ACH Kevlar`, `High-Cut UHMWPE`, `SSh-68 Steel`, `Altyn Titanium`).
-* Inside **Terminal Ballistics & Wound Profile**, use **Cover Material**, **Cover Thick (mm)**, **Body Armor Override**, and **Helmet Override** — then change any field or click **Recalculate Terminal** to re-run only terminal ballistics, wound cross-section, Behind-Armor Blunt Trauma (BFD), and medical prognosis on the existing shot coordinates without re-rolling dispersion or recoil.
+* Inside **Terminal Ballistics & Wound Profile**, **Cover Material** defaults to **`Auto (From Map)`**, which automatically injects all map cover walls intersected at the shot ray's height (including multiple consecutive walls and impact obliquity). You can also switch to **Force No Cover** or any explicit override material/thickness, change Body Armor / Helmet overrides, and click **Recalculate Terminal** without re-rolling dispersion or recoil.
 
 ---
 

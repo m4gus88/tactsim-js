@@ -1,7 +1,7 @@
 const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 5,
+  schemaVersion: 6,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -18,10 +18,41 @@ export const DEFAULT_DATABASE = {
     viewCenterY: 0,
     viewWidthM: 32,
     syncGeometry: true,
-    selectedCombatantId: 'char_miller'
+    selectedCombatantId: 'char_miller',
+    selectedObstacleId: null,
+    tool: 'select',
+    drawDefaults: {
+      material: 'concrete',
+      thicknessMm: 100,
+      heightTier: 'medium'
+    },
+    obstacles: [
+      {
+        id: 'obs_sandbag_1',
+        label: 'Sandbag Firing Pit',
+        x1M: -9.0,
+        y1M: -5.5,
+        x2M: -5.5,
+        y2M: -5.5,
+        material: 'sandbag',
+        thicknessMm: 200,
+        heightTier: 'low'
+      },
+      {
+        id: 'obs_brick_wall_1',
+        label: 'Masonry Building Wall',
+        x1M: 2.0,
+        y1M: 6.5,
+        x2M: 12.0,
+        y2M: 6.5,
+        material: 'brick',
+        thicknessMm: 100,
+        heightTier: 'high'
+      }
+    ]
   },
   terminalOverrides: {
-    coverMaterial: 'none',
+    coverMaterial: 'auto',
     coverThicknessMm: 0,
     bodyArmor: 'character',
     helmet: 'character'
@@ -985,12 +1016,33 @@ function normalizeDatabase(parsed) {
   };
   const defMap = DEFAULT_DATABASE.map;
   const mp = merged.map && typeof merged.map === 'object' ? merged.map : {};
+  const rawObs = Array.isArray(mp.obstacles) ? mp.obstacles : defMap.obstacles;
+  const normObstacles = rawObs.map((o, idx) => ({
+    id: o.id || ('obs_' + (idx + 1)),
+    label: o.label || 'Cover Wall',
+    x1M: Number.isFinite(o.x1M) ? o.x1M : 0,
+    y1M: Number.isFinite(o.y1M) ? o.y1M : 0,
+    x2M: Number.isFinite(o.x2M) ? o.x2M : 2,
+    y2M: Number.isFinite(o.y2M) ? o.y2M : 0,
+    material: o.material || 'concrete',
+    thicknessMm: Number.isFinite(o.thicknessMm) ? Math.max(0.5, o.thicknessMm) : 100,
+    heightTier: ['low', 'medium', 'high'].includes(o.heightTier) ? o.heightTier : 'medium'
+  }));
+  const drawDef = mp.drawDefaults && typeof mp.drawDefaults === 'object' ? mp.drawDefaults : {};
   merged.map = {
     viewCenterX: Number.isFinite(mp.viewCenterX) ? mp.viewCenterX : defMap.viewCenterX,
     viewCenterY: Number.isFinite(mp.viewCenterY) ? mp.viewCenterY : defMap.viewCenterY,
     viewWidthM: Number.isFinite(mp.viewWidthM) ? Math.min(300, Math.max(6, mp.viewWidthM)) : defMap.viewWidthM,
     syncGeometry: mp.syncGeometry !== undefined ? Boolean(mp.syncGeometry) : defMap.syncGeometry,
-    selectedCombatantId: mp.selectedCombatantId || merged.combatants.at(0)?.id || null
+    selectedCombatantId: mp.selectedCombatantId !== undefined ? mp.selectedCombatantId : (merged.combatants.at(0)?.id || null),
+    selectedObstacleId: mp.selectedObstacleId || null,
+    tool: mp.tool === 'wall' ? 'wall' : 'select',
+    drawDefaults: {
+      material: drawDef.material || defMap.drawDefaults.material,
+      thicknessMm: Number.isFinite(drawDef.thicknessMm) ? drawDef.thicknessMm : defMap.drawDefaults.thicknessMm,
+      heightTier: ['low', 'medium', 'high'].includes(drawDef.heightTier) ? drawDef.heightTier : defMap.drawDefaults.heightTier
+    },
+    obstacles: normObstacles
   };
   merged.weapons = (merged.weapons || []).map((w) => {
     const clean = Object.assign({}, w, {
@@ -1084,6 +1136,11 @@ function normalizeDatabase(parsed) {
         if (c.choke === 'none' && legacy.choke !== 'none') c.choke = legacy.choke;
       }
     });
+  }
+  if (prevVersion < 6) {
+    if (merged.terminalOverrides.coverMaterial === 'none') {
+      merged.terminalOverrides.coverMaterial = 'auto';
+    }
   }
   merged.schemaVersion = DEFAULT_DATABASE.schemaVersion;
   return merged;

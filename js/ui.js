@@ -1,5 +1,6 @@
 import { loadSilhouetteSvg } from './loader.js';
 import { CHOKE_PRESETS } from './ballistics.js';
+import { traceMapCoversForShot } from './map.js';
 import {
   simulateTerminalBallistics,
   combineBurstTerminalResults,
@@ -619,7 +620,10 @@ function renderWoundProfileSVG(terminal, hitZone) {
   }
 
   const barriers = [];
-  if (terminal.coverResult) barriers.push(Object.assign({ kind: 'Cover' }, terminal.coverResult));
+  const covList = Array.isArray(terminal.coverResults) && terminal.coverResults.length > 0
+    ? terminal.coverResults
+    : (terminal.coverResult ? [terminal.coverResult] : []);
+  covList.forEach((c) => barriers.push(Object.assign({ kind: 'Cover' }, c)));
   if (terminal.armorResult) barriers.push(Object.assign({ kind: 'Armor' }, terminal.armorResult));
 
   const barrierZoneW = barriers.length * 46;
@@ -871,15 +875,18 @@ function renderTerminalPanel(terminal, hitZone) {
     return;
   }
 
-  if (barrierEl && (terminal.coverResult || terminal.armorResult)) {
+  const covList = Array.isArray(terminal.coverResults) && terminal.coverResults.length > 0
+    ? terminal.coverResults
+    : (terminal.coverResult ? [terminal.coverResult] : []);
+  if (barrierEl && (covList.length > 0 || terminal.armorResult)) {
     const parts = [];
-    if (terminal.coverResult) {
-      const c = terminal.coverResult;
+    covList.forEach((c) => {
+      const lbl = c.sourceLabel && c.sourceLabel !== c.label ? c.sourceLabel + ' (' + c.label + ')' : c.label;
       parts.push(
-        'Cover (' + c.label + ' ' + c.nominalThicknessMm + 'mm): ' +
+        'Cover (' + lbl + ' ' + c.nominalThicknessMm + 'mm): ' +
         (c.penetrated ? 'PENETRATED (' + c.entryVelMs.toFixed(0) + ' → ' + c.exitVelMs.toFixed(0) + ' m/s)' : 'STOPPED')
       );
-    }
+    });
     if (terminal.armorResult) {
       const a = terminal.armorResult;
       parts.push(
@@ -982,18 +989,21 @@ function clearReadoutFields() {
   });
 }
 
-function resolveTerminalProtection(targetCombatant, overrides) {
+function resolveTerminalProtection(targetCombatant, overrides, mapCovers = null) {
   const ov = overrides || {};
-  const cover = ov.coverMaterial && ov.coverMaterial !== 'none'
-    ? { material: ov.coverMaterial, thicknessMm: Number(ov.coverThicknessMm) || 0 }
-    : null;
+  let covers = [];
+  if (ov.coverMaterial === 'auto') {
+    covers = Array.isArray(mapCovers) ? mapCovers : [];
+  } else if (ov.coverMaterial && ov.coverMaterial !== 'none') {
+    covers = [{ material: ov.coverMaterial, thicknessMm: Number(ov.coverThicknessMm) || 0 }];
+  }
   const bodyArmorId = ov.bodyArmor && ov.bodyArmor !== 'character'
     ? ov.bodyArmor
     : (targetCombatant && targetCombatant.bodyArmor ? targetCombatant.bodyArmor : 'none');
   const helmetId = ov.helmet && ov.helmet !== 'character'
     ? ov.helmet
     : (targetCombatant && targetCombatant.helmet ? targetCombatant.helmet : 'none');
-  return { cover, bodyArmorId, helmetId };
+  return { covers, bodyArmorId, helmetId };
 }
 
 export function populateTerminalOverrideOptions(targetCombatant, overrides) {
@@ -1004,6 +1014,7 @@ export function populateTerminalOverrideOptions(targetCombatant, overrides) {
   if (!coverSel || !armorSel || !helmetSel) return;
 
   if (coverSel.options.length === 0) {
+    coverSel.add(new Option('Auto (From Map)', 'auto'));
     Object.entries(COVER_MATERIALS).forEach(([k, m]) => coverSel.add(new Option(m.label, k)));
   }
 
@@ -1021,7 +1032,7 @@ export function populateTerminalOverrideOptions(targetCombatant, overrides) {
   Object.entries(HELMET_PRESETS).forEach(([k, h]) => helmetSel.add(new Option(h.label, k)));
 
   const ov = overrides || {};
-  coverSel.value = ov.coverMaterial || 'none';
+  coverSel.value = ov.coverMaterial || 'auto';
   if (coverThickEl && document.activeElement !== coverThickEl) {
     coverThickEl.value = Number.isFinite(ov.coverThicknessMm) ? ov.coverThicknessMm : 0;
   }
@@ -1151,7 +1162,7 @@ function renderBurstSummaryBar(burstData, shotInfos, terminalResults, selectedSh
   });
 }
 
-export async function renderDirectShotResults(directShot, targetCombatant, targetAspect, showAnatomy = false, terminalOverrides = null) {
+export async function renderDirectShotResults(directShot, targetCombatant, targetAspect, showAnatomy = false, terminalOverrides = null, mapContext = null) {
   document.getElementById('burst-results-bar')?.classList.add('hidden');
   const coords = directShot && directShot.placed
     ? { xCm: directShot.xCm, yCm: directShot.yCm }
@@ -1193,7 +1204,16 @@ export async function renderDirectShotResults(directShot, targetCombatant, targe
     diameterMm: Math.max(1, Number(directShot.diameterMm) || 7.82),
     lengthMm: Math.max(1, Number(directShot.lengthMm) || 31.5)
   };
-  const prot = resolveTerminalProtection(targetCombatant, terminalOverrides);
+  const mapCovs = mapContext && mapContext.shooter && Array.isArray(mapContext.obstacles)
+    ? traceMapCoversForShot({
+        shooter: mapContext.shooter,
+        target: targetCombatant,
+        obstacles: mapContext.obstacles,
+        impactXCm: renderInfo.impactXCm,
+        impactYCm: renderInfo.impactYCm
+      }).filter((h) => h.blocked)
+    : [];
+  const prot = resolveTerminalProtection(targetCombatant, terminalOverrides, mapCovs);
   const terminal = simulateTerminalBallistics({
     ammo: syntheticAmmo,
     impactVelocityMs: impactSpeed,
@@ -1202,7 +1222,7 @@ export async function renderDirectShotResults(directShot, targetCombatant, targe
     anatomyHits: renderInfo.anatomyHits,
     angleOfFallDeg: angleDeg,
     target: targetCombatant,
-    cover: prot.cover,
+    covers: prot.covers,
     bodyArmorId: prot.bodyArmorId,
     helmetId: prot.helmetId
   });
@@ -1219,7 +1239,8 @@ export async function renderSimulationResults(
   showAnatomy = false,
   terminalOverrides = null,
   selectedShotIdx = 0,
-  onSelectShot = null
+  onSelectShot = null,
+  mapContext = null
 ) {
   const burstData = burstOrSingleResult && Array.isArray(burstOrSingleResult.shots) ? burstOrSingleResult : null;
   const shots = burstData ? burstData.shots : (burstOrSingleResult ? [burstOrSingleResult] : []);
@@ -1265,10 +1286,19 @@ export async function renderSimulationResults(
     return;
   }
 
-  const prot = resolveTerminalProtection(targetCombatant, terminalOverrides);
   const terminalResults = shots.map((shotRes, idx) => {
     const info = renderInfo.shotInfos[idx];
     if (!info) return null;
+    const mapCovs = mapContext && mapContext.shooter && Array.isArray(mapContext.obstacles)
+      ? traceMapCoversForShot({
+          shooter: mapContext.shooter,
+          target: targetCombatant,
+          obstacles: mapContext.obstacles,
+          impactXCm: info.impactXCm,
+          impactYCm: info.impactYCm
+        }).filter((h) => h.blocked)
+      : [];
+    const prot = resolveTerminalProtection(targetCombatant, terminalOverrides, mapCovs);
     const term = simulateTerminalBallistics({
       ammo,
       impactVelocityMs: shotRes.impactVelocity,
@@ -1277,7 +1307,7 @@ export async function renderSimulationResults(
       anatomyHits: info.anatomyHits,
       angleOfFallDeg: shotRes.angleOfFallDeg,
       target: targetCombatant,
-      cover: prot.cover,
+      covers: prot.covers,
       bodyArmorId: prot.bodyArmorId,
       helmetId: prot.helmetId
     });

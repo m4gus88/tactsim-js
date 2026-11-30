@@ -1,3 +1,5 @@
+import { COVER_MATERIALS, COVER_HEIGHT_TIERS } from './terminal.js';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 function createSvgEl(tag, attrs, parent) {
@@ -9,6 +11,125 @@ function createSvgEl(tag, attrs, parent) {
 
 function roundTenth(n) {
   return Math.round(n * 10) / 10;
+}
+
+export function getShooterWeaponHeightM(shooter) {
+  const hM = ((shooter && Number.isFinite(shooter.heightCm) ? shooter.heightCm : 175) / 100);
+  const posture = shooter && shooter.posture ? shooter.posture : 'Standing';
+  if (posture === 'Prone') return 0.28;
+  if (posture === 'Crouched') return roundTenth(hM * 0.54);
+  return roundTenth(hM * 0.84);
+}
+
+export function getTargetImpactHeightM(target, impactYCm = 33) {
+  const scale = ((target && Number.isFinite(target.heightCm) ? target.heightCm : 175) / 175);
+  const posture = target && target.posture ? target.posture : 'Standing';
+  const groundYCm = posture === 'Prone' ? -16 * scale : posture === 'Crouched' ? -60 * scale : -105 * scale;
+  const safeY = Number.isFinite(impactYCm) ? impactYCm : (posture === 'Prone' ? 4 : posture === 'Crouched' ? 12 : 33);
+  return Math.max(0.05, (safeY - groundYCm) * 0.01);
+}
+
+/**
+ * Trace a 3D bullet ray from shooter muzzle height at (sx, sy) to target impact height at
+ * lateral offset `impactXCm` and elevation `impactYCm` on the target plane.
+ * Returns all intersected obstacles sorted by distance from shooter, noting ray height vs cover height.
+ */
+export function traceMapCoversForShot({ shooter, target, obstacles = [], impactXCm = 0, impactYCm = 33 }) {
+  if (!shooter || !target || shooter.id === target.id || !shooter.pos || !target.pos) return [];
+  if (!Array.isArray(obstacles) || obstacles.length === 0) return [];
+
+  const sx = shooter.pos.xM;
+  const sy = shooter.pos.yM;
+  const tx = target.pos.xM;
+  const ty = target.pos.yM;
+  const dx = tx - sx;
+  const dy = ty - sy;
+  const baseRange = Math.hypot(dx, dy);
+  if (baseRange < 0.1) return [];
+
+  const ux = dx / baseRange;
+  const uy = dy / baseRange;
+  // Right-hand lateral unit vector matching Target Plane (+X right of shooter's LOS)
+  const rx = uy;
+  const ry = -ux;
+  const latM = (Number(impactXCm) || 0) * 0.01;
+  const ix = tx + rx * latM;
+  const iy = ty + ry * latM;
+
+  const rdx = ix - sx;
+  const rdy = iy - sy;
+  const rayLen = Math.hypot(rdx, rdy);
+  if (rayLen < 0.1) return [];
+
+  const hShooter = getShooterWeaponHeightM(shooter);
+  const hImpact = getTargetImpactHeightM(target, impactYCm);
+
+  const hits = [];
+  for (const obs of obstacles) {
+    const wdx = obs.x2M - obs.x1M;
+    const wdy = obs.y2M - obs.y1M;
+    const wLen = Math.hypot(wdx, wdy);
+    if (wLen < 0.05) continue;
+
+    const denom = rdx * wdy - rdy * wdx;
+    if (Math.abs(denom) < 1e-8) continue;
+
+    const qpx = obs.x1M - sx;
+    const qpy = obs.y1M - sy;
+    const u = (qpx * wdy - qpy * wdx) / denom;
+    const v = (qpx * rdy - qpy * rdx) / denom;
+    if (u <= 0.005 || u >= 0.995 || v < 0 || v > 1) continue;
+
+    const rayHeightM = hShooter + u * (hImpact - hShooter);
+    const tierInfo = COVER_HEIGHT_TIERS[obs.heightTier] || COVER_HEIGHT_TIERS.medium;
+    const coverHeightM = tierInfo.heightM;
+    const blocked = rayHeightM <= coverHeightM;
+
+    const cosInc = Math.min(1, Math.max(0.1, Math.abs((wdx / wLen) * (rdy / rayLen) - (wdy / wLen) * (rdx / rayLen))));
+    const obliquityDeg = (Math.acos(cosInc) * 180) / Math.PI;
+    const mat = COVER_MATERIALS[obs.material] || COVER_MATERIALS.concrete;
+
+    hits.push({
+      obstacleId: obs.id,
+      label: obs.label || mat.label,
+      material: obs.material,
+      thicknessMm: obs.thicknessMm,
+      heightTier: obs.heightTier,
+      coverHeightM,
+      rayHeightM,
+      obliquityDeg,
+      blocked,
+      u,
+      distanceM: u * rayLen,
+      hitXM: sx + u * rdx,
+      hitYM: sy + u * rdy
+    });
+  }
+
+  hits.sort((a, b) => a.u - b.u);
+  return hits;
+}
+
+export function evaluateLosCoverSummary(shooter, target, obstacles = []) {
+  if (!shooter || !target || shooter.id === target.id) return { state: 'none', hits: [], blockedHits: [] };
+  const posture = target.posture || 'Standing';
+  const chestY = posture === 'Prone' ? 4 : posture === 'Crouched' ? 12 : 33;
+  const headY = posture === 'Prone' ? 14 : posture === 'Crouched' ? 42 : 68;
+
+  const chestHits = traceMapCoversForShot({ shooter, target, obstacles, impactXCm: 0, impactYCm: chestY });
+  if (chestHits.length === 0) return { state: 'none', hits: [], blockedHits: [] };
+
+  const headHits = traceMapCoversForShot({ shooter, target, obstacles, impactXCm: 0, impactYCm: headY });
+  const chestBlocked = chestHits.filter((h) => h.blocked);
+  const headBlocked = headHits.filter((h) => h.blocked);
+
+  if (chestBlocked.length > 0 && headBlocked.length > 0) {
+    return { state: 'full', hits: chestHits, blockedHits: chestBlocked };
+  }
+  if (chestBlocked.length > 0 || headBlocked.length > 0) {
+    return { state: 'partial', hits: chestHits, blockedHits: chestBlocked.length > 0 ? chestBlocked : headBlocked };
+  }
+  return { state: 'over', hits: chestHits, blockedHits: [] };
 }
 
 /**
@@ -84,6 +205,7 @@ export function renderTacticalMap(db, lastSimResult = null) {
   svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
 
   const gridLayer = createSvgEl('g', {}, svg);
+  const obsLayer = createSvgEl('g', {}, svg);
   const rayLayer = createSvgEl('g', {}, svg);
   const tokenLayer = createSvgEl('g', {}, svg);
   const hudLayer = createSvgEl('g', { 'pointer-events': 'none' }, svg);
@@ -173,8 +295,121 @@ export function renderTacticalMap(db, lastSimResult = null) {
 
   const shooter = db.combatants.find((c) => c.id === db.shooterId);
   const target = db.combatants.find((c) => c.id === db.targetId);
+  const obstacles = Array.isArray(mapState.obstacles) ? mapState.obstacles : [];
+  const selectedObsId = mapState.selectedObstacleId;
+
+  // Render Wall / Cover Obstacles
+  obstacles.forEach((obs) => {
+    const mat = COVER_MATERIALS[obs.material] || COVER_MATERIALS.concrete;
+    const tierInfo = COVER_HEIGHT_TIERS[obs.heightTier] || COVER_HEIGHT_TIERS.medium;
+    const isSel = obs.id === selectedObsId;
+    const x1 = obs.x1M;
+    const y1 = -obs.y1M;
+    const x2 = obs.x2M;
+    const y2 = -obs.y2M;
+
+    const baseWidth = Math.max(obs.heightTier === 'high' ? 0.24 : obs.heightTier === 'medium' ? 0.17 : 0.12, (obs.thicknessMm || 100) * 0.0012);
+    const visWidth = Math.max(baseWidth, 2.5 * pxScale);
+
+    const g = createSvgEl('g', {
+      class: 'map-obstacle',
+      'data-obstacle-id': obs.id,
+      style: mapState.tool === 'select' ? 'cursor:pointer;' : ''
+    }, obsLayer);
+
+    // Wide invisible hit-target stroke so thin cover lines are easy to click and drag
+    createSvgEl('line', {
+      x1, y1, x2, y2,
+      stroke: 'transparent',
+      'stroke-width': Math.max(0.65, 16 * pxScale),
+      'stroke-linecap': 'round'
+    }, g);
+
+    if (isSel) {
+      createSvgEl('line', {
+        x1, y1, x2, y2,
+        stroke: '#38bdf8',
+        'stroke-width': visWidth + 4 * pxScale,
+        'stroke-linecap': 'round',
+        'stroke-opacity': '0.45'
+      }, g);
+    }
+
+    createSvgEl('line', {
+      x1, y1, x2, y2,
+      stroke: mat.color || '#6b7280',
+      'stroke-width': visWidth,
+      'stroke-linecap': obs.heightTier === 'high' ? 'square' : 'round',
+      'stroke-dasharray': obs.heightTier === 'low' ? (0.35 + ' ' + 0.18) : 'none'
+    }, g);
+
+    // Subtle centerline height/tier indicator on medium/high walls
+    if (obs.heightTier === 'high') {
+      createSvgEl('line', {
+        x1, y1, x2, y2,
+        stroke: '#e6edf3',
+        'stroke-opacity': '0.35',
+        'stroke-width': Math.max(0.03, 0.9 * pxScale),
+        'pointer-events': 'none'
+      }, g);
+    }
+
+    // Label when zoomed reasonably close or selected
+    if (viewW <= 70 || isSel) {
+      const mx = (x1 + x2) * 0.5;
+      const my = (y1 + y2) * 0.5;
+      const hShort = tierInfo.heightM.toFixed(1) + 'm';
+      const lbl = createSvgEl('text', {
+        x: mx,
+        y: my - visWidth * 0.7 - 3 * pxScale,
+        fill: isSel ? '#38bdf8' : '#b3bcc9',
+        'font-size': 8.5 * pxScale,
+        'font-family': 'monospace',
+        'text-anchor': 'middle'
+      }, g);
+      lbl.textContent = (obs.label || mat.label.split(' ')[0]) + ' (' + obs.thicknessMm + 'mm, ' + hShort + ')';
+    }
+
+    if (isSel) {
+      [
+        { end: 'p1', cx: x1, cy: y1 },
+        { end: 'p2', cx: x2, cy: y2 }
+      ].forEach((pt) => {
+        createSvgEl('circle', {
+          cx: pt.cx,
+          cy: pt.cy,
+          r: Math.max(0.18, 4.8 * pxScale),
+          fill: '#38bdf8',
+          stroke: '#0e1217',
+          'stroke-width': Math.max(0.05, 1.2 * pxScale),
+          'data-obs-handle': pt.end,
+          'data-obstacle-id': obs.id,
+          style: 'cursor:grab;'
+        }, g);
+      });
+    }
+  });
+
+  // Live draft preview while drawing a new wall
+  if (mapViewState.drag && mapViewState.drag.mode === 'draw_wall') {
+    const dw = mapViewState.drag;
+    createSvgEl('line', {
+      x1: dw.x1M,
+      y1: -dw.y1M,
+      x2: dw.x2M,
+      y2: -dw.y2M,
+      stroke: '#38bdf8',
+      'stroke-width': Math.max(0.18, 3 * pxScale),
+      'stroke-dasharray': (4 * pxScale) + ' ' + (3 * pxScale),
+      'pointer-events': 'none'
+    }, obsLayer);
+  }
 
   // Shooter -> Target Line of Fire & simulated shot rays
+  const losSummary = shooter && target && shooter.id !== target.id
+    ? evaluateLosCoverSummary(shooter, target, obstacles)
+    : { state: 'none', hits: [], blockedHits: [] };
+
   if (shooter && target && shooter.id !== target.id && shooter.pos && target.pos) {
     const sx = shooter.pos.xM;
     const sy = -shooter.pos.yM;
@@ -182,16 +417,35 @@ export function renderTacticalMap(db, lastSimResult = null) {
     const ty = -target.pos.yM;
     const geo = computeShooterTargetGeometry(shooter, target);
 
+    const losColor = losSummary.state === 'full'
+      ? 'rgba(240, 173, 78, 0.7)'
+      : losSummary.state === 'partial'
+        ? 'rgba(217, 155, 56, 0.65)'
+        : 'rgba(217, 155, 56, 0.45)';
+
     createSvgEl('line', {
       x1: sx,
       y1: sy,
       x2: tx,
       y2: ty,
-      stroke: 'rgba(217, 155, 56, 0.45)',
+      stroke: losColor,
       'stroke-width': 1.6 * pxScale,
       'stroke-dasharray': (5 * pxScale) + ' ' + (4 * pxScale),
       'pointer-events': 'none'
     }, rayLayer);
+
+    // Mark intersected obstacles along LOS
+    losSummary.hits.forEach((h) => {
+      createSvgEl('circle', {
+        cx: h.hitXM,
+        cy: -h.hitYM,
+        r: Math.max(0.14, 4.2 * pxScale),
+        fill: h.blocked ? '#f0ad4e' : 'none',
+        stroke: h.blocked ? '#0e1217' : '#8b949e',
+        'stroke-width': Math.max(0.05, 1.4 * pxScale),
+        'pointer-events': 'none'
+      }, rayLayer);
+    });
 
     // Simulated shot rays overlay (when shot/burst/shotgun exists)
     const simShots = lastSimResult && Array.isArray(lastSimResult.shots) ? lastSimResult.shots : [];
@@ -429,7 +683,15 @@ export function renderTacticalMap(db, lastSimResult = null) {
   const geoBadge = document.getElementById('map-geometry-badge');
   if (geoBadge && shooter && target && shooter.id !== target.id) {
     const geo = computeShooterTargetGeometry(shooter, target);
-    geoBadge.textContent = geo.exactRangeM.toFixed(1) + ' m @ ' + formatDeg(geo.azimuthDeg) + ' • ' + formatAspectLabel(geo.aspect);
+    let coverSuffix = '';
+    if (losSummary.state === 'full' && losSummary.blockedHits.length > 0) {
+      coverSuffix = ' • Cover: ' + losSummary.blockedHits.map((h) => h.label.split(' ')[0]).join(' + ');
+    } else if (losSummary.state === 'partial') {
+      coverSuffix = ' • Partial Cover (' + (losSummary.blockedHits[0]?.coverHeightM.toFixed(1) || '') + 'm)';
+    } else if (losSummary.state === 'over') {
+      coverSuffix = ' • Clears Low Cover';
+    }
+    geoBadge.textContent = geo.exactRangeM.toFixed(1) + ' m @ ' + formatDeg(geo.azimuthDeg) + ' • ' + formatAspectLabel(geo.aspect) + coverSuffix;
   } else if (geoBadge) {
     geoBadge.textContent = 'Select Shooter & Target';
   }
@@ -437,14 +699,44 @@ export function renderTacticalMap(db, lastSimResult = null) {
   const syncBtn = document.getElementById('btn-map-sync');
   if (syncBtn) syncBtn.classList.toggle('active', Boolean(mapState.syncGeometry));
 
+  container.classList.toggle('is-drawing', mapState.tool === 'wall');
+  document.getElementById('btn-map-tool-select')?.classList.toggle('active', mapState.tool !== 'wall');
+  document.getElementById('btn-map-tool-wall')?.classList.toggle('active', mapState.tool === 'wall');
+  document.getElementById('map-wall-draw-opts')?.classList.toggle('hidden', mapState.tool !== 'wall');
+
   syncMapSelectionBar(db);
 }
 
 export function syncMapSelectionBar(db) {
+  const obsId = db.map?.selectedObstacleId;
+  const obs = obsId ? (db.map?.obstacles || []).find((o) => o.id === obsId) : null;
+  const combBox = document.getElementById('map-sel-combatant-controls');
+  const obsBox = document.getElementById('map-sel-obstacle-controls');
+  const nameEl = document.getElementById('map-sel-name');
+
+  if (obs) {
+    combBox?.classList.add('hidden');
+    obsBox?.classList.remove('hidden');
+    const tierInfo = COVER_HEIGHT_TIERS[obs.heightTier] || COVER_HEIGHT_TIERS.medium;
+    if (nameEl) nameEl.textContent = 'Wall: ' + obs.label + ' (' + tierInfo.heightM.toFixed(2) + 'm)';
+
+    const lblEl = document.getElementById('map-obs-label');
+    const matEl = document.getElementById('map-obs-material');
+    const thkEl = document.getElementById('map-obs-thickness');
+    const hgtEl = document.getElementById('map-obs-height');
+    if (lblEl && document.activeElement !== lblEl) lblEl.value = obs.label || '';
+    if (matEl && document.activeElement !== matEl) matEl.value = obs.material || 'concrete';
+    if (thkEl && document.activeElement !== thkEl) thkEl.value = obs.thicknessMm;
+    if (hgtEl && document.activeElement !== hgtEl) hgtEl.value = obs.heightTier || 'medium';
+    return;
+  }
+
+  obsBox?.classList.add('hidden');
+  combBox?.classList.remove('hidden');
+
   const selId = db.map?.selectedCombatantId || db.shooterId || db.combatants.at(0)?.id;
   const c = db.combatants.find((x) => x.id === selId) || null;
 
-  const nameEl = document.getElementById('map-sel-name');
   const xEl = document.getElementById('map-sel-x');
   const yEl = document.getElementById('map-sel-y');
   const facEl = document.getElementById('map-sel-facing');
@@ -476,6 +768,48 @@ export function bindMapInteractions(callbacks) {
     if (e.button !== 0 || !mapViewState.svgEl || !mapViewState.dbRef) return;
     const worldPt = clientToWorldM(mapViewState.svgEl, e.clientX, e.clientY);
     if (!worldPt) return;
+
+    if (mapViewState.dbRef.map?.tool === 'wall') {
+      e.preventDefault();
+      const step = e.shiftKey ? 0.5 : 0.1;
+      const snap = (v) => roundTenth(Math.round(v / step) * step);
+      const sx = snap(worldPt.xM);
+      const sy = snap(worldPt.yM);
+      mapViewState.drag = { mode: 'draw_wall', x1M: sx, y1M: sy, x2M: sx, y2M: sy };
+      renderTacticalMap(mapViewState.dbRef);
+      return;
+    }
+
+    const obsHandle = e.target.closest('[data-obs-handle]');
+    if (obsHandle) {
+      e.preventDefault();
+      const oid = obsHandle.getAttribute('data-obstacle-id');
+      const end = obsHandle.getAttribute('data-obs-handle');
+      callbacks.onSelectObstacle?.(oid);
+      mapViewState.drag = { mode: 'move_obs_end', obstacleId: oid, end };
+      return;
+    }
+
+    const obsEl = e.target.closest('.map-obstacle');
+    if (obsEl) {
+      e.preventDefault();
+      const oid = obsEl.getAttribute('data-obstacle-id');
+      const obs = (mapViewState.dbRef.map?.obstacles || []).find((o) => o.id === oid);
+      callbacks.onSelectObstacle?.(oid);
+      if (obs) {
+        mapViewState.drag = {
+          mode: 'move_obs',
+          obstacleId: oid,
+          startX: worldPt.xM,
+          startY: worldPt.yM,
+          origX1: obs.x1M,
+          origY1: obs.y1M,
+          origX2: obs.x2M,
+          origY2: obs.y2M
+        };
+      }
+      return;
+    }
 
     const handleEl = e.target.closest('[data-handle="rotate"]');
     if (handleEl) {
@@ -544,11 +878,28 @@ export function bindMapInteractions(callbacks) {
     const worldPt = clientToWorldM(svg, e.clientX, e.clientY);
     if (!worldPt) return;
 
-    if (d.mode === 'move') {
-      const step = e.shiftKey ? 0.5 : 0.1;
-      const snap = (v) => Math.round(v / step) * step;
-      const nx = roundTenth(snap(worldPt.xM + d.offsetX));
-      const ny = roundTenth(snap(worldPt.yM + d.offsetY));
+    const step = e.shiftKey ? 0.5 : 0.1;
+    const snap = (v) => roundTenth(Math.round(v / step) * step);
+
+    if (d.mode === 'draw_wall') {
+      d.x2M = snap(worldPt.xM);
+      d.y2M = snap(worldPt.yM);
+      renderTacticalMap(db);
+    } else if (d.mode === 'move_obs_end') {
+      callbacks.onMoveObstacleEnd?.(d.obstacleId, d.end, snap(worldPt.xM), snap(worldPt.yM));
+    } else if (d.mode === 'move_obs') {
+      const dx = snap(worldPt.xM - d.startX);
+      const dy = snap(worldPt.yM - d.startY);
+      callbacks.onMoveObstacle?.(
+        d.obstacleId,
+        roundTenth(d.origX1 + dx),
+        roundTenth(d.origY1 + dy),
+        roundTenth(d.origX2 + dx),
+        roundTenth(d.origY2 + dy)
+      );
+    } else if (d.mode === 'move') {
+      const nx = snap(worldPt.xM + d.offsetX);
+      const ny = snap(worldPt.yM + d.offsetY);
       callbacks.onMoveCombatant?.(d.combatantId, nx, ny);
     } else if (d.mode === 'rotate') {
       const comb = db.combatants.find((x) => x.id === d.combatantId);
@@ -565,11 +916,20 @@ export function bindMapInteractions(callbacks) {
   });
 
   window.addEventListener('mouseup', () => {
-    if (mapViewState.drag) {
-      mapViewState.drag = null;
-      container.classList.remove('is-panning');
-      callbacks.onDragEnd?.();
+    if (!mapViewState.drag) return;
+    const d = mapViewState.drag;
+    mapViewState.drag = null;
+    container.classList.remove('is-panning');
+    if (d.mode === 'draw_wall') {
+      const len = Math.hypot(d.x2M - d.x1M, d.y2M - d.y1M);
+      if (len >= 0.3) {
+        callbacks.onAddObstacle?.({ x1M: d.x1M, y1M: d.y1M, x2M: d.x2M, y2M: d.y2M });
+      } else {
+        renderTacticalMap(mapViewState.dbRef);
+      }
+      return;
     }
+    callbacks.onDragEnd?.();
   });
 
   container.addEventListener('wheel', (e) => {

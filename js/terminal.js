@@ -37,6 +37,12 @@ export const COVER_MATERIALS = {
   ballistic_glass: { label: 'Laminated Glass', defaultMm: 35, rho: 2500.0, ryieldMpa: 480.0, apFactor: 0.65, hard: true, color: '#38bdf8' }
 };
 
+export const COVER_HEIGHT_TIERS = {
+  low: { label: 'Prone Cover (0.45 m)', heightM: 0.45 },
+  medium: { label: 'Crouching Cover (1.10 m)', heightM: 1.10 },
+  high: { label: 'Standing Wall (2.40 m)', heightM: 2.40 }
+};
+
 export const BODY_ARMOR_PRESETS = {
   none: { label: 'None (Unarmored)', thicknessMm: 0, rho: 0, ryieldMpa: 0, spitzerCut: 1.0, apFactor: 1.0, bfdScale: 0, covers: [], color: '#3b4654' },
   kevlar_iiia: { label: 'NIJ IIIA Soft Kevlar', thicknessMm: 8.0, rho: 1440.0, ryieldMpa: 1350.0, spitzerCut: 0.18, apFactor: 0.45, bfdScale: 1.10, covers: ['Thorax', 'Abdomen'], color: '#5b7083' },
@@ -535,7 +541,7 @@ function penetrateBarrier({
   };
 }
 
-function buildBluntTraumaResult({ btypeKey, hitZone, armorResult, armorPreset, coverResult, layers }) {
+function buildBluntTraumaResult({ btypeKey, hitZone, armorResult, armorPreset, coverResult, coverResults = [], layers }) {
   const bfdMm = Math.round(clamp(Math.sqrt(armorResult.energyAbsorbedJ) * (armorPreset.bfdScale || 0.2), 1, 55));
   const isHead = hitZone === 'Head / Cranium';
   let status = 'Armor Defeat (No Penetration)';
@@ -573,6 +579,7 @@ function buildBluntTraumaResult({ btypeKey, hitZone, armorResult, armorPreset, c
     organs: [],
     stoppedBy: 'armor',
     coverResult,
+    coverResults,
     armorResult: Object.assign({}, armorResult, { bfdMm }),
     totalDepthCm: Math.round(layers.reduce((acc, l) => acc + l.thicknessCm, 0) * 10) / 10,
     penetrationCm: 0,
@@ -619,6 +626,7 @@ export function simulateTerminalBallistics({
   angleOfFallDeg = 0,
   target = null,
   cover = null,
+  covers = null,
   bodyArmorId = 'none',
   helmetId = 'none'
 }) {
@@ -641,54 +649,61 @@ export function simulateTerminalBallistics({
   let currentVel = Math.max(0, Number.isFinite(impactVelocityMs) ? impactVelocityMs : 0);
   let preDestabilized = false;
 
-  // Step 1: Cover Penetration
-  let coverResult = null;
-  if (cover && cover.material && cover.material !== 'none' && Number(cover.thicknessMm) > 0) {
-    const coverMat = COVER_MATERIALS[cover.material];
-    if (coverMat && coverMat.ryieldMpa > 0) {
-      coverResult = penetrateBarrier({
-        mKg,
-        areaM2: aFront,
-        isSpitzer,
-        bulletType: btypeKey,
-        velocityMs: currentVel,
-        material: coverMat,
-        nominalThicknessMm: Number(cover.thicknessMm),
-        angleOfFallDeg,
-        isArmor: false
-      });
-      currentVel = coverResult.exitVelMs;
-      if (coverResult.destabilized) preDestabilized = true;
+  // Step 1: Sequential Cover Penetration (supports 1 manual override or N map obstacles)
+  const coverInputs = Array.isArray(covers) ? covers : (cover ? [cover] : []);
+  const coverResults = [];
+  for (const cov of coverInputs) {
+    if (!cov || !cov.material || cov.material === 'none' || Number(cov.thicknessMm) <= 0) continue;
+    const coverMat = COVER_MATERIALS[cov.material];
+    if (!coverMat || coverMat.ryieldMpa <= 0) continue;
 
-      if (!coverResult.penetrated) {
-        return {
-          bulletType: btypeKey,
-          hitZone,
-          organs: [],
-          stoppedBy: 'cover',
-          coverResult,
-          armorResult: null,
-          totalDepthCm: Math.round(layers.reduce((acc, l) => acc + l.thicknessCm, 0) * 10) / 10,
-          penetrationCm: 0,
-          exited: false,
-          exitVelocityMs: 0,
-          exitEnergyJ: 0,
-          totalEnergyDepositedJ: 0,
-          totalCrushCm3: 0,
-          maxTempCavityCm: 0,
-          layers,
-          layerResults: [],
-          profile: [],
-          trauma: {
-            flags: ['Stopped by Cover'],
-            bleedRate: 'None',
-            incapacitation: 'Uninjured (Cover Stopped)'
-          },
-          prognosis: null
-        };
-      }
+    const totalObliqDeg = Math.min(62, Math.hypot(angleOfFallDeg || 0, cov.obliquityDeg || 0));
+    const cRes = penetrateBarrier({
+      mKg,
+      areaM2: aFront,
+      isSpitzer,
+      bulletType: btypeKey,
+      velocityMs: currentVel,
+      material: coverMat,
+      nominalThicknessMm: Number(cov.thicknessMm),
+      angleOfFallDeg: totalObliqDeg,
+      isArmor: false
+    });
+    if (cov.label) cRes.sourceLabel = cov.label;
+    coverResults.push(cRes);
+    currentVel = cRes.exitVelMs;
+    if (cRes.destabilized) preDestabilized = true;
+
+    if (!cRes.penetrated) {
+      return {
+        bulletType: btypeKey,
+        hitZone,
+        organs: [],
+        stoppedBy: 'cover',
+        coverResult: coverResults[0],
+        coverResults,
+        armorResult: null,
+        totalDepthCm: Math.round(layers.reduce((acc, l) => acc + l.thicknessCm, 0) * 10) / 10,
+        penetrationCm: 0,
+        exited: false,
+        exitVelocityMs: 0,
+        exitEnergyJ: 0,
+        totalEnergyDepositedJ: 0,
+        totalCrushCm3: 0,
+        maxTempCavityCm: 0,
+        layers,
+        layerResults: [],
+        profile: [],
+        trauma: {
+          flags: ['Stopped by Cover'],
+          bleedRate: 'None',
+          incapacitation: 'Uninjured (Cover Stopped)'
+        },
+        prognosis: null
+      };
     }
   }
+  const coverResult = coverResults.at(0) || null;
 
   // Step 2: Armor Penetration (Helmet or Body Armor based on hitZone)
   let armorResult = null;
@@ -725,6 +740,7 @@ export function simulateTerminalBallistics({
         armorResult,
         armorPreset: activeArmor,
         coverResult,
+        coverResults,
         layers
       });
     }
@@ -866,6 +882,7 @@ export function simulateTerminalBallistics({
     organs: anatomyHits.map((h) => h.organ),
     stoppedBy: null,
     coverResult,
+    coverResults,
     armorResult,
     totalDepthCm: Math.round(totalDepthCm * 10) / 10,
     penetrationCm,

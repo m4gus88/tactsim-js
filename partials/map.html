@@ -5,6 +5,10 @@
       <span class="badge" id="map-geometry-badge">20.0 m @ 090° • Front</span>
     </div>
     <div class="map-toolbar">
+      <div class="mode-switch">
+        <button type="button" class="toggle-btn active" id="btn-map-tool-select" title="Select &amp; drag combatants or existing walls">Select / Move</button>
+        <button type="button" class="toggle-btn" id="btn-map-tool-wall" title="Click and drag on map to place cover or walls">Add Wall / Cover</button>
+      </div>
       <button type="button" class="toggle-btn active" id="btn-map-sync" title="Automatically sync Range, Azimuth, and Target Aspect from map tokens">Sync Geo</button>
       <div class="map-zoom-controls">
         <button type="button" class="btn btn-sm" id="btn-map-zoom-out" title="Zoom Out">−</button>
@@ -15,6 +19,22 @@
     </div>
   </div>
 
+  <div class="map-draw-opts hidden" id="map-wall-draw-opts">
+    <span class="map-draw-hint">Drag on map to place wall:</span>
+    <div class="map-field-inline">
+      <label for="map-draw-material">Material</label>
+      <select id="map-draw-material"></select>
+    </div>
+    <div class="map-field-inline">
+      <label for="map-draw-thickness">Thick (mm)</label>
+      <input type="number" id="map-draw-thickness" min="1" max="2000" step="1" value="100" />
+    </div>
+    <div class="map-field-inline">
+      <label for="map-draw-height">Height / Stance</label>
+      <select id="map-draw-height"></select>
+    </div>
+  </div>
+
   <div class="map-svg-wrapper" id="tactical-map-container" title="Drag combatant to move • Drag forward nose handle to rotate • Scroll to zoom • Drag background to pan"></div>
 
   <div class="map-token-bar" id="map-token-bar">
@@ -22,7 +42,7 @@
       <span class="badge" id="map-sel-name">None Selected</span>
       <span class="map-cursor-readout" id="map-cursor-readout">Cursor: (0.0, 0.0) m</span>
     </div>
-    <div class="map-sel-controls">
+    <div class="map-sel-controls" id="map-sel-combatant-controls">
       <div class="map-field-inline">
         <label for="map-sel-x">X (m)</label>
         <input type="number" id="map-sel-x" step="0.5" value="0" />
@@ -46,6 +66,27 @@
       <div class="map-role-actions">
         <button type="button" class="btn btn-sm" id="btn-map-set-shooter">Set Shooter</button>
         <button type="button" class="btn btn-sm" id="btn-map-set-target">Set Target</button>
+      </div>
+    </div>
+    <div class="map-sel-controls hidden" id="map-sel-obstacle-controls">
+      <div class="map-field-inline">
+        <label for="map-obs-label">Label</label>
+        <input type="text" id="map-obs-label" style="width:120px;" />
+      </div>
+      <div class="map-field-inline">
+        <label for="map-obs-material">Material</label>
+        <select id="map-obs-material"></select>
+      </div>
+      <div class="map-field-inline">
+        <label for="map-obs-thickness">Thick (mm)</label>
+        <input type="number" id="map-obs-thickness" min="1" max="2000" step="1" value="100" />
+      </div>
+      <div class="map-field-inline">
+        <label for="map-obs-height">Cover Stance</label>
+        <select id="map-obs-height"></select>
+      </div>
+      <div class="map-role-actions">
+        <button type="button" class="btn btn-sm btn-danger" id="btn-map-obs-delete">Delete Wall</button>
       </div>
     </div>
   </div>

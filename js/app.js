@@ -7,7 +7,7 @@ import {
   importDatabaseFromFile
 } from './data.js';
 import { simulateBurstBallistics, computeBurstShotCount } from './ballistics.js';
-import { COVER_MATERIALS } from './terminal.js';
+import { COVER_MATERIALS, COVER_HEIGHT_TIERS } from './terminal.js';
 import {
   formatClock,
   renderCombatantTracker,
@@ -130,6 +130,7 @@ function persistAndRefresh() {
 
   populateEnvironmentDropdown();
   populateDirectAmmoDropdown();
+  populateMapObstacleDropdowns();
   syncFireModeControls();
   syncMapGeometryToSimulator();
   syncDockVisibility();
@@ -204,13 +205,40 @@ function advanceToNextEvent() {
   }
 }
 
+function populateMapObstacleDropdowns() {
+  const drawMat = document.getElementById('map-draw-material');
+  const obsMat = document.getElementById('map-obs-material');
+  const drawH = document.getElementById('map-draw-height');
+  const obsH = document.getElementById('map-obs-height');
+  const drawThk = document.getElementById('map-draw-thickness');
+
+  [drawMat, obsMat].forEach((sel) => {
+    if (!sel || sel.options.length > 0) return;
+    Object.entries(COVER_MATERIALS).forEach(([k, m]) => {
+      if (k !== 'none') sel.add(new Option(m.label, k));
+    });
+  });
+  [drawH, obsH].forEach((sel) => {
+    if (!sel || sel.options.length > 0) return;
+    Object.entries(COVER_HEIGHT_TIERS).forEach(([k, h]) => sel.add(new Option(h.label, k)));
+  });
+
+  const def = db.map?.drawDefaults;
+  if (def) {
+    if (drawMat && document.activeElement !== drawMat) drawMat.value = def.material;
+    if (drawThk && document.activeElement !== drawThk) drawThk.value = def.thicknessMm;
+    if (drawH && document.activeElement !== drawH) drawH.value = def.heightTier;
+  }
+}
+
 async function refreshBallisticsView() {
   const target = db.combatants.find((c) => c.id === db.targetId) || null;
+  const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
+  const mapContext = { shooter, obstacles: db.map?.obstacles || [] };
   populateTerminalOverrideOptions(target, db.terminalOverrides);
   if (db.simMode === 'direct') {
-    await renderDirectShotResults(db.directShot, target, db.targetAspect, db.showAnatomy, db.terminalOverrides);
+    await renderDirectShotResults(db.directShot, target, db.targetAspect, db.showAnatomy, db.terminalOverrides, mapContext);
   } else {
-    const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
     const ammo = shooter ? (db.ammo.find((a) => a.id === shooter.ammoId) || db.ammo.at(0)) : db.ammo.at(0);
     await renderSimulationResults(
       lastSimResult,
@@ -225,7 +253,8 @@ async function refreshBallisticsView() {
       (idx) => {
         selectedBurstShotIdx = idx;
         refreshBallisticsView();
-      }
+      },
+      mapContext
     );
   }
   renderTacticalMap(db, lastSimResult);
@@ -505,6 +534,52 @@ function bindEvents() {
   bindMapInteractions({
     onSelectCombatant(cid) {
       db.map.selectedCombatantId = cid;
+      db.map.selectedObstacleId = null;
+      renderTacticalMap(db, lastSimResult);
+    },
+    onSelectObstacle(oid) {
+      db.map.selectedObstacleId = oid;
+      renderTacticalMap(db, lastSimResult);
+    },
+    onAddObstacle({ x1M, y1M, x2M, y2M }) {
+      const def = db.map.drawDefaults || { material: 'concrete', thicknessMm: 100, heightTier: 'medium' };
+      const mat = COVER_MATERIALS[def.material] || COVER_MATERIALS.concrete;
+      const newObs = {
+        id: 'obs_' + Date.now(),
+        label: mat.label.split(' ')[0] + ' Cover',
+        x1M,
+        y1M,
+        x2M,
+        y2M,
+        material: def.material,
+        thicknessMm: def.thicknessMm,
+        heightTier: def.heightTier
+      };
+      db.map.obstacles.push(newObs);
+      db.map.selectedObstacleId = newObs.id;
+      db.map.tool = 'select';
+      saveDatabase(db);
+      refreshBallisticsView();
+    },
+    onMoveObstacleEnd(oid, end, xM, yM) {
+      const obs = db.map.obstacles.find((o) => o.id === oid);
+      if (!obs) return;
+      if (end === 'p1') {
+        obs.x1M = xM;
+        obs.y1M = yM;
+      } else {
+        obs.x2M = xM;
+        obs.y2M = yM;
+      }
+      renderTacticalMap(db, lastSimResult);
+    },
+    onMoveObstacle(oid, x1M, y1M, x2M, y2M) {
+      const obs = db.map.obstacles.find((o) => o.id === oid);
+      if (!obs) return;
+      obs.x1M = x1M;
+      obs.y1M = y1M;
+      obs.x2M = x2M;
+      obs.y2M = y2M;
       renderTacticalMap(db, lastSimResult);
     },
     onMoveCombatant(cid, xM, yM) {
@@ -545,6 +620,81 @@ function bindEvents() {
       saveDatabase(db);
       refreshBallisticsView();
     }
+  });
+
+  document.getElementById('btn-map-tool-select')?.addEventListener('click', () => {
+    db.map.tool = 'select';
+    saveDatabase(db);
+    renderTacticalMap(db, lastSimResult);
+  });
+  document.getElementById('btn-map-tool-wall')?.addEventListener('click', () => {
+    db.map.tool = 'wall';
+    saveDatabase(db);
+    renderTacticalMap(db, lastSimResult);
+  });
+
+  document.getElementById('map-draw-material')?.addEventListener('change', (e) => {
+    const k = e.target.value;
+    db.map.drawDefaults.material = k;
+    const mat = COVER_MATERIALS[k];
+    if (mat && mat.defaultMm > 0) {
+      db.map.drawDefaults.thicknessMm = mat.defaultMm;
+      const thkEl = document.getElementById('map-draw-thickness');
+      if (thkEl) thkEl.value = mat.defaultMm;
+    }
+    saveDatabase(db);
+  });
+  document.getElementById('map-draw-thickness')?.addEventListener('input', (e) => {
+    const val = parseFloat(e.target.value);
+    if (Number.isFinite(val) && val > 0) {
+      db.map.drawDefaults.thicknessMm = val;
+      saveDatabase(db);
+    }
+  });
+  document.getElementById('map-draw-height')?.addEventListener('change', (e) => {
+    db.map.drawDefaults.heightTier = e.target.value;
+    saveDatabase(db);
+  });
+
+  const getSelectedObs = () => (db.map?.obstacles || []).find((o) => o.id === db.map?.selectedObstacleId) || null;
+  document.getElementById('map-obs-label')?.addEventListener('input', (e) => {
+    const obs = getSelectedObs();
+    if (!obs) return;
+    obs.label = e.target.value;
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
+  document.getElementById('map-obs-material')?.addEventListener('change', (e) => {
+    const obs = getSelectedObs();
+    if (!obs) return;
+    obs.material = e.target.value;
+    const mat = COVER_MATERIALS[obs.material];
+    if (mat && mat.defaultMm > 0) obs.thicknessMm = mat.defaultMm;
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
+  document.getElementById('map-obs-thickness')?.addEventListener('input', (e) => {
+    const obs = getSelectedObs();
+    const val = parseFloat(e.target.value);
+    if (!obs || !Number.isFinite(val) || val <= 0) return;
+    obs.thicknessMm = val;
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
+  document.getElementById('map-obs-height')?.addEventListener('change', (e) => {
+    const obs = getSelectedObs();
+    if (!obs) return;
+    obs.heightTier = e.target.value;
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
+  document.getElementById('btn-map-obs-delete')?.addEventListener('click', () => {
+    const id = db.map?.selectedObstacleId;
+    if (!id) return;
+    db.map.obstacles = (db.map.obstacles || []).filter((o) => o.id !== id);
+    db.map.selectedObstacleId = null;
+    saveDatabase(db);
+    refreshBallisticsView();
   });
 
   document.getElementById('btn-map-sync')?.addEventListener('click', () => {
