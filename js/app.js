@@ -12,6 +12,7 @@ import {
   renderCombatantTracker,
   renderTimeline,
   renderSimulationResults,
+  renderDirectShotResults,
   renderDataManager,
   bindTargetInteraction,
   syncAimControls
@@ -62,6 +63,7 @@ function persistAndRefresh() {
   });
 
   populateEnvironmentDropdown();
+  populateDirectAmmoDropdown();
 }
 
 function populateEnvironmentDropdown() {
@@ -70,6 +72,14 @@ function populateEnvironmentDropdown() {
   select.replaceChildren(new Option('Environment Presets...', ''));
   db.environments.forEach((e) => select.add(new Option(e.name, e.id)));
   select.value = currentVal;
+}
+
+function populateDirectAmmoDropdown() {
+  const select = document.getElementById('direct-ammo-preset');
+  if (!select) return;
+  select.replaceChildren(new Option('Custom Bullet Specs', ''));
+  db.ammo.forEach((a) => select.add(new Option(a.name, a.id)));
+  select.value = db.directShot && db.directShot.ammoId ? db.directShot.ammoId : '';
 }
 
 function applyEnvironmentPreset(envId) {
@@ -124,14 +134,54 @@ function advanceToNextEvent() {
 }
 
 async function refreshBallisticsView() {
-  const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
-  const ammo = shooter ? (db.ammo.find((a) => a.id === shooter.ammoId) || db.ammo.at(0)) : db.ammo.at(0);
   const target = db.combatants.find((c) => c.id === db.targetId) || null;
-  await renderSimulationResults(lastSimResult, db.sightMode, target, db.targetAspect, db.aimPoint, ammo, db.showAnatomy);
+  if (db.simMode === 'direct') {
+    await renderDirectShotResults(db.directShot, target, db.targetAspect, db.showAnatomy);
+  } else {
+    const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
+    const ammo = shooter ? (db.ammo.find((a) => a.id === shooter.ammoId) || db.ammo.at(0)) : db.ammo.at(0);
+    await renderSimulationResults(lastSimResult, db.sightMode, target, db.targetAspect, db.aimPoint, ammo, db.showAnatomy);
+  }
   saveDatabase(db);
 }
 
+function syncDirectControls(directShot) {
+  if (!directShot) return;
+  const setVal = (id, val) => {
+    const el = document.getElementById(id);
+    if (el && document.activeElement !== el) el.value = val;
+  };
+  setVal('direct-ammo-preset', directShot.ammoId || '');
+  setVal('direct-bullet-type', directShot.bulletType || 'FMJ');
+  setVal('direct-mass-gr', directShot.massGrains);
+  setVal('direct-diam-mm', directShot.diameterMm);
+  setVal('direct-len-mm', directShot.lengthMm);
+  setVal('direct-impact-vel', directShot.impactVelocityMs);
+  setVal('direct-angle-deg', directShot.angleOfFallDeg);
+  setVal('direct-x-cm', Number(directShot.xCm || 0).toFixed(1));
+  setVal('direct-y-cm', Number(directShot.yCm || 0).toFixed(1));
+}
+
 function syncTargetControls() {
+  const isDirect = db.simMode === 'direct';
+  const fullBtn = document.getElementById('btn-sim-mode-full');
+  const directBtn = document.getElementById('btn-sim-mode-direct');
+  if (fullBtn && directBtn) {
+    fullBtn.classList.toggle('active', !isDirect);
+    directBtn.classList.toggle('active', isDirect);
+  }
+
+  document.getElementById('sim-full-controls')?.classList.toggle('hidden', isDirect);
+  document.getElementById('sim-direct-controls')?.classList.toggle('hidden', !isDirect);
+  document.getElementById('env-preset-select')?.classList.toggle('hidden', isDirect);
+  document.querySelector('.aim-controls')?.classList.toggle('hidden', isDirect);
+  document.querySelector('.sight-toggle')?.classList.toggle('hidden', isDirect);
+
+  const hoverEl = document.getElementById('target-hover-readout');
+  if (hoverEl) {
+    hoverEl.textContent = isDirect ? 'Click target to place shot' : 'Click target to set aim point';
+  }
+
   const aspectSelect = document.getElementById('target-aspect-select');
   if (aspectSelect) aspectSelect.value = db.targetAspect || 'front';
 
@@ -146,6 +196,7 @@ function syncTargetControls() {
   }
 
   syncAimControls(db.aimPoint);
+  syncDirectControls(db.directShot);
 }
 
 function resetSimulatorInputs() {
@@ -287,6 +338,73 @@ function bindEvents() {
     if (e.target.value) applyEnvironmentPreset(e.target.value);
   });
 
+  document.getElementById('btn-sim-mode-full')?.addEventListener('click', () => {
+    db.simMode = 'full';
+    syncTargetControls();
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
+
+  document.getElementById('btn-sim-mode-direct')?.addEventListener('click', () => {
+    db.simMode = 'direct';
+    syncTargetControls();
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
+
+  document.getElementById('direct-ammo-preset')?.addEventListener('change', (e) => {
+    const ammoId = e.target.value;
+    const ammo = db.ammo.find((a) => a.id === ammoId);
+    db.directShot.ammoId = ammoId;
+    if (ammo) {
+      db.directShot.bulletType = ammo.bulletType || 'FMJ';
+      db.directShot.massGrains = ammo.massGrains;
+      db.directShot.diameterMm = ammo.diameterMm;
+      db.directShot.lengthMm = ammo.lengthMm;
+    }
+    syncDirectControls(db.directShot);
+    saveDatabase(db);
+    if (db.directShot.placed) refreshBallisticsView();
+  });
+
+  const readDirectFields = (markPlaced = false) => {
+    const num = (id, fallback) => {
+      const v = parseFloat(document.getElementById(id)?.value);
+      return Number.isFinite(v) ? v : fallback;
+    };
+    const bType = document.getElementById('direct-bullet-type')?.value || 'FMJ';
+    db.directShot.bulletType = bType;
+    db.directShot.massGrains = Math.max(1, num('direct-mass-gr', db.directShot.massGrains));
+    db.directShot.diameterMm = Math.max(1, num('direct-diam-mm', db.directShot.diameterMm));
+    db.directShot.lengthMm = Math.max(1, num('direct-len-mm', db.directShot.lengthMm));
+    db.directShot.impactVelocityMs = Math.max(0, num('direct-impact-vel', db.directShot.impactVelocityMs));
+    db.directShot.angleOfFallDeg = num('direct-angle-deg', db.directShot.angleOfFallDeg);
+    db.directShot.xCm = num('direct-x-cm', db.directShot.xCm);
+    db.directShot.yCm = num('direct-y-cm', db.directShot.yCm);
+    if (markPlaced) db.directShot.placed = true;
+    saveDatabase(db);
+    if (db.directShot.placed) refreshBallisticsView();
+  };
+
+  ['direct-bullet-type', 'direct-mass-gr', 'direct-diam-mm', 'direct-len-mm', 'direct-impact-vel', 'direct-angle-deg', 'direct-x-cm', 'direct-y-cm']
+    .forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => {
+          if (['direct-bullet-type', 'direct-mass-gr', 'direct-diam-mm', 'direct-len-mm'].includes(id)) {
+            db.directShot.ammoId = '';
+            const presetSel = document.getElementById('direct-ammo-preset');
+            if (presetSel) presetSel.value = '';
+          }
+          readDirectFields(false);
+        });
+      }
+    });
+
+  document.getElementById('btn-place-shot')?.addEventListener('click', () => {
+    readDirectFields(true);
+  });
+
   syncTargetControls();
 
   const aspectSelect = document.getElementById('target-aspect-select');
@@ -336,6 +454,15 @@ function bindEvents() {
   if (aimYInput) aimYInput.addEventListener('input', handleManualAimInput);
 
   bindTargetInteraction((xCm, yCm) => {
+    if (db.simMode === 'direct') {
+      db.directShot.xCm = xCm;
+      db.directShot.yCm = yCm;
+      db.directShot.placed = true;
+      syncDirectControls(db.directShot);
+      saveDatabase(db);
+      refreshBallisticsView();
+      return;
+    }
     db.aimPoint = { preset: 'custom', xCm, yCm };
     syncAimControls(db.aimPoint);
     lastSimResult = null;

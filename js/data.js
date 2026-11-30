@@ -7,6 +7,19 @@ export const DEFAULT_DATABASE = {
   sightMode: 'zeroed',
   targetAspect: 'front',
   showAnatomy: false,
+  simMode: 'full',
+  directShot: {
+    placed: false,
+    ammoId: 'ammo_m118lr',
+    bulletType: 'OTM',
+    massGrains: 175,
+    diameterMm: 7.82,
+    lengthMm: 31.5,
+    impactVelocityMs: 750,
+    angleOfFallDeg: 0,
+    xCm: 0,
+    yCm: 33
+  },
   aimPoint: { preset: 'center_mass', xCm: 0, yCm: 33 },
   combatants: [
     {
@@ -183,6 +196,21 @@ function normalizeDatabase(parsed) {
     })
   );
   merged.showAnatomy = Boolean(merged.showAnatomy);
+  merged.simMode = merged.simMode === 'direct' ? 'direct' : 'full';
+  const defDirect = DEFAULT_DATABASE.directShot;
+  const ds = merged.directShot && typeof merged.directShot === 'object' ? merged.directShot : {};
+  merged.directShot = {
+    placed: Boolean(ds.placed),
+    ammoId: ds.ammoId !== undefined ? ds.ammoId : defDirect.ammoId,
+    bulletType: ds.bulletType || defDirect.bulletType,
+    massGrains: Number.isFinite(ds.massGrains) ? ds.massGrains : defDirect.massGrains,
+    diameterMm: Number.isFinite(ds.diameterMm) ? ds.diameterMm : defDirect.diameterMm,
+    lengthMm: Number.isFinite(ds.lengthMm) ? ds.lengthMm : defDirect.lengthMm,
+    impactVelocityMs: Number.isFinite(ds.impactVelocityMs) ? ds.impactVelocityMs : defDirect.impactVelocityMs,
+    angleOfFallDeg: Number.isFinite(ds.angleOfFallDeg) ? ds.angleOfFallDeg : defDirect.angleOfFallDeg,
+    xCm: Number.isFinite(ds.xCm) ? ds.xCm : defDirect.xCm,
+    yCm: Number.isFinite(ds.yCm) ? ds.yCm : defDirect.yCm
+  };
   return merged;
 }
 

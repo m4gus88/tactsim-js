@@ -122,7 +122,8 @@ const targetViewState = {
   svgEl: null,
   scale: 1,
   previewEl: null,
-  renderSeq: 0
+  renderSeq: 0,
+  directMode: false
 };
 
 function roundTenth(value) {
@@ -302,7 +303,7 @@ export function bindTargetInteraction(onSelectAimPoint) {
       targetViewState.previewEl.setAttribute('display', 'none');
     }
     if (hoverEl) {
-      hoverEl.textContent = 'Click target to set aim point';
+      hoverEl.textContent = targetViewState.directMode ? 'Click target to place shot' : 'Click target to set aim point';
     }
   });
 
@@ -332,7 +333,7 @@ export function syncAimControls(aimPoint) {
   }
 }
 
-export async function renderTargetSVG(coords, targetCombatant, aspect, aimPoint, showAnatomy = false) {
+export async function renderTargetSVG(coords, targetCombatant, aspect, aimPoint, showAnatomy = false, directMode = false) {
   const seq = ++targetViewState.renderSeq;
   const container = document.getElementById('target-svg-container');
   const postureBadge = document.getElementById('target-posture-badge');
@@ -358,12 +359,14 @@ export async function renderTargetSVG(coords, targetCombatant, aspect, aimPoint,
   silhouetteLayer.innerHTML = innerSvg;
   container.replaceChildren(svgEl);
 
-  const resolvedAim = aimPoint && aimPoint.preset && aimPoint.preset !== 'custom'
-    ? resolvePresetAimPointFromSvg(silhouetteLayer, aimPoint.preset, scale)
-    : {
-        xCm: aimPoint && Number.isFinite(aimPoint.xCm) ? aimPoint.xCm : 0,
-        yCm: aimPoint && Number.isFinite(aimPoint.yCm) ? aimPoint.yCm : 0
-      };
+  const resolvedAim = directMode
+    ? { xCm: 0, yCm: 0 }
+    : (aimPoint && aimPoint.preset && aimPoint.preset !== 'custom'
+        ? resolvePresetAimPointFromSvg(silhouetteLayer, aimPoint.preset, scale)
+        : {
+            xCm: aimPoint && Number.isFinite(aimPoint.xCm) ? aimPoint.xCm : 0,
+            yCm: aimPoint && Number.isFinite(aimPoint.yCm) ? aimPoint.yCm : 0
+          });
 
   const hasImpact = Boolean(coords && Number.isFinite(coords.xCm) && Number.isFinite(coords.yCm));
   const relX = hasImpact ? coords.xCm : 0;
@@ -410,7 +413,7 @@ export async function renderTargetSVG(coords, targetCombatant, aspect, aimPoint,
     }
   }
 
-  if (hasImpact && Math.hypot(relX, relY) > 2) {
+  if (!directMode && hasImpact && Math.hypot(relX, relY) > 2) {
     createSvgEl('line', {
       x1: resolvedAim.xCm,
       y1: -resolvedAim.yCm,
@@ -424,8 +427,10 @@ export async function renderTargetSVG(coords, targetCombatant, aspect, aimPoint,
   }
 
   const previewEl = buildReticleGroup(overlayLayer, halfSpan, true);
-  const reticleEl = buildReticleGroup(overlayLayer, halfSpan, false);
-  reticleEl.setAttribute('transform', 'translate(' + resolvedAim.xCm + ' ' + (-resolvedAim.yCm) + ')');
+  if (!directMode) {
+    const reticleEl = buildReticleGroup(overlayLayer, halfSpan, false);
+    reticleEl.setAttribute('transform', 'translate(' + resolvedAim.xCm + ' ' + (-resolvedAim.yCm) + ')');
+  }
 
   let hitZone = null;
   let zoneProfile = null;
@@ -458,6 +463,7 @@ export async function renderTargetSVG(coords, targetCombatant, aspect, aimPoint,
   targetViewState.svgEl = svgEl;
   targetViewState.scale = scale;
   targetViewState.previewEl = previewEl;
+  targetViewState.directMode = Boolean(directMode);
 
   return {
     hitZone,
@@ -644,6 +650,8 @@ function renderTerminalPanel(terminal, hitZone) {
   const stabEl = document.getElementById('term-stabilize-note');
   const healEl = document.getElementById('term-healing-time');
   const healNoteEl = document.getElementById('term-healing-note');
+  const incapEl = document.getElementById('term-incap-pct');
+  const incapNoteEl = document.getElementById('term-incap-note');
 
   renderWoundProfileSVG(terminal, hitZone);
 
@@ -658,6 +666,9 @@ function renderTerminalPanel(terminal, hitZone) {
     stabEl.textContent = hitZone === 'Miss' ? 'No injury' : '—';
     healEl.textContent = '—';
     healNoteEl.textContent = 'Full functional recovery';
+    incapEl.textContent = '—';
+    incapEl.style.color = '';
+    incapNoteEl.textContent = 'Shock & immediate trauma';
     setSurvivalCard('term-surv-none', 'term-bar-none', null);
     setSurvivalCard('term-surv-firstaid', 'term-bar-firstaid', null);
     setSurvivalCard('term-surv-aidstation', 'term-bar-aidstation', null);
@@ -676,6 +687,9 @@ function renderTerminalPanel(terminal, hitZone) {
 
   if (terminal.prognosis) {
     const prog = terminal.prognosis;
+    incapEl.textContent = prog.incapacitationPct + '%';
+    incapEl.style.color = prog.incapacitationPct >= 75 ? '#ff6b6b' : prog.incapacitationPct >= 40 ? '#d99b38' : '#e6edf3';
+    incapNoteEl.textContent = prog.incapacitationDriver;
     critEl.textContent = prog.criticalTimeLabel;
     critEl.style.color = prog.criticalTimeSec && prog.criticalTimeSec <= 300 ? '#ff6b6b' : '';
     stabEl.textContent = prog.stabilizationNote;
@@ -709,9 +723,88 @@ function renderTerminalPanel(terminal, hitZone) {
   });
 }
 
+const CLEARABLE_READOUT_IDS = [
+  'res-coords',
+  'res-impact-coords',
+  'res-dispersion',
+  'res-dispersion-detail',
+  'res-shooter-roll',
+  'res-muzzle-vel',
+  'res-chamber-pressure',
+  'res-muzzle-pressure',
+  'res-tof',
+  'res-vel',
+  'res-energy',
+  'res-drop',
+  'res-wind',
+  'res-coriolis',
+  'res-spin',
+  'res-mach',
+  'res-angle'
+];
+
+function clearReadoutFields() {
+  CLEARABLE_READOUT_IDS.forEach((id) => {
+    document.getElementById(id).textContent = '—';
+  });
+}
+
+export async function renderDirectShotResults(directShot, targetCombatant, targetAspect, showAnatomy = false) {
+  const coords = directShot && directShot.placed
+    ? { xCm: directShot.xCm, yCm: directShot.yCm }
+    : null;
+  const renderInfo = await renderTargetSVG(coords, targetCombatant, targetAspect, null, showAnatomy, true);
+  if (!renderInfo) return;
+
+  clearReadoutFields();
+  document.getElementById('res-aim').textContent = 'Direct Placement';
+  const zoneEl = document.getElementById('res-hit-zone');
+
+  if (!directShot || !directShot.placed) {
+    zoneEl.textContent = 'Click Target';
+    zoneEl.style.color = '#8b949e';
+    renderTerminalPanel(null, null);
+    return;
+  }
+
+  const impactSpeed = Math.max(0, Number(directShot.impactVelocityMs) || 0);
+  const massGrains = Math.max(1, Number(directShot.massGrains) || 175);
+  const massKg = massGrains * 0.00006479891;
+  const impactEnergyJ = 0.5 * massKg * impactSpeed * impactSpeed;
+  const angleDeg = Number(directShot.angleOfFallDeg) || 0;
+
+  document.getElementById('res-impact-coords').textContent =
+    '(' + fmtSigned(renderInfo.impactXCm) + ', ' + fmtSigned(renderInfo.impactYCm) + ') cm';
+  const organNames = [...new Set((renderInfo.anatomyHits || []).map((h) => h.organ))];
+  const organsLabel = organNames.length > 0 ? ' (' + organNames.join(', ') + ')' : '';
+  zoneEl.textContent = renderInfo.hitZone + organsLabel;
+  zoneEl.style.color = renderInfo.hitZone === 'Miss' ? '#8b949e' : '#ff6b6b';
+
+  document.getElementById('res-vel').textContent = impactSpeed.toFixed(1) + ' m/s';
+  document.getElementById('res-energy').textContent = Math.round(impactEnergyJ) + ' J';
+  document.getElementById('res-angle').textContent = angleDeg.toFixed(2) + '°';
+
+  const syntheticAmmo = {
+    bulletType: directShot.bulletType || 'FMJ',
+    massGrains,
+    diameterMm: Math.max(1, Number(directShot.diameterMm) || 7.82),
+    lengthMm: Math.max(1, Number(directShot.lengthMm) || 31.5)
+  };
+  const terminal = simulateTerminalBallistics({
+    ammo: syntheticAmmo,
+    impactVelocityMs: impactSpeed,
+    hitZone: renderInfo.hitZone,
+    zoneProfile: renderInfo.zoneProfile,
+    anatomyHits: renderInfo.anatomyHits,
+    angleOfFallDeg: angleDeg,
+    target: targetCombatant
+  });
+  renderTerminalPanel(terminal, renderInfo.hitZone);
+}
+
 export async function renderSimulationResults(result, sightMode, targetCombatant, targetAspect, aimPoint, ammo = null, showAnatomy = false) {
   const coords = result ? (sightMode === 'zeroed' ? result.zeroedCoords : result.boreCoords) : null;
-  const renderInfo = await renderTargetSVG(coords, targetCombatant, targetAspect, aimPoint, showAnatomy);
+  const renderInfo = await renderTargetSVG(coords, targetCombatant, targetAspect, aimPoint, showAnatomy, false);
   if (!renderInfo) return;
 
   if (aimPoint) {
@@ -725,27 +818,7 @@ export async function renderSimulationResults(result, sightMode, targetCombatant
 
   const zoneEl = document.getElementById('res-hit-zone');
   if (!result) {
-    [
-      'res-coords',
-      'res-impact-coords',
-      'res-dispersion',
-      'res-dispersion-detail',
-      'res-shooter-roll',
-      'res-muzzle-vel',
-      'res-chamber-pressure',
-      'res-muzzle-pressure',
-      'res-tof',
-      'res-vel',
-      'res-energy',
-      'res-drop',
-      'res-wind',
-      'res-coriolis',
-      'res-spin',
-      'res-mach',
-      'res-angle'
-    ].forEach((id) => {
-      document.getElementById(id).textContent = '—';
-    });
+    clearReadoutFields();
     zoneEl.textContent = 'Ready';
     zoneEl.style.color = '#8b949e';
     renderTerminalPanel(null, null);

@@ -235,13 +235,37 @@ export function computeMedicalPrognosis({
   layerResults,
   totalEnergyDepositedJ,
   totalCrushCm3,
-  trauma
+  maxTempCavityCm = 0,
+  trauma,
+  target = null
 }) {
   // Survival probability multipliers across [Untreated, First Aid, Aid Station, Hospital/Surgery]
   const surv = [0.99, 0.995, 0.998, 0.999];
   const applyHazard = (rates) => {
     for (let i = 0; i < 4; i++) surv[i] *= rates[i];
   };
+
+  // Independent incapacitation survival complement: P(conscious/able) = prod(1 - p_i)
+  let ableProb = 1.0;
+  let incapDriver = 'Pain / Hydrostatic Shock';
+  let topIncapTerm = 0;
+  const addIncap = (prob, reason) => {
+    const p = clamp(prob, 0, 0.995);
+    ableProb *= 1 - p;
+    if (p > topIncapTerm) {
+      topIncapTerm = p;
+      incapDriver = reason;
+    }
+  };
+
+  const targetMassKg = target && Number.isFinite(target.massKg) ? target.massKg : 78;
+  const massNorm = clamp(78 / Math.max(30, targetMassKg), 0.7, 1.3);
+  const systemicShock = clamp(
+    ((totalEnergyDepositedJ * 0.025 + totalCrushCm3 * 0.7 + maxTempCavityCm * 1.1) * massNorm) / 100,
+    0.02,
+    0.75
+  );
+  addIncap(systemicShock, totalEnergyDepositedJ >= 250 ? 'Hydrostatic / Pain Shock' : 'Soft-Tissue Trauma');
 
   let criticalSec = Infinity;
   let stabilizationNote = 'Routine wound care';
@@ -283,6 +307,7 @@ export function computeMedicalPrognosis({
     const isRupture = hasLayer((l) => l.type === 'brain' && l.status === 'Cavitation Rupture');
     noteCritical(isRupture || brainE > 60 ? 2 : 180, 'Immediate neurosurgery required');
     raiseHealing(120, 270);
+    addIncap(0.94 + 0.05 * sev, 'CNS Neural Disruption');
   }
 
   // 2. Heart / Great Vessels
@@ -299,6 +324,7 @@ export function computeMedicalPrognosis({
     const sec = isRupture || heartE > 80 ? clamp(45 - heartE / 15, 10, 40) : 150;
     noteCritical(sec, 'Emergent thoracotomy required');
     raiseHealing(60, 112);
+    addIncap(isRupture ? 0.88 : 0.70 + 0.18 * sev, 'Cardiac / Hemodynamic Collapse');
   }
 
   // 3. Major Arteries (Carotid junctional vs Femoral/extremity tourniquetable)
@@ -308,10 +334,12 @@ export function computeMedicalPrognosis({
     if (isJunctional) {
       applyHazard([0.05, 0.28, 0.58, 0.84]);
       noteCritical(60, 'Direct hemostatic pressure (non-tourniquetable)');
+      addIncap(0.75, 'Cerebral Perfusion Drop');
     } else {
       applyHazard([0.12, 0.80, 0.92, 0.97]);
       const sec = clamp(240 - totalEnergyDepositedJ * 0.05, 120, 240);
       noteCritical(sec, 'Tourniquet / hemostatic dressing stabilizes');
+      addIncap(0.45, 'Vascular Hemorrhagic Shock');
     }
     raiseHealing(42, 70);
   }
@@ -328,6 +356,7 @@ export function computeMedicalPrognosis({
     ]);
     noteCritical(clamp(1500 - liverE * 1.8, 360, 1500), 'Non-compressible internal bleed; surgery needed');
     raiseHealing(35 + Math.round(liverE * 0.04), 70 + Math.round(liverE * 0.05));
+    addIncap(0.35 + 0.32 * sev, 'Visceral / Vagal Shock');
   }
 
   // 5. Lungs (Pneumothorax)
@@ -342,6 +371,7 @@ export function computeMedicalPrognosis({
     ]);
     noteCritical(clamp(2700 - lungE * 2.5, 600, 2700), 'Chest seal / needle decompression extends window');
     raiseHealing(28 + Math.round(lungE * 0.02), 56 + Math.round(lungE * 0.03));
+    addIncap(0.25 + 0.28 * sev, 'Thoracic / Respiratory Shock');
   }
 
   // 6. Abdominal Viscera (GI perforation / sepsis risk)
@@ -356,6 +386,7 @@ export function computeMedicalPrognosis({
     ]);
     noteCritical(clamp(28800 - visceraE * 15, 7200, 28800), 'Antibiotics + laparotomy prevent sepsis');
     raiseHealing(28 + Math.round(visceraE * 0.03), 63);
+    addIncap(0.20 + 0.24 * sev, 'Abdominal Shock');
   }
 
   // 7. Spine & Structural Bone Fractures
@@ -365,9 +396,11 @@ export function computeMedicalPrognosis({
     if (isCervical) {
       applyHazard([0.20, 0.32, 0.62, 0.85]);
       noteCritical(180, 'Airway & cervical immobilization critical');
+      addIncap(0.95, 'Spinal Cord Transection');
     } else {
       applyHazard([0.65, 0.76, 0.88, 0.96]);
       noteCritical(7200, 'Spinal immobilization required');
+      addIncap(0.82, 'Spinal Trauma / Paralysis');
     }
     raiseHealing(112, 240);
   }
@@ -379,8 +412,11 @@ export function computeMedicalPrognosis({
     applyHazard([0.82, 0.91, 0.97, 0.99]);
     noteCritical(86400, 'Splint + surgical fixation prevent infection/embolism');
     raiseHealing(70, 140);
+    const isWeightBearing = hasLayer((l) => ['Femur', 'Tibia', 'Pelvic Bone'].some((b) => l.label.includes(b)) && l.status.includes('Fractured'));
+    addIncap(isWeightBearing ? 0.76 : 0.42, isWeightBearing ? 'Skeletal Collapse / Pain' : 'Limb Bone Fracture');
   } else if (chippedDenseBone || brokenRib) {
     raiseHealing(28, 56);
+    if (brokenRib) addIncap(0.20, 'Rib Fracture Pain Spasm');
   }
 
   if (criticalSec === Infinity && (totalEnergyDepositedJ >= 200 || totalCrushCm3 >= 15)) {
@@ -391,6 +427,8 @@ export function computeMedicalPrognosis({
   const isCritical = Number.isFinite(criticalSec);
 
   return {
+    incapacitationPct: toPct(1 - ableProb),
+    incapacitationDriver: incapDriver,
     criticalTimeSec: isCritical ? criticalSec : null,
     criticalTimeLabel: isCritical ? formatMedicalDuration(criticalSec) : 'Non-Critical',
     stabilizationNote,
@@ -556,7 +594,9 @@ export function simulateTerminalBallistics({
     layerResults,
     totalEnergyDepositedJ,
     totalCrushCm3,
-    trauma
+    maxTempCavityCm,
+    trauma,
+    target
   });
 
   return {

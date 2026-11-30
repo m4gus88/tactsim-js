@@ -1,10 +1,17 @@
 <section class="panel simulator-panel">
   <div class="panel-header">
-    <h2>External Ballistics Simulator</h2>
-    <select id="env-preset-select" class="input-sm" title="Load Environment Preset"></select>
+    <h2>Ballistics Workbench</h2>
+    <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+      <div class="mode-switch">
+        <button type="button" class="toggle-btn active" id="btn-sim-mode-full">Full Ballistics</button>
+        <button type="button" class="toggle-btn" id="btn-sim-mode-direct">Place Shot (Direct)</button>
+      </div>
+      <select id="env-preset-select" class="input-sm" title="Load Environment Preset"></select>
+    </div>
   </div>
 
-  <div class="sim-inputs-grid">
+  <div id="sim-full-controls">
+    <div class="sim-inputs-grid">
     <div class="input-group-box">
       <h3>Engagement Geometry</h3>
       <div class="form-row">
@@ -82,6 +89,56 @@
   </div>
 
   <button class="btn btn-primary btn-block" id="btn-simulate">Simulate Shot</button>
+  </div>
+
+  <div id="sim-direct-controls" class="hidden">
+    <div class="input-group-box">
+      <div class="target-header" style="margin-bottom:8px;">
+        <h3>Direct Bullet &amp; Impact Inputs</h3>
+        <select id="direct-ammo-preset" class="input-sm" title="Load Bullet Specs from Ammunition"></select>
+      </div>
+      <div class="direct-inputs-grid">
+        <div class="shot-param-field">
+          <label for="direct-bullet-type">Bullet Type</label>
+          <select id="direct-bullet-type">
+            <option value="FMJ">FMJ</option>
+            <option value="OTM">OTM</option>
+            <option value="JHP">JHP</option>
+            <option value="AP">AP</option>
+          </select>
+        </div>
+        <div class="shot-param-field">
+          <label for="direct-mass-gr">Mass (gr)</label>
+          <input type="number" id="direct-mass-gr" min="1" max="2000" step="0.1" value="175" />
+        </div>
+        <div class="shot-param-field">
+          <label for="direct-diam-mm">Diameter (mm)</label>
+          <input type="number" id="direct-diam-mm" min="1" max="50" step="0.01" value="7.82" />
+        </div>
+        <div class="shot-param-field">
+          <label for="direct-len-mm">Length (mm)</label>
+          <input type="number" id="direct-len-mm" min="1" max="150" step="0.1" value="31.5" />
+        </div>
+        <div class="shot-param-field">
+          <label for="direct-impact-vel">Impact Vel (m/s)</label>
+          <input type="number" id="direct-impact-vel" min="1" max="3000" step="1" value="750" />
+        </div>
+        <div class="shot-param-field">
+          <label for="direct-angle-deg">Angle of Fall (°)</label>
+          <input type="number" id="direct-angle-deg" min="-89" max="89" step="0.5" value="0" />
+        </div>
+        <div class="shot-param-field">
+          <label for="direct-x-cm">Impact X (cm)</label>
+          <input type="number" id="direct-x-cm" step="0.5" value="0" />
+        </div>
+        <div class="shot-param-field">
+          <label for="direct-y-cm">Impact Y (cm)</label>
+          <input type="number" id="direct-y-cm" step="0.5" value="33" />
+        </div>
+      </div>
+    </div>
+    <button class="btn btn-primary btn-block" id="btn-place-shot">Evaluate Placed Shot</button>
+  </div>
 
   <div class="sim-results-grid">
     <div class="readout-box">
@@ -177,6 +234,11 @@
 
     <div class="prognosis-section">
       <div class="prognosis-meta-grid">
+        <div class="term-stat">
+          <span class="term-label">Incapacitation Chance</span>
+          <span class="term-val" id="term-incap-pct">—</span>
+          <span class="term-sub" id="term-incap-note">Shock &amp; immediate trauma</span>
+        </div>
         <div class="term-stat">
           <span class="term-label">Critical Window (Before Roll)</span>
           <span class="term-val" id="term-critical-time">—</span>

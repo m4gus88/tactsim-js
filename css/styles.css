@@ -263,6 +263,21 @@ input:focus, select:focus {
   border-color: var(--danger);
 }
 
+.mode-switch {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.direct-inputs-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
 .sim-inputs-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -516,7 +531,7 @@ input:focus, select:focus {
 
 .prognosis-meta-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
 }
 
@@ -841,7 +856,8 @@ input:focus, select:focus {
   }
 
   .terminal-summary-grid,
-  .survival-grid {
+  .survival-grid,
+  .direct-inputs-grid {
     grid-template-columns: 1fr 1fr;
   }
 
