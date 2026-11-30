@@ -6,7 +6,7 @@ import {
   exportDatabaseToJson,
   importDatabaseFromFile
 } from './data.js';
-import { simulateExternalBallistics } from './ballistics.js';
+import { simulateBurstBallistics, computeBurstShotCount } from './ballistics.js';
 import { COVER_MATERIALS } from './terminal.js';
 import {
   formatClock,
@@ -22,6 +22,8 @@ import {
 
 let db = loadDatabase();
 let lastSimResult = null;
+let selectedBurstShotIdx = 0;
+let customBurstShots = 3;
 let dmActiveTab = 'characters';
 let dmSelectedId = db.combatants.at(0) ? db.combatants.at(0).id : null;
 
@@ -66,6 +68,7 @@ function persistAndRefresh() {
 
   populateEnvironmentDropdown();
   populateDirectAmmoDropdown();
+  syncFireModeControls();
   const target = db.combatants.find((c) => c.id === db.targetId) || null;
   populateTerminalOverrideOptions(target, db.terminalOverrides);
 }
@@ -145,9 +148,57 @@ async function refreshBallisticsView() {
   } else {
     const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
     const ammo = shooter ? (db.ammo.find((a) => a.id === shooter.ammoId) || db.ammo.at(0)) : db.ammo.at(0);
-    await renderSimulationResults(lastSimResult, db.sightMode, target, db.targetAspect, db.aimPoint, ammo, db.showAnatomy, db.terminalOverrides);
+    await renderSimulationResults(
+      lastSimResult,
+      db.sightMode,
+      target,
+      db.targetAspect,
+      db.aimPoint,
+      ammo,
+      db.showAnatomy,
+      db.terminalOverrides,
+      selectedBurstShotIdx,
+      (idx) => {
+        selectedBurstShotIdx = idx;
+        refreshBallisticsView();
+      }
+    );
   }
   saveDatabase(db);
+}
+
+function syncFireModeControls() {
+  const fireModeEl = document.getElementById('sim-fire-mode');
+  const shotsEl = document.getElementById('sim-burst-shots');
+  const lblEl = document.getElementById('lbl-burst-shots');
+  const simBtn = document.getElementById('btn-simulate');
+  if (!fireModeEl || !shotsEl || !simBtn) return;
+
+  const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
+  const weapon = shooter ? (db.weapons.find((w) => w.id === shooter.weaponId) || db.weapons.at(0)) : db.weapons.at(0);
+  const rpm = Math.min(2000, Math.max(30, Number(weapon && weapon.cyclicRpm) || 600));
+  const mode = fireModeEl.value || 'single';
+
+  if (mode === 'single') {
+    shotsEl.disabled = true;
+    shotsEl.value = 1;
+    if (lblEl) lblEl.textContent = 'Shot Count (Single)';
+    simBtn.textContent = 'Simulate Shot';
+  } else if (mode === 'auto_05') {
+    const autoCount = computeBurstShotCount(weapon, 'auto_05', 1, 0.5);
+    shotsEl.disabled = true;
+    shotsEl.value = autoCount;
+    if (lblEl) lblEl.textContent = '0.5s Auto (' + rpm + ' RPM)';
+    simBtn.textContent = 'Simulate 0.5s Burst (' + autoCount + ' rds)';
+  } else {
+    shotsEl.disabled = false;
+    if (document.activeElement !== shotsEl) {
+      shotsEl.value = customBurstShots;
+    }
+    const count = Math.min(30, Math.max(1, parseInt(shotsEl.value, 10) || customBurstShots));
+    if (lblEl) lblEl.textContent = 'Shot Count (' + rpm + ' RPM)';
+    simBtn.textContent = 'Simulate ' + count + '-Round Burst';
+  }
 }
 
 function syncDirectControls(directShot) {
@@ -206,7 +257,7 @@ function syncTargetControls() {
 
 function resetSimulatorInputs() {
   document.querySelectorAll('.simulator-panel input').forEach((input) => {
-    if (!['aim-x-input', 'aim-y-input'].includes(input.id)) {
+    if (!['aim-x-input', 'aim-y-input', 'sim-burst-shots'].includes(input.id)) {
       input.value = input.defaultValue;
     }
   });
@@ -214,6 +265,11 @@ function resetSimulatorInputs() {
   if (envSelect) envSelect.value = '';
   const clockSelect = document.getElementById('sim-clock-dir');
   if (clockSelect) clockSelect.value = 'random';
+  const fireModeEl = document.getElementById('sim-fire-mode');
+  if (fireModeEl) fireModeEl.value = 'single';
+  customBurstShots = 3;
+  selectedBurstShotIdx = 0;
+  syncFireModeControls();
 }
 
 function runBallistics() {
@@ -249,7 +305,24 @@ function runBallistics() {
     clockHour: clockVal !== 'random' && Number.isFinite(parsedClock) ? parsedClock : null
   };
 
-  lastSimResult = simulateExternalBallistics({ shooter, weapon, ammo, geometry, environment, shot });
+  const fireMode = document.getElementById('sim-fire-mode')?.value || 'single';
+  const rawBurstCount = parseInt(document.getElementById('sim-burst-shots')?.value, 10);
+  const shotCount = fireMode === 'custom'
+    ? (Number.isFinite(rawBurstCount) ? Math.min(30, Math.max(1, rawBurstCount)) : customBurstShots)
+    : computeBurstShotCount(weapon, fireMode, 1, 0.5);
+
+  selectedBurstShotIdx = 0;
+  lastSimResult = simulateBurstBallistics({
+    shooter,
+    weapon,
+    ammo,
+    geometry,
+    environment,
+    shot,
+    fireMode,
+    shotCount,
+    burstWindowSec: 0.5
+  });
   return refreshBallisticsView();
 }
 
@@ -280,7 +353,7 @@ function refreshDataManager() {
 
         const entry = Object.assign({ id: id }, formData);
         Object.keys(entry).forEach((k) => {
-          if (!['id', 'name', 'weaponId', 'ammoId', 'posture', 'twistDirection', 'dragModel', 'propellantClass', 'bulletType', 'bodyArmor', 'helmet'].includes(k)) {
+          if (!['id', 'name', 'weaponId', 'ammoId', 'posture', 'twistDirection', 'muzzleDevice', 'dragModel', 'propellantClass', 'bulletType', 'bodyArmor', 'helmet'].includes(k)) {
             entry[k] = parseFloat(entry[k]);
           }
         });
@@ -339,6 +412,16 @@ function bindEvents() {
   });
 
   document.getElementById('btn-simulate').addEventListener('click', runBallistics);
+  document.getElementById('sim-fire-mode')?.addEventListener('change', () => {
+    syncFireModeControls();
+  });
+  document.getElementById('sim-burst-shots')?.addEventListener('input', (e) => {
+    const val = parseInt(e.target.value, 10);
+    if (Number.isFinite(val) && val >= 1) {
+      customBurstShots = Math.min(30, val);
+    }
+    syncFireModeControls();
+  });
   document.getElementById('env-preset-select').addEventListener('change', (e) => {
     if (e.target.value) applyEnvironmentPreset(e.target.value);
   });

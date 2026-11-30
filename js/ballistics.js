@@ -160,6 +160,8 @@ function angleRadToClockLabel(thetaRad) {
 function sampleShooterDispersionMoa(shooter, shot, rng) {
   const aimTimeSec = shot && Number.isFinite(shot.aimTimeSec) ? shot.aimTimeSec : 1.2;
   const params = computeShooterDispersionParams(shooter, aimTimeSec);
+  const extraSigma = shot && Number.isFinite(shot.extraSigmaMoa) ? Math.max(0, shot.extraSigmaMoa) : 0;
+  const effectiveSigmaMoa = Math.hypot(params.totalSigmaMoa, extraSigma);
 
   const hasCustomRoll = shot && Number.isFinite(shot.d100Roll);
   const d100Roll = hasCustomRoll
@@ -168,7 +170,7 @@ function sampleShooterDispersionMoa(shooter, shot, rng) {
 
   // Low roll is better (1 = near center, 100 = outer edge of Rayleigh distribution)
   const percentile = (d100Roll - 0.5) / 100;
-  const radialMoa = params.totalSigmaMoa * Math.sqrt(-2 * Math.log(1 - percentile));
+  const radialMoa = effectiveSigmaMoa * Math.sqrt(-2 * Math.log(1 - percentile));
 
   const hasClockHour = shot && Number.isFinite(shot.clockHour);
   const thetaRad = hasClockHour
@@ -179,6 +181,7 @@ function sampleShooterDispersionMoa(shooter, shot, rng) {
   const yMoa = radialMoa * Math.cos(thetaRad);
 
   return Object.assign(params, {
+    totalSigmaMoa: effectiveSigmaMoa,
     d100Roll,
     isAutoRoll: !hasCustomRoll,
     clockLabel: angleRadToClockLabel(thetaRad),
@@ -328,11 +331,20 @@ export function simulateExternalBallistics({ shooter, weapon, ammo, geometry, en
   const weaponDisp = sampleWeaponDispersionMoa(weapon.accuracyMoa, rng);
   const shooterDisp = sampleShooterDispersionMoa(shooter, shot, rng);
 
+  const recoilYawMoa =
+    shot && shot.recoilOffsetMoa && Number.isFinite(shot.recoilOffsetMoa.yawMoa)
+      ? shot.recoilOffsetMoa.yawMoa
+      : 0;
+  const recoilPitchMoa =
+    shot && shot.recoilOffsetMoa && Number.isFinite(shot.recoilOffsetMoa.pitchMoa)
+      ? shot.recoilOffsetMoa.pitchMoa
+      : 0;
+
   const totalDispXMoa = weaponDisp.xMoa + shooterDisp.xMoa;
   const totalDispYMoa = weaponDisp.yMoa + shooterDisp.yMoa;
   const totalDispRadialMoa = Math.hypot(totalDispXMoa, totalDispYMoa);
-  const yawDispersionRad = totalDispXMoa * MOA_TO_RAD;
-  const pitchDispersionRad = totalDispYMoa * MOA_TO_RAD;
+  const yawDispersionRad = (totalDispXMoa + recoilYawMoa) * MOA_TO_RAD;
+  const pitchDispersionRad = (totalDispYMoa + recoilPitchMoa) * MOA_TO_RAD;
 
   const baseParams = {
     muzzleVel: muzzleVel,
@@ -443,5 +455,145 @@ export function simulateExternalBallistics({ shooter, weapon, ammo, geometry, en
         radialCm: Math.hypot(dispCmX, dispCmY)
       }
     }
+  };
+}
+
+const MUZZLE_DEVICE_MODIFIERS = {
+  none: { kGas: 1.55, climbMult: 1.0 },
+  flash_hider: { kGas: 1.45, climbMult: 0.94 },
+  brake: { kGas: 0.72, climbMult: 0.58 },
+  suppressor: { kGas: 1.15, climbMult: 0.80 }
+};
+
+export function computeBurstShotCount(weapon, fireMode = 'single', customShotCount = 3, burstWindowSec = 0.5) {
+  if (fireMode === 'single') return 1;
+  if (fireMode === 'custom') {
+    const n = Math.round(Number(customShotCount) || 1);
+    return Math.min(30, Math.max(1, n));
+  }
+  const rpm = Math.min(2000, Math.max(30, Number(weapon && weapon.cyclicRpm) || 600));
+  const dt = 60 / rpm;
+  return Math.max(1, Math.floor((burstWindowSec - 1e-6) / dt) + 1);
+}
+
+/** Compute weapon recoil impulse, uncompensated angular climb per shot, and shooter recovery rate. */
+export function computeRecoilDynamics({ shooter, weapon, ammo, muzzleVelMs }) {
+  const dev = MUZZLE_DEVICE_MODIFIERS[weapon && weapon.muzzleDevice] || MUZZLE_DEVICE_MODIFIERS.none;
+  const bulletMassKg = (Number(ammo?.massGrains) || 175) * 0.00006479891;
+  const propMassKg = (Number.isFinite(ammo?.propellantMassGrains) ? ammo.propellantMassGrains : 40) * 0.00006479891;
+  const impulseNs = (bulletMassKg + dev.kGas * propMassKg) * muzzleVelMs;
+
+  const weaponMassKg = Math.max(0.5, Number.isFinite(weapon?.massKg) ? weapon.massKg : 3.8);
+  const posture = shooter && shooter.posture ? shooter.posture : 'Standing';
+  const stanceCoupling = posture === 'Prone' ? 2.1 : posture === 'Crouched' ? 1.45 : 1.0;
+  const shooterMassScale = Math.min(1.25, Math.max(0.75, ((shooter && Number.isFinite(shooter.massKg) ? shooter.massKg : 78) / 78)));
+  const rawPitchKickMoa =
+    dev.climbMult * (impulseNs / Math.sqrt(weaponMassKg)) * (18.0 / (stanceCoupling * shooterMassScale));
+
+  const rawSkill = shooter && Number.isFinite(shooter.skill) ? shooter.skill : 5;
+  const skill = Math.min(10, Math.max(1, rawSkill));
+  const s = (skill - 1) / 9;
+  const recoveryRatePerSec =
+    (1.6 + 6.8 * Math.pow(s, 1.1)) *
+    (posture === 'Prone' ? 1.35 : posture === 'Crouched' ? 1.15 : 1.0);
+
+  return {
+    impulseNs,
+    rawPitchKickMoa,
+    recoveryRatePerSec,
+    skillFactor: s
+  };
+}
+
+/**
+ * Simulate single-shot, 0.5s automatic burst, or N-round burst fire.
+ * Shot #1 uses optional player d100Roll/clockHour; follow-up shots advance by dt = 60/RPM,
+ * accumulate weapon recoil, apply skill-based aim recovery toward POA, and roll random dispersion.
+ */
+export function simulateBurstBallistics({
+  shooter,
+  weapon,
+  ammo,
+  geometry,
+  environment,
+  shot,
+  fireMode = 'single',
+  shotCount = 1,
+  burstWindowSec = 0.5,
+  rng = Math.random
+}) {
+  const rpm = Math.min(2000, Math.max(30, Number(weapon && weapon.cyclicRpm) || 600));
+  const dt = 60 / rpm;
+  const totalShots = computeBurstShotCount(weapon, fireMode, shotCount, burstWindowSec);
+
+  const baselineInternal = simulateInternalBallistics({ weapon, ammo, tempC: environment.tempC });
+  const dynamics = computeRecoilDynamics({
+    shooter,
+    weapon,
+    ammo,
+    muzzleVelMs: baselineInternal.muzzleVelocityMs
+  });
+
+  const shots = [];
+  let recoilPitchMoa = 0;
+  let recoilYawMoa = 0;
+  let peakPitchMoa = 0;
+  let maxAbsYawMoa = 0;
+
+  for (let i = 0; i < totalShots; i++) {
+    let extraSigmaMoa = 0;
+    if (i > 0) {
+      const pitchKick = dynamics.rawPitchKickMoa * (0.85 + 0.30 * rng());
+      const yawBias = 0.14 * (1.15 - 0.65 * dynamics.skillFactor);
+      const yawJitter = 0.28 * sampleStandardNormal(rng) * (1.15 - 0.55 * dynamics.skillFactor);
+      const yawKick = dynamics.rawPitchKickMoa * (yawBias + yawJitter);
+
+      const pitchDecay = Math.exp(-dynamics.recoveryRatePerSec * dt);
+      const yawDecay = Math.exp(-(dynamics.recoveryRatePerSec * 1.15) * dt);
+
+      recoilPitchMoa = (recoilPitchMoa + pitchKick) * pitchDecay;
+      recoilYawMoa = (recoilYawMoa + yawKick) * yawDecay;
+
+      // Rapid follow-up shots disrupt fine sight alignment proportional to unrecovered climb & skill
+      extraSigmaMoa = Math.min(
+        18,
+        dynamics.rawPitchKickMoa * (1 - pitchDecay) * 0.18 * (1.2 - 0.65 * dynamics.skillFactor)
+      );
+      peakPitchMoa = Math.max(peakPitchMoa, recoilPitchMoa);
+      maxAbsYawMoa = Math.max(maxAbsYawMoa, Math.abs(recoilYawMoa));
+    }
+
+    const shotInput =
+      i === 0
+        ? Object.assign({}, shot, { recoilOffsetMoa: { pitchMoa: 0, yawMoa: 0 }, extraSigmaMoa: 0 })
+        : {
+            aimTimeSec: shot && Number.isFinite(shot.aimTimeSec) ? shot.aimTimeSec : 1.2,
+            d100Roll: null,
+            clockHour: null,
+            recoilOffsetMoa: { pitchMoa: recoilPitchMoa, yawMoa: recoilYawMoa },
+            extraSigmaMoa
+          };
+
+    const res = simulateExternalBallistics({ shooter, weapon, ammo, geometry, environment, shot: shotInput, rng });
+    shots.push(
+      Object.assign(res, {
+        shotIndex: i,
+        shotNumber: i + 1,
+        shotTimeSec: Math.round(i * dt * 1000) / 1000,
+        recoilOffsetMoa: { pitchMoa: recoilPitchMoa, yawMoa: recoilYawMoa }
+      })
+    );
+  }
+
+  return {
+    fireMode,
+    rpm,
+    shotIntervalSec: dt,
+    burstDurationSec: Math.round((totalShots - 1) * dt * 1000) / 1000,
+    recoilSummary: Object.assign({}, dynamics, {
+      peakPitchMoa,
+      maxAbsYawMoa
+    }),
+    shots
   };
 }

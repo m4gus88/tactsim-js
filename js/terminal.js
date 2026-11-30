@@ -880,3 +880,134 @@ export function simulateTerminalBallistics({
     prognosis
   };
 }
+
+const BLEED_SEVERITY_ORDER = [
+  'None',
+  'Minimal',
+  'Low-Moderate',
+  'Moderate',
+  'Moderate Internal',
+  'Severe Internal',
+  'Severe (Arterial)',
+  'Severe Junctional',
+  'Catastrophic (Seconds)'
+];
+
+/**
+ * Aggregate medical prognosis across multiple rounds in a burst so the GM
+ * sees combined incapacitation, cumulative survival across 4 care tiers,
+ * shortened critical intervention time, and unioned trauma flags.
+ */
+export function combineBurstTerminalResults(shotTerminals) {
+  const hits = (shotTerminals || []).filter(Boolean);
+  const coverStops = hits.filter((t) => t.stoppedBy === 'cover').length;
+  const armorStops = hits.filter((t) => t.stoppedBy === 'armor').length;
+  const wounds = hits.filter((t) => t.stoppedBy !== 'cover');
+  const penetratingHits = wounds.filter((t) => !t.stoppedBy).length;
+
+  if (wounds.length === 0) {
+    return {
+      totalHits: hits.length,
+      penetratingHits: 0,
+      armorStops,
+      coverStops,
+      totalEnergyDepositedJ: 0,
+      totalCrushCm3: 0,
+      flags: coverStops > 0 ? ['Stopped by Cover'] : ['No Target Hits'],
+      bleedRate: 'None',
+      incapacitationPct: 0,
+      criticalTimeSec: null,
+      criticalTimeLabel: 'Non-Critical',
+      stabilizationNote: coverStops > 0 ? 'All hits defeated by cover' : 'Target uninjured',
+      healingLabel: '0 days',
+      survivalRates: {
+        untreatedPct: 100,
+        firstAidPct: 100,
+        aidStationPct: 100,
+        hospitalPct: 100
+      }
+    };
+  }
+
+  let ableProb = 1.0;
+  let survUntreated = 1.0;
+  let survFirstAid = 1.0;
+  let survAid = 1.0;
+  let survHospital = 1.0;
+
+  let minCriticalSec = Infinity;
+  let stabilizationNote = 'Routine wound care';
+  let activeBleedCount = 0;
+  let bestBleedIdx = 0;
+  let totalEnergyJ = 0;
+  let totalCrushCm3 = 0;
+  const flagsSet = new Set();
+  const minDaysList = [];
+  const maxDaysList = [];
+
+  wounds.forEach((t) => {
+    totalEnergyJ += t.totalEnergyDepositedJ || 0;
+    totalCrushCm3 += t.totalCrushCm3 || 0;
+    (t.trauma?.flags || []).forEach((f) => {
+      if (f !== 'Stopped by Cover') flagsSet.add(f);
+    });
+
+    const bIdx = BLEED_SEVERITY_ORDER.indexOf(t.trauma?.bleedRate || 'None');
+    if (bIdx > bestBleedIdx) bestBleedIdx = bIdx;
+    if (bIdx >= 2) activeBleedCount++;
+
+    if (t.prognosis) {
+      const p = t.prognosis;
+      ableProb *= 1 - clamp((p.incapacitationPct || 0) / 100, 0, 0.99);
+      survUntreated *= clamp((p.survivalRates?.untreatedPct ?? 99) / 100, 0.01, 0.995);
+      survFirstAid *= clamp((p.survivalRates?.firstAidPct ?? 99) / 100, 0.01, 0.995);
+      survAid *= clamp((p.survivalRates?.aidStationPct ?? 99) / 100, 0.01, 0.998);
+      survHospital *= clamp((p.survivalRates?.hospitalPct ?? 99) / 100, 0.01, 0.999);
+
+      if (Number.isFinite(p.criticalTimeSec) && p.criticalTimeSec < minCriticalSec) {
+        minCriticalSec = p.criticalTimeSec;
+        stabilizationNote = p.stabilizationNote || stabilizationNote;
+      }
+      if (Number.isFinite(p.healingDaysMin)) minDaysList.push(p.healingDaysMin);
+      if (Number.isFinite(p.healingDaysMax)) maxDaysList.push(p.healingDaysMax);
+    }
+  });
+
+  // Multiple concurrent bleeding wounds tighten the window before critical decompensation
+  if (Number.isFinite(minCriticalSec) && activeBleedCount > 1) {
+    minCriticalSec = minCriticalSec / (1 + 0.25 * (activeBleedCount - 1));
+  }
+
+  minDaysList.sort((a, b) => b - a);
+  maxDaysList.sort((a, b) => b - a);
+  const combinedMinDays = minDaysList.reduce((acc, d, idx) => acc + (idx === 0 ? d : d * 0.2), 0);
+  const combinedMaxDays = Math.max(
+    combinedMinDays + 3,
+    maxDaysList.reduce((acc, d, idx) => acc + (idx === 0 ? d : d * 0.22), 0)
+  );
+
+  const toPct = (v) => Math.max(1, Math.min(99, Math.round(v * 100)));
+  const isCritical = Number.isFinite(minCriticalSec);
+
+  return {
+    totalHits: hits.length,
+    penetratingHits,
+    armorStops,
+    coverStops,
+    totalEnergyDepositedJ: totalEnergyJ,
+    totalCrushCm3,
+    flags: [...flagsSet],
+    bleedRate: BLEED_SEVERITY_ORDER[bestBleedIdx] || 'Minimal',
+    incapacitationPct: toPct(1 - ableProb),
+    criticalTimeSec: isCritical ? minCriticalSec : null,
+    criticalTimeLabel: isCritical ? formatMedicalDuration(minCriticalSec) : 'Non-Critical',
+    stabilizationNote,
+    healingLabel: formatHealingRange(combinedMinDays, combinedMaxDays),
+    survivalRates: {
+      untreatedPct: toPct(survUntreated),
+      firstAidPct: toPct(survFirstAid),
+      aidStationPct: toPct(survAid),
+      hospitalPct: toPct(survHospital)
+    }
+  };
+}

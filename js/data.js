@@ -86,7 +86,10 @@ export const DEFAULT_DATABASE = {
       barrelLengthMm: 508,
       barrelTwistInches: 11.25,
       twistDirection: 'right',
-      accuracyMoa: 1.0
+      accuracyMoa: 1.0,
+      massKg: 4.5,
+      cyclicRpm: 240,
+      muzzleDevice: 'flash_hider'
     },
     {
       id: 'wpn_ak74m',
@@ -95,7 +98,10 @@ export const DEFAULT_DATABASE = {
       barrelLengthMm: 415,
       barrelTwistInches: 7.87,
       twistDirection: 'right',
-      accuracyMoa: 3.0
+      accuracyMoa: 3.0,
+      massKg: 3.4,
+      cyclicRpm: 650,
+      muzzleDevice: 'brake'
     }
   ],
   ammo: [
@@ -198,7 +204,10 @@ function normalizeDatabase(parsed) {
   merged.weapons = (merged.weapons || []).map((w) =>
     Object.assign({}, w, {
       accuracyMoa: Number.isFinite(w.accuracyMoa) ? w.accuracyMoa : 2.0,
-      barrelLengthMm: Number.isFinite(w.barrelLengthMm) ? w.barrelLengthMm : 508
+      barrelLengthMm: Number.isFinite(w.barrelLengthMm) ? w.barrelLengthMm : 508,
+      massKg: Number.isFinite(w.massKg) ? w.massKg : 3.8,
+      cyclicRpm: Number.isFinite(w.cyclicRpm) ? w.cyclicRpm : 600,
+      muzzleDevice: w.muzzleDevice || 'none'
     })
   );
   merged.ammo = (merged.ammo || []).map((a) =>

@@ -86,6 +86,20 @@
         </select>
       </div>
     </div>
+    <div class="burst-params-grid">
+      <div class="shot-param-field">
+        <label for="sim-fire-mode">Fire Mode</label>
+        <select id="sim-fire-mode">
+          <option value="single">Single Shot (1 rd)</option>
+          <option value="auto_05">Auto Burst (0.5 s)</option>
+          <option value="custom">Custom Burst (N Shots)</option>
+        </select>
+      </div>
+      <div class="shot-param-field">
+        <label for="sim-burst-shots" id="lbl-burst-shots">Shot Count</label>
+        <input type="number" id="sim-burst-shots" min="1" max="30" step="1" value="3" disabled />
+      </div>
+    </div>
   </div>
 
   <button class="btn btn-primary btn-block" id="btn-simulate">Simulate Shot</button>
@@ -140,12 +154,29 @@
     <button class="btn btn-primary btn-block" id="btn-place-shot">Evaluate Placed Shot</button>
   </div>
 
+  <div class="burst-results-bar hidden" id="burst-results-bar">
+    <div class="burst-bar-header">
+      <span class="burst-summary-title" id="burst-summary-title">Burst Summary</span>
+      <span class="burst-recoil-meta" id="burst-recoil-meta"></span>
+    </div>
+    <div class="burst-shot-pills" id="burst-shot-pills"></div>
+    <div class="burst-combined-grid">
+      <div class="term-stat"><span class="term-label">Hits / Energy</span><span class="term-val" id="burst-comb-hits">—</span></div>
+      <div class="term-stat"><span class="term-label">Combined Incap</span><span class="term-val" id="burst-comb-incap">—</span></div>
+      <div class="term-stat"><span class="term-label">Critical Window</span><span class="term-val" id="burst-comb-crit">—</span></div>
+      <div class="term-stat"><span class="term-label">Survival (0 / FA / Aid / Hosp)</span><span class="term-val" id="burst-comb-surv">—</span></div>
+    </div>
+    <div class="term-flags" id="burst-comb-flags"></div>
+  </div>
+
   <div class="sim-results-grid">
     <div class="readout-box">
       <h3>Ballistics Readout</h3>
       <table class="readout-table">
         <tbody>
+          <tr><td>Shot / Timing</td><td id="res-burst-shot">—</td></tr>
           <tr><td>Aim Point (POA)</td><td id="res-aim">—</td></tr>
+          <tr><td>Recoil Climb (V / H)</td><td id="res-recoil-offset">—</td></tr>
           <tr><td>Offset vs. Aim</td><td id="res-coords">—</td></tr>
           <tr><td>Target Impact (X, Y)</td><td id="res-impact-coords">—</td></tr>
           <tr><td>Hit Location</td><td id="res-hit-zone">—</td></tr>

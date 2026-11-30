@@ -1,6 +1,7 @@
 import { loadSilhouetteSvg } from './loader.js';
 import {
   simulateTerminalBallistics,
+  combineBurstTerminalResults,
   TISSUE_PROPERTIES,
   COVER_MATERIALS,
   BODY_ARMOR_PRESETS,
@@ -340,7 +341,16 @@ export function syncAimControls(aimPoint) {
   }
 }
 
-export async function renderTargetSVG(coords, targetCombatant, aspect, aimPoint, showAnatomy = false, directMode = false) {
+export async function renderTargetSVG(
+  coordsInput,
+  targetCombatant,
+  aspect,
+  aimPoint,
+  showAnatomy = false,
+  directMode = false,
+  selectedShotIdx = 0,
+  onSelectShot = null
+) {
   const seq = ++targetViewState.renderSeq;
   const container = document.getElementById('target-svg-container');
   const postureBadge = document.getElementById('target-posture-badge');
@@ -375,18 +385,22 @@ export async function renderTargetSVG(coords, targetCombatant, aspect, aimPoint,
             yCm: aimPoint && Number.isFinite(aimPoint.yCm) ? aimPoint.yCm : 0
           });
 
-  const hasImpact = Boolean(coords && Number.isFinite(coords.xCm) && Number.isFinite(coords.yCm));
-  const relX = hasImpact ? coords.xCm : 0;
-  const relY = hasImpact ? coords.yCm : 0;
-  const impactXCm = hasImpact ? resolvedAim.xCm + relX : null;
-  const impactYCm = hasImpact ? resolvedAim.yCm + relY : null;
+  const rawList = !coordsInput ? [] : (Array.isArray(coordsInput) ? coordsInput : [coordsInput]);
+  const coordsList = rawList.filter((c) => c && Number.isFinite(c.xCm) && Number.isFinite(c.yCm));
+
+  let maxImpactSpan = 0;
+  const shotPositions = coordsList.map((c) => {
+    const ix = resolvedAim.xCm + c.xCm;
+    const iy = resolvedAim.yCm + c.yCm;
+    maxImpactSpan = Math.max(maxImpactSpan, Math.abs(ix) + 35, Math.abs(iy) + 35);
+    return { relX: c.xCm, relY: c.yCm, impactXCm: ix, impactYCm: iy };
+  });
 
   const maxOffset = Math.max(
     110,
     Math.abs(resolvedAim.xCm) + 35,
     Math.abs(resolvedAim.yCm) + 35,
-    hasImpact ? Math.abs(impactXCm) + 35 : 0,
-    hasImpact ? Math.abs(impactYCm) + 35 : 0
+    maxImpactSpan
   );
   const halfSpan = Math.ceil(maxOffset / 50) * 50;
   const step = halfSpan <= 150 ? 50 : halfSpan <= 350 ? 100 : 250;
@@ -420,15 +434,26 @@ export async function renderTargetSVG(coords, targetCombatant, aspect, aimPoint,
     }
   }
 
-  if (!directMode && hasImpact && Math.hypot(relX, relY) > 2) {
+  const safeIdx = Math.min(Math.max(0, selectedShotIdx), Math.max(0, shotPositions.length - 1));
+  if (!directMode && shotPositions.length === 1 && Math.hypot(shotPositions[0].relX, shotPositions[0].relY) > 2) {
     createSvgEl('line', {
       x1: resolvedAim.xCm,
       y1: -resolvedAim.yCm,
-      x2: impactXCm,
-      y2: -impactYCm,
+      x2: shotPositions[0].impactXCm,
+      y2: -shotPositions[0].impactYCm,
       stroke: 'rgba(230, 237, 243, 0.25)',
       'stroke-width': Math.max(1, halfSpan * 0.006),
       'stroke-dasharray': `${halfSpan * 0.02} ${halfSpan * 0.015}`,
+      'pointer-events': 'none'
+    }, overlayLayer);
+  } else if (shotPositions.length > 1) {
+    const pts = shotPositions.map((p) => p.impactXCm + ',' + (-p.impactYCm)).join(' ');
+    createSvgEl('polyline', {
+      points: pts,
+      fill: 'none',
+      stroke: 'rgba(217, 155, 56, 0.45)',
+      'stroke-width': Math.max(1, halfSpan * 0.007),
+      'stroke-dasharray': `${halfSpan * 0.025} ${halfSpan * 0.018}`,
       'pointer-events': 'none'
     }, overlayLayer);
   }
@@ -439,47 +464,93 @@ export async function renderTargetSVG(coords, targetCombatant, aspect, aimPoint,
     reticleEl.setAttribute('transform', 'translate(' + resolvedAim.xCm + ' ' + (-resolvedAim.yCm) + ')');
   }
 
-  let hitZone = null;
-  let zoneProfile = null;
-  let anatomyHits = [];
-  if (hasImpact) {
-    const hitInfo = detectHitZoneFromSvg(svgEl, impactXCm / scale, -impactYCm / scale);
-    hitZone = hitInfo.zone;
-    zoneProfile = hitInfo.zoneProfile;
-    anatomyHits = hitZone !== 'Miss' ? detectAnatomyFromSvg(svgEl, impactXCm / scale, -impactYCm / scale) : [];
-    const dotColor = hitZone !== 'Miss' ? '#ff4d4d' : '#f0ad4e';
-    createSvgEl('circle', {
-      cx: impactXCm,
-      cy: -impactYCm,
-      r: halfSpan * 0.055,
-      fill: dotColor,
-      'fill-opacity': '0.35',
-      'pointer-events': 'none'
+  const shotInfos = shotPositions.map((pos) => {
+    const hitInfo = detectHitZoneFromSvg(svgEl, pos.impactXCm / scale, -pos.impactYCm / scale);
+    const hitZone = hitInfo.zone;
+    const zoneProfile = hitInfo.zoneProfile;
+    const anatomyHits = hitZone !== 'Miss' ? detectAnatomyFromSvg(svgEl, pos.impactXCm / scale, -pos.impactYCm / scale) : [];
+    return {
+      hitZone,
+      zoneProfile,
+      anatomyHits,
+      impactXCm: pos.impactXCm,
+      impactYCm: pos.impactYCm,
+      marker: null
+    };
+  });
+
+  // Render non-selected shots first, then selected shot on top so labels remain legible
+  const drawOrder = shotInfos.map((_, i) => i).filter((i) => i !== safeIdx);
+  if (shotInfos.length > 0) drawOrder.push(safeIdx);
+
+  drawOrder.forEach((idx) => {
+    const info = shotInfos[idx];
+    const isMulti = shotInfos.length > 1;
+    const isSelected = isMulti && idx === safeIdx;
+    const dotColor = info.hitZone !== 'Miss' ? '#ff4d4d' : '#f0ad4e';
+    const g = createSvgEl('g', {
+      class: 'target-shot-marker',
+      'data-shot-idx': String(idx),
+      style: isMulti ? 'cursor:pointer;' : 'pointer-events:none;'
     }, overlayLayer);
-    createSvgEl('circle', {
-      cx: impactXCm,
-      cy: -impactYCm,
-      r: halfSpan * 0.025,
+
+    if (isMulti) {
+      g.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (onSelectShot) onSelectShot(idx);
+      });
+    }
+
+    const halo = createSvgEl('circle', {
+      cx: info.impactXCm,
+      cy: -info.impactYCm,
+      r: halfSpan * (isSelected ? 0.072 : isMulti ? 0.042 : 0.055),
+      fill: isSelected ? '#38bdf8' : dotColor,
+      'fill-opacity': isSelected ? '0.32' : '0.35',
+      stroke: isSelected ? '#38bdf8' : 'none',
+      'stroke-width': isSelected ? Math.max(1.2, halfSpan * 0.008) : 0
+    }, g);
+
+    const core = createSvgEl('circle', {
+      cx: info.impactXCm,
+      cy: -info.impactYCm,
+      r: halfSpan * (isMulti ? 0.022 : 0.025),
       fill: dotColor,
       stroke: '#fff',
-      'stroke-width': Math.max(1, halfSpan * 0.006),
-      'pointer-events': 'none'
-    }, overlayLayer);
-  }
+      'stroke-width': Math.max(1, halfSpan * 0.006)
+    }, g);
+
+    if (isMulti) {
+      const numLbl = createSvgEl('text', {
+        x: info.impactXCm + halfSpan * 0.032,
+        y: -info.impactYCm - halfSpan * 0.024,
+        fill: isSelected ? '#38bdf8' : '#e6edf3',
+        'font-size': halfSpan * 0.068,
+        'font-weight': '700',
+        'font-family': 'monospace',
+        'pointer-events': 'none'
+      }, g);
+      numLbl.textContent = String(idx + 1);
+    }
+
+    info.marker = { halo, core, isSelected };
+  });
 
   targetViewState.svgEl = svgEl;
   targetViewState.scale = scale;
   targetViewState.previewEl = previewEl;
   targetViewState.directMode = Boolean(directMode);
 
+  const primary = shotInfos[safeIdx] || { hitZone: null, zoneProfile: null, anatomyHits: [], impactXCm: null, impactYCm: null };
   return {
-    hitZone,
-    zoneProfile,
-    anatomyHits,
+    hitZone: primary.hitZone,
+    zoneProfile: primary.zoneProfile,
+    anatomyHits: primary.anatomyHits,
     aimXCm: resolvedAim.xCm,
     aimYCm: resolvedAim.yCm,
-    impactXCm,
-    impactYCm
+    impactXCm: primary.impactXCm,
+    impactYCm: primary.impactYCm,
+    shotInfos
   };
 }
 
@@ -843,6 +914,8 @@ function renderTerminalPanel(terminal, hitZone) {
 }
 
 const CLEARABLE_READOUT_IDS = [
+  'res-burst-shot',
+  'res-recoil-offset',
   'res-coords',
   'res-impact-coords',
   'res-dispersion',
@@ -915,7 +988,90 @@ export function populateTerminalOverrideOptions(targetCombatant, overrides) {
   helmetSel.value = ov.helmet || 'character';
 }
 
+function fmtSignedMoa(val) {
+  const num = Number(val) || 0;
+  return (num >= 0 ? '+' : '') + num.toFixed(1) + '′';
+}
+
+function renderBurstSummaryBar(burstData, shotInfos, terminalResults, selectedShotIdx, onSelectShot) {
+  const bar = document.getElementById('burst-results-bar');
+  if (!bar) return;
+
+  const shots = burstData && Array.isArray(burstData.shots) ? burstData.shots : [];
+  if (shots.length <= 1) {
+    bar.classList.add('hidden');
+    return;
+  }
+  bar.classList.remove('hidden');
+
+  const combined = combineBurstTerminalResults(terminalResults);
+  const titleEl = document.getElementById('burst-summary-title');
+  const metaEl = document.getElementById('burst-recoil-meta');
+  const pillsEl = document.getElementById('burst-shot-pills');
+  const hitsEl = document.getElementById('burst-comb-hits');
+  const incapEl = document.getElementById('burst-comb-incap');
+  const critEl = document.getElementById('burst-comb-crit');
+  const survEl = document.getElementById('burst-comb-surv');
+  const flagsEl = document.getElementById('burst-comb-flags');
+
+  const modeLabel = burstData.fireMode === 'auto_05' ? '0.5s Auto Burst' : 'Burst';
+  titleEl.textContent =
+    shots.length + '-Round ' + modeLabel + ' (' + burstData.burstDurationSec.toFixed(2) + ' s @ ' + burstData.rpm + ' RPM)';
+
+  const rec = burstData.recoilSummary;
+  metaEl.textContent = rec
+    ? 'Impulse ' + rec.impulseNs.toFixed(1) + ' N·s • Peak Climb +' + rec.peakPitchMoa.toFixed(1) + '′'
+    : '';
+
+  pillsEl.replaceChildren();
+  shots.forEach((shot, idx) => {
+    const info = shotInfos[idx];
+    const term = terminalResults[idx];
+    const isMiss = !info || info.hitZone === 'Miss';
+    const isStopped = Boolean(term && term.stoppedBy);
+    const dotColor = isMiss ? '#f0ad4e' : isStopped ? '#3fb950' : '#ff4d4d';
+    const zoneShort = isMiss ? 'Miss' : (isStopped ? info.hitZone.split(' ')[0] + ' (Stop)' : info.hitZone.split(' ')[0]);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'burst-shot-pill' + (idx === selectedShotIdx ? ' active' : '');
+    btn.dataset.shotIdx = String(idx);
+
+    const dot = document.createElement('span');
+    dot.className = 'pill-dot';
+    dot.style.backgroundColor = dotColor;
+
+    const txt = document.createElement('span');
+    txt.textContent = '#' + (idx + 1) + ' ' + shot.shotTimeSec.toFixed(2) + 's • ' + zoneShort;
+
+    btn.append(dot, txt);
+    btn.addEventListener('click', () => {
+      if (onSelectShot) onSelectShot(idx);
+    });
+    pillsEl.appendChild(btn);
+  });
+
+  hitsEl.textContent =
+    combined.totalHits + ' / ' + shots.length + ' Hits (' + Math.round(combined.totalEnergyDepositedJ) + ' J)';
+  incapEl.textContent = combined.incapacitationPct + '% (' + combined.bleedRate + ')';
+  incapEl.style.color = combined.incapacitationPct >= 75 ? '#ff6b6b' : combined.incapacitationPct >= 40 ? '#d99b38' : '#e6edf3';
+  critEl.textContent = combined.criticalTimeLabel;
+  critEl.style.color = combined.criticalTimeSec && combined.criticalTimeSec <= 300 ? '#ff6b6b' : '';
+  const sr = combined.survivalRates;
+  survEl.textContent =
+    sr.untreatedPct + '% / ' + sr.firstAidPct + '% / ' + sr.aidStationPct + '% / ' + sr.hospitalPct + '%';
+
+  flagsEl.replaceChildren();
+  combined.flags.forEach((flag) => {
+    const chip = document.createElement('span');
+    chip.className = 'term-flag-chip';
+    chip.textContent = flag;
+    flagsEl.appendChild(chip);
+  });
+}
+
 export async function renderDirectShotResults(directShot, targetCombatant, targetAspect, showAnatomy = false, terminalOverrides = null) {
+  document.getElementById('burst-results-bar')?.classList.add('hidden');
   const coords = directShot && directShot.placed
     ? { xCm: directShot.xCm, yCm: directShot.yCm }
     : null;
@@ -972,9 +1128,33 @@ export async function renderDirectShotResults(directShot, targetCombatant, targe
   renderTerminalPanel(terminal, renderInfo.hitZone);
 }
 
-export async function renderSimulationResults(result, sightMode, targetCombatant, targetAspect, aimPoint, ammo = null, showAnatomy = false, terminalOverrides = null) {
-  const coords = result ? (sightMode === 'zeroed' ? result.zeroedCoords : result.boreCoords) : null;
-  const renderInfo = await renderTargetSVG(coords, targetCombatant, targetAspect, aimPoint, showAnatomy, false);
+export async function renderSimulationResults(
+  burstOrSingleResult,
+  sightMode,
+  targetCombatant,
+  targetAspect,
+  aimPoint,
+  ammo = null,
+  showAnatomy = false,
+  terminalOverrides = null,
+  selectedShotIdx = 0,
+  onSelectShot = null
+) {
+  const burstData = burstOrSingleResult && Array.isArray(burstOrSingleResult.shots) ? burstOrSingleResult : null;
+  const shots = burstData ? burstData.shots : (burstOrSingleResult ? [burstOrSingleResult] : []);
+  const safeIdx = Math.min(Math.max(0, selectedShotIdx), Math.max(0, shots.length - 1));
+  const coordsList = shots.map((s) => (sightMode === 'zeroed' ? s.zeroedCoords : s.boreCoords));
+
+  const renderInfo = await renderTargetSVG(
+    coordsList,
+    targetCombatant,
+    targetAspect,
+    aimPoint,
+    showAnatomy,
+    false,
+    safeIdx,
+    onSelectShot
+  );
   if (!renderInfo) return;
 
   if (aimPoint) {
@@ -987,7 +1167,8 @@ export async function renderSimulationResults(result, sightMode, targetCombatant
     '(' + fmtSigned(renderInfo.aimXCm) + ', ' + fmtSigned(renderInfo.aimYCm) + ') cm';
 
   const zoneEl = document.getElementById('res-hit-zone');
-  if (!result) {
+  if (shots.length === 0) {
+    document.getElementById('burst-results-bar')?.classList.add('hidden');
     clearReadoutFields();
     zoneEl.textContent = 'Ready';
     zoneEl.style.color = '#8b949e';
@@ -995,15 +1176,56 @@ export async function renderSimulationResults(result, sightMode, targetCombatant
     return;
   }
 
+  const prot = resolveTerminalProtection(targetCombatant, terminalOverrides);
+  const terminalResults = shots.map((shotRes, idx) => {
+    const info = renderInfo.shotInfos[idx];
+    if (!info) return null;
+    const term = simulateTerminalBallistics({
+      ammo,
+      impactVelocityMs: shotRes.impactVelocity,
+      hitZone: info.hitZone,
+      zoneProfile: info.zoneProfile,
+      anatomyHits: info.anatomyHits,
+      angleOfFallDeg: shotRes.angleOfFallDeg,
+      target: targetCombatant,
+      cover: prot.cover,
+      bodyArmorId: prot.bodyArmorId,
+      helmetId: prot.helmetId
+    });
+    if (info.marker) {
+      const dotColor = info.hitZone === 'Miss' ? '#f0ad4e' : (term && term.stoppedBy ? '#3fb950' : '#ff4d4d');
+      info.marker.core.setAttribute('fill', dotColor);
+      if (!info.marker.isSelected) {
+        info.marker.halo.setAttribute('fill', dotColor);
+      }
+    }
+    return term;
+  });
+
+  renderBurstSummaryBar(burstData, renderInfo.shotInfos, terminalResults, safeIdx, onSelectShot);
+
+  const result = shots[safeIdx];
+  const coords = coordsList[safeIdx];
+  const selInfo = renderInfo.shotInfos[safeIdx] || renderInfo;
+  const selTerminal = terminalResults[safeIdx] || null;
+
+  document.getElementById('res-burst-shot').textContent =
+    shots.length > 1
+      ? 'Shot #' + (safeIdx + 1) + ' / ' + shots.length + ' @ ' + (result.shotTimeSec || 0).toFixed(3) + ' s'
+      : 'Single Shot (0.000 s)';
+  const recOff = result.recoilOffsetMoa || { pitchMoa: 0, yawMoa: 0 };
+  document.getElementById('res-recoil-offset').textContent =
+    fmtSignedMoa(recOff.pitchMoa) + ' V / ' + fmtSignedMoa(recOff.yawMoa) + ' H';
+
   document.getElementById('res-coords').textContent =
     '(' + fmtSigned(coords.xCm) + ', ' + fmtSigned(coords.yCm) + ') cm';
   document.getElementById('res-impact-coords').textContent =
-    '(' + fmtSigned(renderInfo.impactXCm) + ', ' + fmtSigned(renderInfo.impactYCm) + ') cm';
+    '(' + fmtSigned(selInfo.impactXCm) + ', ' + fmtSigned(selInfo.impactYCm) + ') cm';
 
-  const organNames = [...new Set((renderInfo.anatomyHits || []).map((h) => h.organ))];
+  const organNames = [...new Set((selInfo.anatomyHits || []).map((h) => h.organ))];
   const organsLabel = organNames.length > 0 ? ' (' + organNames.join(', ') + ')' : '';
-  zoneEl.textContent = renderInfo.hitZone + organsLabel;
-  zoneEl.style.color = renderInfo.hitZone === 'Miss' ? '#8b949e' : '#ff6b6b';
+  zoneEl.textContent = selInfo.hitZone + organsLabel;
+  zoneEl.style.color = selInfo.hitZone === 'Miss' ? '#8b949e' : '#ff6b6b';
 
   if (result.dispersion) {
     const d = result.dispersion;
@@ -1045,20 +1267,7 @@ export async function renderSimulationResults(result, sightMode, targetCombatant
   document.getElementById('res-mach').textContent = 'Mach ' + result.terminalMach.toFixed(2);
   document.getElementById('res-angle').textContent = result.angleOfFallDeg.toFixed(2) + '°';
 
-  const prot = resolveTerminalProtection(targetCombatant, terminalOverrides);
-  const terminal = simulateTerminalBallistics({
-    ammo,
-    impactVelocityMs: result.impactVelocity,
-    hitZone: renderInfo.hitZone,
-    zoneProfile: renderInfo.zoneProfile,
-    anatomyHits: renderInfo.anatomyHits,
-    angleOfFallDeg: result.angleOfFallDeg,
-    target: targetCombatant,
-    cover: prot.cover,
-    bodyArmorId: prot.bodyArmorId,
-    helmetId: prot.helmetId
-  });
-  renderTerminalPanel(terminal, renderInfo.hitZone);
+  renderTerminalPanel(selTerminal, selInfo.hitZone);
 }
 
 export function renderDataManager(db, activeTab, selectedId, callbacks) {
@@ -1099,7 +1308,7 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   
   const defaults = {
     characters: { name: '', weaponId: db.weapons.at(0)?.id, ammoId: db.ammo.at(0)?.id, posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, bodyArmor: 'none', helmet: 'none' },
-    weapons: { name: '', sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0 },
+    weapons: { name: '', sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0, massKg: 3.8, cyclicRpm: 600, muzzleDevice: 'none' },
     ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, ballisticCoefficient: 0.505, dragModel: 'G1', bulletType: 'FMJ', caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
     environments: { name: '', tempC: 15, pressureHpa: 1013, humidityPct: 50, windSpeedMs: 0, windDirDeg: 0, latitudeDeg: 45 }
   }[activeTab];

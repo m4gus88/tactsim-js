@@ -294,6 +294,86 @@ input:focus, select:focus {
   gap: 10px;
 }
 
+.burst-params-grid {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.burst-results-bar {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.burst-bar-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.burst-summary-title {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.burst-recoil-meta {
+  font-size: 0.76rem;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
+
+.burst-shot-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.burst-shot-pill {
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  color: var(--text-main);
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: 0.74rem;
+  font-family: var(--font-mono);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.burst-shot-pill:hover {
+  border-color: var(--accent);
+}
+
+.burst-shot-pill.active {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.16);
+  color: #fff;
+}
+
+.burst-shot-pill .pill-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.burst-combined-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
 .shot-param-field {
   display: flex;
   flex-direction: column;
@@ -886,7 +966,8 @@ input:focus, select:focus {
   .terminal-summary-grid,
   .survival-grid,
   .direct-inputs-grid,
-  .terminal-overrides-bar {
+  .terminal-overrides-bar,
+  .burst-combined-grid {
     grid-template-columns: 1fr 1fr;
   }
 
