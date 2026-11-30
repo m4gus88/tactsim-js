@@ -612,6 +612,25 @@ function renderWoundProfileSVG(terminal, hitZone) {
   container.replaceChildren(svg);
 }
 
+function setSurvivalCard(pctId, barId, pct) {
+  const pctEl = document.getElementById(pctId);
+  const barEl = document.getElementById(barId);
+  if (!pctEl || !barEl) return;
+
+  if (pct === null || pct === undefined) {
+    pctEl.textContent = '—';
+    pctEl.style.color = '';
+    barEl.style.width = '0%';
+    return;
+  }
+
+  pctEl.textContent = pct + '%';
+  const color = pct >= 75 ? '#3fb950' : pct >= 40 ? '#d99b38' : '#ff6b6b';
+  pctEl.style.color = color;
+  barEl.style.width = pct + '%';
+  barEl.style.backgroundColor = color;
+}
+
 function renderTerminalPanel(terminal, hitZone) {
   const badge = document.getElementById('term-trauma-badge');
   const penEl = document.getElementById('term-penetration');
@@ -621,6 +640,10 @@ function renderTerminalPanel(terminal, hitZone) {
   const flagsEl = document.getElementById('term-flags');
   const tbody = document.getElementById('terminal-layer-rows');
   const rowTpl = document.getElementById('tpl-terminal-layer-row');
+  const critEl = document.getElementById('term-critical-time');
+  const stabEl = document.getElementById('term-stabilize-note');
+  const healEl = document.getElementById('term-healing-time');
+  const healNoteEl = document.getElementById('term-healing-note');
 
   renderWoundProfileSVG(terminal, hitZone);
 
@@ -631,6 +654,14 @@ function renderTerminalPanel(terminal, hitZone) {
     engEl.textContent = '—';
     cavEl.textContent = '—';
     bleedEl.textContent = '—';
+    critEl.textContent = '—';
+    stabEl.textContent = hitZone === 'Miss' ? 'No injury' : '—';
+    healEl.textContent = '—';
+    healNoteEl.textContent = 'Full functional recovery';
+    setSurvivalCard('term-surv-none', 'term-bar-none', null);
+    setSurvivalCard('term-surv-firstaid', 'term-bar-firstaid', null);
+    setSurvivalCard('term-surv-aidstation', 'term-bar-aidstation', null);
+    setSurvivalCard('term-surv-hospital', 'term-bar-hospital', null);
     flagsEl.replaceChildren();
     tbody.replaceChildren();
     return;
@@ -642,6 +673,21 @@ function renderTerminalPanel(terminal, hitZone) {
   engEl.textContent = Math.round(terminal.totalEnergyDepositedJ) + ' J' + (terminal.exited ? ' (Exit ' + Math.round(terminal.exitEnergyJ) + ' J)' : '');
   cavEl.textContent = terminal.totalCrushCm3.toFixed(1) + ' cm³ / ' + terminal.maxTempCavityCm.toFixed(1) + ' cm';
   bleedEl.textContent = terminal.trauma.bleedRate;
+
+  if (terminal.prognosis) {
+    const prog = terminal.prognosis;
+    critEl.textContent = prog.criticalTimeLabel;
+    critEl.style.color = prog.criticalTimeSec && prog.criticalTimeSec <= 300 ? '#ff6b6b' : '';
+    stabEl.textContent = prog.stabilizationNote;
+    healEl.textContent = prog.healingLabel;
+    healNoteEl.textContent = prog.flags.includes('CNS Destruction') || prog.flags.includes('Spinal Cord Trauma')
+      ? 'With permanent neurological deficit risk'
+      : 'Assuming surgical/medical care';
+    setSurvivalCard('term-surv-none', 'term-bar-none', prog.survivalRates.untreatedPct);
+    setSurvivalCard('term-surv-firstaid', 'term-bar-firstaid', prog.survivalRates.firstAidPct);
+    setSurvivalCard('term-surv-aidstation', 'term-bar-aidstation', prog.survivalRates.aidStationPct);
+    setSurvivalCard('term-surv-hospital', 'term-bar-hospital', prog.survivalRates.hospitalPct);
+  }
 
   flagsEl.replaceChildren();
   terminal.trauma.flags.forEach((flag) => {

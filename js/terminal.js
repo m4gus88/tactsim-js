@@ -21,126 +21,106 @@ export const BULLET_TERMINAL_TYPES = {
   AP: { label: 'AP (Armor-Piercing)', cdPoint: 0.22, cdYaw: 0.98, maxExpand: 1.00, neckFactor: 1.45, fragThresholdMs: 1250.0 }
 };
 
-function hasOrgan(organs, ...names) {
-  return names.some((n) => organs.includes(n));
+const TISSUE_PRIORITY = {
+  muscle: 1,
+  viscera: 2,
+  lung: 2,
+  liver: 3,
+  heart: 3,
+  brain: 3,
+  artery: 4,
+  rib_bone: 4,
+  bone: 5,
+  skin: 6
+};
+
+export function parseZRangesAttr(attr) {
+  if (!attr) return [];
+  return attr
+    .split(',')
+    .map((part) => part.trim().split('-').map(Number))
+    .filter((pair) => pair.length === 2 && Number.isFinite(pair[0]) && Number.isFinite(pair[1]) && pair[1] > pair[0]);
 }
 
-export function buildTissueStack({ hitZone, organs = [], aspect = 'front', angleOfFallDeg = 0, target = null }) {
-  if (!hitZone || hitZone === 'Miss') return [];
+export function buildTissueStack({
+  hitZone,
+  zoneProfile = null,
+  anatomyHits = [],
+  angleOfFallDeg = 0,
+  target = null
+}) {
+  if (!hitZone || hitZone === 'Miss' || !zoneProfile) return [];
 
-  const hScale = ((target && Number.isFinite(target.heightCm) ? target.heightCm : 175) / 175);
-  const mScale = ((target && Number.isFinite(target.massKg) ? target.massKg : 78) / 78);
-  const bodyScale = Math.min(1.45, Math.max(0.75, Math.sqrt(hScale * mScale)));
-  const obliq = 1.0 / Math.max(0.55, Math.cos(Math.min(55, Math.abs(angleOfFallDeg || 0)) * DEG_TO_RAD));
-  const scaleDepth = (cm) => Math.round(cm * bodyScale * obliq * 10) / 10;
+  const depthCm = Number.isFinite(zoneProfile.depthCm) && zoneProfile.depthCm > 0 ? zoneProfile.depthCm : 18.0;
+  const skinCm = Number.isFinite(zoneProfile.skinCm) && zoneProfile.skinCm >= 0 ? Math.min(depthCm * 0.2, zoneProfile.skinCm) : 0.25;
+  const fillTissue = TISSUE_PROPERTIES[zoneProfile.fillTissue] ? zoneProfile.fillTissue : 'muscle';
+  const fillLabel = (TISSUE_PROPERTIES[fillTissue] && TISSUE_PROPERTIES[fillTissue].label) || 'Soft Tissue';
 
-  const isSide = aspect === 'side';
-  const isProne = target && target.posture === 'Prone';
-  const rawLayers = [];
+  const intervals = [
+    { start: 0, end: depthCm, type: fillTissue, label: fillLabel, prio: TISSUE_PRIORITY[fillTissue] || 1 }
+  ];
 
-  if (hitZone === 'Head / Cranium') {
-    const cranialSpan = isSide ? 13.5 : 16.0;
-    rawLayers.push({ type: 'skin', label: 'Scalp / Skin', cm: 0.4 });
-    rawLayers.push({ type: 'bone', label: 'Cranium (Entry)', cm: 0.7 });
-    if (hasOrgan(organs, 'Brain')) {
-      rawLayers.push({ type: 'brain', label: 'Brain Parenchyma', cm: cranialSpan - 2.2 });
-    } else {
-      rawLayers.push({ type: 'muscle', label: 'Cranial / Facial Tissue', cm: cranialSpan - 4.0 });
-    }
-    rawLayers.push({ type: 'bone', label: 'Cranium (Exit)', cm: 0.7 });
-    rawLayers.push({ type: 'skin', label: 'Scalp / Skin', cm: 0.4 });
-  } else if (hitZone === 'Neck') {
-    rawLayers.push({ type: 'skin', label: 'Skin', cm: 0.2 });
-    rawLayers.push({ type: 'muscle', label: 'Neck Muscle', cm: 1.8 });
-    if (hasOrgan(organs, 'Carotid Artery')) {
-      rawLayers.push({ type: 'artery', label: 'Carotid / Jugular', cm: 1.2 });
-    }
-    if (hasOrgan(organs, 'Cervical Spine')) {
-      rawLayers.push({ type: 'viscera', label: 'Trachea / Soft Tissue', cm: 3.2 });
-      rawLayers.push({ type: 'bone', label: 'Cervical Spine', cm: 3.4 });
-    } else {
-      rawLayers.push({ type: 'muscle', label: 'Deep Neck Tissue', cm: 5.5 });
-    }
-    rawLayers.push({ type: 'muscle', label: 'Posterior Muscle', cm: 1.8 });
-    rawLayers.push({ type: 'skin', label: 'Skin', cm: 0.2 });
-  } else if (hitZone.includes('Thorax')) {
-    const proneLongitudinal = isProne && aspect === 'front' ? 1.55 : 1.0;
-    const chestMult = (isSide ? 1.35 : 1.0) * proneLongitudinal;
-    rawLayers.push({ type: 'skin', label: 'Skin', cm: 0.25 });
-    rawLayers.push({ type: 'muscle', label: 'Chest Wall Muscle', cm: 2.2 * (isSide ? 1.3 : 1.0) });
-
-    if (hasOrgan(organs, 'Sternum', 'Rib')) {
-      rawLayers.push({ type: 'rib_bone', label: hasOrgan(organs, 'Sternum') ? 'Sternum' : 'Rib (Entry)', cm: 1.1 });
-    }
-
-    if (hasOrgan(organs, 'Heart')) {
-      rawLayers.push({ type: 'lung', label: 'Anterior Lung', cm: 2.5 * chestMult });
-      rawLayers.push({ type: 'heart', label: 'Heart / Pericardium', cm: 7.5 * (isSide ? 1.1 : 1.0) });
-      rawLayers.push({ type: 'viscera', label: 'Mediastinum', cm: 3.5 * chestMult });
-    } else if (hasOrgan(organs, 'Lung')) {
-      rawLayers.push({ type: 'lung', label: 'Lung Parenchyma', cm: 13.5 * chestMult });
-    } else {
-      rawLayers.push({ type: 'muscle', label: 'Thoracic Soft Tissue', cm: 11.5 * chestMult });
-    }
-
-    if (hasOrgan(organs, 'Thoracic Spine')) {
-      rawLayers.push({ type: 'bone', label: 'Thoracic Spine', cm: 4.0 });
-    } else if (hasOrgan(organs, 'Rib')) {
-      rawLayers.push({ type: 'rib_bone', label: 'Rib (Exit)', cm: 1.0 });
-    }
-    rawLayers.push({ type: 'muscle', label: 'Back Muscle', cm: 2.4 });
-    rawLayers.push({ type: 'skin', label: 'Skin', cm: 0.25 });
-  } else if (hitZone.includes('Abdomen') || hitZone.includes('Pelvis')) {
-    const depthMult = isSide ? 1.28 : 1.0;
-    rawLayers.push({ type: 'skin', label: 'Skin', cm: 0.25 });
-    rawLayers.push({ type: 'muscle', label: 'Abdominal Wall', cm: 2.4 });
-
-    if (hasOrgan(organs, 'Pelvic Bone')) {
-      rawLayers.push({ type: 'bone', label: 'Pelvic Bone (Entry)', cm: 1.8 });
-      rawLayers.push({ type: 'viscera', label: 'Pelvic Viscera', cm: 10.5 * depthMult });
-      rawLayers.push({ type: 'bone', label: 'Pelvic Bone (Exit)', cm: 1.6 });
-    } else if (hasOrgan(organs, 'Liver')) {
-      rawLayers.push({ type: 'liver', label: 'Liver', cm: 9.8 * depthMult });
-      rawLayers.push({ type: 'viscera', label: 'Retroperitoneum', cm: 4.2 });
-    } else if (hasOrgan(organs, 'Spleen')) {
-      rawLayers.push({ type: 'liver', label: 'Spleen', cm: 6.0 });
-      rawLayers.push({ type: 'viscera', label: 'Abdominal Viscera', cm: 8.0 * depthMult });
-    } else {
-      rawLayers.push({ type: 'viscera', label: 'GI / Abdominal Viscera', cm: 13.8 * depthMult });
-    }
-
-    if (hasOrgan(organs, 'Lumbar Spine')) {
-      rawLayers.push({ type: 'bone', label: 'Lumbar Spine', cm: 4.4 });
-    }
-    rawLayers.push({ type: 'muscle', label: 'Posterior Muscle', cm: 2.4 });
-    rawLayers.push({ type: 'skin', label: 'Skin', cm: 0.25 });
-  } else if (hitZone.includes('Legs')) {
-    rawLayers.push({ type: 'skin', label: 'Skin', cm: 0.2 });
-    rawLayers.push({ type: 'muscle', label: 'Leg Muscle (Entry)', cm: 5.2 });
-    if (hasOrgan(organs, 'Femoral Artery')) {
-      rawLayers.push({ type: 'artery', label: 'Femoral Artery', cm: 1.2 });
-    }
-    if (hasOrgan(organs, 'Femur', 'Tibia')) {
-      const boneName = hasOrgan(organs, 'Femur') ? 'Femur' : 'Tibia / Fibula';
-      rawLayers.push({ type: 'bone', label: boneName, cm: hasOrgan(organs, 'Femur') ? 3.2 : 2.5 });
-    } else {
-      rawLayers.push({ type: 'muscle', label: 'Deep Compartment', cm: 2.8 });
-    }
-    rawLayers.push({ type: 'muscle', label: 'Leg Muscle (Exit)', cm: 5.2 });
-    rawLayers.push({ type: 'skin', label: 'Skin', cm: 0.2 });
-  } else {
-    // Arms / Weapon
-    rawLayers.push({ type: 'skin', label: 'Skin', cm: 0.2 });
-    rawLayers.push({ type: 'muscle', label: 'Arm Muscle', cm: 3.8 });
-    rawLayers.push({ type: 'bone', label: 'Humerus / Forearm Bone', cm: 1.8 });
-    rawLayers.push({ type: 'muscle', label: 'Arm Muscle (Exit)', cm: 3.6 });
-    rawLayers.push({ type: 'skin', label: 'Skin', cm: 0.2 });
+  if (skinCm > 0) {
+    intervals.push({ start: 0, end: skinCm, type: 'skin', label: 'Skin', prio: TISSUE_PRIORITY.skin });
+    intervals.push({ start: depthCm - skinCm, end: depthCm, type: 'skin', label: 'Skin', prio: TISSUE_PRIORITY.skin });
   }
 
-  return rawLayers.map((l) => ({
+  anatomyHits.forEach((hit) => {
+    const tType = TISSUE_PROPERTIES[hit.tissue] ? hit.tissue : 'muscle';
+    const prio = Number.isFinite(hit.priority) ? hit.priority : (TISSUE_PRIORITY[tType] || 2);
+    (hit.zRanges || []).forEach(([rawStart, rawEnd]) => {
+      const start = Math.max(skinCm, rawStart);
+      const end = Math.min(depthCm - skinCm, rawEnd);
+      if (end - start > 0.05) {
+        intervals.push({
+          start,
+          end,
+          type: tType,
+          label: hit.organ || TISSUE_PROPERTIES[tType].label,
+          prio
+        });
+      }
+    });
+  });
+
+  const boundsSet = new Set([0, depthCm]);
+  intervals.forEach((iv) => {
+    boundsSet.add(Math.round(iv.start * 100) / 100);
+    boundsSet.add(Math.round(iv.end * 100) / 100);
+  });
+  const bounds = Array.from(boundsSet).sort((a, b) => a - b);
+
+  const merged = [];
+  for (let i = 0; i < bounds.length - 1; i++) {
+    const a = bounds[i];
+    const b = bounds[i + 1];
+    if (b - a < 0.05) continue;
+    const mid = (a + b) * 0.5;
+
+    let winner = intervals[0];
+    for (const iv of intervals) {
+      if (mid >= iv.start - 1e-6 && mid <= iv.end + 1e-6 && iv.prio >= winner.prio) {
+        winner = iv;
+      }
+    }
+
+    const prev = merged.at(-1);
+    if (prev && prev.type === winner.type && prev.label === winner.label) {
+      prev.rawCm += b - a;
+    } else {
+      merged.push({ type: winner.type, label: winner.label, rawCm: b - a });
+    }
+  }
+
+  const hScale = (target && Number.isFinite(target.heightCm) ? target.heightCm : 175) / 175;
+  const mScale = (target && Number.isFinite(target.massKg) ? target.massKg : 78) / 78;
+  const bodyScale = Math.min(1.45, Math.max(0.75, Math.sqrt(hScale * mScale)));
+  const obliq = 1.0 / Math.max(0.55, Math.cos(Math.min(55, Math.abs(angleOfFallDeg || 0)) * DEG_TO_RAD));
+
+  return merged.map((l) => ({
     type: l.type,
     label: l.label,
-    thicknessCm: Math.max(0.2, scaleDepth(l.cm))
+    thicknessCm: Math.max(0.15, Math.round(l.rawCm * bodyScale * obliq * 10) / 10)
   }));
 }
 
@@ -229,18 +209,216 @@ function summarizeTrauma(layerResults, totalEnergyJ, totalCrushCm3, hitZone) {
   return { flags, bleedRate, incapacitation };
 }
 
+function clamp(val, min, max) {
+  return Math.min(max, Math.max(min, val));
+}
+
+function formatMedicalDuration(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return 'Non-Critical';
+  if (seconds < 90) return Math.round(seconds) + ' s';
+  if (seconds < 5400) return (seconds / 60).toFixed(1) + ' min';
+  if (seconds < 172800) return (seconds / 3600).toFixed(1) + ' hr';
+  return (seconds / 86400).toFixed(1) + ' days';
+}
+
+function formatHealingRange(minDays, maxDays) {
+  if (maxDays < 21) {
+    return Math.round(minDays) + '–' + Math.round(maxDays) + ' days';
+  }
+  if (maxDays < 180) {
+    return Math.round(minDays / 7) + '–' + Math.round(maxDays / 7) + ' weeks';
+  }
+  return Math.round(minDays / 30) + '–' + Math.round(maxDays / 30) + ' months';
+}
+
+export function computeMedicalPrognosis({
+  layerResults,
+  totalEnergyDepositedJ,
+  totalCrushCm3,
+  trauma
+}) {
+  // Survival probability multipliers across [Untreated, First Aid, Aid Station, Hospital/Surgery]
+  const surv = [0.99, 0.995, 0.998, 0.999];
+  const applyHazard = (rates) => {
+    for (let i = 0; i < 4; i++) surv[i] *= rates[i];
+  };
+
+  let criticalSec = Infinity;
+  let stabilizationNote = 'Routine wound care';
+  const noteCritical = (sec, note) => {
+    if (sec < criticalSec) {
+      criticalSec = sec;
+      stabilizationNote = note;
+    }
+  };
+
+  const load = clamp((totalEnergyDepositedJ / 2200) * 0.6 + (totalCrushCm3 / 45) * 0.4, 0, 1.3);
+  applyHazard([
+    1 - 0.28 * load,
+    1 - 0.14 * load,
+    1 - 0.04 * load,
+    1 - 0.015 * load
+  ]);
+
+  let minHealDays = 4 + Math.round(totalCrushCm3 * 0.65 + totalEnergyDepositedJ * 0.008);
+  let maxHealDays = Math.round(minHealDays * 1.55) + 3;
+  const raiseHealing = (lo, hi) => {
+    minHealDays = Math.max(minHealDays, lo);
+    maxHealDays = Math.max(maxHealDays, hi, Math.round(lo * 1.4));
+  };
+
+  const sumEnergy = (pred) => layerResults.filter(pred).reduce((acc, l) => acc + l.energyDepositedJ, 0);
+  const hasLayer = (pred) => layerResults.some(pred);
+
+  // 1. Brain / CNS
+  const brainE = sumEnergy((l) => l.type === 'brain');
+  if (brainE > 10) {
+    const sev = clamp(brainE / 150, 0.35, 1.0);
+    applyHazard([
+      0.03 * (1 - 0.85 * sev),
+      0.04 * (1 - 0.80 * sev),
+      0.08 * (1 - 0.70 * sev),
+      0.28 * (1 - 0.72 * sev)
+    ]);
+    const isRupture = hasLayer((l) => l.type === 'brain' && l.status === 'Cavitation Rupture');
+    noteCritical(isRupture || brainE > 60 ? 2 : 180, 'Immediate neurosurgery required');
+    raiseHealing(120, 270);
+  }
+
+  // 2. Heart / Great Vessels
+  const heartE = sumEnergy((l) => l.type === 'heart');
+  if (heartE > 15) {
+    const sev = clamp(heartE / 200, 0.35, 1.0);
+    applyHazard([
+      0.02 * (1 - 0.80 * sev),
+      0.04 * (1 - 0.70 * sev),
+      0.14 * (1 - 0.60 * sev),
+      0.48 * (1 - 0.65 * sev)
+    ]);
+    const isRupture = hasLayer((l) => l.type === 'heart' && l.status === 'Cavitation Rupture');
+    const sec = isRupture || heartE > 80 ? clamp(45 - heartE / 15, 10, 40) : 150;
+    noteCritical(sec, 'Emergent thoracotomy required');
+    raiseHealing(60, 112);
+  }
+
+  // 3. Major Arteries (Carotid junctional vs Femoral/extremity tourniquetable)
+  const severedArteries = layerResults.filter((l) => l.type === 'artery' && l.status.includes('Severed'));
+  if (severedArteries.length > 0) {
+    const isJunctional = severedArteries.some((l) => l.label.includes('Carotid'));
+    if (isJunctional) {
+      applyHazard([0.05, 0.28, 0.58, 0.84]);
+      noteCritical(60, 'Direct hemostatic pressure (non-tourniquetable)');
+    } else {
+      applyHazard([0.12, 0.80, 0.92, 0.97]);
+      const sec = clamp(240 - totalEnergyDepositedJ * 0.05, 120, 240);
+      noteCritical(sec, 'Tourniquet / hemostatic dressing stabilizes');
+    }
+    raiseHealing(42, 70);
+  }
+
+  // 4. Liver / Spleen
+  const liverE = sumEnergy((l) => l.type === 'liver');
+  if (liverE > 20) {
+    const sev = clamp(liverE / 350, 0.35, 1.0);
+    applyHazard([
+      0.22 * (1 - 0.60 * sev),
+      0.28 * (1 - 0.55 * sev),
+      0.50 * (1 - 0.40 * sev),
+      0.88 * (1 - 0.25 * sev)
+    ]);
+    noteCritical(clamp(1500 - liverE * 1.8, 360, 1500), 'Non-compressible internal bleed; surgery needed');
+    raiseHealing(35 + Math.round(liverE * 0.04), 70 + Math.round(liverE * 0.05));
+  }
+
+  // 5. Lungs (Pneumothorax)
+  const lungE = sumEnergy((l) => l.type === 'lung');
+  if (lungE > 15) {
+    const sev = clamp(lungE / 400, 0.3, 1.0);
+    applyHazard([
+      0.55 * (1 - 0.45 * sev),
+      0.74 * (1 - 0.30 * sev),
+      0.90 * (1 - 0.15 * sev),
+      0.97 * (1 - 0.06 * sev)
+    ]);
+    noteCritical(clamp(2700 - lungE * 2.5, 600, 2700), 'Chest seal / needle decompression extends window');
+    raiseHealing(28 + Math.round(lungE * 0.02), 56 + Math.round(lungE * 0.03));
+  }
+
+  // 6. Abdominal Viscera (GI perforation / sepsis risk)
+  const visceraE = sumEnergy((l) => l.type === 'viscera');
+  if (visceraE > 20) {
+    const sev = clamp(visceraE / 400, 0.3, 1.0);
+    applyHazard([
+      0.28 * (1 - 0.45 * sev),
+      0.36 * (1 - 0.40 * sev),
+      0.68 * (1 - 0.25 * sev),
+      0.94 * (1 - 0.10 * sev)
+    ]);
+    noteCritical(clamp(28800 - visceraE * 15, 7200, 28800), 'Antibiotics + laparotomy prevent sepsis');
+    raiseHealing(28 + Math.round(visceraE * 0.03), 63);
+  }
+
+  // 7. Spine & Structural Bone Fractures
+  const fracturedSpines = layerResults.filter((l) => l.label.includes('Spine') && l.status.includes('Fractured'));
+  if (fracturedSpines.length > 0) {
+    const isCervical = fracturedSpines.some((l) => l.label.includes('Cervical'));
+    if (isCervical) {
+      applyHazard([0.20, 0.32, 0.62, 0.85]);
+      noteCritical(180, 'Airway & cervical immobilization critical');
+    } else {
+      applyHazard([0.65, 0.76, 0.88, 0.96]);
+      noteCritical(7200, 'Spinal immobilization required');
+    }
+    raiseHealing(112, 240);
+  }
+
+  const brokenDenseBone = hasLayer((l) => l.type === 'bone' && !l.label.includes('Spine') && l.status.includes('Fractured'));
+  const chippedDenseBone = hasLayer((l) => l.type === 'bone' && !l.label.includes('Spine') && l.status.includes('Chipped'));
+  const brokenRib = hasLayer((l) => l.type === 'rib_bone' && l.status.includes('Fractured'));
+  if (brokenDenseBone) {
+    applyHazard([0.82, 0.91, 0.97, 0.99]);
+    noteCritical(86400, 'Splint + surgical fixation prevent infection/embolism');
+    raiseHealing(70, 140);
+  } else if (chippedDenseBone || brokenRib) {
+    raiseHealing(28, 56);
+  }
+
+  if (criticalSec === Infinity && (totalEnergyDepositedJ >= 200 || totalCrushCm3 >= 15)) {
+    noteCritical(86400, 'Debridement & wound dressing');
+  }
+
+  const toPct = (p) => Math.max(1, Math.min(99, Math.round(p * 100)));
+  const isCritical = Number.isFinite(criticalSec);
+
+  return {
+    criticalTimeSec: isCritical ? criticalSec : null,
+    criticalTimeLabel: isCritical ? formatMedicalDuration(criticalSec) : 'Non-Critical',
+    stabilizationNote,
+    healingDaysMin: minHealDays,
+    healingDaysMax: maxHealDays,
+    healingLabel: formatHealingRange(minHealDays, maxHealDays),
+    survivalRates: {
+      untreatedPct: toPct(surv[0]),
+      firstAidPct: toPct(surv[1]),
+      aidStationPct: toPct(surv[2]),
+      hospitalPct: toPct(surv[3])
+    },
+    flags: trauma.flags
+  };
+}
+
 export function simulateTerminalBallistics({
   ammo,
   impactVelocityMs,
   hitZone,
-  organs = [],
-  aspect = 'front',
+  zoneProfile = null,
+  anatomyHits = [],
   angleOfFallDeg = 0,
   target = null
 }) {
   if (!hitZone || hitZone === 'Miss') return null;
 
-  const layers = buildTissueStack({ hitZone, organs, aspect, angleOfFallDeg, target });
+  const layers = buildTissueStack({ hitZone, zoneProfile, anatomyHits, angleOfFallDeg, target });
   if (layers.length === 0) return null;
 
   const btypeKey = ammo && BULLET_TERMINAL_TYPES[ammo.bulletType] ? ammo.bulletType : 'FMJ';
@@ -374,11 +552,17 @@ export function simulateTerminalBallistics({
   const penetrationCm = Math.round(s * 1000) / 10;
   const exited = v > 0 && penetrationCm >= totalDepthCm - 0.15;
   const trauma = summarizeTrauma(layerResults, totalEnergyDepositedJ, totalCrushCm3, hitZone);
+  const prognosis = computeMedicalPrognosis({
+    layerResults,
+    totalEnergyDepositedJ,
+    totalCrushCm3,
+    trauma
+  });
 
   return {
     bulletType: btypeKey,
     hitZone,
-    organs,
+    organs: anatomyHits.map((h) => h.organ),
     totalDepthCm: Math.round(totalDepthCm * 10) / 10,
     penetrationCm,
     exited,
@@ -390,6 +574,7 @@ export function simulateTerminalBallistics({
     layers,
     layerResults,
     profile,
-    trauma
+    trauma,
+    prognosis
   };
 }

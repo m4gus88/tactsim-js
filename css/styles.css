@@ -505,6 +505,68 @@ input:focus, select:focus {
   font-weight: 600;
 }
 
+.prognosis-section {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.prognosis-meta-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.term-sub {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.survival-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.surv-card {
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.surv-tier {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.surv-pct {
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.surv-bar-track {
+  height: 5px;
+  background: #232a35;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.surv-bar-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--success);
+  transition: width 0.2s;
+}
+
 .aim-controls {
   display: flex;
   justify-content: space-between;
@@ -778,8 +840,13 @@ input:focus, select:focus {
     grid-template-columns: 1fr;
   }
 
-  .terminal-summary-grid {
+  .terminal-summary-grid,
+  .survival-grid {
     grid-template-columns: 1fr 1fr;
+  }
+
+  .prognosis-meta-grid {
+    grid-template-columns: 1fr;
   }
 
   .modal-content {

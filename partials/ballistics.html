@@ -174,6 +174,44 @@
       </thead>
       <tbody id="terminal-layer-rows"></tbody>
     </table>
+
+    <div class="prognosis-section">
+      <div class="prognosis-meta-grid">
+        <div class="term-stat">
+          <span class="term-label">Critical Window (Before Roll)</span>
+          <span class="term-val" id="term-critical-time">—</span>
+          <span class="term-sub" id="term-stabilize-note">—</span>
+        </div>
+        <div class="term-stat">
+          <span class="term-label">Est. Healing Time (Treated)</span>
+          <span class="term-val" id="term-healing-time">—</span>
+          <span class="term-sub" id="term-healing-note">Full functional recovery</span>
+        </div>
+      </div>
+
+      <div class="survival-grid">
+        <div class="surv-card">
+          <span class="surv-tier">Untreated</span>
+          <span class="surv-pct" id="term-surv-none">—</span>
+          <div class="surv-bar-track"><div class="surv-bar-fill" id="term-bar-none"></div></div>
+        </div>
+        <div class="surv-card">
+          <span class="surv-tier">First Aid / TCCC</span>
+          <span class="surv-pct" id="term-surv-firstaid">—</span>
+          <div class="surv-bar-track"><div class="surv-bar-fill" id="term-bar-firstaid"></div></div>
+        </div>
+        <div class="surv-card">
+          <span class="surv-tier">Aid Station</span>
+          <span class="surv-pct" id="term-surv-aidstation">—</span>
+          <div class="surv-bar-track"><div class="surv-bar-fill" id="term-bar-aidstation"></div></div>
+        </div>
+        <div class="surv-card">
+          <span class="surv-tier">Hospital / Surgery</span>
+          <span class="surv-pct" id="term-surv-hospital">—</span>
+          <div class="surv-bar-track"><div class="surv-bar-fill" id="term-bar-hospital"></div></div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <template id="tpl-terminal-layer-row">
