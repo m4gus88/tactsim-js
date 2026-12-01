@@ -1010,10 +1010,15 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
     const accentColor = isShooter ? '#d99b38' : isTarget ? '#d9534f' : '#58a6ff';
     const bodyFill = isShooter ? '#46371e' : isTarget ? '#472125' : '#243244';
 
+    const med = c.medical;
+    const medCond = med?.consciousness || 'conscious';
+    const isDead = medCond === 'dead';
+    const isUncon = medCond === 'unconscious';
     const rootG = createSvgEl('g', {
       class: 'map-token',
       'data-combatant-id': c.id,
       transform: 'translate(' + cx + ' ' + cy + ')',
+      opacity: isDead ? '0.45' : isUncon ? '0.72' : '1',
       style: 'cursor:pointer;'
     }, tokenLayer);
 
@@ -1165,11 +1170,36 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
     }, rootG);
     lbl.textContent = c.name + postTag + roleTag;
 
+    let extraLineIdx = 1;
+    const bleedMl = med?.vitals?.bleedRateMlSec || 0;
+    if (isDead || isUncon || medCond === 'stunned' || med?.paralyzed || med?.legsDisabled || bleedMl >= 0.4) {
+      const medStatus = isDead
+        ? 'KIA / DEAD'
+        : isUncon
+          ? 'UNCONSCIOUS'
+          : medCond === 'stunned'
+            ? 'STUN ' + (med.stunRemainingSec || 0).toFixed(0) + 's'
+            : (med?.paralyzed ? 'PARALYZED' : med?.legsDisabled ? 'DOWNED' : 'IMPAIRED');
+      const medSuffix = !isDead && bleedMl >= 0.4 ? ' • -' + bleedMl.toFixed(1) + ' mL/s' : '';
+      const medTxt = createSvgEl('text', {
+        x: 0,
+        y: lblY + 11 * extraLineIdx * pxScale,
+        fill: isDead ? '#9ca3af' : isUncon ? '#ff6b6b' : '#fde047',
+        'font-size': 8.2 * pxScale,
+        'font-weight': '700',
+        'font-family': 'monospace',
+        'text-anchor': 'middle',
+        'pointer-events': 'none'
+      }, rootG);
+      medTxt.textContent = medStatus + medSuffix;
+      extraLineIdx++;
+    }
+
     const vSum = victimMap.get(c.id);
     if (vSum && (vSum.hits.length > 0 || (vSum.blast && vSum.blast.peakOverpressureKpa >= 18))) {
       const hitTxt = createSvgEl('text', {
         x: 0,
-        y: lblY + 11 * pxScale,
+        y: lblY + 11 * extraLineIdx * pxScale,
         fill: vSum.combined.incapacitationPct >= 40 ? '#ff807c' : '#3fb950',
         'font-size': 8.5 * pxScale,
         'font-weight': '700',

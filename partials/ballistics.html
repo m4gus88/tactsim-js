@@ -346,7 +346,10 @@
   <div class="multi-target-panel hidden" id="multi-target-panel">
     <div class="multi-target-header">
       <h3>Downrange &amp; Multi-Target Hits</h3>
-      <span class="badge" id="multi-target-summary-badge">1 Target Struck</span>
+      <div style="display:flex; gap:6px; align-items:center;">
+        <button type="button" class="btn btn-sm btn-danger" id="btn-apply-all-wounds" title="Apply wounds &amp; roll incapacitation for all casualties">Apply All Casualties</button>
+        <span class="badge" id="multi-target-summary-badge">1 Target Struck</span>
+      </div>
     </div>
     <div class="multi-target-list" id="multi-target-list"></div>
   </div>
@@ -365,6 +368,18 @@
     </div>
 
     <div class="term-override-target-note" id="term-override-target-label"></div>
+
+    <div class="term-apply-bar hidden" id="term-apply-bar">
+      <div class="term-apply-info">
+        <span class="term-apply-thresholds" id="term-apply-thresholds"></span>
+        <span class="term-apply-result" id="term-apply-result"></span>
+      </div>
+      <div class="term-apply-actions">
+        <label for="term-incap-roll" title="Standard TTRPG roll-under: roll &lt;= threshold triggers incapacitation (blank = Auto)">d100 (≤ Fail)</label>
+        <input type="number" id="term-incap-roll" class="input-sm" min="1" max="100" step="1" placeholder="Auto" />
+        <button type="button" class="btn btn-sm btn-danger" id="btn-apply-victim-wound">Apply Wound &amp; Roll</button>
+      </div>
+    </div>
 
     <template id="tpl-victim-card">
       <div class="victim-card">

@@ -13,6 +13,7 @@ This document details the internal simulation pipeline, mathematical models, phy
 6. [Terminal Ballistics & Medical Prognosis (`js/terminal.js`)](#6-terminal-ballistics--medical-prognosis-jsterminaljs)
 7. [Explosives, Grenade Throws & Detonation Physics (`js/explosives.js`)](#7-explosives-grenade-throws--detonation-physics-jsexplosivesjs)
 8. [Encounter Clock & In-Flight Projectiles (`js/app.js`)](#8-encounter-clock--in-flight-projectiles-jsappjs)
+9. [Persistent Combatant Physiology & Medical Effects (`js/medical.js`)](#9-persistent-combatant-physiology--medical-effects-jsmedicaljs)
 
 ---
 
@@ -284,3 +285,32 @@ Integrates through the ordered tissue stack (`Skin`, `Skeletal Muscle`, `Lung`, 
 * **Clock Advancement**: Stepping `+0.1s`, `+1.0s`, or `Next Event` advances `db.clock` (`1 ms` internal precision, `0.1 s` readout), steps sequential combatant `actionQueue` tasks, and advances active projectiles simultaneously:
   * **Grenades (`db.map.activeExplosives`)**: Track `elapsedSec` across `flying` → `armed` (`elapsedSec >= flightTimeToGroundSec`) → `detonated` (`elapsedSec >= fuseSec`). While non-detonated, grenades appear in **In-Flight Projectiles** in the Action Timeline and are removed from the tracker upon detonation.
   * **Long-Range Bullets (`db.map.activeBullets`)**: Shots with `max(timeOfFlight) >= 0.20 s` enter real-time flight (`status: 'flying'`) instead of resolving immediately on click. They show in **In-Flight Projectiles** (`Action Timeline`), **In-Flight Bullets** (with **Impact Now**), and animated cyan tracer dots on the 2D map (`elapsedSec - shotTimeSec` / `timeOfFlight`), resolving external/terminal impact and removing themselves from the tracker once `elapsedSec >= impactTimeSec`.
+
+---
+
+## 9. Persistent Combatant Physiology & Medical Effects (`js/medical.js`)
+
+### 9.1 Wound Extraction & Roll-Under Incapacitation (`buildWoundSpecFromOutcome`, `resolveIncapacitationRoll`)
+When wounds are committed to `char.medical`, each hit/blast separates:
+* **Compartmentalized Bleed Rates (`mL/s`)**: Extremity arteries/soft-tissue (`bleedExtremityMlSec`), junctional/neck/torso packable bleed (`bleedPackableMlSec`), and internal cavity bleed (`bleedInternalMlSec` from Heart `28–66 mL/s`, Liver `5.5–14 mL/s`, Lung `2–5 mL/s`, Viscera `1.5–4.5 mL/s`).
+* **Threshold Decomposition**: Separates `unconsciousPct` (CNS, cardiac collapse, severe blast/hypoxia shock) from full `incapPct` (which includes spinal paralysis, weight-bearing leg/pelvis fracture `Prone` lock, arm trauma, and temporary `stunDurationSec` `4–28 s`).
+* **Standard TTRPG `d100` Roll-Under (`1..100`)**:
+  * Lethal CNS hits with `roll <= max(25, round(0.5 * unconsciousPct))` → **`dead`** (KIA).
+  * `roll <= unconsciousPct` → **`unconscious`** (forces `Prone`, clears `actionQueue`).
+  * `roll <= incapPct` → structural/stunned (`Paralyzed`, `Downed / Forced Prone`, `Stunned & Arm Disabled`, or `Stunned N s`).
+  * `roll > incapPct` → resists acute incapacitation (`conscious`), carrying live physiological & capability penalties forward.
+
+### 9.2 Coupled Cardiovascular & Respiratory Clock Model (`stepCombatantPhysiology`, `recomputeVitalsSnapshot`)
+Sub-stepped at $h \le 0.5\text{ s}$ across each `advanceClock` step:
+* **Blood Volume & ATLS Shock Classes I–IV**: Baseline $V_{\max} = 70\cdot m_{\text{kg}}\text{ mL}$. Bleed scales with pressure $(0.45 + 0.55 \cdot \text{clamp}(\text{MAP}/75, 0, 1.15))$, minus treatments (`Tourniquet`: extremity bleed `0.05x`; `Hemostatic Packing`: packable bleed `0.38x`; `IV Resuscitation`: `+14 mL/s` fluid replacement).
+* **HR & Blood Pressure (`HR`, `SBP/DBP`, `MAP`)**: Piecewise ATLS compensation curves (`Class I < 15%`, `Class II 15–30%`, `Class III 30–42%`, `Class IV > 42%` pre-terminal bradycardia) boosted by `painLoad` / `concussionLoad` stress and degraded up to `-85%` SBP/DBP by cardiac damage (`cardiacDamage`).
+* **Oxygenation (`SpO2 %`) & Cerebral Delivery (`cerebralDO2Pct`)**:
+  $$\text{SpO}_2 = \text{clamp}\bigl(98 - 34 \cdot p_{\text{pneumo,eff}} + 8\cdot \mathbb{1}_{\text{O}_2} - 0.25\max(0, 70 - \text{MAP}),\; 42,\; 100\bigr)$$
+  where `chestSeal` drops pneumothorax severity to `0.35x` (untreated pneumothorax worsens at `+0.0025/s`). Cerebral $DO_2 \propto (\text{MAP}/93)(\text{SpO}_2/98)(0.35 + 0.65 f_{\text{blood}})$ triggers **dynamic unconsciousness** below `52%` ($< 55\text{ mmHg}$ MAP or $< 75\%\text{ SpO}_2$), and death (`dead`) at $\ge 52\%$ blood loss, $\text{MAP} \le 26$, or `180 s` cumulative severe anoxia.
+
+### 9.3 Live Combat Capability Feedback (`computeEffectiveCapabilities`)
+Conscious impaired combatants feed live penalties into `buildEffectiveCombatant()` (shooting & grenade throwing) and `advanceClock()`:
+* **`effectiveSkill`**: $\text{skill} - (\text{painPen} + \text{concPen} + \text{hrPen} + \text{hypoxiaPen} + \text{hypoMapPen} + \text{armPen})$, floored at `1.0`.
+* **`effectiveStrength`**: $\text{strength} \cdot (1 - 0.95 f_{\text{loss}})(1 - 0.25 p_{\text{pain}})(0.82\text{ if SpO}_2 < 92)(0.55\text{ if armDisabled})$, floored at `1.0`.
+* **`resolveSurvivalRoll()`, Critical Extensions & `healSingleWound()`**: Each persisted wound retains its full anatomical `layerResults`, subsampled wound channel `profile`, `totalCrushCm3`, `maxTempCavityCm`, `penetrationCm`, `criticalRemainingSec`, `stabilizationNote`, `healingLabel`, and baseline `survivalRates`. Applying or queuing active field care calls `applyTreatmentExtensionToWound()`, reversibly adding hazard-matched stabilization time to `criticalRemainingSec` (e.g., `tourniquet` `+1500 s` / pauses extremity bleeds, `chestSeal` `+900 s` / pauses pneumothorax, `hemostaticPacking` `+480 s`, `ivResuscitation` `+600 s`, `oxygen` `+180 s`) and slowing unpaused bleed countdowns (`0.45x`). `computeAggregateWoundPrognosis()` outputs 3 live tiers (`currentPct`, `aidStationPct`, `hospitalPct`), interpolating `currentPct` from `untreatedPct` toward `firstAidPct` and partial `aidStationPct` via hazard-weighted treatment `coverage` and applying hypovolemia/hypoxia/expired-timer penalties, feeding standard roll-under **Survival Checks** (`roll <= careTierPct`). Individual wounds can also be cleared via `healSingleWound()`, removing their proportional blood-loss share and recomputing residual medical flags or resetting to `Healthy` if no wounds remain.
+* **Sway, Recoil & Action Speed**: `extraSwayMult` (`1.0–3.0x`) multiplies aim sway/handling in `ballistics.js`, `recoilRecoveryMult` (`0.30–1.0x`) slows burst recovery, `actionSpeedMult` (`0.35–1.0x`) slows queued actions, and `legsDisabled` / `paralyzed` locks posture to `Prone`.

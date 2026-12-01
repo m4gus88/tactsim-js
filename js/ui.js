@@ -2,6 +2,14 @@ import { loadSilhouetteSvg } from './loader.js';
 import { CHOKE_PRESETS } from './ballistics.js';
 import { collectRayMapEvents, intersectObstacleRay, resolveRelativeAspect } from './map.js';
 import {
+  TREATMENT_CATALOG,
+  normalizeMedicalState,
+  computeEffectiveCapabilities,
+  buildCombinedWoundSpec,
+  computeAggregateWoundPrognosis,
+  formatMedDuration
+} from './medical.js';
+import {
   createSeededRng,
   computeDetonationBlastRadii,
   evaluateBlastOnCombatant,
@@ -53,12 +61,48 @@ export function renderCombatantTracker(db, callbacks) {
     if (isShooter) card.classList.add('is-shooter');
     if (isTarget) card.classList.add('is-target');
 
+    const med = normalizeMedicalState(char.medical, char);
+    const caps = computeEffectiveCapabilities(char);
+    if (med.consciousness === 'dead') card.classList.add('is-dead');
+    else if (med.consciousness === 'unconscious') card.classList.add('is-unconscious');
+
     card.querySelector('.card-name').textContent = char.name;
     card.querySelector('.card-gear').textContent = (weapon ? weapon.name : 'Unarmed') + ' • ' + (ammo ? ammo.name : 'No Ammo');
 
     const postureSel = card.querySelector('.posture-select');
     postureSel.value = char.posture;
+    postureSel.disabled = caps.maxPosture === 'Prone' && med.consciousness !== 'dead';
     postureSel.addEventListener('change', (e) => callbacks.onPostureChange(char.id, e.target.value));
+
+    const condBadge = card.querySelector('.med-cond-badge');
+    const vitalsText = card.querySelector('.med-vitals-text');
+    if (condBadge && vitalsText) {
+      condBadge.classList.remove('is-healthy', 'is-impaired', 'is-stunned', 'is-unconscious', 'is-dead');
+      if (med.consciousness === 'dead') {
+        condBadge.textContent = 'Dead (KIA)';
+        condBadge.classList.add('is-dead');
+        vitalsText.textContent = 'HR 0 • 0/0 • Arrest';
+      } else if (med.consciousness === 'unconscious') {
+        condBadge.textContent = 'Unconscious';
+        condBadge.classList.add('is-unconscious');
+      } else if (med.consciousness === 'stunned') {
+        condBadge.textContent = 'Stunned (' + (med.stunRemainingSec || 0).toFixed(1) + 's)';
+        condBadge.classList.add('is-stunned');
+      } else if (caps.isImpaired) {
+        condBadge.textContent = med.paralyzed ? 'Paralyzed' : med.legsDisabled ? 'Downed' : 'Impaired';
+        condBadge.classList.add('is-impaired');
+      } else {
+        condBadge.textContent = 'Healthy';
+        condBadge.classList.add('is-healthy');
+      }
+      if (med.consciousness !== 'dead') {
+        const v = med.vitals;
+        const bleedPart = v.bleedRateMlSec >= 0.1 ? ' • -' + v.bleedRateMlSec.toFixed(1) + 'mL/s' : '';
+        vitalsText.textContent =
+          'HR ' + v.hrBpm + ' • ' + v.sbpMmHg + '/' + v.dbpMmHg + ' • SpO2 ' + v.spO2Pct + '%' + bleedPart;
+      }
+    }
+    card.querySelector('.btn-open-med')?.addEventListener('click', () => callbacks.onOpenMedicalModal?.(char.id));
 
     card.querySelector('.status-text').textContent = currentAct ? currentAct.label + ': ' + remaining.toFixed(1) + 's remaining' : 'Ready / Idle';
     card.querySelector('.queued-count').textContent = char.actionQueue.length > 1 ? '+' + (char.actionQueue.length - 1) + ' queued' : '';
@@ -648,8 +692,8 @@ export async function renderTargetSVG(
   };
 }
 
-function renderWoundProfileSVG(terminal, hitZone) {
-  const container = document.getElementById('wound-profile-svg');
+function renderWoundProfileSVG(terminal, hitZone, containerId = 'wound-profile-svg') {
+  const container = document.getElementById(containerId);
   if (!container) return;
 
   const svg = document.createElementNS(SVG_NS, 'svg');
@@ -735,7 +779,7 @@ function renderWoundProfileSVG(terminal, hitZone) {
   });
 
   let cursorCm = 0;
-  terminal.layers.forEach((layer) => {
+  (terminal.layers || terminal.layerResults || []).forEach((layer) => {
     const tInfo = TISSUE_PROPERTIES[layer.type] || { color: '#526071' };
     const x0 = toX(cursorCm);
     const x1 = toX(cursorCm + layer.thicknessCm);
@@ -842,7 +886,7 @@ function renderWoundProfileSVG(terminal, hitZone) {
       'font-family': 'monospace',
       'font-weight': 'bold'
     }, svg);
-    exitLbl.textContent = 'EXIT ' + terminal.exitVelocityMs.toFixed(0) + ' m/s';
+    exitLbl.textContent = 'EXIT ' + (terminal.exitVelocityMs || 0).toFixed(0) + ' m/s';
   } else {
     createSvgEl('circle', { cx: endX, cy, r: 4, fill: '#f0ad4e', stroke: '#fff', 'stroke-width': 1 }, svg);
     const stopLbl = createSvgEl('text', {
@@ -854,7 +898,7 @@ function renderWoundProfileSVG(terminal, hitZone) {
       'font-family': 'monospace',
       'font-weight': 'bold'
     }, svg);
-    stopLbl.textContent = 'STOP @ ' + terminal.penetrationCm.toFixed(1) + ' cm';
+    stopLbl.textContent = 'STOP @ ' + (terminal.penetrationCm || 0).toFixed(1) + ' cm';
   }
 
   container.replaceChildren(svg);
@@ -877,6 +921,32 @@ function setSurvivalCard(pctId, barId, pct) {
   pctEl.style.color = color;
   barEl.style.width = pct + '%';
   barEl.style.backgroundColor = color;
+}
+
+function syncTermApplyBar({ victimSummary = null, terminal = null, combatant = null }) {
+  const bar = document.getElementById('term-apply-bar');
+  const thrEl = document.getElementById('term-apply-thresholds');
+  const resEl = document.getElementById('term-apply-result');
+  if (!bar || !thrEl) return;
+
+  const spec = buildCombinedWoundSpec({
+    victimSummary,
+    terminal: victimSummary ? null : terminal,
+    hitZone: terminal?.hitZone || null
+  });
+  if (!combatant || !spec || (!victimSummary && terminal && terminal.stoppedBy === 'cover')) {
+    bar.classList.add('hidden');
+    thrEl.textContent = '';
+    if (resEl) resEl.textContent = '';
+    return;
+  }
+
+  bar.classList.remove('hidden');
+  thrEl.textContent =
+    'Target: ' + combatant.name +
+    ' • Unconscious <= ' + spec.unconsciousPct + '%' +
+    ' | Incap/Stun <= ' + spec.incapPct + '%' +
+    (spec.totalBleedMlSec > 0 ? ' • Bleed +' + spec.totalBleedMlSec.toFixed(1) + ' mL/s' : '');
 }
 
 function renderTerminalPanel(terminal, hitZone, inspectCombatant = null, onResetInspect = null) {
@@ -1868,6 +1938,7 @@ export async function renderDirectShotResults(directShot, targetCombatant, targe
     zoneEl.textContent = 'Click Target';
     zoneEl.style.color = '#8b949e';
     renderTerminalPanel(null, null);
+    syncTermApplyBar({ combatant: null });
     return null;
   }
 
@@ -1920,10 +1991,18 @@ export async function renderDirectShotResults(directShot, targetCombatant, targe
     massGrains
   });
   const primaryTerm = engagement.primaryTerminalResults[0] || null;
+  const activeVSum =
+    inspectView?.victim ||
+    (engagement.victimSummaries || []).find((v) => v.combatantId === targetCombatant?.id) ||
+    null;
+  engagement.activeVictimId = activeVSum?.combatantId || targetCombatant?.id || null;
+
   if (inspectView) {
     renderTerminalPanel(inspectView.terminal, inspectView.hitZone, inspectView.combatant, mapContext?.onInspectVictim);
+    syncTermApplyBar({ victimSummary: inspectView.victim, combatant: inspectView.combatant });
   } else {
     renderTerminalPanel(primaryTerm, renderInfo.hitZone, null, mapContext?.onInspectVictim);
+    syncTermApplyBar({ victimSummary: activeVSum, terminal: primaryTerm, combatant: targetCombatant });
   }
   return engagement;
 }
@@ -1992,10 +2071,12 @@ export async function renderSimulationResults(
         document.getElementById('res-muzzle-vel').textContent = leadShot.internal.muzzleVelocityMs.toFixed(1) + ' m/s';
       }
       renderTerminalPanel(null, null);
+      syncTermApplyBar({ combatant: null });
     } else {
       zoneEl.textContent = 'Ready';
       zoneEl.style.color = '#8b949e';
       renderTerminalPanel(null, null);
+      syncTermApplyBar({ combatant: null });
     }
     return null;
   }
@@ -2116,10 +2197,18 @@ export async function renderSimulationResults(
     massGrains: ammo?.massGrains || 175
   });
 
+  const activeVSum =
+    inspectView?.victim ||
+    (engagement.victimSummaries || []).find((v) => v.combatantId === targetCombatant?.id) ||
+    null;
+  engagement.activeVictimId = activeVSum?.combatantId || targetCombatant?.id || null;
+
   if (inspectView) {
     renderTerminalPanel(inspectView.terminal, inspectView.hitZone, inspectView.combatant, mapContext?.onInspectVictim);
+    syncTermApplyBar({ victimSummary: inspectView.victim, combatant: inspectView.combatant });
   } else {
     renderTerminalPanel(selTerminal, selInfo.hitZone, null, mapContext?.onInspectVictim);
+    syncTermApplyBar({ victimSummary: activeVSum, terminal: selTerminal, combatant: targetCombatant });
   }
   return engagement;
 }
@@ -2558,6 +2647,7 @@ export async function renderExplosiveDetonationResults({
     zoneEl.textContent = 'No Combatants In Blast Radius';
     zoneEl.style.color = '#8b949e';
     renderTerminalPanel(null, null, null, mapContext?.onInspectVictim);
+    syncTermApplyBar({ victimSummary: null, terminal: null, combatant: null });
     return engagement;
   }
 
@@ -2683,5 +2773,246 @@ export async function renderExplosiveDetonationResults({
     zoneEl.style.color = '#f0ad4e';
   }
 
+  syncTermApplyBar({ victimSummary: activeVictim, combatant: activeVictim.combatant });
   return engagement;
+}
+
+export function renderMedicalModal(db, combatantId, callbacks) {
+  const modal = document.getElementById('medical-modal');
+  const char = db.combatants.find((c) => c.id === combatantId);
+  if (!modal || !char) return;
+
+  const med = normalizeMedicalState(char.medical, char);
+  const caps = computeEffectiveCapabilities(char);
+  const v = med.vitals;
+
+  document.getElementById('med-modal-title').textContent = 'Medical Status — ' + char.name;
+  const badge = document.getElementById('med-modal-cond-badge');
+  if (badge) {
+    badge.className = 'badge med-cond-badge';
+    if (med.consciousness === 'dead') {
+      badge.textContent = 'Dead (KIA)';
+      badge.classList.add('is-dead');
+    } else if (med.consciousness === 'unconscious') {
+      badge.textContent = 'Unconscious';
+      badge.classList.add('is-unconscious');
+    } else if (med.consciousness === 'stunned') {
+      badge.textContent = 'Stunned (' + (med.stunRemainingSec || 0).toFixed(1) + 's)';
+      badge.classList.add('is-stunned');
+    } else if (caps.isImpaired) {
+      badge.textContent = med.paralyzed ? 'Paralyzed' : med.legsDisabled ? 'Downed' : 'Conscious (Impaired)';
+      badge.classList.add('is-impaired');
+    } else {
+      badge.textContent = 'Healthy';
+      badge.classList.add('is-healthy');
+    }
+  }
+
+  const curVol = Math.max(0, Math.round(med.bloodVolumeMaxMl - med.bloodLossMl));
+  const lossPct = Math.round((med.bloodLossMl / Math.max(1000, med.bloodVolumeMaxMl)) * 100);
+  document.getElementById('med-blood-vol').textContent = curVol + ' / ' + med.bloodVolumeMaxMl + ' mL (-' + lossPct + '%)';
+  document.getElementById('med-bleed-rate').textContent = v.bleedRateMlSec.toFixed(2) + ' mL/s';
+  document.getElementById('med-hr').textContent = v.hrBpm + ' bpm';
+  document.getElementById('med-bp').textContent = v.sbpMmHg + '/' + v.dbpMmHg + ' (MAP ' + v.mapMmHg + ')';
+  document.getElementById('med-spo2').textContent = v.spO2Pct + '% (DO2 ' + v.cerebralDO2Pct + '%)';
+  const shockNames = ['None (0)', 'Class I (Compensated)', 'Class II (Mild Shock)', 'Class III (Decompensating)', 'Class IV (Critical)'];
+  document.getElementById('med-shock-class').textContent = shockNames[v.shockClass] || 'Class 0';
+
+  const agg = computeAggregateWoundPrognosis(med);
+  const critEl = document.getElementById('med-comb-crit');
+  const stabEl = document.getElementById('med-comb-stab');
+  const rollOutEl = document.getElementById('med-comb-roll-outcome');
+  const rollNoteEl = document.getElementById('med-comb-roll-note');
+  if (critEl) {
+    critEl.textContent = agg.criticalTimeLabel;
+    critEl.style.color = agg.criticalExpired ? '#ff4d4d' : (Number.isFinite(agg.criticalRemainingSec) && agg.criticalRemainingSec <= 300 ? '#ff6b6b' : '');
+  }
+  if (stabEl) {
+    stabEl.textContent = agg.criticalRateNote ? agg.criticalRateNote + ' • ' + agg.stabilizationNote : agg.stabilizationNote;
+  }
+  if (rollOutEl && rollNoteEl) {
+    if (med.lastSurvivalRoll) {
+      rollOutEl.textContent = med.lastSurvivalRoll.label;
+      rollOutEl.style.color = med.lastSurvivalRoll.survived ? '#3fb950' : '#ff6b6b';
+      rollNoteEl.textContent = 'Survival roll resolved';
+    } else if (med.lastRollSummary) {
+      rollOutEl.textContent = 'Incap Roll ' + med.lastRollSummary.roll + ' → ' + med.lastRollSummary.label;
+      rollOutEl.style.color = med.lastRollSummary.outcome === 'conscious' ? '#3fb950' : '#fde047';
+      rollNoteEl.textContent = agg.criticalExpired ? 'Critical window expired — Roll Survival!' : 'Roll <= tier % for survival check';
+    } else {
+      rollOutEl.textContent = '—';
+      rollOutEl.style.color = '';
+      rollNoteEl.textContent = 'Roll <= tier % for survival check';
+    }
+  }
+  setSurvivalCard('med-surv-current', 'med-bar-current', agg.survivalRates.currentPct);
+  setSurvivalCard('med-surv-aidstation', 'med-bar-aidstation', agg.survivalRates.aidStationPct);
+  setSurvivalCard('med-surv-hospital', 'med-bar-hospital', agg.survivalRates.hospitalPct);
+
+  const rollSurvBtn = document.getElementById('btn-med-roll-survival');
+  if (rollSurvBtn) rollSurvBtn.disabled = med.wounds.length === 0 || med.consciousness === 'dead';
+
+  const capsEl = document.getElementById('med-caps-banner');
+  if (capsEl) {
+    if (med.consciousness === 'dead') {
+      capsEl.textContent = 'Eliminated (Cardiac / Brain Death) — Actions Halted';
+    } else if (!caps.canAct) {
+      capsEl.textContent = med.consciousness === 'unconscious'
+        ? 'Unconscious — Dropped Prone, Actions Halted until Resuscitated'
+        : 'Stunned (' + (med.stunRemainingSec || 0).toFixed(1) + 's remaining) — Shocked / Unable to Act';
+    } else {
+      const notes = [];
+      notes.push('Skill ' + caps.baseSkill + ' → ' + caps.effectiveSkill);
+      notes.push('Str ' + caps.baseStrength + ' → ' + caps.effectiveStrength);
+      notes.push('Sway ' + caps.extraSwayMult.toFixed(2) + 'x');
+      notes.push('Speed ' + Math.round(caps.actionSpeedMult * 100) + '%');
+      if (med.legsDisabled || med.paralyzed) notes.push('Forced Prone');
+      if (med.armsDisabled) notes.push('Arm Trauma');
+      capsEl.textContent = 'Active Capabilities: ' + notes.join(' • ');
+    }
+  }
+
+  const provSel = document.getElementById('med-provider-select');
+  if (provSel) {
+    const prevVal = provSel.value;
+    provSel.replaceChildren();
+    db.combatants.forEach((c) => {
+      const cCaps = computeEffectiveCapabilities(c);
+      if (cCaps.canAct || c.id === char.id) {
+        const lbl = c.id === char.id ? c.name + ' (Self)' : c.name;
+        provSel.add(new Option(lbl, c.id));
+      }
+    });
+    if (prevVal && [...provSel.options].some((o) => o.value === prevVal)) {
+      provSel.value = prevVal;
+    } else {
+      const firstAbleOther = db.combatants.find((c) => c.id !== char.id && computeEffectiveCapabilities(c).canAct);
+      provSel.value = firstAbleOther ? firstAbleOther.id : char.id;
+    }
+  }
+
+  const trList = document.getElementById('med-treatment-list');
+  const trTpl = document.getElementById('tpl-med-treatment');
+  if (trList && trTpl) {
+    trList.replaceChildren();
+    TREATMENT_CATALOG.forEach((t) => {
+      const isApplied = Boolean(med.treatments[t.key]);
+      const frag = trTpl.content.cloneNode(true);
+      frag.querySelector('.med-tr-name').textContent = t.label + (isApplied ? ' [ACTIVE]' : '');
+      frag.querySelector('.med-tr-desc').textContent = t.effectSummary;
+      const instBtn = frag.querySelector('.btn-tr-instant');
+      instBtn.textContent = isApplied ? 'Remove' : 'Apply Now';
+      instBtn.classList.toggle('btn-primary', isApplied);
+      instBtn.addEventListener('click', () => callbacks.onToggleTreatment?.(char.id, t.key, !isApplied));
+
+      const qBtn = frag.querySelector('.btn-tr-queue');
+      qBtn.textContent = 'Queue (' + t.durationSec.toFixed(0) + 's)';
+      qBtn.disabled = isApplied;
+      qBtn.addEventListener('click', () => {
+        const provId = provSel ? provSel.value : char.id;
+        callbacks.onQueueTreatment?.(provId, char.id, t);
+      });
+      trList.appendChild(frag);
+    });
+  }
+
+  const wList = document.getElementById('med-wound-list');
+  const wTpl = document.getElementById('tpl-med-wound');
+  const selWoundId = callbacks.selectedWoundId;
+  const activeWound =
+    (selWoundId ? med.wounds.find((w) => w.id === selWoundId) : null) ||
+    med.wounds[med.wounds.length - 1] ||
+    null;
+
+  if (wList && wTpl) {
+    wList.replaceChildren();
+    if (med.wounds.length === 0) {
+      const empty = document.createElement('span');
+      empty.className = 'muted-text';
+      empty.textContent = 'No wounds applied yet.';
+      wList.appendChild(empty);
+    } else {
+      med.wounds.forEach((w) => {
+        const frag = wTpl.content.cloneNode(true);
+        const row = frag.querySelector('.med-wound-row');
+        if (activeWound && w.id === activeWound.id) row.classList.add('is-selected');
+        row.addEventListener('click', () => callbacks.onSelectWound?.(w.id));
+        frag.querySelector('.med-wnd-title').textContent = w.label + ' (' + w.hitZone + ')';
+        frag.querySelector('.med-wnd-bleed').textContent = '+' + (w.totalBleedMlSec || 0).toFixed(2) + ' mL/s';
+        frag.querySelector('.btn-wnd-heal')?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          callbacks.onHealWound?.(char.id, w.id);
+        });
+
+        const sr = w.survivalRates || {};
+        const extKeys = Object.keys(w.extendedBy || {});
+        const critRemTxt = Number.isFinite(w.criticalRemainingSec)
+          ? 'Crit ' + formatMedDuration(w.criticalRemainingSec) + (extKeys.length > 0 ? ' (Ext)' : '')
+          : 'Non-Crit';
+        const survTxt = (sr.untreatedPct ?? '—') + '/' + (sr.firstAidPct ?? '—') + '/' + (sr.aidStationPct ?? '—') + '/' + (sr.hospitalPct ?? '—') + '%';
+        frag.querySelector('.med-wnd-meta').textContent = critRemTxt + ' • Base Surv ' + survTxt + (w.healingLabel ? ' • Heal ' + w.healingLabel : '');
+
+        const rr = w.rollResult;
+        const flagStr = (w.flags || []).length > 0 ? w.flags.join(', ') : 'Soft tissue trauma';
+        const rollStr = rr ? ' • Roll ' + rr.roll + ': ' + rr.label : '';
+        frag.querySelector('.med-wnd-roll').textContent = flagStr + rollStr;
+        wList.appendChild(frag);
+      });
+    }
+  }
+
+  const detailBox = document.getElementById('med-wound-detail-box');
+  if (detailBox) {
+    if (!activeWound) {
+      detailBox.classList.add('hidden');
+    } else {
+      detailBox.classList.remove('hidden');
+      document.getElementById('med-detail-title').textContent = activeWound.label + ' (' + activeWound.hitZone + ')';
+      const dBadge = document.getElementById('med-detail-badge');
+      dBadge.textContent = activeWound.incapacitationTitle || 'Trauma';
+      dBadge.style.color = activeWound.stoppedBy === 'armor' ? '#3fb950' : '#ff807c';
+
+      document.getElementById('med-detail-pen').textContent = activeWound.stoppedBy === 'armor'
+        ? '0.0 / ' + (activeWound.totalDepthCm || 0).toFixed(1) + ' cm (Armor Stop)'
+        : activeWound.totalDepthCm > 0
+          ? (activeWound.penetrationCm || 0).toFixed(1) + ' / ' + activeWound.totalDepthCm.toFixed(1) + ' cm' + (activeWound.exited ? ' (Exit)' : ' (Lodged)')
+          : (activeWound.blastKpa ? Math.round(activeWound.blastKpa) + ' kPa Blast' : '—');
+      document.getElementById('med-detail-energy').textContent =
+        Math.round(activeWound.totalEnergyDepositedJ || 0) + ' J' + (activeWound.exited ? ' (Exit ' + Math.round(activeWound.exitEnergyJ || 0) + ' J)' : '');
+      document.getElementById('med-detail-cavity').textContent =
+        (activeWound.totalCrushCm3 || 0).toFixed(1) + ' cm³ / ' + (activeWound.maxTempCavityCm || 0).toFixed(1) + ' cm';
+      const dCrit = Number.isFinite(activeWound.criticalRemainingSec) ? formatMedDuration(activeWound.criticalRemainingSec) : (activeWound.criticalTimeLabel || 'Non-Critical');
+      document.getElementById('med-detail-crit-heal').textContent = dCrit + ' / ' + (activeWound.healingLabel || '—');
+
+      const dFlags = document.getElementById('med-detail-flags');
+      dFlags.replaceChildren();
+      (activeWound.flags || []).forEach((flag) => {
+        const chip = document.createElement('span');
+        chip.className = 'term-flag-chip';
+        chip.textContent = flag;
+        dFlags.appendChild(chip);
+      });
+
+      renderWoundProfileSVG(
+        activeWound.layerResults && activeWound.layerResults.length > 0 ? activeWound : null,
+        activeWound.hitZone,
+        'med-wound-detail-svg'
+      );
+
+      const dTbody = document.getElementById('med-detail-layer-rows');
+      const rowTpl = document.getElementById('tpl-terminal-layer-row');
+      if (dTbody && rowTpl) {
+        dTbody.replaceChildren();
+        (activeWound.layerResults || []).forEach((layer) => {
+          const frag = rowTpl.content.cloneNode(true);
+          frag.querySelector('.tl-tissue').textContent = layer.label;
+          frag.querySelector('.tl-depth').textContent = layer.startDepthCm.toFixed(1) + '–' + layer.endDepthCm.toFixed(1) + ' cm';
+          frag.querySelector('.tl-energy').textContent = Math.round(layer.energyDepositedJ) + ' J';
+          frag.querySelector('.tl-cavity').textContent = layer.crushVolCm3.toFixed(1) + ' cm³ / ' + layer.tempCavityPeakCm.toFixed(1) + ' cm';
+          frag.querySelector('.tl-status').textContent = layer.status;
+          dTbody.appendChild(frag);
+        });
+      }
+    }
+  }
 }

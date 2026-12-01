@@ -362,6 +362,236 @@ input:focus, select:focus {
   border-right: 4px solid var(--danger);
 }
 
+.combatant-card.is-unconscious {
+  opacity: 0.78;
+  border-color: #d99b38;
+}
+
+.combatant-card.is-dead {
+  opacity: 0.56;
+  filter: grayscale(0.5);
+}
+
+.card-medical-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  margin-bottom: 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+}
+
+.med-status-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.med-cond-badge {
+  align-self: flex-start;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.med-cond-badge.is-healthy { color: #3fb950; }
+.med-cond-badge.is-impaired { color: #f0ad4e; }
+.med-cond-badge.is-stunned { color: #fb923c; }
+.med-cond-badge.is-unconscious { color: #ff807c; border-color: #ff807c; }
+.med-cond-badge.is-dead { color: #9ca3af; }
+
+.med-vitals-text {
+  font-family: var(--font-mono);
+  font-size: 0.69rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.term-apply-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  background: rgba(217, 83, 79, 0.10);
+  border: 1px solid rgba(217, 83, 79, 0.40);
+  border-radius: 5px;
+  padding: 6px 8px;
+  margin-bottom: 8px;
+}
+
+.term-apply-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+}
+
+.term-apply-thresholds {
+  color: var(--text-main);
+}
+
+.term-apply-result {
+  color: #fde047;
+  font-weight: 700;
+}
+
+.term-apply-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.term-apply-actions label {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.term-apply-actions input {
+  width: 58px;
+}
+
+.medical-modal-body {
+  padding: 12px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.modal-window.modal-medical {
+  max-width: 980px;
+  max-height: 92vh;
+}
+
+.med-survival-roll-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.med-crit-meta-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.survival-grid.med-survival-grid {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.med-wound-row {
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.med-wound-row:hover {
+  border-color: #4870a3;
+}
+
+.med-wound-row.is-selected {
+  border-color: var(--accent);
+  background: rgba(217, 155, 56, 0.10);
+}
+
+.med-wnd-meta {
+  font-family: var(--font-mono);
+  font-size: 0.70rem;
+  color: #38bdf8;
+}
+
+.med-vitals-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.med-caps-banner {
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 6px 8px;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: #38bdf8;
+}
+
+.med-split-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.med-treatment-list,
+.med-wound-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.med-treatment-row,
+.med-wound-row {
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 6px 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.med-wound-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.med-tr-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.med-tr-name,
+.med-wnd-title {
+  font-size: 0.78rem;
+}
+
+.med-tr-desc,
+.med-wnd-roll {
+  font-size: 0.70rem;
+  color: var(--text-muted);
+}
+
+.med-tr-actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.med-wnd-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.med-wnd-bleed {
+  font-family: var(--font-mono);
+  font-size: 0.71rem;
+  color: #ff807c;
+}
+
 .card-top {
   display: flex;
   justify-content: space-between;

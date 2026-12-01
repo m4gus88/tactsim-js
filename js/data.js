@@ -1,7 +1,9 @@
+import { normalizeMedicalState } from './medical.js';
+
 const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 8,
+  schemaVersion: 9,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -1079,6 +1081,7 @@ function normalizeDatabase(parsed) {
       choke: c.choke || 'none',
       bodyArmor: c.bodyArmor || 'none',
       helmet: c.helmet || 'none',
+      medical: normalizeMedicalState(c.medical, c),
       pos: {
         xM: Number.isFinite(p.xM) ? p.xM : defPos.xM,
         yM: Number.isFinite(p.yM) ? p.yM : defPos.yM,

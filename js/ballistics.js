@@ -148,10 +148,12 @@ function computeShooterDispersionParams(shooter, aimTimeSec) {
     safeAimTime > fatigueThreshold
       ? Math.min(2.5, 1 + fatigueRate * (safeAimTime - fatigueThreshold))
       : 1.0;
-  const swaySigmaMoa = baseProneSway * postureMult * fatigueMult;
+  const medCaps = shooter && shooter._medCaps ? shooter._medCaps : null;
+  const medSwayMult = medCaps && Number.isFinite(medCaps.extraSwayMult) ? medCaps.extraSwayMult : 1.0;
+  const swaySigmaMoa = baseProneSway * postureMult * fatigueMult * medSwayMult;
 
   // Grip, trigger control, and recoil anticipation/overcompensation
-  const handlingSigmaMoa = 0.15 + 3.0 * Math.pow(1 - s, 1.8);
+  const handlingSigmaMoa = (0.15 + 3.0 * Math.pow(1 - s, 1.8)) * (medCaps && medSwayMult > 1 ? 1 + (medSwayMult - 1) * 0.55 : 1.0);
 
   // Sight-picture acquisition settling curve over aim time
   const snapSigmaMoa = 6.0 + 24.0 * Math.pow(1 - s, 1.4);
@@ -575,9 +577,13 @@ export function computeRecoilDynamics({ shooter, weapon, ammo, muzzleVelMs }) {
   const rawSkill = shooter && Number.isFinite(shooter.skill) ? shooter.skill : 5;
   const skill = Math.min(10, Math.max(1, rawSkill));
   const s = (skill - 1) / 9;
+  const medRecMult = shooter && shooter._medCaps && Number.isFinite(shooter._medCaps.recoilRecoveryMult)
+    ? shooter._medCaps.recoilRecoveryMult
+    : 1.0;
   const recoveryRatePerSec =
     (1.6 + 6.8 * Math.pow(s, 1.1)) *
-    (posture === 'Prone' ? 1.35 : posture === 'Crouched' ? 1.15 : 1.0);
+    (posture === 'Prone' ? 1.35 : posture === 'Crouched' ? 1.15 : 1.0) *
+    medRecMult;
 
   return {
     impulseNs,

@@ -14,7 +14,7 @@ python3 -m http.server 8000
 
 Then open `http://localhost:8000/index.html` in a modern browser.
 
-All combatants, gear, presets, overrides, and encounter clock state persist automatically in `localStorage` (`ballistica_ttrpg_db_v1`). Use **Export JSON** / **Import JSON** to back up encounters, or **Reset Defaults** in the top bar to restore factory presets (`schemaVersion: 8`).
+All combatants, gear, presets, overrides, and encounter clock state persist automatically in `localStorage` (`ballistica_ttrpg_db_v1`). Use **Export JSON** / **Import JSON** to back up encounters, or **Reset Defaults** in the top bar to restore factory presets (`schemaVersion: 9`).
 
 ---
 
@@ -70,6 +70,13 @@ Penetration is evaluated in order: **Cover → Body Armor / Helmet → Body Tiss
 5. **Detonation Resolution**:
    * **Blast Overpressure & Cover Shielding**: Evaluates Kinney–Graham chemical airblast peak overpressure (`kPa`) with near-ground reflection and diffractive cover attenuation behind map obstacles, feeding Tympanic Rupture, Blast Overpressure Concussion, and Pulmonary Blast Injury into combined prognosis.
    * **Gurney Fragmentation & Casualty Inspection**: Fragmenting grenades trace 3D solid-angle fragment rays (`Fragment` terminal type) through map cover, armor, and each victim's 8-aspect SVG silhouette; **MK3A2** concussion grenades deliver pure blast trauma with `0` fragments. Inspect each victim in **Downrange & Multi-Target Hits**, switch fragment pills (`P1..PN`) above the Wound UI, and tweak per-victim **Armor & Cover Overrides** just like gunshots.
+
+### 7. Persistent Medical Effects, Vitals & Combat Care
+* **Applying Wounds & Roll-Under Incapacitation (`d100 <= Threshold`)**:
+  * Simulating shots or explosions lets you preview damage safely first. When ready to injure the combatant(s), enter an optional player/GM `d100` roll (blank = Auto) and click **Apply Wound & Roll** inside **Terminal Ballistics & Wound Profile** (or **Apply All Casualties** inside **Downrange & Multi-Target Hits**).
+  * One roll-under `d100` determines the outcome (`roll <= Unconscious %` collapses **Unconscious** / **Dead** on lethal CNS trauma; `roll <= Incap %` triggers specific structural/shock impairment such as **Paralyzed**, **Downed / Forced Prone**, or **Stunned X s**; higher rolls resist collapse while retaining bleeding and capability penalties).
+* **Live Physiology on the Encounter Clock**: Wounded combatants show condition badges (`Healthy`, `Impaired`, `Stunned`, `Unconscious`, `Dead (KIA)`) and live vitals (`HR`, `BP`, `SpO2`, active `Bleed mL/s`) on their Combatant Cards and 2D Map tokens. Advancing the Encounter Clock simulates arterial/internal blood loss, ATLS hemorrhagic shock classes, oxygen desaturation from pneumothorax/blast lung, and dynamic shock collapse.
+* **Conscious Capability Penalties & Treatments**: Conscious wounded combatants suffer real-time reductions to **Effective Skill** & **Strength**, widened firearm aim sway, slower recoil recovery, slower queued action speed, and `Prone` locks on leg fractures. Click **Medical** on any combatant card to inspect **Combined Critical Window & Live Survival Prognosis** (`Current (With Care)`, `Aid Station`, `Hospital / Surgery`), click any applied wound to view its full wound channel SVG, penetration/energy/cavity stats, and layer-by-layer tissue breakdown, roll **`d100` Survival Checks** (`Roll Survival`), toggle interventions (**Tourniquet**, **Hemostatic Packing**, **Chest Seal / Decompression**, **Airway / O2**, **IV Fluid**) via **Apply Now** or **Queue (Xs)** on a self/buddy medic's timeline (actively extending critical survival windows and boosting live `Current` survival odds), click **Heal** on an individual wound to treat/remove it, or click **Full Heal / Reset**.
 
 ---
 

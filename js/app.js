@@ -10,6 +10,18 @@ import { simulateBurstBallistics, computeBurstShotCount } from './ballistics.js'
 import { simulateGrenadeThrow, computeMaxThrowSpeedMs } from './explosives.js';
 import { COVER_MATERIALS, COVER_HEIGHT_TIERS } from './terminal.js';
 import {
+  normalizeMedicalState,
+  buildCombinedWoundSpec,
+  applyWoundSpecToCombatant,
+  stepCombatantPhysiology,
+  applyMedicalTreatment,
+  resetCombatantMedical,
+  healSingleWound,
+  resolveSurvivalRoll,
+  computeEffectiveCapabilities,
+  buildEffectiveCombatant
+} from './medical.js';
+import {
   formatClock,
   renderCombatantTracker,
   renderTimeline,
@@ -17,6 +29,7 @@ import {
   renderDirectShotResults,
   renderExplosiveDetonationResults,
   renderDataManager,
+  renderMedicalModal,
   renderActiveExplosivesList,
   renderActiveBulletsList,
   bindTargetInteraction,
@@ -39,6 +52,8 @@ let selectedBurstShotIdx = 0;
 let customBurstShots = 3;
 let dmActiveTab = 'characters';
 let dmSelectedId = db.combatants.at(0) ? db.combatants.at(0).id : null;
+let medModalCharId = null;
+let selectedMedWoundId = null;
 
 function drawMap() {
   const activeEng = (db.simMode === 'direct' || db.simMode === 'explosive' || lastSimResult) ? lastMapEngagement : null;
@@ -133,7 +148,8 @@ function persistAndRefresh() {
     onPostureChange(charId, newPosture) {
       const char = db.combatants.find((c) => c.id === charId);
       if (char) {
-        char.posture = newPosture;
+        const caps = computeEffectiveCapabilities(char);
+        char.posture = caps.maxPosture === 'Prone' ? 'Prone' : newPosture;
         if (charId === db.shooterId || charId === db.targetId) clearSimState();
         persistAndRefresh();
         refreshBallisticsView();
@@ -141,6 +157,9 @@ function persistAndRefresh() {
     },
     onOpenActionModal(charId) {
       openActionModal(charId);
+    },
+    onOpenMedicalModal(charId) {
+      openMedicalModal(charId);
     },
     onSelectRole(role, charId) {
       if (role === 'shooter') db.shooterId = charId;
@@ -238,6 +257,7 @@ function persistAndRefresh() {
   syncDockVisibility();
   const target = db.combatants.find((c) => c.id === db.targetId) || null;
   populateTerminalOverrideOptions(target, db.terminalOverrides);
+  if (medModalCharId) refreshMedicalModalView();
 }
 
 function populateExplosiveDropdown() {
@@ -283,18 +303,26 @@ function advanceClock(deltaSeconds) {
   db.clock = Math.round((db.clock + deltaSeconds) * 1000) / 1000;
 
   db.combatants.forEach((char) => {
-    let timeBudget = deltaSeconds;
-    while (timeBudget > 0.0001 && char.actionQueue.length > 0) {
-      const current = char.actionQueue.at(0);
-      const rem = current.duration - current.elapsed;
-      if (timeBudget >= rem - 0.0001) {
-        timeBudget -= rem;
-        char.actionQueue.shift();
-      } else {
-        current.elapsed = Math.round((current.elapsed + timeBudget) * 1000) / 1000;
-        timeBudget = 0;
+    const caps = computeEffectiveCapabilities(char);
+    if (caps.canAct && caps.actionSpeedMult > 0) {
+      let timeBudget = deltaSeconds * caps.actionSpeedMult;
+      while (timeBudget > 0.0001 && char.actionQueue.length > 0) {
+        const current = char.actionQueue.at(0);
+        const rem = current.duration - current.elapsed;
+        if (timeBudget >= rem - 0.0001) {
+          timeBudget -= rem;
+          char.actionQueue.shift();
+          if (current.treatmentKey) {
+            const medTarget = db.combatants.find((t) => t.id === (current.medicalTargetId || char.id));
+            if (medTarget) applyMedicalTreatment(medTarget, current.treatmentKey, true);
+          }
+        } else {
+          current.elapsed = Math.round((current.elapsed + timeBudget) * 1000) / 1000;
+          timeBudget = 0;
+        }
       }
     }
+    stepCombatantPhysiology(char, deltaSeconds);
   });
 
   let detonatedId = null;
@@ -348,11 +376,16 @@ function advanceClock(deltaSeconds) {
 function advanceToNextEvent() {
   let minRemaining = Infinity;
   db.combatants.forEach((char) => {
-    if (char.actionQueue.length > 0) {
-      const rem = char.actionQueue.at(0).duration - char.actionQueue.at(0).elapsed;
+    const caps = computeEffectiveCapabilities(char);
+    if (caps.canAct && caps.actionSpeedMult > 0 && char.actionQueue.length > 0) {
+      const rem = (char.actionQueue.at(0).duration - char.actionQueue.at(0).elapsed) / caps.actionSpeedMult;
       if (rem > 0 && rem < minRemaining) {
         minRemaining = rem;
       }
+    }
+    const med = char.medical;
+    if (med && med.consciousness === 'stunned' && med.stunRemainingSec > 0 && med.stunRemainingSec < minRemaining) {
+      minRemaining = med.stunRemainingSec;
     }
   });
   (db.map?.activeExplosives || []).forEach((exp) => {
@@ -685,8 +718,11 @@ function runBallistics() {
 
   selectedBurstShotIdx = 0;
   inspectedVictimId = null;
+  const applyResEl = document.getElementById('term-apply-result');
+  if (applyResEl) applyResEl.textContent = '';
+  const effShooter = buildEffectiveCombatant(shooter);
   const simResult = simulateBurstBallistics({
-    shooter,
+    shooter: effShooter,
     weapon,
     ammo,
     geometry,
@@ -768,6 +804,7 @@ function refreshDataManager() {
           const prev = db.combatants.find((c) => c.id === id);
           entry.actionQueue = prev ? prev.actionQueue : [];
           entry.pos = prev && prev.pos ? prev.pos : { xM: 0, yM: -4, facingDeg: 0 };
+          entry.medical = normalizeMedicalState(prev ? prev.medical : null, entry);
         }
 
         if (existingId) {
@@ -801,6 +838,60 @@ function refreshDataManager() {
       }
     }
   );
+}
+
+function refreshMedicalModalView() {
+  if (!medModalCharId) return;
+  renderMedicalModal(db, medModalCharId, {
+    selectedWoundId: selectedMedWoundId,
+    onSelectWound(woundId) {
+      selectedMedWoundId = woundId;
+      refreshMedicalModalView();
+    },
+    onHealWound(charId, woundId) {
+      const char = db.combatants.find((c) => c.id === charId);
+      if (!char) return;
+      healSingleWound(char, woundId);
+      if (selectedMedWoundId === woundId) {
+        const rem = char.medical?.wounds || [];
+        selectedMedWoundId = rem.length > 0 ? rem[rem.length - 1].id : null;
+      }
+      persistAndRefresh();
+      drawMap();
+    },
+    onToggleTreatment(charId, treatmentKey, active) {
+      const char = db.combatants.find((c) => c.id === charId);
+      if (!char) return;
+      applyMedicalTreatment(char, treatmentKey, active);
+      persistAndRefresh();
+      drawMap();
+    },
+    onQueueTreatment(providerId, targetId, tSpec) {
+      const provider = db.combatants.find((c) => c.id === providerId);
+      const tgt = db.combatants.find((c) => c.id === targetId);
+      if (!provider || !tgt || !tSpec) return;
+      const suffix = providerId !== targetId ? ' → ' + tgt.name : '';
+      provider.actionQueue.push({
+        id: 'act_med_' + Date.now(),
+        label: tSpec.label + suffix,
+        duration: tSpec.durationSec,
+        elapsed: 0.0,
+        treatmentKey: tSpec.key,
+        medicalTargetId: targetId
+      });
+      persistAndRefresh();
+    }
+  });
+}
+
+function openMedicalModal(charId) {
+  const char = db.combatants.find((c) => c.id === charId);
+  if (!char) return;
+  medModalCharId = charId;
+  const wounds = char.medical?.wounds || [];
+  selectedMedWoundId = wounds.length > 0 ? wounds[wounds.length - 1].id : null;
+  refreshMedicalModalView();
+  document.getElementById('medical-modal')?.classList.remove('hidden');
 }
 
 function bindEvents() {
@@ -1069,7 +1160,8 @@ function bindEvents() {
   document.getElementById('map-sel-posture')?.addEventListener('change', (e) => {
     const c = getSelectedMapCombatant();
     if (!c) return;
-    c.posture = e.target.value;
+    const caps = computeEffectiveCapabilities(c);
+    c.posture = caps.maxPosture === 'Prone' ? 'Prone' : e.target.value;
     if (c.id === db.shooterId || c.id === db.targetId) clearSimState();
     persistAndRefresh();
     refreshBallisticsView();
@@ -1234,7 +1326,7 @@ function bindEvents() {
         pressureHpa: parseFloat(document.getElementById('sim-pressure')?.value) || 1013
       };
       const sim = simulateGrenadeThrow({
-        thrower,
+        thrower: buildEffectiveCombatant(thrower),
         explosive,
         targetPos: { xM: es.targetX, yM: es.targetY },
         obstacles: db.map?.obstacles || [],
@@ -1493,6 +1585,78 @@ function bindEvents() {
     document.getElementById('action-modal').classList.add('hidden');
   });
 
+  document.getElementById('btn-close-medical')?.addEventListener('click', () => {
+    medModalCharId = null;
+    document.getElementById('medical-modal')?.classList.add('hidden');
+  });
+
+  document.getElementById('btn-med-reset-heal')?.addEventListener('click', () => {
+    const char = db.combatants.find((c) => c.id === medModalCharId);
+    if (!char) return;
+    resetCombatantMedical(char);
+    selectedMedWoundId = null;
+    persistAndRefresh();
+    drawMap();
+  });
+
+  document.getElementById('btn-med-roll-survival')?.addEventListener('click', () => {
+    const char = db.combatants.find((c) => c.id === medModalCharId);
+    if (!char) return;
+    const tier = document.getElementById('med-survival-tier')?.value || 'currentPct';
+    const d100El = document.getElementById('med-survival-d100');
+    const raw = parseFloat(d100El?.value);
+    const customRoll = Number.isFinite(raw) && raw >= 1 && raw <= 100 ? raw : null;
+    resolveSurvivalRoll(char, tier, customRoll);
+    if (d100El) d100El.value = '';
+    persistAndRefresh();
+    drawMap();
+  });
+
+  document.getElementById('btn-apply-victim-wound')?.addEventListener('click', () => {
+    const eng = lastMapEngagement;
+    const activeId = inspectedVictimId || eng?.activeVictimId || db.targetId;
+    const vSum = (eng?.victimSummaries || []).find((v) => v.combatantId === activeId) || null;
+    const targetChar = db.combatants.find((c) => c.id === (vSum?.combatantId || activeId));
+    if (!targetChar) return;
+    const term = !vSum ? (eng?.primaryTerminalResults?.[selectedBurstShotIdx] || eng?.primaryTerminalResults?.[0] || null) : null;
+    const spec = buildCombinedWoundSpec({ victimSummary: vSum, terminal: term, hitZone: term?.hitZone });
+    if (!spec) return;
+
+    const rollEl = document.getElementById('term-incap-roll');
+    const rawVal = parseFloat(rollEl?.value);
+    const customRoll = Number.isFinite(rawVal) && rawVal >= 1 && rawVal <= 100 ? rawVal : null;
+    const applied = applyWoundSpecToCombatant(targetChar, spec, customRoll, Math.random, db.clock);
+    if (rollEl && applied?.rollResult) rollEl.value = '';
+
+    const resEl = document.getElementById('term-apply-result');
+    if (resEl && applied?.rollResult) {
+      const rr = applied.rollResult;
+      const cmp = rr.roll <= spec.incapPct ? '<= ' + spec.incapPct + '%' : '> ' + spec.incapPct + '%';
+      resEl.textContent = 'Rolled d100=' + rr.roll + ' (' + cmp + ') → ' + rr.label;
+    }
+    persistAndRefresh();
+    drawMap();
+  });
+
+  document.getElementById('btn-apply-all-wounds')?.addEventListener('click', () => {
+    const victims = lastMapEngagement?.victimSummaries || [];
+    let count = 0;
+    victims.forEach((vSum) => {
+      const char = db.combatants.find((c) => c.id === vSum.combatantId);
+      if (!char) return;
+      const spec = buildCombinedWoundSpec({ victimSummary: vSum });
+      if (!spec) return;
+      applyWoundSpecToCombatant(char, spec, null, Math.random, db.clock);
+      count++;
+    });
+    const resEl = document.getElementById('term-apply-result');
+    if (resEl && count > 0) {
+      resEl.textContent = 'Applied wounds & d100 rolls to ' + count + ' casualty(ies)';
+    }
+    persistAndRefresh();
+    drawMap();
+  });
+
   document.getElementById('action-preset').addEventListener('change', (e) => {
     if (!e.target.value) return;
     const parts = e.target.value.split('|');
@@ -1528,6 +1692,8 @@ function bindEvents() {
     }
     db = resetDatabase();
     clearSimState();
+    medModalCharId = null;
+    document.getElementById('medical-modal')?.classList.add('hidden');
     dmSelectedId = db.combatants.at(0) ? db.combatants.at(0).id : null;
     resetSimulatorInputs();
     syncTargetControls();
