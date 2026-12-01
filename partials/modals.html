@@ -164,6 +164,7 @@
     <select name="category">
       <option value="frag">Fragmentation</option>
       <option value="concussion">Offensive Concussion / Blast</option>
+      <option value="incendiary">Incendiary (Molotov / Fire)</option>
     </select>
   </div>
   <div class="form-row"><label>Total Mass (g)</label><input type="number" min="50" max="20000" step="1" name="totalMassG" required /></div>
@@ -333,6 +334,27 @@
           <div class="surv-card"><span class="surv-tier">Hospital / Surgery</span><span class="surv-pct" id="med-surv-hospital">—</span><div class="surv-bar-track"><div class="surv-bar-fill" id="med-bar-hospital"></div></div></div>
         </div>
       </div>
+
+      <div class="input-group-box med-active-burns-box hidden" id="med-active-burns-box">
+        <div class="target-header" style="margin-bottom:6px; flex-wrap:wrap; gap:6px;">
+          <h3 style="color:#fb923c;">Active Thermal Sources (Burning)</h3>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <button type="button" class="btn btn-sm btn-accent-outline" id="btn-med-queue-extinguish" title="Queue Drop &amp; Roll / Extinguish Fire (4.0s)">Queue Drop &amp; Roll (4s)</button>
+            <button type="button" class="btn btn-sm btn-danger" id="btn-med-extinguish-all">Extinguish All</button>
+          </div>
+        </div>
+        <div class="med-burn-list" id="med-active-burns-list"></div>
+      </div>
+
+      <template id="tpl-med-active-burn">
+        <div class="med-burn-row">
+          <div class="med-tr-info">
+            <strong class="med-burn-label"></strong>
+            <span class="med-burn-meta"></span>
+          </div>
+          <button type="button" class="btn btn-sm btn-burn-stop">Extinguish</button>
+        </div>
+      </template>
 
       <div class="med-split-grid">
         <div class="input-group-box">

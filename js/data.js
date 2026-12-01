@@ -3,7 +3,7 @@ import { normalizeMedicalState } from './medical.js';
 const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 10,
+  schemaVersion: 11,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -81,6 +81,11 @@ export const DEFAULT_DATABASE = {
     taperDeg: 20,
     contactAreaCm2: 12.0,
     swingClock: '1:30',
+    burnPresetId: '',
+    burnHeatFluxKwM2: 75,
+    burnExposureSec: 4.0,
+    burnCoverage: 'region',
+    burnCustomTbsaPct: 6.0,
     xCm: 0,
     yCm: 33
   },
@@ -1078,6 +1083,24 @@ export const DEFAULT_DATABASE = {
       fuseSec: 4.5,
       diameterMm: 54,
       restitution: 0.32
+    },
+    {
+      id: 'exp_molotov',
+      name: 'Molotov Cocktail (Glass Incendiary Bottle)',
+      category: 'incendiary',
+      totalMassG: 650,
+      fillerMassG: 450,
+      tntEquiv: 0.0,
+      caseMassG: 200,
+      fragCount: 0,
+      fragMeanGrains: 0,
+      gurneyConstMs: 0,
+      fuseSec: 3.5,
+      diameterMm: 78,
+      restitution: 0.05,
+      splashRadiusM: 2.8,
+      burnDurationSec: 45,
+      heatFluxKwM2: 75
     }
   ],
   meleeWeapons: [
@@ -1533,7 +1556,10 @@ function normalizeDatabase(parsed) {
     gurneyConstMs: Number.isFinite(ex.gurneyConstMs) ? ex.gurneyConstMs : 2500,
     fuseSec: Number.isFinite(ex.fuseSec) ? Math.max(0.1, ex.fuseSec) : 4.0,
     diameterMm: Number.isFinite(ex.diameterMm) ? Math.max(10, ex.diameterMm) : 60,
-    restitution: Number.isFinite(ex.restitution) ? Math.min(0.8, Math.max(0.05, ex.restitution)) : 0.35
+    restitution: Number.isFinite(ex.restitution) ? Math.min(0.8, Math.max(0.05, ex.restitution)) : 0.35,
+    splashRadiusM: Number.isFinite(ex.splashRadiusM) ? Math.max(0.5, ex.splashRadiusM) : 2.8,
+    burnDurationSec: Number.isFinite(ex.burnDurationSec) ? Math.max(1, ex.burnDurationSec) : 45,
+    heatFluxKwM2: Number.isFinite(ex.heatFluxKwM2) ? Math.max(5, ex.heatFluxKwM2) : 75
   }));
   merged.showAnatomy = Boolean(merged.showAnatomy);
   merged.simMode = ['direct', 'explosive', 'melee'].includes(merged.simMode) ? merged.simMode : 'full';
@@ -1597,7 +1623,7 @@ function normalizeDatabase(parsed) {
   const ds = merged.directShot && typeof merged.directShot === 'object' ? merged.directShot : {};
   merged.directShot = {
     placed: Boolean(ds.placed),
-    hitKind: ['ballistic', 'cut', 'pierce', 'blunt'].includes(ds.hitKind) ? ds.hitKind : defDirect.hitKind,
+    hitKind: ['ballistic', 'cut', 'pierce', 'blunt', 'burn'].includes(ds.hitKind) ? ds.hitKind : defDirect.hitKind,
     ammoId: ds.ammoId !== undefined ? ds.ammoId : defDirect.ammoId,
     bulletType: ds.bulletType || defDirect.bulletType,
     massGrains: Number.isFinite(ds.massGrains) ? ds.massGrains : defDirect.massGrains,
@@ -1614,6 +1640,11 @@ function normalizeDatabase(parsed) {
     taperDeg: Number.isFinite(ds.taperDeg) ? Math.max(8, ds.taperDeg) : defDirect.taperDeg,
     contactAreaCm2: Number.isFinite(ds.contactAreaCm2) ? Math.max(1, ds.contactAreaCm2) : defDirect.contactAreaCm2,
     swingClock: ds.swingClock || defDirect.swingClock,
+    burnPresetId: ds.burnPresetId || '',
+    burnHeatFluxKwM2: Number.isFinite(ds.burnHeatFluxKwM2) ? Math.max(1, ds.burnHeatFluxKwM2) : defDirect.burnHeatFluxKwM2,
+    burnExposureSec: Number.isFinite(ds.burnExposureSec) ? Math.max(0.1, ds.burnExposureSec) : defDirect.burnExposureSec,
+    burnCoverage: ['spot', 'region', 'aspect', 'whole_facing', 'custom'].includes(ds.burnCoverage) ? ds.burnCoverage : defDirect.burnCoverage,
+    burnCustomTbsaPct: Number.isFinite(ds.burnCustomTbsaPct) ? Math.max(0.5, Math.min(95, ds.burnCustomTbsaPct)) : defDirect.burnCustomTbsaPct,
     xCm: Number.isFinite(ds.xCm) ? ds.xCm : defDirect.xCm,
     yCm: Number.isFinite(ds.yCm) ? ds.yCm : defDirect.yCm
   };
@@ -1694,6 +1725,12 @@ function normalizeDatabase(parsed) {
   if (prevVersion < 6) {
     if (merged.terminalOverrides.coverMaterial === 'none') {
       merged.terminalOverrides.coverMaterial = 'auto';
+    }
+  }
+  if (prevVersion < 11) {
+    const defMolotov = DEFAULT_DATABASE.explosives.find((e) => e.id === 'exp_molotov');
+    if (defMolotov && !merged.explosives.some((e) => e.id === 'exp_molotov')) {
+      merged.explosives.push(structuredClone(defMolotov));
     }
   }
   merged.schemaVersion = DEFAULT_DATABASE.schemaVersion;

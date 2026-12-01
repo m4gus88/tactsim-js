@@ -14,8 +14,10 @@ import {
   createSeededRng,
   computeDetonationBlastRadii,
   evaluateBlastOnCombatant,
+  evaluateIncendiaryOnCombatant,
   generateFragmentRaysForCombatant
 } from './explosives.js';
+import { evaluateBurnTerminal, computeZoneBurnTbsa, computeBurnAreaStats } from './burns.js';
 import {
   SWING_DIRECTIONS,
   computeMeleeProbabilities,
@@ -128,6 +130,22 @@ export function renderCombatantTracker(db, callbacks) {
       }
     }
     card.querySelector('.btn-open-med')?.addEventListener('click', () => callbacks.onOpenMedicalModal?.(char.id));
+
+    const burnBar = card.querySelector('.card-burn-bar');
+    if (burnBar) {
+      const activeBurns = med.consciousness !== 'dead' ? (med.activeBurns || []) : [];
+      if (activeBurns.length > 0) {
+        const topBurn = activeBurns.reduce((best, b) => ((b.burnTbsaPct || 0) > (best?.burnTbsaPct || 0) ? b : best), activeBurns[0]);
+        const bBadge = burnBar.querySelector('.card-burn-badge');
+        if (bBadge) {
+          bBadge.textContent = `BURNING (${topBurn.elapsedSec.toFixed(1)}s • ${topBurn.lastDegree || 0}° • ${(topBurn.burnTbsaPct || 0).toFixed(0)}%)`;
+        }
+        burnBar.classList.remove('hidden');
+        burnBar.querySelector('.btn-stop-burn')?.addEventListener('click', () => callbacks.onStopBurn?.(char.id));
+      } else {
+        burnBar.classList.add('hidden');
+      }
+    }
 
     card.querySelector('.status-text').textContent = currentAct ? currentAct.label + ': ' + remaining.toFixed(1) + 's remaining' : 'Ready / Idle';
     card.querySelector('.queued-count').textContent = char.actionQueue.length > 1 ? '+' + (char.actionQueue.length - 1) + ' queued' : '';
@@ -313,6 +331,81 @@ function detectAnatomyFromSvg(svgEl, unscaledX, unscaledY) {
     }
   }
   return hits;
+}
+
+function sampleCutSegmentOnSvg(svgEl, centerXCm, centerYCm, swingDir, cutLenCm, scale) {
+  if (!svgEl || !swingDir || !Number.isFinite(cutLenCm) || cutLenCm <= 1.2) {
+    const h = detectHitZoneFromSvg(svgEl, centerXCm / scale, -centerYCm / scale);
+    const a = h.zone !== 'Miss' ? detectAnatomyFromSvg(svgEl, centerXCm / scale, -centerYCm / scale) : [];
+    return {
+      hitZone: h.zone,
+      zoneProfile: h.zoneProfile,
+      anatomyHits: a,
+      zonesCrossed: h.zone !== 'Miss' ? [h.zone] : [],
+      onBodySegments: h.zone !== 'Miss' ? [{ x1Cm: centerXCm, y1Cm: centerYCm, x2Cm: centerXCm, y2Cm: centerYCm }] : []
+    };
+  }
+
+  const samples = 17;
+  const zonesSet = new Set();
+  const organMap = new Map();
+  const pts = [];
+
+  for (let i = 0; i < samples; i++) {
+    const u = -0.5 + i / (samples - 1);
+    const sxCm = centerXCm + u * cutLenCm * swingDir.dx;
+    const syCm = centerYCm + u * cutLenCm * swingDir.dy;
+    const hz = detectHitZoneFromSvg(svgEl, sxCm / scale, -syCm / scale);
+    const onBody = hz.zone !== 'Miss';
+    pts.push({ i, u, sxCm, syCm, onBody, hit: hz });
+    if (onBody) {
+      zonesSet.add(hz.zone);
+      const aHits = detectAnatomyFromSvg(svgEl, sxCm / scale, -syCm / scale);
+      aHits.forEach((ah) => {
+        const key = ah.organ + '|' + ah.tissue;
+        if (!organMap.has(key)) organMap.set(key, ah);
+      });
+    }
+  }
+
+  // Group contiguous on-body sample runs into visual laceration segments
+  const onBodySegments = [];
+  let curStart = null;
+  let prevHit = null;
+  pts.forEach((p) => {
+    if (p.onBody) {
+      if (!curStart) curStart = p;
+      prevHit = p;
+    } else if (curStart) {
+      onBodySegments.push({ x1Cm: curStart.sxCm, y1Cm: curStart.syCm, x2Cm: prevHit.sxCm, y2Cm: prevHit.syCm });
+      curStart = null;
+      prevHit = null;
+    }
+  });
+  if (curStart && prevHit) {
+    onBodySegments.push({ x1Cm: curStart.sxCm, y1Cm: curStart.syCm, x2Cm: prevHit.sxCm, y2Cm: prevHit.syCm });
+  }
+
+  // Pick center sample if on body, otherwise nearest on-body sample along the cut
+  const centerIdx = Math.floor(samples / 2);
+  let primaryPt = pts[centerIdx];
+  if (!primaryPt.onBody) {
+    let bestDist = Infinity;
+    pts.forEach((p) => {
+      if (p.onBody && Math.abs(p.u) < bestDist) {
+        bestDist = Math.abs(p.u);
+        primaryPt = p;
+      }
+    });
+  }
+
+  return {
+    hitZone: primaryPt.hit.zone,
+    zoneProfile: primaryPt.hit.zoneProfile,
+    anatomyHits: [...organMap.values()],
+    zonesCrossed: [...zonesSet],
+    onBodySegments
+  };
 }
 
 function resolvePresetAimPointFromSvg(silhouetteLayer, preset, scale) {
@@ -655,7 +748,61 @@ export async function renderTargetSVG(
     }, overlayLayer);
   }
 
+  const cutSpec = meleeOverlay?.cutSpec || null;
+  const bluntSpec = meleeOverlay?.bluntSpec || null;
+  const burnSpec = meleeOverlay?.burnSpec || null;
+
+  // Preview slash bar when aiming a cut (before click / before strike)
+  if (cutSpec && cutSpec.lenCm > 1.2 && meleeOverlay?.swingDir && shotPositions.length === 0) {
+    const sd = meleeOverlay.swingDir;
+    const cl = cutSpec.lenCm;
+    const ax = resolvedAim.xCm;
+    const ay = -resolvedAim.yCm;
+    const x1 = ax - (cl * 0.5) * sd.dx;
+    const y1 = ay + (cl * 0.5) * sd.dy;
+    const x2 = ax + (cl * 0.5) * sd.dx;
+    const y2 = ay - (cl * 0.5) * sd.dy;
+    createSvgEl('line', {
+      x1,
+      y1,
+      x2,
+      y2,
+      stroke: '#ff807c',
+      'stroke-width': Math.max(2.6, halfSpan * 0.018),
+      'stroke-linecap': 'round',
+      'stroke-opacity': '0.75',
+      'pointer-events': 'none'
+    }, overlayLayer);
+    const px = -sd.dy * 2.5;
+    const py = -sd.dx * 2.5;
+    createSvgEl('line', { x1: x1 - px, y1: y1 - py, x2: x1 + px, y2: y1 + py, stroke: '#fde047', 'stroke-width': 1.4, 'pointer-events': 'none' }, overlayLayer);
+    createSvgEl('line', { x1: x2 - px, y1: y2 - py, x2: x2 + px, y2: y2 + py, stroke: '#fde047', 'stroke-width': 1.4, 'pointer-events': 'none' }, overlayLayer);
+    const lbl = createSvgEl('text', {
+      x: ax + 4,
+      y: ay - 8,
+      fill: '#fde047',
+      'font-size': halfSpan * 0.062,
+      'font-weight': '700',
+      'font-family': 'monospace',
+      'pointer-events': 'none'
+    }, overlayLayer);
+    lbl.textContent = cl.toFixed(0) + ' cm Cut Path';
+  }
+
   const shotInfos = shotPositions.map((pos) => {
+    if (cutSpec && cutSpec.lenCm > 1.2 && meleeOverlay?.swingDir) {
+      const cutSample = sampleCutSegmentOnSvg(svgEl, pos.impactXCm, pos.impactYCm, meleeOverlay.swingDir, cutSpec.lenCm, scale);
+      return {
+        hitZone: cutSample.hitZone,
+        zoneProfile: cutSample.zoneProfile,
+        anatomyHits: cutSample.anatomyHits,
+        zonesCrossed: cutSample.zonesCrossed,
+        onBodySegments: cutSample.onBodySegments,
+        impactXCm: pos.impactXCm,
+        impactYCm: pos.impactYCm,
+        marker: null
+      };
+    }
     const hitInfo = detectHitZoneFromSvg(svgEl, pos.impactXCm / scale, -pos.impactYCm / scale);
     const hitZone = hitInfo.zone;
     const zoneProfile = hitInfo.zoneProfile;
@@ -664,11 +811,96 @@ export async function renderTargetSVG(
       hitZone,
       zoneProfile,
       anatomyHits,
+      zonesCrossed: hitZone !== 'Miss' ? [hitZone] : [],
+      onBodySegments: [],
       impactXCm: pos.impactXCm,
       impactYCm: pos.impactYCm,
       marker: null
     };
   });
+
+  // Render body-clipped thermal burn area overlay now that struck zone(s) are known
+  if (burnSpec) {
+    const resolvedBurnZone = burnSpec.hitZone || shotInfos[0]?.hitZone || 'Thorax (Center Mass)';
+    const covMode = burnSpec.coverageMode || 'region';
+    const bTbsa = Number(burnSpec.tbsaPct ?? computeZoneBurnTbsa(resolvedBurnZone, covMode, burnSpec.customTbsaPct));
+    const stats = computeBurnAreaStats(bTbsa, targetCombatant);
+    const bArea = Number(burnSpec.burnAreaCm2 || stats.burnAreaCm2);
+    const bRad = Math.max(2.5, Number(burnSpec.patchRadiusCm || stats.burnPatchRadiusCm || 8));
+    const bCx = Number.isFinite(burnSpec.impactXCm) ? burnSpec.impactXCm : (shotPositions[0]?.impactXCm ?? 0);
+    const bCy = Number.isFinite(burnSpec.impactYCm) ? burnSpec.impactYCm : (shotPositions[0]?.impactYCm ?? 33);
+
+    if (resolvedBurnZone !== 'Miss' || covMode === 'whole_facing' || covMode === 'custom') {
+      const clipId = 'target-sil-clip-' + seq;
+      const defs = createSvgEl('defs', {}, svgEl);
+      const clipPath = createSvgEl('clipPath', { id: clipId }, defs);
+      const clipScaleG = createSvgEl('g', { transform: 'scale(' + scale + ')' }, clipPath);
+      silhouetteLayer.querySelectorAll('[data-zone]').forEach((sh) => {
+        clipScaleG.appendChild(sh.cloneNode(false));
+      });
+
+      const isShieldedBurn = burnSpec.stoppedBy === 'armor' && (burnSpec.degree || 0) === 0;
+      const burnFill = isShieldedBurn ? '#3fb950' : (burnSpec.degree >= 3 ? '#dc2626' : '#f97316');
+      const burnStroke = isShieldedBurn ? '#3fb950' : '#fb923c';
+      const burnLayer = createSvgEl('g', { 'clip-path': 'url(#' + clipId + ')', 'pointer-events': 'none' }, overlayLayer);
+
+      if (covMode === 'whole_facing' || bTbsa >= 22) {
+        const wholeGroup = createSvgEl('g', { transform: 'scale(' + scale + ')' }, burnLayer);
+        silhouetteLayer.querySelectorAll('[data-zone]').forEach((sh) => {
+          const cl = sh.cloneNode(false);
+          cl.setAttribute('fill', burnFill);
+          cl.setAttribute('fill-opacity', burnSpec.preview ? '0.22' : (burnSpec.degree >= 3 ? '0.56' : '0.42'));
+          cl.setAttribute('stroke', '#fde047');
+          cl.setAttribute('stroke-width', '1.4');
+          wholeGroup.appendChild(cl);
+        });
+      } else if (covMode === 'aspect' && resolvedBurnZone !== 'Miss') {
+        const aspectGroup = createSvgEl('g', { transform: 'scale(' + scale + ')' }, burnLayer);
+        silhouetteLayer.querySelectorAll('[data-zone]').forEach((sh) => {
+          if (sh.getAttribute('data-zone') === resolvedBurnZone) {
+            const cl = sh.cloneNode(false);
+            cl.setAttribute('fill', burnFill);
+            cl.setAttribute('fill-opacity', burnSpec.preview ? '0.28' : '0.58');
+            cl.setAttribute('stroke', '#fde047');
+            cl.setAttribute('stroke-width', '1.6');
+            aspectGroup.appendChild(cl);
+          }
+        });
+      } else {
+        createSvgEl('circle', {
+          cx: bCx,
+          cy: -bCy,
+          r: bRad,
+          fill: burnFill,
+          'fill-opacity': burnSpec.preview ? '0.24' : '0.52'
+        }, burnLayer);
+      }
+
+      if (covMode !== 'whole_facing' && bTbsa < 22 && covMode !== 'aspect') {
+        createSvgEl('circle', {
+          cx: bCx,
+          cy: -bCy,
+          r: bRad,
+          fill: 'none',
+          stroke: burnStroke,
+          'stroke-width': Math.max(1.3, halfSpan * 0.009),
+          'stroke-dasharray': burnSpec.preview ? `${halfSpan * 0.03} ${halfSpan * 0.02}` : 'none',
+          'pointer-events': 'none'
+        }, overlayLayer);
+      }
+
+      const burnTag = createSvgEl('text', {
+        x: Math.min(halfSpan - 8, Math.max(-halfSpan + 8, bCx + (covMode === 'whole_facing' || covMode === 'aspect' ? 22 : bRad + 5))),
+        y: Math.max(-halfSpan + 14, -bCy - (covMode === 'whole_facing' ? 35 : 4)),
+        fill: isShieldedBurn ? '#9be9a8' : '#fde047',
+        'font-size': halfSpan * 0.062,
+        'font-weight': '700',
+        'font-family': 'monospace',
+        'pointer-events': 'none'
+      }, overlayLayer);
+      burnTag.textContent = bTbsa > 0 ? (bTbsa.toFixed(1) + '% TBSA (~' + bArea + ' cm²)') : 'Thermal Shielded';
+    }
+  }
 
   // Render non-selected shots first, then selected shot on top so labels remain legible
   const drawOrder = shotInfos.map((_, i) => i).filter((i) => i !== safeIdx);
@@ -703,19 +935,79 @@ export async function renderTargetSVG(
       cy: -info.impactYCm,
       r: haloR,
       fill: isSelected ? '#38bdf8' : dotColor,
-      'fill-opacity': isSelected ? '0.35' : (isDense ? '0.22' : '0.35'),
-      stroke: isSelected ? '#38bdf8' : 'none',
-      'stroke-width': isSelected ? Math.max(1.2, halfSpan * 0.008) : 0
+      'fill-opacity': (cutSpec || burnSpec) ? '0' : (isSelected ? '0.35' : (isDense ? '0.22' : '0.35')),
+      stroke: (isSelected && !cutSpec && !burnSpec) ? '#38bdf8' : 'none',
+      'stroke-width': (isSelected && !cutSpec && !burnSpec) ? Math.max(1.2, halfSpan * 0.008) : 0
     }, g);
 
     const core = createSvgEl('circle', {
       cx: info.impactXCm,
       cy: -info.impactYCm,
-      r: coreR,
+      r: (cutSpec || burnSpec) ? 1.5 : coreR,
       fill: dotColor,
+      'fill-opacity': cutSpec ? '0' : burnSpec ? '0.25' : '1',
       stroke: isDense && !isSelected ? 'rgba(255,255,255,0.45)' : '#fff',
+      'stroke-opacity': (cutSpec || burnSpec) ? '0' : '1',
       'stroke-width': Math.max(isDense ? 0.5 : 1, halfSpan * (isDense ? 0.003 : 0.006))
     }, g);
+
+    if (cutSpec && cutSpec.lenCm > 1.2 && meleeOverlay?.swingDir) {
+      const sd = meleeOverlay.swingDir;
+      const cl = cutSpec.lenCm;
+      const cx = info.impactXCm;
+      const cy = -info.impactYCm;
+      const x1 = cx - (cl * 0.5) * sd.dx;
+      const y1 = cy + (cl * 0.5) * sd.dy;
+      const x2 = cx + (cl * 0.5) * sd.dx;
+      const y2 = cy - (cl * 0.5) * sd.dy;
+      const bladeGuide = createSvgEl('line', {
+        x1,
+        y1,
+        x2,
+        y2,
+        stroke: 'rgba(253, 224, 71, 0.55)',
+        'stroke-width': Math.max(1.4, halfSpan * 0.01),
+        'stroke-dasharray': `${halfSpan * 0.02} ${halfSpan * 0.014}`,
+        'stroke-linecap': 'round'
+      }, g);
+      const px = -sd.dy * 2.5;
+      const py = -sd.dx * 2.5;
+      createSvgEl('line', { x1: x1 - px, y1: y1 - py, x2: x1 + px, y2: y1 + py, stroke: '#fde047', 'stroke-width': 1.3 }, g);
+      createSvgEl('line', { x1: x2 - px, y1: y2 - py, x2: x2 + px, y2: y2 + py, stroke: '#fde047', 'stroke-width': 1.3 }, g);
+      const cutSegEls = (info.onBodySegments || []).map((seg) =>
+        createSvgEl('line', {
+          x1: seg.x1Cm,
+          y1: -seg.y1Cm,
+          x2: seg.x2Cm,
+          y2: -seg.y2Cm,
+          stroke: info.hitZone === 'Miss' ? '#f0ad4e' : '#ff3b30',
+          'stroke-width': Math.max(2.8, halfSpan * 0.022),
+          'stroke-linecap': 'round',
+          'stroke-opacity': '0.92'
+        }, g)
+      );
+      const lbl = createSvgEl('text', {
+        x: Math.min(halfSpan - 10, Math.max(-halfSpan + 10, x2 + 4)),
+        y: Math.max(-halfSpan + 14, y2 - 4),
+        fill: '#ffb3b8',
+        'font-size': halfSpan * 0.062,
+        'font-weight': '700',
+        'font-family': 'monospace'
+      }, g);
+      lbl.textContent = cl.toFixed(0) + ' cm Cut' + (info.zonesCrossed.length > 1 ? ' (' + info.zonesCrossed.length + ' zones)' : '');
+      info.cutVisual = { bladeGuide, cutSegEls };
+    } else if (bluntSpec) {
+      const bRad = Math.max(2.5, Math.sqrt(Math.max(1, Number(bluntSpec.areaCm2) || 12) / Math.PI));
+      const bRing = createSvgEl('circle', {
+        cx: info.impactXCm,
+        cy: -info.impactYCm,
+        r: bRad,
+        fill: info.hitZone === 'Miss' ? 'rgba(240, 173, 78, 0.14)' : 'rgba(255, 77, 77, 0.22)',
+        stroke: info.hitZone === 'Miss' ? '#f0ad4e' : '#ff6b6b',
+        'stroke-width': Math.max(1.5, halfSpan * 0.011)
+      }, g);
+      info.bluntRing = bRing;
+    }
 
     if (showNumbers || isSelected) {
       const numLbl = createSvgEl('text', {
@@ -730,7 +1022,7 @@ export async function renderTargetSVG(
       numLbl.textContent = String(idx + 1);
     }
 
-    info.marker = { halo, core, isSelected };
+    info.marker = { halo, core, isSelected, cutVisual: info.cutVisual || null, bluntRing: info.bluntRing || null };
   });
 
   targetViewState.svgEl = svgEl;
@@ -738,11 +1030,12 @@ export async function renderTargetSVG(
   targetViewState.previewEl = previewEl;
   targetViewState.directMode = Boolean(directMode);
 
-  const primary = shotInfos[safeIdx] || { hitZone: null, zoneProfile: null, anatomyHits: [], impactXCm: null, impactYCm: null };
+  const primary = shotInfos[safeIdx] || { hitZone: null, zoneProfile: null, anatomyHits: [], zonesCrossed: [], impactXCm: null, impactYCm: null };
   return {
     hitZone: primary.hitZone,
     zoneProfile: primary.zoneProfile,
     anatomyHits: primary.anatomyHits,
+    zonesCrossed: primary.zonesCrossed || [],
     aimXCm: resolvedAim.xCm,
     aimYCm: resolvedAim.yCm,
     impactXCm: primary.impactXCm,
@@ -1115,17 +1408,29 @@ function renderTerminalPanel(terminal, hitZone, inspectCombatant = null, onReset
   badge.style.color = terminal.stoppedBy ? '#3fb950' : '#ff807c';
   penEl.textContent = terminal.stoppedBy
     ? '0.0 / ' + terminal.totalDepthCm.toFixed(1) + ' cm (Stopped)'
-    : terminal.isMelee && terminal.damageType === 'blunt'
-      ? 'Blunt Trauma (0 cm cut)'
-      : terminal.penetrationCm.toFixed(1) + ' / ' + terminal.totalDepthCm.toFixed(1) + ' cm' + (terminal.exited ? ' (Exit)' : '');
-  engEl.textContent = Math.round(terminal.totalEnergyDepositedJ) + ' J' + (terminal.exited ? ' (Exit ' + Math.round(terminal.exitEnergyJ) + ' J)' : '');
-  cavEl.textContent = terminal.totalCrushCm3.toFixed(1) + ' cm³ / ' + terminal.maxTempCavityCm.toFixed(1) + ' cm';
+    : terminal.isBurn
+      ? terminal.penetrationCm.toFixed(2) + ' cm (' + terminal.burnDegree + '° Burn • ' + (terminal.burnTbsaPct || 0).toFixed(1) + '% TBSA)'
+      : terminal.isMelee && terminal.damageType === 'blunt'
+        ? 'Blunt Trauma (0 cm cut)'
+        : terminal.penetrationCm.toFixed(1) + ' / ' + terminal.totalDepthCm.toFixed(1) + ' cm' + (terminal.exited ? ' (Exit)' : '');
+  engEl.textContent = terminal.isBurn
+    ? Math.round(terminal.netDoseKjM2 || 0) + ' kJ/m² (' + Math.round(terminal.heatFluxKwM2 || 0) + ' kW/m²)'
+    : Math.round(terminal.totalEnergyDepositedJ) + ' J' + (terminal.exited ? ' (Exit ' + Math.round(terminal.exitEnergyJ) + ' J)' : '');
+  cavEl.textContent = terminal.isBurn
+    ? (terminal.burnTbsaPct || 0).toFixed(1) + '% TBSA / ' + (terminal.exposureSec || 0).toFixed(1) + 's'
+    : terminal.totalCrushCm3.toFixed(1) + ' cm³ / ' + terminal.maxTempCavityCm.toFixed(1) + ' cm';
   bleedEl.textContent = terminal.trauma.bleedRate;
 
-  if (terminal.stoppedBy === 'cover' || terminal.stoppedBy === 'parry' || (terminal.stoppedBy === 'shield' && !terminal.prognosis)) {
+  if (terminal.stoppedBy === 'cover' || terminal.stoppedBy === 'parry' || (terminal.stoppedBy === 'shield' && !terminal.prognosis) || (terminal.isBurn && terminal.stoppedBy === 'armor' && (terminal.burnDegree || 0) === 0)) {
     incapEl.textContent = '0%';
     incapEl.style.color = '#3fb950';
-    incapNoteEl.textContent = terminal.stoppedBy === 'parry' ? 'Parried cleanly' : terminal.stoppedBy === 'shield' ? 'Blocked by shield' : 'Stopped by cover';
+    incapNoteEl.textContent = terminal.stoppedBy === 'parry'
+      ? 'Parried cleanly'
+      : terminal.stoppedBy === 'shield'
+        ? 'Blocked by shield'
+        : terminal.isBurn
+          ? 'Blocked by thermal protection'
+          : 'Stopped by cover';
     critEl.textContent = 'Non-Critical';
     critEl.style.color = '';
     stabEl.textContent = 'No injury';
@@ -1888,7 +2193,10 @@ function renderMultiTargetPanel(engagement, selectedShotIdx, targetCombatant, ma
 
     card.querySelector('.victim-name').textContent = v.combatant.name;
     const roleBadge = card.querySelector('.victim-role-badge');
-    if (v.blast) {
+    if (v.burn) {
+      roleBadge.textContent = '@ ' + v.distanceM.toFixed(1) + 'm • ' + v.burn.burnDegree + '° Burn (' + (v.burn.burnTbsaPct || 0).toFixed(0) + '% TBSA)';
+      roleBadge.style.color = v.burn.burnDegree >= 3 ? '#ff6b6b' : '#fb923c';
+    } else if (v.blast) {
       roleBadge.textContent = '@ ' + v.distanceM.toFixed(1) + 'm • ' + Math.round(v.blast.peakOverpressureKpa) + ' kPa';
       roleBadge.style.color = v.blast.peakOverpressureKpa >= 110 ? '#d9534f' : '#f0ad4e';
     } else {
@@ -1899,9 +2207,11 @@ function renderMultiTargetPanel(engagement, selectedShotIdx, targetCombatant, ma
     }
 
     const hitZones = [...new Set(v.hits.map((h) => h.hitZone.split(' ')[0]))].join(', ');
-    card.querySelector('.victim-hits').textContent = v.blast
-      ? (v.hits.length + ' Frags' + (hitZones ? ' (' + hitZones + ')' : ' (Blast Concussion)'))
-      : (v.hits.length + '/' + engagement.totalShots + ' Hits (' + hitZones + ')');
+    card.querySelector('.victim-hits').textContent = v.burn
+      ? ((v.burn.inSplashPool ? 'Direct Fuel Splash' : 'Radiant Flash') + ' • ' + Math.round(v.burn.heatFluxKwM2 || 0) + ' kW/m²')
+      : v.blast
+        ? (v.hits.length + ' Frags' + (hitZones ? ' (' + hitZones + ')' : ' (Blast Concussion)'))
+        : (v.hits.length + '/' + engagement.totalShots + ' Hits (' + hitZones + ')');
 
     const c = v.combined;
     const incapEl = card.querySelector('.victim-incap');
@@ -2026,26 +2336,116 @@ export async function renderDirectShotResults(directShot, targetCombatant, targe
   document.getElementById('burst-results-bar')?.classList.add('hidden');
   document.getElementById('multi-target-panel')?.classList.add('hidden');
   const hitKind = directShot?.hitKind || 'ballistic';
-  const isMeleeDirect = hitKind !== 'ballistic';
+  const isBurnDirect = hitKind === 'burn';
+  const isMeleeDirect = hitKind !== 'ballistic' && !isBurnDirect;
   const swingDir = hitKind === 'cut' ? (SWING_DIRECTIONS[directShot?.swingClock || '1:30'] || SWING_DIRECTIONS['1:30']) : null;
-  const meleeOverlay = swingDir ? { swingDir } : null;
+  let meleeOverlay = null;
+  if (isBurnDirect) {
+    const covMode = directShot?.burnCoverage || 'region';
+    meleeOverlay = {
+      burnSpec: {
+        preview: !directShot?.placed,
+        coverageMode: covMode,
+        customTbsaPct: Math.max(0.5, Number(directShot?.burnCustomTbsaPct) || 9),
+        impactXCm: directShot?.placed ? directShot.xCm : 0,
+        impactYCm: directShot?.placed ? directShot.yCm : 33,
+        degree: 2
+      }
+    };
+  } else if (hitKind === 'cut' && swingDir) {
+    meleeOverlay = {
+      swingDir,
+      cutSpec: { lenCm: Math.max(1, Number(directShot?.contactLenCm) || 10), isPreview: !directShot?.placed }
+    };
+  } else if (hitKind === 'blunt') {
+    meleeOverlay = {
+      bluntSpec: { areaCm2: Math.max(1, Number(directShot?.contactAreaCm2) || 12) }
+    };
+  }
 
   const coords = directShot && directShot.placed
     ? { xCm: directShot.xCm, yCm: directShot.yCm }
     : null;
-  const renderInfo = await renderTargetSVG(coords, targetCombatant, targetAspect, null, showAnatomy, true, 0, null, null, meleeOverlay);
+  let renderInfo = await renderTargetSVG(coords, targetCombatant, targetAspect, directShot?.placed ? null : { preset: 'custom', xCm: 0, yCm: 33 }, showAnatomy, true, 0, null, null, meleeOverlay);
   if (!renderInfo) return null;
 
   clearReadoutFields();
-  document.getElementById('res-aim').textContent = 'Direct Placement' + (isMeleeDirect ? ' (' + hitKind.toUpperCase() + ')' : '');
+  document.getElementById('res-aim').textContent = 'Direct Placement' + (hitKind !== 'ballistic' ? ' (' + hitKind.toUpperCase() + ')' : '');
   const zoneEl = document.getElementById('res-hit-zone');
 
   if (!directShot || !directShot.placed) {
-    zoneEl.textContent = isMeleeDirect ? 'Click Target to Place ' + hitKind.toUpperCase() : 'Click Target';
+    zoneEl.textContent = hitKind !== 'ballistic' ? 'Click Target to Place ' + hitKind.toUpperCase() : 'Click Target';
     zoneEl.style.color = '#8b949e';
     renderTerminalPanel(null, null);
     syncTermApplyBar({ combatant: null });
     return null;
+  }
+
+  if (isBurnDirect) {
+    const prot = resolveTerminalProtection(targetCombatant, terminalOverrides, []);
+    const covMode = directShot.burnCoverage || 'spot';
+    if (renderInfo.hitZone === 'Miss' && covMode !== 'aspect' && covMode !== 'custom') {
+      if (renderInfo.marker) {
+        renderInfo.marker.core.setAttribute('fill', '#f0ad4e');
+        if (!renderInfo.marker.isSelected) renderInfo.marker.halo.setAttribute('fill', '#f0ad4e');
+      }
+      document.getElementById('res-burst-shot').textContent = 'Direct BURN • Missed Silhouette';
+      zoneEl.textContent = 'Miss';
+      zoneEl.style.color = '#8b949e';
+      renderTerminalPanel(null, null);
+      syncTermApplyBar({ combatant: null });
+      return { kind: 'direct_burn', primaryTarget: targetCombatant, terminal: null, hitZone: 'Miss' };
+    }
+
+    const burnZone = renderInfo.hitZone === 'Miss' ? 'Torso (Flash)' : renderInfo.hitZone;
+    const terminal = evaluateBurnTerminal({
+      hitZone: burnZone,
+      zoneProfile: renderInfo.zoneProfile,
+      anatomyHits: renderInfo.anatomyHits || [],
+      target: targetCombatant,
+      heatFluxKwM2: Math.max(5, Number(directShot.burnHeatFluxKwM2) || 75),
+      exposureSec: Math.max(0.1, Number(directShot.burnExposureSec) || 4.0),
+      coverageMode: covMode,
+      customTbsaPct: Math.max(0.5, Number(directShot.burnCustomTbsaPct) || 9),
+      aspect: targetAspect || 'front',
+      bodyArmorId: prot.bodyArmorId,
+      helmetId: prot.helmetId
+    });
+
+    await renderTargetSVG(coords, targetCombatant, targetAspect, null, showAnatomy, true, 0, null, null, {
+      burnSpec: {
+        preview: false,
+        coverageMode: covMode,
+        customTbsaPct: Math.max(0.5, Number(directShot.burnCustomTbsaPct) || 9),
+        hitZone: burnZone,
+        tbsaPct: terminal?.burnTbsaPct || terminal?.exposedTbsaPct,
+        burnAreaCm2: terminal?.burnAreaCm2,
+        patchRadiusCm: terminal?.burnPatchRadiusCm,
+        degree: terminal?.burnDegree || 0,
+        stoppedBy: terminal?.stoppedBy || null,
+        impactXCm: directShot.xCm,
+        impactYCm: directShot.yCm
+      }
+    });
+
+    document.getElementById('res-burst-shot').textContent =
+      'Direct BURN • ' + (terminal?.degreeLabel || (terminal?.burnDegree + '° Burn'));
+    document.getElementById('res-impact-coords').textContent =
+      '(' + fmtSigned(renderInfo.impactXCm) + ', ' + fmtSigned(renderInfo.impactYCm) + ') cm';
+    zoneEl.textContent = burnZone + ' • ' + (terminal?.burnTbsaPct || 0).toFixed(1) + '% TBSA';
+    zoneEl.style.color = terminal?.burnDegree >= 3 ? '#ff6b6b' : '#fb923c';
+    document.getElementById('res-vel').textContent =
+      Math.round(terminal?.heatFluxKwM2 || directShot.burnHeatFluxKwM2 || 75) + ' kW/m² × ' + Number(directShot.burnExposureSec || 4).toFixed(1) + ' s';
+    document.getElementById('res-energy').textContent = (terminal?.netDoseKjM2 || 0) + ' kJ/m² dose';
+
+    renderTerminalPanel(terminal, burnZone, null, mapContext?.onInspectVictim);
+    syncTermApplyBar({ terminal, combatant: terminal?.prognosis ? targetCombatant : null });
+    return {
+      kind: 'direct_burn',
+      primaryTarget: targetCombatant,
+      terminal,
+      hitZone: burnZone
+    };
   }
 
   if (isMeleeDirect) {
@@ -2114,6 +2514,8 @@ export async function renderDirectShotResults(directShot, targetCombatant, targe
       const dotColor = renderInfo.hitZone === 'Miss' ? '#f0ad4e' : (terminal?.stoppedBy ? '#3fb950' : '#ff4d4d');
       renderInfo.marker.core.setAttribute('fill', dotColor);
       if (!renderInfo.marker.isSelected) renderInfo.marker.halo.setAttribute('fill', dotColor);
+      (renderInfo.marker.cutVisual?.cutSegEls || []).forEach((el) => el.setAttribute('stroke', dotColor));
+      if (renderInfo.marker.bluntRing) renderInfo.marker.bluntRing.setAttribute('stroke', dotColor);
     }
 
     document.getElementById('res-burst-shot').textContent = 'Direct Melee ' + hitKind.toUpperCase();
@@ -2121,7 +2523,11 @@ export async function renderDirectShotResults(directShot, targetCombatant, targe
       '(' + fmtSigned(renderInfo.impactXCm) + ', ' + fmtSigned(renderInfo.impactYCm) + ') cm';
     const organNames = [...new Set((renderInfo.anatomyHits || []).map((h) => h.organ))];
     const organsLabel = organNames.length > 0 ? ' (' + organNames.join(', ') + ')' : '';
-    zoneEl.textContent = renderInfo.hitZone + organsLabel;
+    const crossList = renderInfo.zonesCrossed || [];
+    const crossTag = hitKind === 'cut' && crossList.length > 1
+      ? ' [' + crossList.map((z) => z.split(' ')[0]).join(' + ') + ']'
+      : '';
+    zoneEl.textContent = renderInfo.hitZone + organsLabel + crossTag;
     zoneEl.style.color = renderInfo.hitZone === 'Miss' ? '#8b949e' : '#ff6b6b';
     document.getElementById('res-vel').textContent = velMs.toFixed(1) + ' m/s (' + impulseOut.toFixed(1) + ' N·s)';
     document.getElementById('res-energy').textContent = Math.round(eJ) + ' J';
@@ -2509,8 +2915,16 @@ export function renderActiveExplosivesList(db, callbacks) {
     const timerEl = frag.querySelector('.active-exp-timer');
     const rem = Math.max(0, (exp.fuseSec || 0) - (exp.elapsedSec || 0));
     const isDet = exp.status === 'detonated';
-    timerEl.textContent = isDet ? 'DETONATED' : 'Fuse T-' + rem.toFixed(1) + 's';
-    timerEl.style.color = isDet ? '#ff807c' : '#fde047';
+    const isIncendiary = exp.category === 'incendiary' || Boolean(exp.splashRadiusM);
+    const burnLeft = Math.max(0, (exp.burnDurationSec || 45) - (exp.burnElapsedSec || 0));
+    const isBurnOut = Boolean(exp.extinguished) || burnLeft <= 0.05;
+    if (isDet && isIncendiary) {
+      timerEl.textContent = isBurnOut ? 'EXTINGUISHED' : 'BURNING (' + Math.ceil(burnLeft) + 's)';
+      timerEl.style.color = isBurnOut ? '#8b949e' : '#fb923c';
+    } else {
+      timerEl.textContent = isDet ? 'DETONATED' : 'Fuse T-' + rem.toFixed(1) + 's';
+      timerEl.style.color = isDet ? '#ff807c' : '#fde047';
+    }
 
     const pos = exp.detonationPos || { xM: 0, yM: 0, zM: 0 };
     const wallBounces = (exp.bounces || []).filter((b) => b.kind === 'wall').length;
@@ -2524,11 +2938,19 @@ export function renderActiveExplosivesList(db, callbacks) {
 
     const detBtn = frag.querySelector('.btn-exp-detonate');
     if (isDet) {
-      detBtn.textContent = 'View Blast';
+      detBtn.textContent = isIncendiary ? 'View Fire' : 'View Blast';
       detBtn.classList.remove('btn-danger');
       detBtn.addEventListener('click', () => callbacks.onSelectDetonation?.(exp.id));
     } else {
       detBtn.addEventListener('click', () => callbacks.onDetonateExplosive?.(exp.id));
+    }
+    const extBtn = frag.querySelector('.btn-exp-extinguish');
+    if (extBtn) {
+      const showExt = isDet && isIncendiary && !isBurnOut;
+      extBtn.classList.toggle('hidden', !showExt);
+      if (showExt) {
+        extBtn.addEventListener('click', () => callbacks.onExtinguishExplosive?.(exp.id));
+      }
     }
     frag.querySelector('.btn-exp-remove').addEventListener('click', () => callbacks.onRemoveExplosive?.(exp.id));
 
@@ -2809,14 +3231,31 @@ export async function renderExplosiveDetonationResults({
       }
     }
 
-    const combined = combineBurstTerminalResults(hits.map((h) => h.terminal), item.blast);
-    if (hits.length > 0 || item.blast.peakOverpressureKpa >= 18) {
+    const isIncendiaryDet = explosive?.category === 'incendiary' || Boolean(blastRadii?.isIncendiary);
+    const liveBurn = isIncendiaryDet
+      ? (c.medical?.activeBurns || []).find((b) => b.sourceId === det.id)
+      : null;
+    const burnOutcome = isIncendiaryDet
+      ? evaluateIncendiaryOnCombatant({
+          explosive,
+          detonationPos: detPos,
+          combatant: c,
+          obstacles,
+          bodyArmorId: prot.bodyArmorId,
+          helmetId: prot.helmetId,
+          exposureSecOverride: liveBurn ? Math.max(0.5, liveBurn.elapsedSec) : (det.burnElapsedSec > 0.5 ? det.burnElapsedSec : null)
+        })
+      : null;
+
+    const combined = combineBurstTerminalResults(hits.map((h) => h.terminal), item.blast, burnOutcome);
+    if (hits.length > 0 || item.blast.peakOverpressureKpa >= 18 || (burnOutcome && (burnOutcome.burnDegree > 0 || burnOutcome.inSplashPool))) {
       victimSummaries.push({
         combatantId: c.id,
         combatant: c,
         isPrimaryTarget: false,
         distanceM: item.blast.distanceM,
         blast: item.blast,
+        burn: burnOutcome && (burnOutcome.burnDegree > 0 || burnOutcome.inSplashPool) ? burnOutcome : null,
         hits,
         combined
       });
@@ -2845,9 +3284,14 @@ export async function renderExplosiveDetonationResults({
   renderMultiTargetPanel(engagement, selectedShotIdx, targetCombatant, Object.assign({}, mapContext, { inspectedCombatantId: activeVictim?.combatantId || null }));
 
   clearReadoutFields();
-  document.getElementById('res-burst-shot').textContent = det.name + ' • Gurney ' + blastRadii.gurneyVelMs + ' m/s';
-  document.getElementById('res-aim').textContent = 'Blast (' + gx.toFixed(1) + ', ' + gy.toFixed(1) + ', z=' + gz.toFixed(1) + ') m';
-  document.getElementById('res-muzzle-vel').textContent = blastRadii.gurneyVelMs > 0 ? blastRadii.gurneyVelMs + ' m/s (Frag v0)' : 'Concussion Blast';
+  const isIncendiaryTitle = explosive?.category === 'incendiary' || Boolean(blastRadii?.isIncendiary);
+  document.getElementById('res-burst-shot').textContent = isIncendiaryTitle
+    ? det.name + ' • Splash ' + (blastRadii.splashRadiusM || explosive?.splashRadiusM || 2.8).toFixed(1) + ' m'
+    : det.name + ' • Gurney ' + blastRadii.gurneyVelMs + ' m/s';
+  document.getElementById('res-aim').textContent = (isIncendiaryTitle ? 'Fire (' : 'Blast (') + gx.toFixed(1) + ', ' + gy.toFixed(1) + ', z=' + gz.toFixed(1) + ') m';
+  document.getElementById('res-muzzle-vel').textContent = isIncendiaryTitle
+    ? Math.round(explosive?.heatFluxKwM2 || 75) + ' kW/m² Fire Pool'
+    : (blastRadii.gurneyVelMs > 0 ? blastRadii.gurneyVelMs + ' m/s (Frag v0)' : 'Concussion Blast');
 
   const zoneEl = document.getElementById('res-hit-zone');
   if (!activeVictim) {
@@ -2960,6 +3404,27 @@ export async function renderExplosiveDetonationResults({
       massGrains: picked.fragMassGrains || 2.2
     });
     renderTerminalPanel(picked.terminal, picked.hitZone, activeVictim.combatant, mapContext?.onInspectVictim);
+  } else if (activeVictim.burn) {
+    const firstAsp = activeVictim.burn.aspect || resolveRelativeAspect(activeVictim.combatant.pos?.facingDeg || 0, (((Math.atan2(activeVictim.combatant.pos.xM - gx, activeVictim.combatant.pos.yM - gy) * 180) / Math.PI + 540) % 360));
+    document.querySelector('.target-box')?.classList.add('is-inspecting-secondary');
+    const titleEl = document.getElementById('target-plane-title');
+    if (titleEl) titleEl.textContent = 'Target Plane — ' + activeVictim.combatant.name + ' (cm)';
+    const bv = activeVictim.burn;
+    await renderTargetSVG(null, activeVictim.combatant, firstAsp, null, showAnatomy, true, 0, null, null, {
+      burnSpec: {
+        preview: false,
+        coverageMode: bv.coverageMode || (bv.inSplashPool ? 'whole_facing' : 'aspect'),
+        hitZone: bv.hitZone,
+        tbsaPct: bv.burnTbsaPct || bv.exposedTbsaPct,
+        burnAreaCm2: bv.burnAreaCm2,
+        patchRadiusCm: bv.burnPatchRadiusCm,
+        degree: bv.burnDegree || 0,
+        stoppedBy: bv.stoppedBy || null,
+        impactXCm: 0,
+        impactYCm: 28
+      }
+    });
+    renderTerminalPanel(activeVictim.burn, activeVictim.burn.hitZone, activeVictim.combatant, mapContext?.onInspectVictim);
   } else {
     const firstAsp = resolveRelativeAspect(activeVictim.combatant.pos?.facingDeg || 0, (((Math.atan2(activeVictim.combatant.pos.xM - gx, activeVictim.combatant.pos.yM - gy) * 180) / Math.PI + 540) % 360));
     document.querySelector('.target-box')?.classList.add('is-inspecting-secondary');
@@ -2969,18 +3434,28 @@ export async function renderExplosiveDetonationResults({
     renderBlastOnlyTerminalPanel(activeVictim, mapContext?.onInspectVictim);
   }
 
-  const blastNote = activeVictim.blast.peakOverpressureKpa.toFixed(1) + ' kPa' + (activeVictim.blast.shieldedByLabel ? ' (Shielded)' : '');
-  const fragMassG = picked?.fragMassGrains || 2.2;
-  const fragKineticJ = picked && Number.isFinite(picked.entryVelMs)
-    ? Math.round(0.5 * (fragMassG * 0.00006479891) * picked.entryVelMs * picked.entryVelMs)
-    : null;
-  document.getElementById('res-energy').textContent = fragKineticJ !== null
-    ? fragKineticJ + ' J • Blast ' + blastNote
-    : blastNote;
-  if (!picked) {
-    document.getElementById('res-vel').textContent = 'Blast Wave';
-    zoneEl.textContent = 'Blast Overpressure (' + activeVictim.blast.peakOverpressureKpa.toFixed(0) + ' kPa)';
-    zoneEl.style.color = '#f0ad4e';
+  if (activeVictim.burn && !picked) {
+    const b = activeVictim.burn;
+    document.getElementById('res-vel').textContent = Math.round(b.heatFluxKwM2 || 0) + ' kW/m² × ' + (b.exposureSec || 0).toFixed(1) + ' s';
+    document.getElementById('res-energy').textContent = (b.netDoseKjM2 || 0) + ' kJ/m² (' + (b.inSplashPool ? 'Splash Pool' : 'Radiant') + ')';
+    zoneEl.textContent = b.burnDegree > 0
+      ? (b.burnDegree + '° Burn • ' + (b.burnTbsaPct || 0).toFixed(1) + '% TBSA')
+      : 'Thermal Shielded (Uninjured)';
+    zoneEl.style.color = b.burnDegree >= 3 ? '#ff6b6b' : b.burnDegree > 0 ? '#fb923c' : '#3fb950';
+  } else {
+    const blastNote = activeVictim.blast.peakOverpressureKpa.toFixed(1) + ' kPa' + (activeVictim.blast.shieldedByLabel ? ' (Shielded)' : '');
+    const fragMassG = picked?.fragMassGrains || 2.2;
+    const fragKineticJ = picked && Number.isFinite(picked.entryVelMs)
+      ? Math.round(0.5 * (fragMassG * 0.00006479891) * picked.entryVelMs * picked.entryVelMs)
+      : null;
+    document.getElementById('res-energy').textContent = fragKineticJ !== null
+      ? fragKineticJ + ' J • Blast ' + blastNote
+      : blastNote;
+    if (!picked) {
+      document.getElementById('res-vel').textContent = 'Blast Wave';
+      zoneEl.textContent = 'Blast Overpressure (' + activeVictim.blast.peakOverpressureKpa.toFixed(0) + ' kPa)';
+      zoneEl.style.color = '#f0ad4e';
+    }
   }
 
   syncTermApplyBar({ victimSummary: activeVictim, combatant: activeVictim.combatant });
@@ -3116,6 +3591,27 @@ export function renderMedicalModal(db, combatantId, callbacks) {
         });
       }
     }
+  }
+
+  const burnsBox = document.getElementById('med-active-burns-box');
+  const burnsList = document.getElementById('med-active-burns-list');
+  const burnTpl = document.getElementById('tpl-med-active-burn');
+  const activeBurns = med.consciousness !== 'dead' ? (med.activeBurns || []) : [];
+  if (burnsBox && burnsList && burnTpl) {
+    burnsBox.classList.toggle('hidden', activeBurns.length === 0);
+    burnsList.replaceChildren();
+    activeBurns.forEach((ab) => {
+      const frag = burnTpl.content.cloneNode(true);
+      frag.querySelector('.med-burn-label').textContent = `${ab.label} (${ab.hitZone})`;
+      frag.querySelector('.med-burn-meta').textContent =
+        `${ab.elapsedSec.toFixed(1)}s • ${Math.round(ab.lastEffFluxKwM2 || ab.heatFluxKwM2)} kW/m² • ${ab.netDoseKjM2 || 0} kJ/m² • ${ab.lastDegree || 0}° (${(ab.burnTbsaPct || 0).toFixed(1)}% TBSA)`;
+      frag.querySelector('.btn-burn-stop')?.addEventListener('click', () => callbacks.onStopBurn?.(char.id, ab.id));
+      burnsList.appendChild(frag);
+    });
+    const extAllBtn = document.getElementById('btn-med-extinguish-all');
+    if (extAllBtn) extAllBtn.onclick = () => callbacks.onStopBurn?.(char.id, null);
+    const qExtBtn = document.getElementById('btn-med-queue-extinguish');
+    if (qExtBtn) qExtBtn.onclick = () => callbacks.onQueueExtinguish?.(char.id);
   }
 
   const provSel = document.getElementById('med-provider-select');
@@ -3409,8 +3905,22 @@ export async function renderMeleeStrikeResults({
   const swingDir = (meleeStrike?.attackMode || 'thrust') === 'swing'
     ? (SWING_DIRECTIONS[meleeStrike?.swingClock || '1:30'] || SWING_DIRECTIONS['1:30'])
     : null;
-  const meleeOverlay = (swingDir || lastMeleeOutcome?.exchange?.outcome === 'deflected_hit')
-    ? { swingDir, redirected: lastMeleeOutcome?.exchange?.outcome === 'deflected_hit' }
+  const kinPreview = probs?.kinematics || lastMeleeOutcome?.probs?.kinematics;
+  const isCutAtk = Boolean(swingDir && kinPreview?.damageType === 'cut');
+  const isBluntAtk = kinPreview?.damageType === 'blunt';
+  const cutSpec = isCutAtk
+    ? { lenCm: Math.max(1, Number(kinPreview?.modeProfile?.contactLenCm) || 10), isPreview: !lastMeleeOutcome }
+    : null;
+  const bluntSpec = isBluntAtk
+    ? { areaCm2: Math.max(1, Number(kinPreview?.modeProfile?.tipAreaMm2 || 1200) / 100) }
+    : null;
+  const meleeOverlay = (swingDir || cutSpec || bluntSpec || lastMeleeOutcome?.exchange?.outcome === 'deflected_hit')
+    ? {
+        swingDir,
+        cutSpec,
+        bluntSpec,
+        redirected: lastMeleeOutcome?.exchange?.outcome === 'deflected_hit'
+      }
     : null;
 
   const hitMarkerCoord = lastMeleeOutcome && lastMeleeOutcome.exchange
@@ -3503,11 +4013,17 @@ export async function renderMeleeStrikeResults({
       : '#ff4d4d';
     selInfo.marker.core.setAttribute('fill', dotColor);
     if (!selInfo.marker.isSelected) selInfo.marker.halo.setAttribute('fill', dotColor);
+    (selInfo.marker.cutVisual?.cutSegEls || []).forEach((el) => el.setAttribute('stroke', dotColor));
+    if (selInfo.marker.bluntRing) selInfo.marker.bluntRing.setAttribute('stroke', dotColor);
   }
 
   const organNames = [...new Set((selInfo.anatomyHits || []).map((h) => h.organ))];
   const organsLabel = organNames.length > 0 ? ' (' + organNames.join(', ') + ')' : '';
-  const finalZoneLabel = selInfo.hitZone + organsLabel;
+  const crossList = selInfo.zonesCrossed || [];
+  const crossTag = kin.damageType === 'cut' && crossList.length > 1
+    ? ' [' + crossList.map((z) => z.split(' ')[0]).join(' + ') + ']'
+    : '';
+  const finalZoneLabel = selInfo.hitZone + organsLabel + crossTag;
 
   let verdictClass = 'is-hit';
   let verdictTitle = 'DIRECT HIT ON ' + finalZoneLabel;

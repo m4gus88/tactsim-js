@@ -140,9 +140,11 @@
             <option value="cut">Melee Cut / Slash</option>
             <option value="pierce">Melee Pierce / Stab</option>
             <option value="blunt">Melee Blunt / Crush</option>
+            <option value="burn">Thermal / Burn</option>
           </select>
           <select id="direct-ammo-preset" class="input-sm" title="Load Bullet Specs from Ammunition"></select>
           <select id="direct-melee-preset" class="input-sm hidden" title="Load Edge/Point Specs from Melee Weapon"></select>
+          <select id="direct-burn-preset" class="input-sm hidden" title="Load Thermal Burn Preset"></select>
         </div>
       </div>
       <div class="direct-inputs-grid">
@@ -184,7 +186,7 @@
         </div>
         <div class="shot-param-field direct-melee-cut hidden">
           <label for="direct-cut-len">Contact Len (cm)</label>
-          <input type="number" id="direct-cut-len" min="1" max="40" step="0.5" value="10" />
+          <input type="number" id="direct-cut-len" min="1" max="80" step="0.5" value="10" />
         </div>
         <div class="shot-param-field direct-melee-cut hidden">
           <label for="direct-bevel-deg">Edge Bevel (°)</label>
@@ -220,6 +222,29 @@
           <input type="number" id="direct-blunt-area" min="1" max="100" step="0.5" value="12" />
         </div>
 
+        <div class="shot-param-field direct-burn-field hidden">
+          <label for="direct-burn-coverage">Coverage</label>
+          <select id="direct-burn-coverage">
+            <option value="spot">Spot Contact (~35% zone)</option>
+            <option value="region">Region / Limb (~70% zone)</option>
+            <option value="aspect">Exposed Half-Zone (Front/Back Max)</option>
+            <option value="whole_facing">Whole Facing Body (~42% TBSA)</option>
+            <option value="custom">Custom TBSA (%)</option>
+          </select>
+        </div>
+        <div class="shot-param-field direct-burn-field hidden">
+          <label for="direct-burn-flux">Heat Flux (kW/m²)</label>
+          <input type="number" id="direct-burn-flux" min="5" max="250" step="5" value="75" />
+        </div>
+        <div class="shot-param-field direct-burn-field hidden">
+          <label for="direct-burn-dur">Exposure (s)</label>
+          <input type="number" id="direct-burn-dur" min="0.1" max="300" step="0.5" value="4.0" />
+        </div>
+        <div class="shot-param-field direct-burn-field direct-burn-custom hidden">
+          <label for="direct-burn-tbsa">Custom TBSA (%)</label>
+          <input type="number" id="direct-burn-tbsa" min="0.5" max="100" step="0.5" value="9" />
+        </div>
+
         <div class="shot-param-field">
           <label for="direct-x-cm">Impact X (cm)</label>
           <input type="number" id="direct-x-cm" step="0.5" value="0" />
@@ -231,6 +256,10 @@
       </div>
     </div>
     <button class="btn btn-primary btn-block" id="btn-place-shot">Evaluate Placed Hit</button>
+    <div class="direct-burn-field hidden" id="direct-burn-live-bar" style="display:flex; gap:6px; margin-top:6px;">
+      <button type="button" class="btn btn-danger" style="flex:1;" id="btn-direct-start-burn" title="Ignite a continuous burn on the target that accumulates damage over the Encounter Clock">Ignite / Start Active Burn</button>
+      <button type="button" class="btn hidden" id="btn-direct-stop-burn" title="Extinguish active burns on the selected target">Extinguish Target</button>
+    </div>
   </div>
 
   <div id="sim-explosive-controls" class="hidden">
@@ -377,6 +406,7 @@
       <div class="active-exp-meta"></div>
       <div class="active-exp-actions">
         <button type="button" class="btn btn-sm btn-danger btn-exp-detonate">Detonate Now</button>
+        <button type="button" class="btn btn-sm btn-exp-extinguish hidden">Extinguish Fire</button>
         <button type="button" class="btn btn-sm btn-exp-remove">Remove</button>
       </div>
     </div>

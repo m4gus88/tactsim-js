@@ -1,6 +1,6 @@
 ### Planned
-* More damage types, like burns, cuts, crushes (collisions and falls)
-* More silhuettes: animals, vehicles
+* Melee combat evaluations, opportunity seeking, etc. GM advice, not necessarily programmed into tool
+* More silhuettes: melee, animals, vehicles
 * Precision shooting skill, so the shooter can have the ability to compensate for wind, elevation, humidity, etc.
 * More activities based on real life physics simulation: stealth and noise detection, lockpicking/breaching, etc.
 * Fatigue simulation

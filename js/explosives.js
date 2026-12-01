@@ -1,4 +1,5 @@
 import { COVER_HEIGHT_TIERS } from './terminal.js';
+import { evaluateBurnTerminal } from './burns.js';
 
 const GRAVITY = 9.80665;
 const AIR_DENSITY_SEA = 1.225;
@@ -45,7 +46,8 @@ function stepThrowFlight({
   maxTimeSec,
   obstacles = [],
   restitution = 0.35,
-  dragK = 0.0022
+  dragK = 0.0022,
+  breakOnFirstImpact = false
 }) {
   const dt = 0.01;
   let x = x0;
@@ -141,6 +143,15 @@ function stepThrowFlight({
       }
 
       if (hitObs) {
+        if (breakOnFirstImpact) {
+          x = hitX;
+          y = hitY;
+          z = Math.max(0, nextZ);
+          firstBounceTimeSec = t;
+          bounces.push({ kind: 'wall', label: hitObs.label || 'Cover', xM: hitX, yM: hitY, zM: z, t });
+          points.push({ xM: hitX, yM: hitY, zM: z, t, airborne: false });
+          break;
+        }
         const vn = vx * wallNx + vy * wallNy;
         if (vn < 0) {
           const bounceRest = Math.max(0.15, Math.min(0.75, restitution));
@@ -159,6 +170,14 @@ function stepThrowFlight({
     if (!onGround && nextZ <= 0) {
       nextZ = 0;
       if (firstBounceTimeSec === null) firstBounceTimeSec = t;
+      if (breakOnFirstImpact) {
+        x = nextX;
+        y = nextY;
+        z = 0;
+        bounces.push({ kind: 'ground', xM: nextX, yM: nextY, zM: 0, t });
+        points.push({ xM: nextX, yM: nextY, zM: 0, t, airborne: false });
+        break;
+      }
       if (Math.abs(vz) > 0.75) {
         vz = Math.abs(vz) * Math.max(0.15, Math.min(0.65, restitution));
         vx *= 0.48;
@@ -270,7 +289,8 @@ export function simulateGrenadeThrow({
   const vy0 = dirY * actualSpeed * cosT;
   const vz0 = actualSpeed * sinT;
 
-  const fuseSec = Math.max(0.5, Number.isFinite(explosive?.fuseSec) ? explosive.fuseSec : 4.5);
+  const isIncendiary = explosive?.category === 'incendiary';
+  const fuseSec = isIncendiary ? 10.0 : Math.max(0.5, Number.isFinite(explosive?.fuseSec) ? explosive.fuseSec : 4.5);
   const restitution = Number.isFinite(explosive?.restitution) ? explosive.restitution : 0.35;
 
   const flight = stepThrowFlight({
@@ -283,8 +303,13 @@ export function simulateGrenadeThrow({
     maxTimeSec: fuseSec,
     obstacles,
     restitution,
-    dragK
+    dragK,
+    breakOnFirstImpact: isIncendiary
   });
+
+  const resolvedFuseSec = isIncendiary
+    ? Math.max(0.1, Math.round((flight.firstBounceTimeSec || 0.5) * 100) / 100)
+    : fuseSec;
 
   return {
     origin: { xM: sx, yM: sy, zM: z0 },
@@ -296,7 +321,8 @@ export function simulateGrenadeThrow({
     maxThrowSpeedMs: Math.round(vMax * 10) / 10,
     d100Roll,
     isAutoRoll: !hasCustomRoll,
-    fuseSec,
+    impactDetonate: isIncendiary,
+    fuseSec: resolvedFuseSec,
     flightTimeToGroundSec: Math.round(flight.firstBounceTimeSec * 100) / 100,
     points: flight.points,
     bounces: flight.bounces,
@@ -337,6 +363,9 @@ export function computeGurneyVelocityMs(explosive) {
  * Kinney & Graham chemical airblast peak incident overpressure (kPa) at 3D distance `distM`.
  */
 export function computeBlastOverpressureKpa(explosive, detonationPos, distM, environment = null) {
+  if (explosive?.category === 'incendiary' || (Number.isFinite(explosive?.tntEquiv) && explosive.tntEquiv <= 0.01)) {
+    return 0;
+  }
   const fillerKg = Math.max(0.005, (explosive?.fillerMassG || 180) * 0.001);
   const rawTntKg = fillerKg * (explosive?.tntEquiv || 1.0);
   // Surface burst reflection amplification (~1.7x effective yield when bursting near ground)
@@ -357,6 +386,19 @@ export function computeBlastOverpressureKpa(explosive, detonationPos, distM, env
 }
 
 export function computeDetonationBlastRadii(explosive, detonationPos, environment = null) {
+  if (explosive?.category === 'incendiary' || (Number.isFinite(explosive?.tntEquiv) && explosive.tntEquiv <= 0.01)) {
+    const splashR = Math.max(0.5, Number(explosive?.splashRadiusM) || 2.8);
+    return {
+      isIncendiary: true,
+      gurneyVelMs: 0,
+      tntEqKg: 0,
+      splashRadiusM: splashR,
+      thermalFlashRadiusM: Math.round(splashR * 2.1 * 10) / 10,
+      burnDurationSec: explosive?.burnDurationSec || 45,
+      lethalBlastRadiusM: splashR,
+      concussionRadiusM: Math.round(splashR * 2.1 * 10) / 10
+    };
+  }
   const findRadiusForKpa = (targetKpa) => {
     let lo = 0.2;
     let hi = 40.0;
@@ -434,6 +476,23 @@ export function evaluateBlastOnCombatant({ explosive, detonationPos, combatant, 
   }
 
   const peakOverpressureKpa = rawOverpressureKpa * blastShieldFactor;
+  if (explosive?.category === 'incendiary' || rawOverpressureKpa <= 0) {
+    return {
+      distanceM: distM,
+      rawOverpressureKpa: 0,
+      peakOverpressureKpa: 0,
+      blastShieldFactor,
+      shieldedByLabel,
+      concussionIncapProb: 0,
+      survivalMultipliers: [1, 1, 1, 1],
+      criticalTimeSec: null,
+      stabilizationNote: '',
+      healingDaysMin: null,
+      healingDaysMax: null,
+      bleedOrderIdx: 0,
+      flags: []
+    };
+  }
   const flags = [];
   let concussionIncapProb = 0;
   let survivalMultipliers = [1, 1, 1, 1];
@@ -579,5 +638,98 @@ export function generateFragmentRaysForCombatant({
     });
   }
   return rays;
+}
+
+/**
+ * Evaluate incendiary fuel splash + radiant thermal fireball burn on a combatant
+ * accounting for 3D distance, cover wall shielding, and body armor/helmet insulation.
+ */
+export function evaluateIncendiaryOnCombatant({
+  explosive,
+  detonationPos,
+  combatant,
+  obstacles = [],
+  bodyArmorId = 'none',
+  helmetId = 'none',
+  exposureSecOverride = null
+}) {
+  if (!explosive || explosive.category !== 'incendiary' || !combatant?.pos) return null;
+  const gx = Number(detonationPos?.xM) || 0;
+  const gy = Number(detonationPos?.yM) || 0;
+  const gz = Math.max(0, Number(detonationPos?.zM) || 0);
+  const cx = combatant.pos.xM;
+  const cy = combatant.pos.yM;
+  const bounds = getCombatantPostureBoundsM(combatant);
+  const dx = cx - gx;
+  const dy = cy - gy;
+  const horizDistM = Math.hypot(dx, dy);
+  const dist3DM = Math.max(0.15, Math.hypot(horizDistM, bounds.midHeightM - gz));
+  const splashR = Math.max(0.5, Number(explosive.splashRadiusM) || 2.8);
+  const flashR = splashR * 2.1;
+  if (horizDistM > flashR) return null;
+
+  // Obstacle shielding blocks liquid splash aggressively behind solid cover walls
+  let shieldFactor = 1.0;
+  let shieldedByLabel = null;
+  for (const obs of obstacles) {
+    const wdx = obs.x2M - obs.x1M;
+    const wdy = obs.y2M - obs.y1M;
+    const denom = dx * wdy - dy * wdx;
+    if (Math.abs(denom) < 1e-8) continue;
+    const qpx = obs.x1M - gx;
+    const qpy = obs.y1M - gy;
+    const u = (qpx * wdy - qpy * wdx) / denom;
+    const v = (qpx * dy - qpy * dx) / denom;
+    if (u > 0.01 && u < 0.99 && v >= 0 && v <= 1) {
+      const rayZ = gz + u * (bounds.midHeightM - gz);
+      const tierH = (COVER_HEIGHT_TIERS[obs.heightTier] || COVER_HEIGHT_TIERS.medium).heightM;
+      if (rayZ <= tierH + 0.1) {
+        const fac = obs.heightTier === 'high' ? 0.08 : obs.heightTier === 'medium' ? 0.28 : 0.60;
+        if (fac < shieldFactor) {
+          shieldFactor = fac;
+          shieldedByLabel = obs.label || obs.material;
+        }
+      }
+    }
+  }
+
+  const baseFlux = Math.max(20, Number(explosive.heatFluxKwM2) || 75);
+  const inSplashPool = horizDistM <= splashR && shieldFactor >= 0.25;
+  const radialAtten = inSplashPool
+    ? (1 - 0.38 * (horizDistM / splashR))
+    : Math.max(0.12, Math.pow(splashR / Math.max(splashR, horizDistM), 1.8) * 0.55);
+
+  const effFluxKwM2 = baseFlux * radialAtten * shieldFactor;
+  const exposureSec = Number.isFinite(exposureSecOverride) && exposureSecOverride > 0
+    ? exposureSecOverride
+    : (inSplashPool ? 1.0 : 1.5);
+  // Prone targets in fuel pool expose wider total surface area (~24-34% TBSA); standing exposes ~14-22%
+  const rawTbsa = inSplashPool
+    ? ((combatant.posture === 'Prone' ? 32 : 21) * (1 - 0.35 * (horizDistM / splashR)) * Math.min(1, shieldFactor * 1.15))
+    : (9 * Math.max(0.25, 1 - (horizDistM - splashR) / Math.max(0.5, flashR - splashR)));
+  const tbsaPct = Math.round(Math.max(1.5, rawTbsa) * 10) / 10;
+
+  const primaryZone = combatant.posture === 'Standing' && !inSplashPool ? 'Head / Cranium' : 'Thorax (Center Mass)';
+  const burnOutcome = evaluateBurnTerminal({
+    hitZone: primaryZone,
+    zoneProfile: null,
+    anatomyHits: [],
+    target: combatant,
+    heatFluxKwM2: effFluxKwM2,
+    exposureSec,
+    coverageMode: 'custom',
+    customTbsaPct: tbsaPct,
+    bodyArmorId,
+    helmetId,
+    airwayExposed: inSplashPool && horizDistM <= splashR * 0.7
+  });
+  if (!burnOutcome) return null;
+
+  burnOutcome.inSplashPool = inSplashPool;
+  burnOutcome.rawFluxKwM2 = Math.round(effFluxKwM2 * 10) / 10;
+  burnOutcome.distanceM = dist3DM;
+  burnOutcome.shieldedByLabel = shieldedByLabel;
+  burnOutcome.shieldFactor = shieldFactor;
+  return burnOutcome;
 }
 

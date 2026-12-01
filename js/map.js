@@ -848,36 +848,84 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
       const bRad = engagement?.kind === 'explosive' && engagement?.detonationId === exp.id
         ? engagement.blastRadii
         : null;
-      const concR = bRad?.concussionRadiusM || 3.5;
-      const lethR = bRad?.lethalBlastRadiusM || 1.2;
-      createSvgEl('circle', {
-        cx: gx,
-        cy: gy,
-        r: concR,
-        fill: 'rgba(240, 173, 78, 0.06)',
-        stroke: 'rgba(240, 173, 78, 0.45)',
-        'stroke-width': 1.1 * pxScale,
-        'stroke-dasharray': (5 * pxScale) + ' ' + (4 * pxScale),
-        'pointer-events': 'none'
-      }, rayLayer);
-      createSvgEl('circle', {
-        cx: gx,
-        cy: gy,
-        r: lethR,
-        fill: 'rgba(255, 95, 86, 0.14)',
-        stroke: 'rgba(255, 95, 86, 0.7)',
-        'stroke-width': 1.3 * pxScale,
-        'pointer-events': 'none'
-      }, rayLayer);
-      createSvgEl('circle', {
-        cx: gx,
-        cy: gy,
-        r: Math.max(0.32, 6 * pxScale),
-        fill: 'rgba(255, 110, 64, 0.85)',
-        stroke: '#fff',
-        'stroke-width': 1.2 * pxScale,
-        'pointer-events': 'none'
-      }, rayLayer);
+      const isIncendiary = exp.category === 'incendiary' || Boolean(bRad?.isIncendiary);
+      if (isIncendiary) {
+        const flashR = bRad?.thermalFlashRadiusM || ((exp.splashRadiusM || 2.8) * 1.65);
+        const splashR = bRad?.splashRadiusM || exp.splashRadiusM || 2.8;
+        const isBurnOut = Boolean(exp.extinguished) || (Number(exp.burnElapsedSec || 0) >= Number(exp.burnDurationSec || 45) - 1e-4);
+        if (isBurnOut) {
+          createSvgEl('circle', {
+            cx: gx,
+            cy: gy,
+            r: splashR,
+            fill: 'rgba(110, 118, 129, 0.12)',
+            stroke: 'rgba(139, 148, 158, 0.45)',
+            'stroke-width': 1.1 * pxScale,
+            'stroke-dasharray': (4 * pxScale) + ' ' + (4 * pxScale),
+            'pointer-events': 'none'
+          }, rayLayer);
+        } else {
+          createSvgEl('circle', {
+            cx: gx,
+            cy: gy,
+            r: flashR,
+            fill: 'rgba(245, 158, 11, 0.08)',
+            stroke: 'rgba(245, 158, 11, 0.52)',
+            'stroke-width': 1.1 * pxScale,
+            'stroke-dasharray': (5 * pxScale) + ' ' + (4 * pxScale),
+            'pointer-events': 'none'
+          }, rayLayer);
+          createSvgEl('circle', {
+            cx: gx,
+            cy: gy,
+            r: splashR,
+            fill: 'rgba(251, 146, 60, 0.24)',
+            stroke: 'rgba(239, 68, 68, 0.82)',
+            'stroke-width': 1.4 * pxScale,
+            'pointer-events': 'none'
+          }, rayLayer);
+          createSvgEl('circle', {
+            cx: gx,
+            cy: gy,
+            r: Math.max(0.32, 6 * pxScale),
+            fill: 'rgba(249, 115, 22, 0.92)',
+            stroke: '#fde047',
+            'stroke-width': 1.2 * pxScale,
+            'pointer-events': 'none'
+          }, rayLayer);
+        }
+      } else {
+        const concR = bRad?.concussionRadiusM || 3.5;
+        const lethR = bRad?.lethalBlastRadiusM || 1.2;
+        createSvgEl('circle', {
+          cx: gx,
+          cy: gy,
+          r: concR,
+          fill: 'rgba(240, 173, 78, 0.06)',
+          stroke: 'rgba(240, 173, 78, 0.45)',
+          'stroke-width': 1.1 * pxScale,
+          'stroke-dasharray': (5 * pxScale) + ' ' + (4 * pxScale),
+          'pointer-events': 'none'
+        }, rayLayer);
+        createSvgEl('circle', {
+          cx: gx,
+          cy: gy,
+          r: lethR,
+          fill: 'rgba(255, 95, 86, 0.14)',
+          stroke: 'rgba(255, 95, 86, 0.7)',
+          'stroke-width': 1.3 * pxScale,
+          'pointer-events': 'none'
+        }, rayLayer);
+        createSvgEl('circle', {
+          cx: gx,
+          cy: gy,
+          r: Math.max(0.32, 6 * pxScale),
+          fill: 'rgba(255, 110, 64, 0.85)',
+          stroke: '#fff',
+          'stroke-width': 1.2 * pxScale,
+          'pointer-events': 'none'
+        }, rayLayer);
+      }
     } else {
       createSvgEl('circle', {
         cx: gx,
@@ -891,10 +939,13 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
     }
 
     const rem = Math.max(0, (exp.fuseSec || 0) - (exp.elapsedSec || 0));
+    const isIncendiaryLbl = exp.category === 'incendiary' || Boolean(exp.splashRadiusM);
+    const burnLeft = Math.max(0, Math.round((exp.burnDurationSec || 45) - (exp.burnElapsedSec || 0)));
+    const isBurnOut = Boolean(exp.extinguished) || burnLeft <= 0;
     const lbl = createSvgEl('text', {
       x: gx,
       y: gy - Math.max(0.35, 8 * pxScale),
-      fill: isDet ? '#ff807c' : '#fde047',
+      fill: isDet ? (isIncendiaryLbl ? (isBurnOut ? '#8b949e' : '#fb923c') : '#ff807c') : '#fde047',
       'font-size': 9 * pxScale,
       'font-weight': '700',
       'font-family': 'monospace',
@@ -902,7 +953,7 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
       'pointer-events': 'none'
     }, rayLayer);
     lbl.textContent = isDet
-      ? (cur.zM > 0.1 ? 'DETONATED (' + cur.zM.toFixed(1) + 'm)' : 'DETONATED')
+      ? (isIncendiaryLbl ? (isBurnOut ? 'EXTINGUISHED' : 'BURNING (' + burnLeft + 's)') : (cur.zM > 0.1 ? 'DETONATED (' + cur.zM.toFixed(1) + 'm)' : 'DETONATED'))
       : ('T-' + rem.toFixed(1) + 's' + (cur.zM > 0.05 ? ' (z ' + cur.zM.toFixed(1) + 'm)' : ''));
   });
 
@@ -1142,6 +1193,19 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
       }, rotG);
     }
 
+    if ((med?.activeBurns || []).length > 0 && !isDead) {
+      createSvgEl('circle', {
+        cx: 0,
+        cy: 0,
+        r: c.posture === 'Prone' ? 0.65 : 0.52,
+        fill: 'rgba(249, 115, 22, 0.22)',
+        stroke: '#fb923c',
+        'stroke-width': 0.06,
+        'stroke-dasharray': '0.14 0.08',
+        'pointer-events': 'none'
+      }, rotG);
+    }
+
     if (isShooter && engagement?.meleeReachMaxM > 0) {
       createSvgEl('circle', {
         cx: 0,
@@ -1184,6 +1248,22 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
     lbl.textContent = c.name + postTag + roleTag;
 
     let extraLineIdx = 1;
+    const activeBurns = !isDead ? (med?.activeBurns || []) : [];
+    if (activeBurns.length > 0) {
+      const topBurn = activeBurns.reduce((best, b) => ((b.burnTbsaPct || 0) > (best?.burnTbsaPct || 0) ? b : best), activeBurns[0]);
+      const burnTxt = createSvgEl('text', {
+        x: 0,
+        y: lblY + 11 * extraLineIdx * pxScale,
+        fill: '#fb923c',
+        'font-size': 8.4 * pxScale,
+        'font-weight': '700',
+        'font-family': 'monospace',
+        'text-anchor': 'middle',
+        'pointer-events': 'none'
+      }, rootG);
+      burnTxt.textContent = `ON FIRE (${topBurn.elapsedSec.toFixed(1)}s • ${topBurn.lastDegree || 0}°)`;
+      extraLineIdx++;
+    }
     const bleedMl = med?.vitals?.bleedRateMlSec || 0;
     if (isDead || isUncon || medCond === 'stunned' || med?.paralyzed || med?.legsDisabled || bleedMl >= 0.4) {
       const medStatus = isDead
@@ -1209,7 +1289,7 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
     }
 
     const vSum = victimMap.get(c.id);
-    if (vSum && (vSum.hits.length > 0 || (vSum.blast && vSum.blast.peakOverpressureKpa >= 18))) {
+    if (vSum && (vSum.hits.length > 0 || vSum.burn || (vSum.blast && vSum.blast.peakOverpressureKpa >= 18))) {
       const hitTxt = createSvgEl('text', {
         x: 0,
         y: lblY + 11 * extraLineIdx * pxScale,
@@ -1220,7 +1300,11 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
         'text-anchor': 'middle',
         'pointer-events': 'none'
       }, rootG);
-      if (vSum.blast) {
+      if (vSum.burn) {
+        hitTxt.textContent =
+          (vSum.burn.burnDegree > 0 ? vSum.burn.burnDegree + '° Burn (' + (vSum.burn.burnTbsaPct || 0).toFixed(0) + '%)' : 'Thermal Shielded') +
+          ' • ' + vSum.combined.incapacitationPct + '% Incap';
+      } else if (vSum.blast) {
         const fragLbl = vSum.hits.length > 0 ? vSum.hits.length + ' Frag' + (vSum.hits.length > 1 ? 's' : '') + ' + ' : '';
         hitTxt.textContent = fragLbl + Math.round(vSum.blast.peakOverpressureKpa) + ' kPa • ' + vSum.combined.incapacitationPct + '% Incap';
       } else {

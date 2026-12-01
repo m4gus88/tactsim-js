@@ -7,11 +7,13 @@ import {
   importDatabaseFromFile
 } from './data.js';
 import { simulateBurstBallistics, computeBurstShotCount } from './ballistics.js';
-import { simulateGrenadeThrow, computeMaxThrowSpeedMs } from './explosives.js';
+import { simulateGrenadeThrow, computeMaxThrowSpeedMs, evaluateIncendiaryOnCombatant } from './explosives.js';
 import { COVER_MATERIALS, COVER_HEIGHT_TIERS } from './terminal.js';
 import { computeMeleeProbabilities, resolveMeleeExchange } from './melee.js';
+import { BURN_PRESETS } from './burns.js';
 import {
   normalizeMedicalState,
+  buildWoundSpecFromOutcome,
   buildCombinedWoundSpec,
   applyWoundSpecToCombatant,
   stepCombatantPhysiology,
@@ -20,7 +22,9 @@ import {
   healSingleWound,
   resolveSurvivalRoll,
   computeEffectiveCapabilities,
-  buildEffectiveCombatant
+  buildEffectiveCombatant,
+  startActiveBurnOnCombatant,
+  stopActiveBurnOnCombatant
 } from './medical.js';
 import {
   formatClock,
@@ -232,6 +236,16 @@ function persistAndRefresh() {
       syncMapGeometryToSimulator();
       persistAndRefresh();
       refreshBallisticsView();
+    },
+    onStopBurn(charId) {
+      const char = db.combatants.find((c) => c.id === charId);
+      if (!char) return;
+      stopActiveBurnOnCombatant(char);
+      persistAndRefresh();
+      if (db.simMode === 'direct' || db.simMode === 'explosive') {
+        refreshBallisticsView();
+      }
+      if (medModalCharId === charId) refreshMedicalModalView();
     }
   });
 
@@ -274,6 +288,7 @@ function persistAndRefresh() {
   populateEnvironmentDropdown();
   populateDirectAmmoDropdown();
   populateDirectMeleeDropdown();
+  populateDirectBurnDropdown();
   populateExplosiveDropdown();
   populateMapObstacleDropdowns();
   syncFireModeControls();
@@ -310,11 +325,22 @@ function persistAndRefresh() {
       if (!exp) return;
       exp.elapsedSec = exp.fuseSec;
       exp.status = 'detonated';
+      igniteMolotovEffects(exp);
       selectedDetonationId = exp.id;
       inspectedVictimId = null;
       selectedBurstShotIdx = 0;
       db.simMode = 'explosive';
       syncTargetControls();
+      persistAndRefresh();
+      refreshBallisticsView();
+    },
+    onExtinguishExplosive(expId) {
+      const exp = (db.map?.activeExplosives || []).find((x) => x.id === expId);
+      if (!exp) return;
+      exp.extinguished = true;
+      db.combatants.forEach((c) => {
+        stopActiveBurnOnCombatant(c, exp.id);
+      });
       persistAndRefresh();
       refreshBallisticsView();
     },
@@ -375,6 +401,16 @@ function populateDirectMeleeDropdown() {
   select.value = db.directShot?.meleePresetId || '';
 }
 
+function populateDirectBurnDropdown() {
+  const select = document.getElementById('direct-burn-preset');
+  if (!select) return;
+  select.replaceChildren(new Option('Custom Thermal Specs', ''));
+  Object.entries(BURN_PRESETS).forEach(([key, preset]) => {
+    select.add(new Option(preset.label, key));
+  });
+  select.value = db.directShot?.burnPresetId || '';
+}
+
 function applyEnvironmentPreset(envId) {
   const env = db.environments.find((e) => e.id === envId);
   if (!env) return;
@@ -388,9 +424,143 @@ function applyEnvironmentPreset(envId) {
   refreshBallisticsView();
 }
 
+function getCombatantProtForPool(combatant) {
+  const ov = db.terminalOverridesByCombatant ? db.terminalOverridesByCombatant[combatant.id] : null;
+  return {
+    bodyArmorId: ov?.bodyArmor && ov.bodyArmor !== 'equipped' ? ov.bodyArmor : (combatant.bodyArmor || 'none'),
+    helmetId: ov?.helmet && ov.helmet !== 'equipped' ? ov.helmet : (combatant.helmet || 'none')
+  };
+}
+
+function igniteMolotovEffects(exp) {
+  if (!exp || exp.ignitedApplied) return;
+  const explosive = (db.explosives || []).find((ex) => ex.id === exp.explosiveId);
+  if (!explosive || explosive.category !== 'incendiary') return;
+  exp.ignitedApplied = true;
+  exp.burnElapsedSec = exp.burnElapsedSec || 0;
+  exp.burnDurationSec = exp.burnDurationSec || explosive.burnDurationSec || 45;
+  exp.extinguished = false;
+
+  const detPos = exp.detonationPos || { xM: 0, yM: 0, zM: 0 };
+  const obstacles = db.map?.obstacles || [];
+  db.combatants.forEach((c) => {
+    const prot = getCombatantProtForPool(c);
+    const out = evaluateIncendiaryOnCombatant({
+      explosive,
+      detonationPos: detPos,
+      combatant: c,
+      obstacles,
+      bodyArmorId: prot.bodyArmorId,
+      helmetId: prot.helmetId,
+      exposureSecOverride: 0.5
+    });
+    if (!out) return;
+    if (out.inSplashPool) {
+      startActiveBurnOnCombatant(c, {
+        label: 'Molotov Fuel Splash',
+        sourceId: exp.id,
+        sourceKind: 'molotov',
+        hitZone: out.hitZone,
+        aspect: out.aspect,
+        coverageMode: 'custom',
+        customTbsaPct: out.exposedTbsaPct || out.burnTbsaPct,
+        heatFluxKwM2: out.rawFluxKwM2 || explosive.heatFluxKwM2 || 75,
+        initialElapsedSec: 0.5,
+        maxDurationSec: 18.0,
+        bodyArmorId: prot.bodyArmorId,
+        helmetId: prot.helmetId,
+        airwayExposed: true
+      }, db.clock);
+    } else if (out.burnDegree > 0) {
+      const flashOut = evaluateIncendiaryOnCombatant({
+        explosive,
+        detonationPos: detPos,
+        combatant: c,
+        obstacles,
+        bodyArmorId: prot.bodyArmorId,
+        helmetId: prot.helmetId,
+        exposureSecOverride: 1.5
+      });
+      if (flashOut && flashOut.burnDegree > 0) {
+        const spec = buildWoundSpecFromOutcome({
+          hitZone: flashOut.hitZone,
+          terminal: flashOut,
+          label: 'Molotov Radiant Flash (' + flashOut.burnDegree + '°)'
+        });
+        applyWoundSpecToCombatant(c, spec, null, Math.random, db.clock);
+      }
+    }
+  });
+}
+
+function stepIncendiaryPools(dtSec) {
+  if (dtSec <= 0) return;
+  const obstacles = db.map?.obstacles || [];
+  (db.map?.activeExplosives || []).forEach((exp) => {
+    if (exp.status !== 'detonated' || exp.extinguished) return;
+    const explosive = (db.explosives || []).find((ex) => ex.id === exp.explosiveId);
+    if (!explosive || explosive.category !== 'incendiary') return;
+
+    const maxPoolSec = exp.burnDurationSec || explosive.burnDurationSec || 45;
+    exp.burnElapsedSec = Math.min(maxPoolSec, Math.round(((exp.burnElapsedSec || 0) + dtSec) * 100) / 100);
+    if (exp.burnElapsedSec >= maxPoolSec - 1e-4) {
+      exp.extinguished = true;
+      db.combatants.forEach((c) => {
+        (c.medical?.activeBurns || []).forEach((ab) => {
+          if (ab.sourceId === exp.id && ab.sourceKind === 'molotov_pool') {
+            stopActiveBurnOnCombatant(c, ab.id);
+          }
+        });
+      });
+      return;
+    }
+
+    const detPos = exp.detonationPos || { xM: 0, yM: 0, zM: 0 };
+    db.combatants.forEach((c) => {
+      const prot = getCombatantProtForPool(c);
+      const out = evaluateIncendiaryOnCombatant({
+        explosive,
+        detonationPos: detPos,
+        combatant: c,
+        obstacles,
+        bodyArmorId: prot.bodyArmorId,
+        helmetId: prot.helmetId,
+        exposureSecOverride: 0.5
+      });
+      const existing = (c.medical?.activeBurns || []).find((ab) => ab.sourceId === exp.id);
+      if (out?.inSplashPool) {
+        if (existing) {
+          existing.heatFluxKwM2 = out.rawFluxKwM2 || existing.heatFluxKwM2;
+          if (existing.sourceKind === 'molotov_pool') existing.maxDurationSec = null;
+        } else {
+          startActiveBurnOnCombatant(c, {
+            label: 'Molotov Fire Pool',
+            sourceId: exp.id,
+            sourceKind: 'molotov_pool',
+            hitZone: out.hitZone,
+            aspect: out.aspect,
+            coverageMode: 'custom',
+            customTbsaPct: out.exposedTbsaPct || out.burnTbsaPct,
+            heatFluxKwM2: out.rawFluxKwM2 || explosive.heatFluxKwM2 || 75,
+            initialElapsedSec: 0,
+            maxDurationSec: null,
+            bodyArmorId: prot.bodyArmorId,
+            helmetId: prot.helmetId,
+            airwayExposed: true
+          }, db.clock);
+        }
+      } else if (existing && existing.sourceKind === 'molotov_pool') {
+        stopActiveBurnOnCombatant(c, existing.id);
+      }
+    });
+  });
+}
+
 function advanceClock(deltaSeconds) {
   if (deltaSeconds <= 0) return;
   db.clock = Math.round((db.clock + deltaSeconds) * 1000) / 1000;
+
+  stepIncendiaryPools(deltaSeconds);
 
   let meleeCompleted = false;
   db.combatants.forEach((char) => {
@@ -406,6 +576,9 @@ function advanceClock(deltaSeconds) {
           if (current.treatmentKey) {
             const medTarget = db.combatants.find((t) => t.id === (current.medicalTargetId || char.id));
             if (medTarget) applyMedicalTreatment(medTarget, current.treatmentKey, true);
+          } else if (current.extinguishTargetId) {
+            const exTarget = db.combatants.find((t) => t.id === current.extinguishTargetId);
+            if (exTarget) stopActiveBurnOnCombatant(exTarget);
           } else if (current.meleeOrder) {
             executeMeleeOrder(current.meleeOrder);
             meleeCompleted = true;
@@ -416,7 +589,7 @@ function advanceClock(deltaSeconds) {
         }
       }
     }
-    stepCombatantPhysiology(char, deltaSeconds);
+    stepCombatantPhysiology(char, deltaSeconds, db.clock);
   });
 
   let detonatedId = null;
@@ -426,6 +599,7 @@ function advanceClock(deltaSeconds) {
     if (exp.elapsedSec >= (exp.fuseSec || 0) - 1e-4) {
       exp.elapsedSec = exp.fuseSec || 0;
       exp.status = 'detonated';
+      igniteMolotovEffects(exp);
       detonatedId = exp.id;
     } else if (exp.elapsedSec >= (exp.flightTimeToGroundSec || 0)) {
       exp.status = 'armed';
@@ -460,7 +634,9 @@ function advanceClock(deltaSeconds) {
   }
 
   persistAndRefresh();
-  if (detonatedId || impactedBullet || meleeCompleted || db.simMode === 'explosive' || (db.map?.activeBullets || []).length > 0) {
+  if (medModalCharId) refreshMedicalModalView();
+  const anyBurning = db.combatants.some((c) => (c.medical?.activeBurns || []).length > 0);
+  if (detonatedId || impactedBullet || meleeCompleted || db.simMode === 'explosive' || (db.map?.activeBullets || []).length > 0 || anyBurning) {
     refreshBallisticsView();
   } else {
     drawMap();
@@ -675,13 +851,18 @@ function syncDirectControls(directShot) {
   if (!directShot) return;
   const kind = directShot.hitKind || 'ballistic';
   const isBal = kind === 'ballistic';
+  const isBurn = kind === 'burn';
+  const isMelee = !isBal && !isBurn;
   document.getElementById('direct-ammo-preset')?.classList.toggle('hidden', !isBal);
-  document.getElementById('direct-melee-preset')?.classList.toggle('hidden', isBal);
+  document.getElementById('direct-melee-preset')?.classList.toggle('hidden', !isMelee);
+  document.getElementById('direct-burn-preset')?.classList.toggle('hidden', !isBurn);
   document.querySelectorAll('.direct-ballistic-field').forEach((el) => el.classList.toggle('hidden', !isBal));
-  document.querySelectorAll('.direct-melee-common').forEach((el) => el.classList.toggle('hidden', isBal));
+  document.querySelectorAll('.direct-melee-common').forEach((el) => el.classList.toggle('hidden', !isMelee));
   document.querySelectorAll('.direct-melee-cut').forEach((el) => el.classList.toggle('hidden', kind !== 'cut'));
   document.querySelectorAll('.direct-melee-pierce').forEach((el) => el.classList.toggle('hidden', kind !== 'pierce'));
   document.querySelectorAll('.direct-melee-blunt').forEach((el) => el.classList.toggle('hidden', kind !== 'blunt'));
+  document.querySelectorAll('.direct-burn-field').forEach((el) => el.classList.toggle('hidden', !isBurn));
+  document.querySelectorAll('.direct-burn-custom').forEach((el) => el.classList.toggle('hidden', !isBurn || (directShot.burnCoverage || 'spot') !== 'custom'));
 
   const setVal = (id, val) => {
     const el = document.getElementById(id);
@@ -690,6 +871,7 @@ function syncDirectControls(directShot) {
   setVal('direct-hit-kind', kind);
   setVal('direct-ammo-preset', directShot.ammoId || '');
   setVal('direct-melee-preset', directShot.meleePresetId || '');
+  setVal('direct-burn-preset', directShot.burnPresetId || '');
   setVal('direct-bullet-type', directShot.bulletType || 'FMJ');
   setVal('direct-mass-gr', directShot.massGrains);
   setVal('direct-diam-mm', directShot.diameterMm);
@@ -704,8 +886,16 @@ function syncDirectControls(directShot) {
   setVal('direct-taper-deg', directShot.taperDeg ?? 20);
   setVal('direct-melee-impulse', directShot.meleeImpulseNs ?? 28);
   setVal('direct-blunt-area', directShot.contactAreaCm2 ?? 12);
+  setVal('direct-burn-coverage', directShot.burnCoverage || 'spot');
+  setVal('direct-burn-flux', directShot.burnHeatFluxKwM2 ?? 75);
+  setVal('direct-burn-dur', directShot.burnExposureSec ?? 4.0);
+  setVal('direct-burn-tbsa', directShot.burnCustomTbsaPct ?? 9);
   setVal('direct-x-cm', Number(directShot.xCm || 0).toFixed(1));
   setVal('direct-y-cm', Number(directShot.yCm || 0).toFixed(1));
+
+  const targetChar = db.combatants.find((c) => c.id === db.targetId) || null;
+  const targetBurning = Boolean(targetChar && (targetChar.medical?.activeBurns || []).length > 0);
+  document.getElementById('btn-direct-stop-burn')?.classList.toggle('hidden', !isBurn || !targetBurning);
 }
 
 function syncExplosiveControls() {
@@ -728,12 +918,13 @@ function syncExplosiveControls() {
 
   const thrower = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
   const explosive = (db.explosives || []).find((ex) => ex.id === es.explosiveId) || db.explosives?.at(0);
+  const isIncendiary = explosive?.category === 'incendiary';
   const execBtn = document.getElementById('btn-exp-execute');
   const reachEl = document.getElementById('exp-reach-note');
   if (execBtn) {
     execBtn.textContent = isPlace
-      ? 'Place & Detonate Now'
-      : 'Throw Grenade (Fuse ' + (explosive?.fuseSec?.toFixed(1) || '4.5') + 's)';
+      ? (isIncendiary ? 'Ignite Fire @ Ground' : 'Place & Detonate Now')
+      : (isIncendiary ? 'Throw Molotov (Shatters on Impact)' : 'Throw Grenade (Fuse ' + (explosive?.fuseSec?.toFixed(1) || '4.5') + 's)');
   }
   if (reachEl && thrower && explosive) {
     if (isPlace) {
@@ -1061,6 +1252,27 @@ function refreshMedicalModalView() {
         medicalTargetId: targetId
       });
       persistAndRefresh();
+    },
+    onStopBurn(charId, burnId = null) {
+      const char = db.combatants.find((c) => c.id === charId);
+      if (!char) return;
+      stopActiveBurnOnCombatant(char, burnId);
+      persistAndRefresh();
+      refreshMedicalModalView();
+      if (db.simMode === 'direct' || db.simMode === 'explosive') refreshBallisticsView();
+    },
+    onQueueExtinguish(charId) {
+      const char = db.combatants.find((c) => c.id === charId);
+      if (!char) return;
+      char.actionQueue.push({
+        id: 'act_ext_' + Date.now(),
+        label: 'Drop & Roll (Extinguish)',
+        duration: 4.0,
+        elapsed: 0.0,
+        extinguishTargetId: charId
+      });
+      persistAndRefresh();
+      refreshMedicalModalView();
     }
   });
 }
@@ -1555,10 +1767,13 @@ function bindEvents() {
 
     if (es.subMode === 'place') {
       const z = Math.max(0, Number(es.placeZ) || 0);
-      db.map.activeExplosives.push({
+      const placedExp = {
         id: newExpId,
         subMode: 'place',
         explosiveId: explosive.id,
+        category: explosive.category || 'frag',
+        splashRadiusM: explosive.splashRadiusM || 0,
+        burnDurationSec: explosive.burnDurationSec || 0,
         name: explosive.name,
         thrownAtClock: db.clock,
         elapsedSec: explosive.fuseSec,
@@ -1568,7 +1783,9 @@ function bindEvents() {
         points: [{ xM: es.targetX, yM: es.targetY, zM: z, t: 0, airborne: z > 0 }],
         bounces: [],
         detonationPos: { xM: es.targetX, yM: es.targetY, zM: z }
-      });
+      };
+      db.map.activeExplosives.push(placedExp);
+      igniteMolotovEffects(placedExp);
       selectedDetonationId = newExpId;
       inspectedVictimId = null;
       selectedBurstShotIdx = 0;
@@ -1597,6 +1814,9 @@ function bindEvents() {
         id: newExpId,
         subMode: 'throw',
         explosiveId: explosive.id,
+        category: explosive.category || 'frag',
+        splashRadiusM: explosive.splashRadiusM || 0,
+        burnDurationSec: explosive.burnDurationSec || 0,
         name: explosive.name,
         throwerId: thrower.id,
         throwerName: thrower.name,
@@ -1626,9 +1846,23 @@ function bindEvents() {
     db.directShot.hitKind = e.target.value || 'ballistic';
     db.directShot.meleePresetId = '';
     populateDirectMeleeDropdown();
+    populateDirectBurnDropdown();
     syncDirectControls(db.directShot);
     saveDatabase(db);
     refreshBallisticsView();
+  });
+
+  document.getElementById('direct-burn-preset')?.addEventListener('change', (e) => {
+    const presetKey = e.target.value;
+    const preset = BURN_PRESETS[presetKey];
+    db.directShot.burnPresetId = presetKey;
+    if (preset) {
+      db.directShot.burnHeatFluxKwM2 = preset.heatFluxKwM2;
+      db.directShot.burnExposureSec = preset.defaultDurSec;
+    }
+    syncDirectControls(db.directShot);
+    saveDatabase(db);
+    if (db.directShot.placed) refreshBallisticsView();
   });
 
   document.getElementById('direct-melee-preset')?.addEventListener('change', (e) => {
@@ -1696,17 +1930,24 @@ function bindEvents() {
     db.directShot.taperDeg = Math.max(8, num('direct-taper-deg', db.directShot.taperDeg));
     db.directShot.meleeImpulseNs = Math.max(0.5, num('direct-melee-impulse', db.directShot.meleeImpulseNs));
     db.directShot.contactAreaCm2 = Math.max(1, num('direct-blunt-area', db.directShot.contactAreaCm2));
+    db.directShot.burnCoverage = document.getElementById('direct-burn-coverage')?.value || db.directShot.burnCoverage || 'spot';
+    db.directShot.burnHeatFluxKwM2 = Math.max(5, num('direct-burn-flux', db.directShot.burnHeatFluxKwM2 ?? 75));
+    db.directShot.burnExposureSec = Math.max(0.1, num('direct-burn-dur', db.directShot.burnExposureSec ?? 4.0));
+    db.directShot.burnCustomTbsaPct = Math.min(100, Math.max(0.5, num('direct-burn-tbsa', db.directShot.burnCustomTbsaPct ?? 9)));
     db.directShot.xCm = num('direct-x-cm', db.directShot.xCm);
     db.directShot.yCm = num('direct-y-cm', db.directShot.yCm);
     if (markPlaced) db.directShot.placed = true;
     saveDatabase(db);
-    if (db.directShot.placed) refreshBallisticsView();
+    if (db.directShot.placed || (db.simMode === 'direct' && ['cut', 'blunt', 'burn'].includes(db.directShot.hitKind))) {
+      refreshBallisticsView();
+    }
   };
 
   [
     'direct-bullet-type', 'direct-mass-gr', 'direct-diam-mm', 'direct-len-mm', 'direct-impact-vel', 'direct-angle-deg',
     'direct-melee-energy', 'direct-cut-len', 'direct-bevel-deg', 'direct-swing-clock',
     'direct-pierce-tip', 'direct-taper-deg', 'direct-melee-impulse', 'direct-blunt-area',
+    'direct-burn-coverage', 'direct-burn-flux', 'direct-burn-dur', 'direct-burn-tbsa',
     'direct-x-cm', 'direct-y-cm'
   ]
     .forEach((id) => {
@@ -1723,6 +1964,16 @@ function bindEvents() {
             const mSel = document.getElementById('direct-melee-preset');
             if (mSel) mSel.value = '';
           }
+          if (id === 'direct-burn-flux' || id === 'direct-burn-dur') {
+            db.directShot.burnPresetId = '';
+            const bSel = document.getElementById('direct-burn-preset');
+            if (bSel) bSel.value = '';
+          }
+          if (id === 'direct-burn-coverage') {
+            document.querySelectorAll('.direct-burn-custom').forEach((node) => {
+              node.classList.toggle('hidden', el.value !== 'custom');
+            });
+          }
           readDirectFields(false);
         });
       }
@@ -1730,6 +1981,44 @@ function bindEvents() {
 
   document.getElementById('btn-place-shot')?.addEventListener('click', () => {
     readDirectFields(true);
+  });
+
+  document.getElementById('btn-direct-start-burn')?.addEventListener('click', () => {
+    readDirectFields(true);
+    const target = db.combatants.find((c) => c.id === db.targetId) || null;
+    if (!target) return;
+    const ds = db.directShot;
+    const preset = BURN_PRESETS[ds.burnPresetId];
+    const hitZone = lastMapEngagement?.kind === 'direct_burn' && lastMapEngagement.hitZone && lastMapEngagement.hitZone !== 'Miss'
+      ? lastMapEngagement.hitZone
+      : 'Thorax (Center Mass)';
+    const prot = getCombatantProtForPool(target);
+    startActiveBurnOnCombatant(target, {
+      label: preset ? preset.label.replace(/\s*\([^)]*\)/, '') : 'Active Burn',
+      sourceKind: 'direct',
+      hitZone,
+      aspect: db.targetAspect || 'front',
+      coverageMode: ds.burnCoverage || 'region',
+      customTbsaPct: ds.burnCoverage === 'custom' ? Math.max(0.5, Number(ds.burnCustomTbsaPct) || 9) : null,
+      heatFluxKwM2: Math.max(5, Number(ds.burnHeatFluxKwM2) || 75),
+      initialElapsedSec: 0,
+      maxDurationSec: null,
+      bodyArmorId: prot.bodyArmorId,
+      helmetId: prot.helmetId,
+      airwayExposed: hitZone === 'Head / Cranium' || hitZone === 'Neck' || (ds.burnCoverage || 'region') === 'whole_facing'
+    }, db.clock);
+    persistAndRefresh();
+    syncDirectControls(db.directShot);
+    refreshBallisticsView();
+  });
+
+  document.getElementById('btn-direct-stop-burn')?.addEventListener('click', () => {
+    const target = db.combatants.find((c) => c.id === db.targetId) || null;
+    if (!target) return;
+    stopActiveBurnOnCombatant(target);
+    persistAndRefresh();
+    syncDirectControls(db.directShot);
+    refreshBallisticsView();
   });
 
   const coverMatEl = document.getElementById('term-cover-material');

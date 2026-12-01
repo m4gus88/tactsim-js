@@ -986,15 +986,16 @@ const BLEED_SEVERITY_ORDER = [
  * sees combined incapacitation, cumulative survival across 4 care tiers,
  * shortened critical intervention time, and unioned trauma flags.
  */
-export function combineBurstTerminalResults(shotTerminals, blastOutcome = null) {
+export function combineBurstTerminalResults(shotTerminals, blastOutcome = null, burnOutcome = null) {
   const hits = (shotTerminals || []).filter(Boolean);
   const coverStops = hits.filter((t) => t.stoppedBy === 'cover').length;
   const armorStops = hits.filter((t) => t.stoppedBy === 'armor').length;
   const wounds = hits.filter((t) => t.stoppedBy !== 'cover');
   const penetratingHits = wounds.filter((t) => !t.stoppedBy).length;
   const hasBlastInjury = Boolean(blastOutcome && (blastOutcome.concussionIncapProb > 0 || (blastOutcome.flags && blastOutcome.flags.length > 0)));
+  const hasBurnInjury = Boolean(burnOutcome && burnOutcome.burnDegree > 0);
 
-  if (wounds.length === 0 && !hasBlastInjury) {
+  if (wounds.length === 0 && !hasBlastInjury && !hasBurnInjury) {
     return {
       totalHits: hits.length,
       penetratingHits: 0,
@@ -1113,6 +1114,22 @@ export function combineBurstTerminalResults(shotTerminals, blastOutcome = null) 
     if (Number.isFinite(blastOutcome.bleedOrderIdx) && blastOutcome.bleedOrderIdx > bestBleedIdx) {
       bestBleedIdx = blastOutcome.bleedOrderIdx;
     }
+  }
+
+  if (hasBurnInjury && burnOutcome.prognosis) {
+    const bp = burnOutcome.prognosis;
+    ableProb *= 1 - clamp((bp.incapacitationPct || 0) / 100, 0, 0.99);
+    survUntreated *= clamp((bp.survivalRates?.untreatedPct ?? 99) / 100, 0.01, 0.995);
+    survFirstAid *= clamp((bp.survivalRates?.firstAidPct ?? 99) / 100, 0.01, 0.995);
+    survAid *= clamp((bp.survivalRates?.aidStationPct ?? 99) / 100, 0.01, 0.998);
+    survHospital *= clamp((bp.survivalRates?.hospitalPct ?? 99) / 100, 0.01, 0.999);
+    (burnOutcome.trauma?.flags || []).forEach((f) => flagsSet.add(f));
+    if (Number.isFinite(bp.criticalTimeSec) && bp.criticalTimeSec < minCriticalSec) {
+      minCriticalSec = bp.criticalTimeSec;
+      stabilizationNote = bp.stabilizationNote || stabilizationNote;
+    }
+    if (Number.isFinite(bp.healingDaysMin)) minDaysList.push(bp.healingDaysMin);
+    if (Number.isFinite(bp.healingDaysMax)) maxDaysList.push(bp.healingDaysMax);
   }
 
   // Multiple concurrent bleeding wounds tighten the window before critical decompensation

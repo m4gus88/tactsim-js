@@ -337,3 +337,29 @@ Conscious impaired combatants feed live penalties into `buildEffectiveCombatant(
 * **Armor Differentiation**: Presets specify `cutDefeatJ`, `pierceDefeatJ` (scaled by `pierceTipFactor * (tipAreaMm2 / 7.5)` so fine stiletto/knife thrusts bypass soft Kevlar weave while failing against `stab_vest`, `chainmail`, `brigandine`, and rigid plates), and `bluntDamping`.
 * **Cut / Pierce Layer Integration**: Consumes energy across `buildTissueStack()` layers via edge/tip resistance (`J/cm`), arresting shallow cuts on bone while severing superficial muscle & vessels (`meleeBleedBonusMlSec`) and creating realistic wide-gash lacerations (`Cut`) or narrow deep channels (`Pierce`).
 * **Blunt Impulse Model**: Computes stress concentration and cranial/thoracic $G$-impulse to trigger bone fractures (`Skull`, `Ribs`, `Femur`, `Humerus`), blunt pulmonary contusions, and concussive unconsciousness risk (`meleeConcussionAdd`, `meleeUnconProb`) without penetrating skin unless ridge tearing thresholds are exceeded.
+
+---
+
+## 11. Thermal Burn Physics, Molotov Incendiary & Parkland Shock (`js/burns.js`)
+
+### 11.1 Thermal Dose, Degree Depth & Rule-of-Nines TBSA (`evaluateBurnTerminal`)
+* **Incident Thermal Dose & Armor Shielding**: Given radiant/convective heat flux $q$ (`kW/m²`) and exposure time $t_{\text{exp}}$ (`s`), raw thermal dose $Q_{\text{raw}} = q \cdot t_{\text{exp}}$ (`kJ/m²`) passes through thermal properties of equipped `bodyArmor` and `helmet` (`THERMAL_ARMOR_PROPS`), attenuating short flashes (`0.12x–0.38x`) unless sustained burning fuel triggers synthetic-fiber melt soak (`UHMWPE` / `Aramid` melt penalty `1.18x–1.35x`).
+* **Burn Depth Classification (Stoll–Chianta / Henriques Thresholds)**:
+  * `< 14 kJ/m²`: Sub-threshold heat (`0` burn injury).
+  * `14–37 kJ/m²`: **1st-Degree Superficial** (epidermal erythema, high pain).
+  * `38–114 kJ/m²`: **2nd-Degree Partial-Thickness** (dermal blistering, plasma extravasation).
+  * `115–259 kJ/m²`: **3rd-Degree Full-Thickness** (eschar, nerve-ending destruction, vascular thrombosis, escharotomy/contracture risk).
+  * `>= 260 kJ/m²`: **4th-Degree Deep Char** (deep subcutaneous/fascial/muscle necrosis).
+* **TBSA Coverage Modes (`computeZoneBurnTbsa`, `computeBurnAreaStats`)**: Uses SVG anatomical `hitZone` ceilings (`ZONE_TBSA_LIMITS`) scaled by coverage preset: `spot` (`~35%` of struck zone), `region` (`~70%` of zone), `aspect` (exposed half-zone), `whole_facing` (`~42%` TBSA whole-facing body flash), or `custom` (`0.5–95%` manual TBSA), projecting body-clipped SVG burn area radii via Mosteller BSA ($\text{BSA} = \sqrt{H \cdot m / 3600}$).
+
+### 11.2 Molotov Cocktail & Time-Based Continuous Burns (`js/explosives.js`, `js/medical.js`)
+* **First-Impact Shatter (`breakOnFirstImpact`)**: `category === 'incendiary'` (`exp_molotov`) terminates 3D flight on its very first cover wall collision or ground impact (`fuseOnImpact`), triggering immediate ignition (`detonated`).
+* **Fuel Splash Pool & Radiant Flash (`evaluateIncendiaryOnCombatant`)**:
+  * Inside `splashRadiusM` (`2.8 m`): Ignites a continuous `Molotov Fuel Splash` (`activeBurns`, initial `0.5 s` splash, clinging `18 s` or fed continuously while standing in the burning `45 s` ground pool) that escalates `1° → 2° → 3° → 4°` and armor melt-soak second-by-second on the Encounter Clock until extinguished (`Stop Burn`, `Extinguish Fire`, or `4.0 s` `Drop & Roll`).
+  * Between `splashRadiusM` and `thermalFlashRadiusM` (`1.65 * splashRadiusM` overlay / `2.1 * splashRadiusM` radiant envelope), attenuated by intervening map cover obstacles: Delivers a brief `1.5 s` radiant fireball flash across the exposed facing aspect.
+* **GM Start / Stop Active Burns (`startActiveBurnOnCombatant`, `stopActiveBurnOnCombatant`)**: Any Direct Burn can be evaluated instantaneously OR ignited continuously onto a combatant, stepping `stepCombatantPhysiology` across clock increments and updating the single accumulated burn wound in `med.wounds` cleanly until extinguished.
+
+### 11.3 Parkland Capillary Fluid Leak, Airway Edema & Modified Baux Survival (`js/medical.js`)
+* **Parkland Fluid Shift (`burnFluidLossMlSec`)**: Partial/full-thickness burns (`>= 2°`, scaling up strongly above `15% TBSA`) lose intravascular plasma continuously per $4\,\text{mL}\cdot m_{\text{kg}}\cdot \text{TBSA}_{\%}$ over `8 h` (`+50%` accelerated early shift rate in combat timescale), draining circulating volume and driving hypovolemic tachycardia/hypotension just like hemorrhage—except **Tourniquets** do not stop capillary third-spacing, whereas **IV Resuscitation** restores intravascular volume directly (`+14 mL/s`).
+* **Thermal Inhalation / Airway Edema (`burnInhalationSev`)**: Head/neck/face burns and fuel-flash inhalations progressively narrow alveolar gas exchange in `stepCombatantPhysiology()`, depressed proportionally until stabilized with **Airway / O2**.
+* **Modified Baux Score**: Evaluates 4-tier survival (`Untreated`, `First Aid`, `Aid Station`, `Hospital`) from $B = 28 + \text{TBSA}_{\%}\cdot f_{\text{depth}} + 17\cdot\mathbb{1}_{\text{inhalation}}$ plus shock/critical-window curves.

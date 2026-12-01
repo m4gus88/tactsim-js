@@ -1671,6 +1671,59 @@ input:focus, select:focus {
   margin-bottom: 6px;
 }
 
+.card-burn-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  margin-bottom: 6px;
+  border-radius: 4px;
+  background: rgba(249, 115, 22, 0.14);
+  border: 1px solid rgba(249, 115, 22, 0.45);
+}
+
+.card-burn-badge {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fb923c;
+  border-color: rgba(249, 115, 22, 0.5);
+  font-family: var(--font-mono);
+  font-size: 0.71rem;
+}
+
+.med-active-burns-box {
+  border-color: rgba(249, 115, 22, 0.45);
+  background: rgba(249, 115, 22, 0.06);
+}
+
+.med-burn-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.med-burn-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg-input);
+  border: 1px solid rgba(249, 115, 22, 0.35);
+  border-radius: 4px;
+  padding: 6px 8px;
+}
+
+.med-burn-label {
+  font-size: 0.78rem;
+  color: #fb923c;
+}
+
+.med-burn-meta {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
 .med-caps-breakdown {
   padding: 8px 10px;
 }
