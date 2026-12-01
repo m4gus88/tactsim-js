@@ -7,6 +7,7 @@ import {
   importDatabaseFromFile
 } from './data.js';
 import { simulateBurstBallistics, computeBurstShotCount } from './ballistics.js';
+import { simulateGrenadeThrow, computeMaxThrowSpeedMs } from './explosives.js';
 import { COVER_MATERIALS, COVER_HEIGHT_TIERS } from './terminal.js';
 import {
   formatClock,
@@ -14,7 +15,10 @@ import {
   renderTimeline,
   renderSimulationResults,
   renderDirectShotResults,
+  renderExplosiveDetonationResults,
   renderDataManager,
+  renderActiveExplosivesList,
+  renderActiveBulletsList,
   bindTargetInteraction,
   syncAimControls,
   populateTerminalOverrideOptions
@@ -30,13 +34,14 @@ let db = loadDatabase();
 let lastSimResult = null;
 let lastMapEngagement = null;
 let inspectedVictimId = null;
+let selectedDetonationId = null;
 let selectedBurstShotIdx = 0;
 let customBurstShots = 3;
 let dmActiveTab = 'characters';
 let dmSelectedId = db.combatants.at(0) ? db.combatants.at(0).id : null;
 
 function drawMap() {
-  const activeEng = (db.simMode === 'direct' || lastSimResult) ? lastMapEngagement : null;
+  const activeEng = (db.simMode === 'direct' || db.simMode === 'explosive' || lastSimResult) ? lastMapEngagement : null;
   renderTacticalMap(db, lastSimResult, activeEng);
 }
 
@@ -148,6 +153,27 @@ function persistAndRefresh() {
     }
   });
 
+  const removeExplosiveById = (expId) => {
+    db.map.activeExplosives = (db.map?.activeExplosives || []).filter((x) => x.id !== expId);
+    if (selectedDetonationId === expId) selectedDetonationId = null;
+    persistAndRefresh();
+    if (db.simMode === 'explosive') {
+      refreshBallisticsView();
+    } else {
+      drawMap();
+    }
+  };
+
+  const removeBulletById = (bulId) => {
+    db.map.activeBullets = (db.map?.activeBullets || []).filter((x) => x.id !== bulId);
+    persistAndRefresh();
+    if (db.simMode === 'full') {
+      refreshBallisticsView();
+    } else {
+      drawMap();
+    }
+  };
+
   renderTimeline(db, {
     onOpenActionModal(charId) {
       openActionModal(charId);
@@ -158,17 +184,69 @@ function persistAndRefresh() {
         char.actionQueue = char.actionQueue.filter((a) => a.id !== actionId);
         persistAndRefresh();
       }
-    }
+    },
+    onRemoveExplosive: removeExplosiveById,
+    onRemoveBullet: removeBulletById
   });
 
   populateEnvironmentDropdown();
   populateDirectAmmoDropdown();
+  populateExplosiveDropdown();
   populateMapObstacleDropdowns();
   syncFireModeControls();
+  syncExplosiveControls();
+  renderActiveBulletsList(db, {
+    onImpactBullet(bulId) {
+      const b = (db.map?.activeBullets || []).find((x) => x.id === bulId);
+      if (!b) return;
+      db.map.activeBullets = (db.map?.activeBullets || []).filter((x) => x.id !== bulId);
+      lastSimResult = b.simResult;
+      inspectedVictimId = null;
+      selectedBurstShotIdx = 0;
+      db.simMode = 'full';
+      syncTargetControls();
+      persistAndRefresh();
+      refreshBallisticsView();
+    },
+    onRemoveBullet: removeBulletById
+  });
+  renderActiveExplosivesList(db, {
+    onDetonateExplosive(expId) {
+      const exp = (db.map?.activeExplosives || []).find((x) => x.id === expId);
+      if (!exp) return;
+      exp.elapsedSec = exp.fuseSec;
+      exp.status = 'detonated';
+      selectedDetonationId = exp.id;
+      inspectedVictimId = null;
+      selectedBurstShotIdx = 0;
+      db.simMode = 'explosive';
+      syncTargetControls();
+      persistAndRefresh();
+      refreshBallisticsView();
+    },
+    onSelectDetonation(expId) {
+      selectedDetonationId = expId;
+      inspectedVictimId = null;
+      selectedBurstShotIdx = 0;
+      db.simMode = 'explosive';
+      syncTargetControls();
+      refreshBallisticsView();
+    },
+    onRemoveExplosive: removeExplosiveById
+  });
   syncMapGeometryToSimulator();
   syncDockVisibility();
   const target = db.combatants.find((c) => c.id === db.targetId) || null;
   populateTerminalOverrideOptions(target, db.terminalOverrides);
+}
+
+function populateExplosiveDropdown() {
+  const select = document.getElementById('exp-preset-select');
+  if (!select) return;
+  const cur = db.explosiveShot?.explosiveId || db.explosives?.at(0)?.id || '';
+  select.replaceChildren();
+  (db.explosives || []).forEach((ex) => select.add(new Option(ex.name, ex.id)));
+  if (cur) select.value = cur;
 }
 
 function populateEnvironmentDropdown() {
@@ -202,7 +280,7 @@ function applyEnvironmentPreset(envId) {
 
 function advanceClock(deltaSeconds) {
   if (deltaSeconds <= 0) return;
-  db.clock = Math.round((db.clock + deltaSeconds) * 10) / 10;
+  db.clock = Math.round((db.clock + deltaSeconds) * 1000) / 1000;
 
   db.combatants.forEach((char) => {
     let timeBudget = deltaSeconds;
@@ -213,13 +291,58 @@ function advanceClock(deltaSeconds) {
         timeBudget -= rem;
         char.actionQueue.shift();
       } else {
-        current.elapsed = Math.round((current.elapsed + timeBudget) * 10) / 10;
+        current.elapsed = Math.round((current.elapsed + timeBudget) * 1000) / 1000;
         timeBudget = 0;
       }
     }
   });
 
+  let detonatedId = null;
+  (db.map?.activeExplosives || []).forEach((exp) => {
+    if (exp.status === 'detonated') return;
+    exp.elapsedSec = Math.round(((exp.elapsedSec || 0) + deltaSeconds) * 100) / 100;
+    if (exp.elapsedSec >= (exp.fuseSec || 0) - 1e-4) {
+      exp.elapsedSec = exp.fuseSec || 0;
+      exp.status = 'detonated';
+      detonatedId = exp.id;
+    } else if (exp.elapsedSec >= (exp.flightTimeToGroundSec || 0)) {
+      exp.status = 'armed';
+    }
+  });
+
+  if (detonatedId) {
+    selectedDetonationId = detonatedId;
+    inspectedVictimId = null;
+    selectedBurstShotIdx = 0;
+  }
+
+  let impactedBullet = null;
+  const remainingBullets = [];
+  (db.map?.activeBullets || []).forEach((b) => {
+    if (b.status !== 'flying') return;
+    b.elapsedSec = Math.round(((b.elapsedSec || 0) + deltaSeconds) * 1000) / 1000;
+    if (b.elapsedSec >= (b.impactTimeSec || 0) - 1e-4) {
+      b.elapsedSec = b.impactTimeSec || 0;
+      b.status = 'impacted';
+      impactedBullet = b;
+    } else {
+      remainingBullets.push(b);
+    }
+  });
+  db.map.activeBullets = remainingBullets;
+
+  if (impactedBullet) {
+    lastSimResult = impactedBullet.simResult;
+    inspectedVictimId = null;
+    selectedBurstShotIdx = 0;
+  }
+
   persistAndRefresh();
+  if (detonatedId || impactedBullet || db.simMode === 'explosive' || (db.map?.activeBullets || []).length > 0) {
+    refreshBallisticsView();
+  } else {
+    drawMap();
+  }
 }
 
 function advanceToNextEvent() {
@@ -232,9 +355,23 @@ function advanceToNextEvent() {
       }
     }
   });
+  (db.map?.activeExplosives || []).forEach((exp) => {
+    if (exp.status === 'detonated') return;
+    const rem = (exp.fuseSec || 0) - (exp.elapsedSec || 0);
+    if (rem > 0 && rem < minRemaining) {
+      minRemaining = rem;
+    }
+  });
+  (db.map?.activeBullets || []).forEach((b) => {
+    if (b.status !== 'flying') return;
+    const rem = (b.impactTimeSec || 0) - (b.elapsedSec || 0);
+    if (rem > 0 && rem < minRemaining) {
+      minRemaining = rem;
+    }
+  });
 
   if (minRemaining !== Infinity) {
-    advanceClock(Math.round(minRemaining * 10) / 10);
+    advanceClock(Math.round(minRemaining * 1000) / 1000);
   }
 }
 
@@ -264,7 +401,21 @@ function populateMapObstacleDropdowns() {
   }
 }
 
-async function refreshBallisticsView() {
+let refreshQueue = Promise.resolve();
+let refreshSeq = 0;
+
+function refreshBallisticsView() {
+  const mySeq = ++refreshSeq;
+  refreshQueue = refreshQueue
+    .catch(() => {})
+    .then(() => {
+      if (mySeq !== refreshSeq) return;
+      return runRefreshBallisticsView();
+    });
+  return refreshQueue;
+}
+
+async function runRefreshBallisticsView() {
   const target = db.combatants.find((c) => c.id === db.targetId) || null;
   const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
   const primaryOverrides = getCombatantOverrides(target?.id);
@@ -273,6 +424,7 @@ async function refreshBallisticsView() {
     obstacles: db.map?.obstacles || [],
     combatants: db.combatants,
     overridesByCombatant: db.terminalOverridesByCombatant,
+    flyingBullets: db.map?.activeBullets || [],
     inspectedCombatantId: inspectedVictimId,
     onInspectVictim(cid) {
       inspectedVictimId = cid || null;
@@ -281,6 +433,26 @@ async function refreshBallisticsView() {
   };
   if (db.simMode === 'direct') {
     lastMapEngagement = await renderDirectShotResults(db.directShot, target, db.targetAspect, db.showAnatomy, primaryOverrides, mapContext);
+  } else if (db.simMode === 'explosive') {
+    const environment = {
+      tempC: parseFloat(document.getElementById('sim-temp')?.value) || 15,
+      pressureHpa: parseFloat(document.getElementById('sim-pressure')?.value) || 1013
+    };
+    lastMapEngagement = await renderExplosiveDetonationResults({
+      activeExplosives: db.map?.activeExplosives || [],
+      explosives: db.explosives || [],
+      selectedDetonationId,
+      targetCombatant: target,
+      targetAspect: db.targetAspect,
+      environment,
+      showAnatomy: db.showAnatomy,
+      selectedShotIdx: selectedBurstShotIdx,
+      onSelectShot(idx) {
+        selectedBurstShotIdx = idx;
+        refreshBallisticsView();
+      },
+      mapContext
+    });
   } else {
     const ammo = shooter ? (db.ammo.find((a) => a.id === shooter.ammoId) || db.ammo.at(0)) : db.ammo.at(0);
     lastMapEngagement = await renderSimulationResults(
@@ -300,11 +472,15 @@ async function refreshBallisticsView() {
       mapContext
     );
   }
-  const activeInspect = inspectedVictimId
+  let activeInspect = inspectedVictimId
     ? (lastMapEngagement?.victimSummaries || []).find((v) => v.combatantId === inspectedVictimId)
     : null;
+  if (!activeInspect && db.simMode === 'explosive' && lastMapEngagement?.activeVictimId) {
+    inspectedVictimId = lastMapEngagement.activeVictimId;
+    activeInspect = (lastMapEngagement.victimSummaries || []).find((v) => v.combatantId === inspectedVictimId) || null;
+  }
   const ovTarget = activeInspect ? activeInspect.combatant : target;
-  const isSecondary = Boolean(activeInspect && !activeInspect.isPrimaryTarget);
+  const isSecondary = Boolean(activeInspect && (!activeInspect.isPrimaryTarget || (db.simMode === 'explosive' && activeInspect.combatantId !== db.targetId)));
   if (!activeInspect && inspectedVictimId) inspectedVictimId = null;
   populateTerminalOverrideOptions(ovTarget, getCombatantOverrides(ovTarget?.id), isSecondary);
   drawMap();
@@ -369,24 +545,68 @@ function syncDirectControls(directShot) {
   setVal('direct-y-cm', Number(directShot.yCm || 0).toFixed(1));
 }
 
-function syncTargetControls() {
-  const isDirect = db.simMode === 'direct';
-  const fullBtn = document.getElementById('btn-sim-mode-full');
-  const directBtn = document.getElementById('btn-sim-mode-direct');
-  if (fullBtn && directBtn) {
-    fullBtn.classList.toggle('active', !isDirect);
-    directBtn.classList.toggle('active', isDirect);
-  }
+function syncExplosiveControls() {
+  const es = db.explosiveShot || { subMode: 'throw', explosiveId: 'exp_m67', targetX: 10, targetY: 0, placeZ: 0 };
+  const isPlace = es.subMode === 'place';
+  document.getElementById('btn-exp-mode-throw')?.classList.toggle('active', !isPlace);
+  document.getElementById('btn-exp-mode-place')?.classList.toggle('active', isPlace);
+  document.getElementById('exp-place-z-wrap')?.classList.toggle('hidden', !isPlace);
+  document.getElementById('exp-d100-wrap')?.classList.toggle('hidden', isPlace);
+  document.getElementById('exp-clock-wrap')?.classList.toggle('hidden', isPlace);
 
-  document.getElementById('sim-full-controls')?.classList.toggle('hidden', isDirect);
+  const setVal = (id, val) => {
+    const el = document.getElementById(id);
+    if (el && document.activeElement !== el) el.value = val;
+  };
+  setVal('exp-preset-select', es.explosiveId || db.explosives?.at(0)?.id || '');
+  setVal('exp-target-x', Number(es.targetX || 0).toFixed(1));
+  setVal('exp-target-y', Number(es.targetY || 0).toFixed(1));
+  setVal('exp-place-z', Number(es.placeZ || 0).toFixed(1));
+
+  const thrower = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
+  const explosive = (db.explosives || []).find((ex) => ex.id === es.explosiveId) || db.explosives?.at(0);
+  const execBtn = document.getElementById('btn-exp-execute');
+  const reachEl = document.getElementById('exp-reach-note');
+  if (execBtn) {
+    execBtn.textContent = isPlace
+      ? 'Place & Detonate Now'
+      : 'Throw Grenade (Fuse ' + (explosive?.fuseSec?.toFixed(1) || '4.5') + 's)';
+  }
+  if (reachEl && thrower && explosive) {
+    if (isPlace) {
+      reachEl.textContent = 'Direct Blast @ (' + Number(es.targetX || 0).toFixed(1) + ', ' + Number(es.targetY || 0).toFixed(1) + ', z=' + Number(es.placeZ || 0).toFixed(1) + ') m';
+      reachEl.style.color = '';
+    } else {
+      const dist = Math.hypot((es.targetX || 0) - (thrower.pos?.xM || 0), (es.targetY || 0) - (thrower.pos?.yM || 0));
+      const vMax = computeMaxThrowSpeedMs(thrower, explosive);
+      const maxRangeM = Math.round(((vMax * vMax) / 9.80665 + 1.2) * 0.88 * 10) / 10;
+      const overMax = dist > maxRangeM;
+      reachEl.textContent =
+        'Str ' + (thrower.strength || 5) + ' (' + thrower.posture + ') • Dist ' + dist.toFixed(1) + ' / Max ' + maxRangeM.toFixed(1) + ' m';
+      reachEl.style.color = overMax ? '#f0ad4e' : '';
+    }
+  }
+}
+
+function syncTargetControls() {
+  const mode = db.simMode || 'full';
+  const isFull = mode === 'full';
+  const isDirect = mode === 'direct';
+  const isExp = mode === 'explosive';
+  document.getElementById('btn-sim-mode-full')?.classList.toggle('active', isFull);
+  document.getElementById('btn-sim-mode-direct')?.classList.toggle('active', isDirect);
+  document.getElementById('btn-sim-mode-explosive')?.classList.toggle('active', isExp);
+
+  document.getElementById('sim-full-controls')?.classList.toggle('hidden', !isFull);
   document.getElementById('sim-direct-controls')?.classList.toggle('hidden', !isDirect);
-  document.getElementById('env-preset-select')?.classList.toggle('hidden', isDirect);
-  document.querySelector('.aim-controls')?.classList.toggle('hidden', isDirect);
-  document.querySelector('.sight-toggle')?.classList.toggle('hidden', isDirect);
+  document.getElementById('sim-explosive-controls')?.classList.toggle('hidden', !isExp);
+  document.getElementById('env-preset-select')?.classList.toggle('hidden', !isFull);
+  document.querySelector('.aim-controls')?.classList.toggle('hidden', !isFull);
+  document.querySelector('.sight-toggle')?.classList.toggle('hidden', !isFull);
 
   const hoverEl = document.getElementById('target-hover-readout');
   if (hoverEl) {
-    hoverEl.textContent = isDirect ? 'Click target to place shot' : 'Click target to set aim point';
+    hoverEl.textContent = isDirect ? 'Click target to place shot' : isExp ? 'Explosive / Grenade Mode' : 'Click target to set aim point';
   }
 
   const aspectSelect = document.getElementById('target-aspect-select');
@@ -404,6 +624,7 @@ function syncTargetControls() {
 
   syncAimControls(db.aimPoint);
   syncDirectControls(db.directShot);
+  syncExplosiveControls();
 }
 
 function resetSimulatorInputs() {
@@ -464,7 +685,7 @@ function runBallistics() {
 
   selectedBurstShotIdx = 0;
   inspectedVictimId = null;
-  lastSimResult = simulateBurstBallistics({
+  const simResult = simulateBurstBallistics({
     shooter,
     weapon,
     ammo,
@@ -475,6 +696,39 @@ function runBallistics() {
     shotCount,
     burstWindowSec: 0.5
   });
+
+  const shots = Array.isArray(simResult?.shots) ? simResult.shots : [];
+  const maxTofSec = shots.reduce((mx, s) => Math.max(mx, s.timeOfFlight || 0), 0);
+  if (maxTofSec >= 0.2) {
+    const target = db.combatants.find((c) => c.id === db.targetId) || null;
+    const impactTimeSec = shots.reduce((mx, s) => Math.max(mx, (s.shotTimeSec || 0) + (s.timeOfFlight || 0)), 0);
+    if (!Array.isArray(db.map.activeBullets)) db.map.activeBullets = [];
+    db.map.activeBullets.push({
+      id: 'actbul_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      label: ammo.name + (shots.length > 1 ? ' (' + shots.length + ' rds)' : ''),
+      shooterId: shooter.id,
+      shooterName: shooter.name,
+      targetId: target?.id || null,
+      targetName: target?.name || (geometry.rangeM + 'm Target'),
+      rangeM: geometry.rangeM,
+      azimuthDeg: geometry.azimuthDeg,
+      originPos: shooter.pos ? { xM: shooter.pos.xM, yM: shooter.pos.yM } : null,
+      targetPos: target?.pos ? { xM: target.pos.xM, yM: target.pos.yM } : null,
+      elapsedSec: 0,
+      minTofSec: shots.reduce((mn, s) => Math.min(mn, s.timeOfFlight || Infinity), Infinity),
+      impactTimeSec,
+      sightMode: db.sightMode,
+      targetAspect: db.targetAspect,
+      aimPoint: Object.assign({}, db.aimPoint),
+      status: 'flying',
+      simResult
+    });
+    lastSimResult = null;
+    persistAndRefresh();
+    return refreshBallisticsView();
+  }
+
+  lastSimResult = simResult;
   return refreshBallisticsView();
 }
 
@@ -505,7 +759,7 @@ function refreshDataManager() {
 
         const entry = Object.assign({ id: id }, formData);
         Object.keys(entry).forEach((k) => {
-          if (!['id', 'name', 'weaponId', 'ammoId', 'posture', 'twistDirection', 'muzzleDevice', 'choke', 'dragModel', 'propellantClass', 'bulletType', 'bodyArmor', 'helmet'].includes(k)) {
+          if (!['id', 'name', 'weaponId', 'ammoId', 'posture', 'twistDirection', 'muzzleDevice', 'choke', 'dragModel', 'propellantClass', 'bulletType', 'bodyArmor', 'helmet', 'category'].includes(k)) {
             entry[k] = parseFloat(entry[k]);
           }
         });
@@ -664,6 +918,14 @@ function bindEvents() {
         db.map.viewCenterY = pivotWorld.yM + (db.map.viewCenterY - pivotWorld.yM) * k;
       }
       db.map.viewWidthM = newW;
+      saveDatabase(db);
+      drawMap();
+    },
+    onPickExplosivePoint(xM, yM) {
+      db.explosiveShot.targetX = xM;
+      db.explosiveShot.targetY = yM;
+      db.map.tool = 'select';
+      syncExplosiveControls();
       saveDatabase(db);
       drawMap();
     },
@@ -849,6 +1111,8 @@ function bindEvents() {
 
   document.getElementById('btn-sim-mode-full')?.addEventListener('click', () => {
     db.simMode = 'full';
+    inspectedVictimId = null;
+    if (db.map.tool === 'grenade_aim') db.map.tool = 'select';
     syncTargetControls();
     saveDatabase(db);
     refreshBallisticsView();
@@ -856,9 +1120,157 @@ function bindEvents() {
 
   document.getElementById('btn-sim-mode-direct')?.addEventListener('click', () => {
     db.simMode = 'direct';
+    inspectedVictimId = null;
+    if (db.map.tool === 'grenade_aim') db.map.tool = 'select';
     syncTargetControls();
     saveDatabase(db);
     refreshBallisticsView();
+  });
+
+  document.getElementById('btn-sim-mode-explosive')?.addEventListener('click', () => {
+    db.simMode = 'explosive';
+    inspectedVictimId = null;
+    syncTargetControls();
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
+
+  document.getElementById('btn-exp-mode-throw')?.addEventListener('click', () => {
+    db.explosiveShot.subMode = 'throw';
+    syncExplosiveControls();
+    saveDatabase(db);
+    drawMap();
+  });
+
+  document.getElementById('btn-exp-mode-place')?.addEventListener('click', () => {
+    db.explosiveShot.subMode = 'place';
+    syncExplosiveControls();
+    saveDatabase(db);
+    drawMap();
+  });
+
+  document.getElementById('exp-preset-select')?.addEventListener('change', (e) => {
+    db.explosiveShot.explosiveId = e.target.value;
+    syncExplosiveControls();
+    saveDatabase(db);
+  });
+
+  const readExpCoords = () => {
+    const xVal = parseFloat(document.getElementById('exp-target-x')?.value);
+    const yVal = parseFloat(document.getElementById('exp-target-y')?.value);
+    const zVal = parseFloat(document.getElementById('exp-place-z')?.value);
+    if (Number.isFinite(xVal)) db.explosiveShot.targetX = xVal;
+    if (Number.isFinite(yVal)) db.explosiveShot.targetY = yVal;
+    if (Number.isFinite(zVal)) db.explosiveShot.placeZ = Math.max(0, zVal);
+    syncExplosiveControls();
+    saveDatabase(db);
+    drawMap();
+  };
+  document.getElementById('exp-target-x')?.addEventListener('input', readExpCoords);
+  document.getElementById('exp-target-y')?.addEventListener('input', readExpCoords);
+  document.getElementById('exp-place-z')?.addEventListener('input', readExpCoords);
+
+  document.getElementById('btn-exp-pick-point')?.addEventListener('click', () => {
+    db.map.tool = db.map.tool === 'grenade_aim' ? 'select' : 'grenade_aim';
+    saveDatabase(db);
+    drawMap();
+  });
+
+  document.getElementById('btn-bullets-clear-all')?.addEventListener('click', () => {
+    db.map.activeBullets = [];
+    persistAndRefresh();
+    if (db.simMode === 'full') {
+      refreshBallisticsView();
+    } else {
+      drawMap();
+    }
+  });
+
+  document.getElementById('btn-exp-clear-all')?.addEventListener('click', () => {
+    db.map.activeExplosives = [];
+    selectedDetonationId = null;
+    inspectedVictimId = null;
+    persistAndRefresh();
+    if (db.simMode === 'explosive') {
+      refreshBallisticsView();
+    } else {
+      drawMap();
+    }
+  });
+
+  document.getElementById('btn-exp-execute')?.addEventListener('click', () => {
+    const es = db.explosiveShot;
+    const explosive = (db.explosives || []).find((ex) => ex.id === es.explosiveId) || db.explosives?.at(0);
+    if (!explosive) return;
+    const newExpId = 'actexp_' + Date.now();
+
+    if (es.subMode === 'place') {
+      const z = Math.max(0, Number(es.placeZ) || 0);
+      db.map.activeExplosives.push({
+        id: newExpId,
+        subMode: 'place',
+        explosiveId: explosive.id,
+        name: explosive.name,
+        thrownAtClock: db.clock,
+        elapsedSec: explosive.fuseSec,
+        fuseSec: explosive.fuseSec,
+        flightTimeToGroundSec: 0,
+        status: 'detonated',
+        points: [{ xM: es.targetX, yM: es.targetY, zM: z, t: 0, airborne: z > 0 }],
+        bounces: [],
+        detonationPos: { xM: es.targetX, yM: es.targetY, zM: z }
+      });
+      selectedDetonationId = newExpId;
+      inspectedVictimId = null;
+      selectedBurstShotIdx = 0;
+    } else {
+      const thrower = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
+      if (!thrower) return;
+      const rawD100 = parseFloat(document.getElementById('exp-d100')?.value);
+      const clockVal = document.getElementById('exp-clock-dir')?.value || 'random';
+      const parsedClock = parseInt(clockVal, 10);
+      const environment = {
+        tempC: parseFloat(document.getElementById('sim-temp')?.value) || 15,
+        pressureHpa: parseFloat(document.getElementById('sim-pressure')?.value) || 1013
+      };
+      const sim = simulateGrenadeThrow({
+        thrower,
+        explosive,
+        targetPos: { xM: es.targetX, yM: es.targetY },
+        obstacles: db.map?.obstacles || [],
+        shot: {
+          d100Roll: Number.isFinite(rawD100) ? rawD100 : null,
+          clockHour: clockVal !== 'random' && Number.isFinite(parsedClock) ? parsedClock : null
+        },
+        environment
+      });
+      db.map.activeExplosives.push({
+        id: newExpId,
+        subMode: 'throw',
+        explosiveId: explosive.id,
+        name: explosive.name,
+        throwerId: thrower.id,
+        throwerName: thrower.name,
+        thrownAtClock: db.clock,
+        elapsedSec: 0,
+        fuseSec: sim.fuseSec,
+        flightTimeToGroundSec: sim.flightTimeToGroundSec,
+        status: 'flying',
+        points: sim.points,
+        bounces: sim.bounces,
+        aimTarget: sim.aimTarget,
+        detonationPos: sim.detonationPos,
+        d100Roll: sim.d100Roll,
+        isAutoRoll: sim.isAutoRoll
+      });
+    }
+    db.map.tool = 'select';
+    persistAndRefresh();
+    if (es.subMode === 'place' || db.simMode === 'explosive') {
+      refreshBallisticsView();
+    } else {
+      drawMap();
+    }
   });
 
   document.getElementById('direct-ammo-preset')?.addEventListener('change', (e) => {
@@ -1021,6 +1433,7 @@ function bindEvents() {
   if (aimYInput) aimYInput.addEventListener('input', handleManualAimInput);
 
   bindTargetInteraction((xCm, yCm) => {
+    if (db.simMode === 'explosive') return;
     if (inspectedVictimId && inspectedVictimId !== db.targetId) return;
     if (db.simMode === 'direct') {
       db.directShot.xCm = xCm;

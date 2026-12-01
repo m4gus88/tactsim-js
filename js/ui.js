@@ -1,6 +1,12 @@
 import { loadSilhouetteSvg } from './loader.js';
 import { CHOKE_PRESETS } from './ballistics.js';
-import { collectRayMapEvents } from './map.js';
+import { collectRayMapEvents, intersectObstacleRay, resolveRelativeAspect } from './map.js';
+import {
+  createSeededRng,
+  computeDetonationBlastRadii,
+  evaluateBlastOnCombatant,
+  generateFragmentRaysForCombatant
+} from './explosives.js';
 import {
   simulateTerminalBallistics,
   evaluateSingleCoverBarrier,
@@ -77,8 +83,20 @@ export function renderTimeline(db, callbacks) {
   const rowTpl = document.getElementById('tpl-swimlane-row');
   const chipTpl = document.getElementById('tpl-action-chip');
 
+  const flyingExplosives = (db.map?.activeExplosives || []).filter((e) => e.status !== 'detonated');
+  const flyingBullets = (db.map?.activeBullets || []).filter((b) => b.status === 'flying');
+  const inFlightCount = flyingExplosives.length + flyingBullets.length;
   const totalQueued = db.combatants.reduce((acc, c) => acc + c.actionQueue.length, 0);
-  summary.textContent = totalQueued > 0 ? '(' + totalQueued + ' active/queued actions)' : '(No queued actions)';
+
+  if (totalQueued > 0 && inFlightCount > 0) {
+    summary.textContent = '(' + totalQueued + ' active/queued actions, ' + inFlightCount + ' in flight)';
+  } else if (totalQueued > 0) {
+    summary.textContent = '(' + totalQueued + ' active/queued actions)';
+  } else if (inFlightCount > 0) {
+    summary.textContent = '(' + inFlightCount + ' projectile' + (inFlightCount > 1 ? 's' : '') + ' in flight)';
+  } else {
+    summary.textContent = '(No queued actions)';
+  }
 
   container.replaceChildren();
 
@@ -107,6 +125,38 @@ export function renderTimeline(db, callbacks) {
 
     container.appendChild(rowFrag);
   });
+
+  if (inFlightCount > 0) {
+    const rowFrag = rowTpl.content.cloneNode(true);
+    rowFrag.querySelector('.lane-name').textContent = 'In-Flight Projectiles';
+    const addBtn = rowFrag.querySelector('.btn-lane-add');
+    if (addBtn) addBtn.classList.add('hidden');
+
+    const trackDiv = rowFrag.querySelector('.swimlane-track');
+    flyingExplosives.forEach((exp) => {
+      const rem = Math.max(0, (exp.fuseSec || 0) - (exp.elapsedSec || 0)).toFixed(1);
+      const chipFrag = chipTpl.content.cloneNode(true);
+      const chip = chipFrag.querySelector('.action-chip');
+      chip.classList.add('is-grenade');
+      const phase = exp.status === 'flying' ? 'Flying' : 'Armed';
+      const shortName = (exp.name || 'Grenade').split(' (')[0];
+      chip.querySelector('.chip-label').textContent = shortName + ' [' + phase + '] (T-' + rem + 's)';
+      chip.addEventListener('click', () => callbacks.onRemoveExplosive?.(exp.id));
+      trackDiv.appendChild(chipFrag);
+    });
+    flyingBullets.forEach((b) => {
+      const rem = Math.max(0, (b.impactTimeSec || 0) - (b.elapsedSec || 0)).toFixed(2);
+      const chipFrag = chipTpl.content.cloneNode(true);
+      const chip = chipFrag.querySelector('.action-chip');
+      chip.classList.add('is-bullet');
+      const shortName = (b.label || 'Bullet').split(' (')[0];
+      chip.querySelector('.chip-label').textContent = shortName + ' → ' + b.targetName + ' (T-' + rem + 's)';
+      chip.addEventListener('click', () => callbacks.onRemoveBullet?.(b.id));
+      trackDiv.appendChild(chipFrag);
+    });
+
+    container.appendChild(rowFrag);
+  }
 }
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -1634,11 +1684,17 @@ function renderMultiTargetPanel(engagement, selectedShotIdx, targetCombatant, ma
   if (!panel || !listEl || !tpl) return null;
 
   const victims = engagement?.victimSummaries || [];
+  const isExplosive = engagement?.kind === 'explosive';
   const hasSecondaryHit = victims.some((v) => !v.isPrimaryTarget);
   const inspectedId = mapContext?.inspectedCombatantId || null;
   const activeInspect = inspectedId ? victims.find((v) => v.combatantId === inspectedId) : null;
 
-  if (!hasSecondaryHit && victims.length <= 1) {
+  if (!isExplosive && !hasSecondaryHit && victims.length <= 1) {
+    panel.classList.add('hidden');
+    listEl.replaceChildren();
+    return null;
+  }
+  if (isExplosive && victims.length === 0) {
     panel.classList.add('hidden');
     listEl.replaceChildren();
     return null;
@@ -1648,7 +1704,9 @@ function renderMultiTargetPanel(engagement, selectedShotIdx, targetCombatant, ma
   const anyOverpen = (engagement?.rayTraces || []).some((rt) =>
     rt?.markers?.some((m) => m.kind === 'body_exit')
   );
-  badgeEl.textContent = victims.length + ' Combatants Struck' + (anyOverpen ? ' • Overpenetration' : '');
+  badgeEl.textContent = isExplosive
+    ? victims.length + ' Combatants in Blast / Frag Radius'
+    : victims.length + ' Combatants Struck' + (anyOverpen ? ' • Overpenetration' : '');
 
   listEl.replaceChildren();
   victims.forEach((v) => {
@@ -1659,14 +1717,20 @@ function renderMultiTargetPanel(engagement, selectedShotIdx, targetCombatant, ma
 
     card.querySelector('.victim-name').textContent = v.combatant.name;
     const roleBadge = card.querySelector('.victim-role-badge');
-    roleBadge.textContent = v.isPrimaryTarget
-      ? 'Primary @ ' + v.distanceM.toFixed(1) + 'm'
-      : 'Downrange @ ' + v.distanceM.toFixed(1) + 'm';
-    roleBadge.style.color = v.isPrimaryTarget ? '#d9534f' : '#f0ad4e';
+    if (v.blast) {
+      roleBadge.textContent = '@ ' + v.distanceM.toFixed(1) + 'm • ' + Math.round(v.blast.peakOverpressureKpa) + ' kPa';
+      roleBadge.style.color = v.blast.peakOverpressureKpa >= 110 ? '#d9534f' : '#f0ad4e';
+    } else {
+      roleBadge.textContent = v.isPrimaryTarget
+        ? 'Primary @ ' + v.distanceM.toFixed(1) + 'm'
+        : 'Downrange @ ' + v.distanceM.toFixed(1) + 'm';
+      roleBadge.style.color = v.isPrimaryTarget ? '#d9534f' : '#f0ad4e';
+    }
 
     const hitZones = [...new Set(v.hits.map((h) => h.hitZone.split(' ')[0]))].join(', ');
-    card.querySelector('.victim-hits').textContent =
-      v.hits.length + '/' + engagement.totalShots + ' Hits (' + hitZones + ')';
+    card.querySelector('.victim-hits').textContent = v.blast
+      ? (v.hits.length + ' Frags' + (hitZones ? ' (' + hitZones + ')' : ' (Blast Concussion)'))
+      : (v.hits.length + '/' + engagement.totalShots + ' Hits (' + hitZones + ')');
 
     const c = v.combined;
     const incapEl = card.querySelector('.victim-incap');
@@ -1916,9 +1980,23 @@ export async function renderSimulationResults(
     document.getElementById('burst-results-bar')?.classList.add('hidden');
     document.getElementById('multi-target-panel')?.classList.add('hidden');
     clearReadoutFields();
-    zoneEl.textContent = 'Ready';
-    zoneEl.style.color = '#8b949e';
-    renderTerminalPanel(null, null);
+    const flying = (mapContext?.flyingBullets || []).filter((b) => b.status === 'flying');
+    if (flying.length > 0) {
+      const activeB = flying[flying.length - 1];
+      const rem = Math.max(0, (activeB.impactTimeSec || 0) - (activeB.elapsedSec || 0));
+      const leadShot = activeB.simResult?.shots?.[0];
+      zoneEl.textContent = 'In Flight (T-' + rem.toFixed(2) + 's)';
+      zoneEl.style.color = '#38bdf8';
+      document.getElementById('res-tof').textContent = (leadShot?.timeOfFlight || activeB.impactTimeSec).toFixed(3) + ' s (Flight)';
+      if (leadShot?.internal) {
+        document.getElementById('res-muzzle-vel').textContent = leadShot.internal.muzzleVelocityMs.toFixed(1) + ' m/s';
+      }
+      renderTerminalPanel(null, null);
+    } else {
+      zoneEl.textContent = 'Ready';
+      zoneEl.style.color = '#8b949e';
+      renderTerminalPanel(null, null);
+    }
     return null;
   }
 
@@ -2083,9 +2161,10 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   }
   
   const defaults = {
-    characters: { name: '', weaponId: db.weapons.at(0)?.id, ammoId: db.ammo.at(0)?.id, posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, muzzleDevice: 'none', choke: 'none', bodyArmor: 'none', helmet: 'none' },
+    characters: { name: '', weaponId: db.weapons.at(0)?.id, ammoId: db.ammo.at(0)?.id, posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, strength: 5, muzzleDevice: 'none', choke: 'none', bodyArmor: 'none', helmet: 'none' },
     weapons: { name: '', sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0, massKg: 3.8, cyclicRpm: 600 },
     ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, pelletCount: 1, boreDiameterMm: 0, wadMassGrains: 0, patternModifier: 1.0, ballisticCoefficient: 0.505, dragModel: 'G1', bulletType: 'FMJ', caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
+    explosives: { name: '', category: 'frag', totalMassG: 400, fillerMassG: 180, tntEquiv: 1.35, caseMassG: 205, fragCount: 1150, fragMeanGrains: 2.2, gurneyConstMs: 2770, fuseSec: 4.5, diameterMm: 64, restitution: 0.35 },
     environments: { name: '', tempC: 15, pressureHpa: 1013, humidityPct: 50, windSpeedMs: 0, windDirDeg: 0, latitudeDeg: 45 }
   }[activeTab];
 
@@ -2107,4 +2186,502 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   } else {
     delBtn.addEventListener('click', () => callbacks.onDeleteEntry(activeTab, currentItem.id));
   }
+}
+
+export function renderActiveExplosivesList(db, callbacks) {
+  const box = document.getElementById('active-explosives-box');
+  const listEl = document.getElementById('active-explosives-list');
+  const tpl = document.getElementById('tpl-active-explosive');
+  if (!box || !listEl || !tpl) return;
+
+  const list = Array.isArray(db.map?.activeExplosives) ? db.map.activeExplosives : [];
+  if (list.length === 0) {
+    box.classList.add('hidden');
+    listEl.replaceChildren();
+    return;
+  }
+
+  box.classList.remove('hidden');
+  listEl.replaceChildren();
+
+  list.forEach((exp) => {
+    const frag = tpl.content.cloneNode(true);
+    frag.querySelector('.active-exp-name').textContent = exp.name;
+    const timerEl = frag.querySelector('.active-exp-timer');
+    const rem = Math.max(0, (exp.fuseSec || 0) - (exp.elapsedSec || 0));
+    const isDet = exp.status === 'detonated';
+    timerEl.textContent = isDet ? 'DETONATED' : 'Fuse T-' + rem.toFixed(1) + 's';
+    timerEl.style.color = isDet ? '#ff807c' : '#fde047';
+
+    const pos = exp.detonationPos || { xM: 0, yM: 0, zM: 0 };
+    const wallBounces = (exp.bounces || []).filter((b) => b.kind === 'wall').length;
+    const bounceNote = wallBounces > 0 ? ' • ' + wallBounces + ' wall bounce' : '';
+    const rollNote = exp.subMode === 'place'
+      ? 'Placed @ (' + pos.xM.toFixed(1) + ', ' + pos.yM.toFixed(1) + ', z=' + (pos.zM || 0).toFixed(1) + ') m'
+      : 'Lands (' + pos.xM.toFixed(1) + ', ' + pos.yM.toFixed(1) + ') m' +
+        (exp.d100Roll ? ' • d100 ' + (exp.isAutoRoll ? 'Auto ' : '') + exp.d100Roll : '') +
+        bounceNote;
+    frag.querySelector('.active-exp-meta').textContent = rollNote;
+
+    const detBtn = frag.querySelector('.btn-exp-detonate');
+    if (isDet) {
+      detBtn.textContent = 'View Blast';
+      detBtn.classList.remove('btn-danger');
+      detBtn.addEventListener('click', () => callbacks.onSelectDetonation?.(exp.id));
+    } else {
+      detBtn.addEventListener('click', () => callbacks.onDetonateExplosive?.(exp.id));
+    }
+    frag.querySelector('.btn-exp-remove').addEventListener('click', () => callbacks.onRemoveExplosive?.(exp.id));
+
+    listEl.appendChild(frag);
+  });
+}
+
+export function renderActiveBulletsList(db, callbacks) {
+  const box = document.getElementById('active-bullets-box');
+  const listEl = document.getElementById('active-bullets-list');
+  const tpl = document.getElementById('tpl-active-bullet');
+  if (!box || !listEl || !tpl) return;
+
+  const list = (Array.isArray(db.map?.activeBullets) ? db.map.activeBullets : []).filter((b) => b.status === 'flying');
+  if (list.length === 0) {
+    box.classList.add('hidden');
+    listEl.replaceChildren();
+    return;
+  }
+
+  box.classList.remove('hidden');
+  listEl.replaceChildren();
+
+  list.forEach((b) => {
+    const frag = tpl.content.cloneNode(true);
+    frag.querySelector('.active-exp-name').textContent = b.label;
+    const rem = Math.max(0, (b.impactTimeSec || 0) - (b.elapsedSec || 0));
+    const timerEl = frag.querySelector('.active-exp-timer');
+    timerEl.textContent = 'Flight T-' + rem.toFixed(2) + 's';
+    timerEl.style.color = '#38bdf8';
+
+    const distTxt = Number.isFinite(b.rangeM) ? Math.round(b.rangeM) + 'm' : '—';
+    frag.querySelector('.active-exp-meta').textContent =
+      (b.shooterName || 'Shooter') + ' → ' + (b.targetName || 'Target') + ' @ ' + distTxt;
+
+    frag.querySelector('.btn-bullet-impact').addEventListener('click', () => callbacks.onImpactBullet?.(b.id));
+    frag.querySelector('.btn-bullet-remove').addEventListener('click', () => callbacks.onRemoveBullet?.(b.id));
+    listEl.appendChild(frag);
+  });
+}
+
+function renderBlastOnlyTerminalPanel(victim, onResetInspect) {
+  renderTerminalPanel(null, null, victim.combatant, onResetInspect);
+  const badge = document.getElementById('term-trauma-badge');
+  const barrierEl = document.getElementById('term-barrier-summary');
+  const flagsEl = document.getElementById('term-flags');
+  const critEl = document.getElementById('term-critical-time');
+  const stabEl = document.getElementById('term-stabilize-note');
+  const healEl = document.getElementById('term-healing-time');
+  const healNoteEl = document.getElementById('term-healing-note');
+  const incapEl = document.getElementById('term-incap-pct');
+  const incapNoteEl = document.getElementById('term-incap-note');
+
+  const b = victim.blast;
+  const comb = victim.combined;
+  if (barrierEl && b) {
+    const shieldTxt = b.shieldedByLabel
+      ? ' • Shielded by ' + b.shieldedByLabel + ' (' + Math.round(b.blastShieldFactor * 100) + '%)'
+      : ' • Free-Air Blast Wave';
+    barrierEl.textContent = 'Blast Overpressure: ' + b.peakOverpressureKpa.toFixed(1) + ' kPa @ ' + victim.distanceM.toFixed(1) + ' m' + shieldTxt;
+    barrierEl.classList.remove('hidden', 'is-stopped');
+  }
+  if (badge) {
+    badge.textContent = comb.incapacitationPct >= 60 ? 'Severe Blast Concussion' : 'Blast Wave Exposure';
+    badge.style.color = comb.incapacitationPct >= 60 ? '#ff807c' : '#d99b38';
+  }
+  if (incapEl) {
+    incapEl.textContent = comb.incapacitationPct + '%';
+    incapEl.style.color = comb.incapacitationPct >= 75 ? '#ff6b6b' : comb.incapacitationPct >= 40 ? '#d99b38' : '#e6edf3';
+  }
+  if (incapNoteEl) incapNoteEl.textContent = 'Blast wave barotrauma / concussion';
+  if (critEl) critEl.textContent = comb.criticalTimeLabel;
+  if (stabEl) stabEl.textContent = comb.stabilizationNote;
+  if (healEl) healEl.textContent = comb.healingLabel;
+  if (healNoteEl) healNoteEl.textContent = 'Blast recovery';
+
+  const sr = comb.survivalRates;
+  setSurvivalCard('term-surv-none', 'term-bar-none', sr.untreatedPct);
+  setSurvivalCard('term-surv-firstaid', 'term-bar-firstaid', sr.firstAidPct);
+  setSurvivalCard('term-surv-aidstation', 'term-bar-aidstation', sr.aidStationPct);
+  setSurvivalCard('term-surv-hospital', 'term-bar-hospital', sr.hospitalPct);
+
+  if (flagsEl) {
+    flagsEl.replaceChildren();
+    comb.flags.forEach((flag) => {
+      const chip = document.createElement('span');
+      chip.className = 'term-flag-chip';
+      chip.textContent = flag;
+      flagsEl.appendChild(chip);
+    });
+  }
+}
+
+export async function renderExplosiveDetonationResults({
+  activeExplosives = [],
+  explosives = [],
+  selectedDetonationId = null,
+  targetCombatant = null,
+  targetAspect = 'front',
+  environment = null,
+  showAnatomy = false,
+  selectedShotIdx = 0,
+  onSelectShot = null,
+  mapContext = null
+}) {
+  const det =
+    (selectedDetonationId ? activeExplosives.find((x) => x.id === selectedDetonationId && x.status === 'detonated') : null) ||
+    [...activeExplosives].reverse().find((x) => x.status === 'detonated') ||
+    null;
+
+  if (!det) {
+    document.getElementById('burst-results-bar')?.classList.add('hidden');
+    document.getElementById('multi-target-panel')?.classList.add('hidden');
+    await applySecondaryTargetPlaneView({ inspectView: null, primaryTarget: targetCombatant, primaryAspect: targetAspect });
+    await renderTargetSVG(null, targetCombatant, targetAspect, null, showAnatomy, true);
+    clearReadoutFields();
+    document.getElementById('res-aim').textContent = 'Explosive Mode';
+    const zoneEl = document.getElementById('res-hit-zone');
+    zoneEl.textContent = 'Throw or Place Explosion';
+    zoneEl.style.color = '#8b949e';
+    renderTerminalPanel(null, null, null, mapContext?.onInspectVictim);
+    return null;
+  }
+
+  const explosive = explosives.find((ex) => ex.id === det.explosiveId) || explosives[0];
+  const detPos = det.detonationPos || { xM: 0, yM: 0, zM: 0 };
+  const gx = Number(detPos.xM) || 0;
+  const gy = Number(detPos.yM) || 0;
+  const gz = Math.max(0, Number(detPos.zM) || 0);
+  const combatants = Array.isArray(mapContext?.combatants) ? mapContext.combatants : [];
+  const obstacles = Array.isArray(mapContext?.obstacles) ? mapContext.obstacles : [];
+  const blastRadii = computeDetonationBlastRadii(explosive, detPos, environment);
+  const rng = createSeededRng(det.id + '|' + gx.toFixed(2) + '|' + gy.toFixed(2) + '|' + gz.toFixed(2));
+
+  const perCombatantSamples = combatants.map((c) => {
+    const blast = evaluateBlastOnCombatant({ explosive, detonationPos: detPos, combatant: c, obstacles, environment });
+    const rawRays = generateFragmentRaysForCombatant({ explosive, detonationPos: detPos, combatant: c, environment, rng });
+    return { combatant: c, blast, rawRays };
+  });
+
+  const evalTasks = [];
+  const neededKeys = new Set();
+  for (const item of perCombatantSamples) {
+    for (const ray of item.rawRays) {
+      const asp = resolveRelativeAspect(item.combatant.pos?.facingDeg || 0, ray.incomingFromAz);
+      ray.aspect = asp;
+      const k = (item.combatant.posture || 'Standing') + '|' + asp;
+      if (!neededKeys.has(k) && !silhouetteEvalCache.has(k)) {
+        neededKeys.add(k);
+        evalTasks.push(getCachedSilhouetteEvaluator(item.combatant.posture || 'Standing', asp));
+      }
+    }
+  }
+  if (evalTasks.length > 0) await Promise.all(evalTasks);
+
+  const rayTraces = [];
+  const victimSummaries = [];
+  let globalRayIdx = 0;
+
+  for (const item of perCombatantSamples) {
+    const c = item.combatant;
+    const cOv = mapContext?.overridesByCombatant ? mapContext.overridesByCombatant[c.id] : null;
+    const prot = resolveTerminalProtection(c, cOv, []);
+    const hasManualCov = Boolean(cOv?.coverMaterial && cOv.coverMaterial !== 'auto');
+    const hits = [];
+
+    for (const ray of item.rawRays) {
+      const ev = silhouetteEvalCache.get((c.posture || 'Standing') + '|' + ray.aspect);
+      const cHit = evaluateCachedSilhouetteHit(ev, c.heightCm, ray.localXCm, ray.localYCm);
+      if (!cHit.hitZone || cHit.hitZone === 'Miss') continue;
+
+      const rdx = ray.targetPt.xM - gx;
+      const rdy = ray.targetPt.yM - gy;
+      const rayLen = Math.hypot(rdx, rdy);
+      let vCur = ray.impactVelocityMs;
+      let preDestab = false;
+      const pendingCovers = [];
+      let coverStoppedAt = null;
+
+      if (!hasManualCov && rayLen > 0.05) {
+        const obsHits = [];
+        for (const obs of obstacles) {
+          const isect = intersectObstacleRay(gx, gy, rdx, rdy, rayLen, obs);
+          if (!isect || isect.u >= 0.995) continue;
+          const rayZ = gz + isect.u * (ray.targetPt.zM - gz);
+          if (rayZ >= 0 && rayZ <= isect.coverHeightM) {
+            obsHits.push(Object.assign({}, isect, { material: obs.material, thicknessMm: obs.thicknessMm, obstacleId: obs.id }));
+          }
+        }
+        obsHits.sort((a, b) => a.u - b.u);
+        for (const cov of obsHits) {
+          const step = evaluateSingleCoverBarrier({
+            ammo: ray.fragAmmo,
+            velocityMs: vCur,
+            angleOfFallDeg: ray.angleDeg,
+            cover: cov,
+            preDestabilized: preDestab
+          });
+          if (!step) continue;
+          pendingCovers.push(step.coverResult);
+          vCur = step.exitVelMs;
+          preDestab = step.destabilized;
+          if (!step.penetrated) {
+            coverStoppedAt = cov;
+            break;
+          }
+        }
+      }
+
+      const shotIdx = globalRayIdx++;
+      if (coverStoppedAt) {
+        const stopTerm = buildCoverStopResult({
+          ammo: ray.fragAmmo,
+          hitZone: cHit.hitZone,
+          zoneProfile: cHit.zoneProfile,
+          anatomyHits: cHit.anatomyHits,
+          angleOfFallDeg: ray.angleDeg,
+          target: c,
+          coverResults: pendingCovers
+        });
+        hits.push({
+          shotIdx,
+          distanceM: ray.distance3DM,
+          hitZone: cHit.hitZone,
+          terminal: stopTerm,
+          impactXCm: ray.localXCm,
+          impactYCm: ray.localYCm,
+          aspect: ray.aspect,
+          entryVelMs: vCur,
+          anatomyHits: cHit.anatomyHits
+        });
+        rayTraces.push({
+          shotIdx,
+          segments: [{ x1M: gx, y1M: gy, x2M: coverStoppedAt.hitXM, y2M: coverStoppedAt.hitYM, phase: 'flight' }],
+          markers: [{ xM: coverStoppedAt.hitXM, yM: coverStoppedAt.hitYM, kind: 'cover_stop', label: coverStoppedAt.label }]
+        });
+        continue;
+      }
+
+      const term = simulateTerminalBallistics({
+        ammo: ray.fragAmmo,
+        impactVelocityMs: vCur,
+        hitZone: cHit.hitZone,
+        zoneProfile: cHit.zoneProfile,
+        anatomyHits: cHit.anatomyHits,
+        angleOfFallDeg: ray.angleDeg,
+        target: c,
+        covers: hasManualCov ? prot.covers : [],
+        preCoverResults: hasManualCov ? [] : pendingCovers,
+        preDestabilized: preDestab,
+        bodyArmorId: prot.bodyArmorId,
+        helmetId: prot.helmetId
+      });
+
+      if (term) {
+        hits.push({
+          shotIdx,
+          distanceM: ray.distance3DM,
+          hitZone: cHit.hitZone,
+          terminal: term,
+          impactXCm: ray.localXCm,
+          impactYCm: ray.localYCm,
+          aspect: ray.aspect,
+          entryVelMs: vCur,
+          fragMassGrains: ray.fragAmmo?.massGrains || 2.2,
+          anatomyHits: cHit.anatomyHits
+        });
+        rayTraces.push({
+          shotIdx,
+          segments: [{ x1M: gx, y1M: gy, x2M: ray.targetPt.xM, y2M: ray.targetPt.yM, phase: 'flight' }],
+          markers: [{
+            xM: ray.targetPt.xM,
+            yM: ray.targetPt.yM,
+            kind: term.stoppedBy === 'armor' ? 'armor_stop' : 'body_stop',
+            label: c.name
+          }]
+        });
+      }
+    }
+
+    const combined = combineBurstTerminalResults(hits.map((h) => h.terminal), item.blast);
+    if (hits.length > 0 || item.blast.peakOverpressureKpa >= 18) {
+      victimSummaries.push({
+        combatantId: c.id,
+        combatant: c,
+        isPrimaryTarget: false,
+        distanceM: item.blast.distanceM,
+        blast: item.blast,
+        hits,
+        combined
+      });
+    }
+  }
+
+  victimSummaries.sort((a, b) => (b.combined.incapacitationPct - a.combined.incapacitationPct) || (a.distanceM - b.distanceM));
+
+  const engagement = {
+    kind: 'explosive',
+    detonationId: det.id,
+    blastCenter: detPos,
+    blastRadii,
+    rayTraces,
+    victimSummaries,
+    totalShots: globalRayIdx,
+    selectedShotIdx
+  };
+
+  const activeVictim =
+    (mapContext?.inspectedCombatantId ? victimSummaries.find((v) => v.combatantId === mapContext.inspectedCombatantId) : null) ||
+    victimSummaries[0] ||
+    null;
+  engagement.activeVictimId = activeVictim?.combatantId || null;
+
+  renderMultiTargetPanel(engagement, selectedShotIdx, targetCombatant, Object.assign({}, mapContext, { inspectedCombatantId: activeVictim?.combatantId || null }));
+
+  clearReadoutFields();
+  document.getElementById('res-burst-shot').textContent = det.name + ' • Gurney ' + blastRadii.gurneyVelMs + ' m/s';
+  document.getElementById('res-aim').textContent = 'Blast (' + gx.toFixed(1) + ', ' + gy.toFixed(1) + ', z=' + gz.toFixed(1) + ') m';
+  document.getElementById('res-muzzle-vel').textContent = blastRadii.gurneyVelMs > 0 ? blastRadii.gurneyVelMs + ' m/s (Frag v0)' : 'Concussion Blast';
+
+  const zoneEl = document.getElementById('res-hit-zone');
+  if (!activeVictim) {
+    document.getElementById('burst-results-bar')?.classList.add('hidden');
+    await applySecondaryTargetPlaneView({ inspectView: null, primaryTarget: targetCombatant, primaryAspect: targetAspect });
+    await renderTargetSVG(null, targetCombatant, targetAspect, null, showAnatomy, true);
+    zoneEl.textContent = 'No Combatants In Blast Radius';
+    zoneEl.style.color = '#8b949e';
+    renderTerminalPanel(null, null, null, mapContext?.onInspectVictim);
+    return engagement;
+  }
+
+  const hits = activeVictim.hits || [];
+  let localIdx = hits.findIndex((h) => h.shotIdx === selectedShotIdx);
+  if (localIdx === -1 && hits.length > 0) {
+    localIdx = hits.reduce((best, h, i) => ((h.terminal?.totalEnergyDepositedJ || 0) > (hits[best]?.terminal?.totalEnergyDepositedJ || -1) ? i : best), 0);
+  }
+  const picked = hits[localIdx] || null;
+
+  // Populate Shot / Fragment Pills bar for the active blast victim (even 1 frag or pure blast)
+  const bar = document.getElementById('burst-results-bar');
+  if (bar && (hits.length > 0 || activeVictim.blast.peakOverpressureKpa >= 10)) {
+    if (hits.length > 1) {
+      const fakeBurst = {
+        fireMode: 'custom',
+        rpm: 0,
+        burstDurationSec: 0,
+        shellCount: 1,
+        pelletCount: hits.length,
+        isMultiPellet: true,
+        chokeKey: 'cylinder',
+        shots: hits.map((h, i) => ({
+          pelletNumber: i + 1,
+          shellNumber: 1,
+          shotTimeSec: 0
+        }))
+      };
+      renderBurstSummaryBar(
+        fakeBurst,
+        hits.map((h) => ({ hitZone: h.hitZone })),
+        hits.map((h) => h.terminal),
+        localIdx,
+        (li) => onSelectShot?.(hits[li].shotIdx)
+      );
+    } else {
+      bar.classList.remove('hidden');
+      const pillsEl = document.getElementById('burst-shot-pills');
+      pillsEl?.replaceChildren();
+      if (hits.length === 1 && pillsEl) {
+        const h0 = hits[0];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'burst-shot-pill active';
+        const dot = document.createElement('span');
+        dot.className = 'pill-dot';
+        dot.style.backgroundColor = h0.terminal?.stoppedBy ? '#3fb950' : '#ff4d4d';
+        const txt = document.createElement('span');
+        txt.textContent = 'P1 • ' + (h0.terminal?.stoppedBy ? h0.hitZone.split(' ')[0] + ' (Stop)' : h0.hitZone.split(' ')[0]);
+        btn.append(dot, txt);
+        pillsEl.appendChild(btn);
+      }
+    }
+    const titleEl = document.getElementById('burst-summary-title');
+    if (titleEl) titleEl.textContent = det.name + ': ' + hits.length + ' Fragments — ' + activeVictim.combatant.name;
+    const metaEl = document.getElementById('burst-recoil-meta');
+    if (metaEl) metaEl.textContent = 'Blast ' + Math.round(activeVictim.blast.peakOverpressureKpa) + ' kPa @ ' + activeVictim.distanceM.toFixed(1) + 'm';
+    // Inject combined Blast + Frag incapacitation/survival into burst summary bar grid
+    const c = activeVictim.combined;
+    document.getElementById('burst-comb-hits').textContent = hits.length + ' Frags + ' + Math.round(activeVictim.blast.peakOverpressureKpa) + ' kPa';
+    const incapEl = document.getElementById('burst-comb-incap');
+    incapEl.textContent = c.incapacitationPct + '% (' + c.bleedRate + ')';
+    incapEl.style.color = c.incapacitationPct >= 75 ? '#ff6b6b' : c.incapacitationPct >= 40 ? '#d99b38' : '#e6edf3';
+    const critEl = document.getElementById('burst-comb-crit');
+    critEl.textContent = c.criticalTimeLabel;
+    critEl.style.color = c.criticalTimeSec && c.criticalTimeSec <= 300 ? '#ff6b6b' : '';
+    document.getElementById('burst-comb-surv').textContent =
+      c.survivalRates.untreatedPct + '% / ' + c.survivalRates.firstAidPct + '% / ' + c.survivalRates.aidStationPct + '% / ' + c.survivalRates.hospitalPct + '%';
+    const flagsEl = document.getElementById('burst-comb-flags');
+    if (flagsEl) {
+      flagsEl.replaceChildren();
+      (c.flags || []).forEach((flag) => {
+        const chip = document.createElement('span');
+        chip.className = 'term-flag-chip';
+        chip.textContent = flag;
+        flagsEl.appendChild(chip);
+      });
+    }
+  } else {
+    bar?.classList.add('hidden');
+  }
+
+  const inspectPayload = {
+    victim: activeVictim,
+    combatant: activeVictim.combatant,
+    isPrimaryTarget: false,
+    hitZone: picked ? picked.hitZone : 'Blast Overpressure',
+    terminal: picked ? picked.terminal : null,
+    pickedHit: picked
+  };
+
+  if (picked) {
+    await applySecondaryTargetPlaneView({
+      inspectView: inspectPayload,
+      primaryTarget: targetCombatant,
+      primaryAspect: targetAspect,
+      selectedShotIdx: picked.shotIdx,
+      showAnatomy,
+      onSelectShot,
+      massGrains: picked.fragMassGrains || 2.2
+    });
+    renderTerminalPanel(picked.terminal, picked.hitZone, activeVictim.combatant, mapContext?.onInspectVictim);
+  } else {
+    const firstAsp = resolveRelativeAspect(activeVictim.combatant.pos?.facingDeg || 0, (((Math.atan2(activeVictim.combatant.pos.xM - gx, activeVictim.combatant.pos.yM - gy) * 180) / Math.PI + 540) % 360));
+    document.querySelector('.target-box')?.classList.add('is-inspecting-secondary');
+    const titleEl = document.getElementById('target-plane-title');
+    if (titleEl) titleEl.textContent = 'Target Plane — ' + activeVictim.combatant.name + ' (cm)';
+    await renderTargetSVG(null, activeVictim.combatant, firstAsp, null, showAnatomy, true);
+    renderBlastOnlyTerminalPanel(activeVictim, mapContext?.onInspectVictim);
+  }
+
+  const blastNote = activeVictim.blast.peakOverpressureKpa.toFixed(1) + ' kPa' + (activeVictim.blast.shieldedByLabel ? ' (Shielded)' : '');
+  const fragMassG = picked?.fragMassGrains || 2.2;
+  const fragKineticJ = picked && Number.isFinite(picked.entryVelMs)
+    ? Math.round(0.5 * (fragMassG * 0.00006479891) * picked.entryVelMs * picked.entryVelMs)
+    : null;
+  document.getElementById('res-energy').textContent = fragKineticJ !== null
+    ? fragKineticJ + ' J • Blast ' + blastNote
+    : blastNote;
+  if (!picked) {
+    document.getElementById('res-vel').textContent = 'Blast Wave';
+    zoneEl.textContent = 'Blast Overpressure (' + activeVictim.blast.peakOverpressureKpa.toFixed(0) + ' kPa)';
+    zoneEl.style.color = '#f0ad4e';
+  }
+
+  return engagement;
 }

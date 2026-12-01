@@ -42,7 +42,7 @@ export function resolveRelativeAspect(targetFacingDeg, incomingFromAzDeg) {
   return 'back';
 }
 
-function intersectObstacleRay(sx, sy, rdx, rdy, rayLen, obs) {
+export function intersectObstacleRay(sx, sy, rdx, rdy, rayLen, obs) {
   const wdx = obs.x2M - obs.x1M;
   const wdy = obs.y2M - obs.y1M;
   const wLen = Math.hypot(wdx, wdy);
@@ -604,97 +604,9 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
       }, rayLayer);
     });
 
-    // Simulated shot rays & overpenetration traces overlay
-    const rayTraces = engagement && Array.isArray(engagement.rayTraces)
-      ? engagement.rayTraces.filter(Boolean)
-      : [];
-
-    if (rayTraces.length > 0) {
-      let chosenTraces = rayTraces;
-      if (rayTraces.length > 44) {
-        const important = new Set();
-        rayTraces.forEach((rt, i) => {
-          const hasOverpenOrMulti = rt.markers.some((m) => m.kind === 'body_exit' || m.kind === 'cover_stop');
-          if (i === engagement.selectedShotIdx || hasOverpenOrMulti) important.add(i);
-        });
-        const step = Math.max(1, Math.floor(rayTraces.length / 36));
-        for (let i = 0; i < rayTraces.length; i += step) important.add(i);
-        chosenTraces = [...important].sort((a, b) => a - b).map((i) => rayTraces[i]);
-      }
-
-      chosenTraces.forEach((rt) => {
-        const isSelShot = chosenTraces.length === 1 || rt.shotIdx === engagement.selectedShotIdx;
-        (rt.segments || []).forEach((seg) => {
-          const isOverpen = seg.phase === 'overpen';
-          createSvgEl('line', {
-            x1: seg.x1M,
-            y1: -seg.y1M,
-            x2: seg.x2M,
-            y2: -seg.y2M,
-            stroke: isOverpen
-              ? (isSelShot ? 'rgba(245, 158, 11, 0.88)' : 'rgba(245, 158, 11, 0.45)')
-              : (isSelShot ? 'rgba(255, 95, 86, 0.82)' : 'rgba(255, 95, 86, 0.34)'),
-            'stroke-width': (isSelShot ? 1.7 : 1.05) * pxScale,
-            'stroke-dasharray': isOverpen ? ((4 * pxScale) + ' ' + (2.5 * pxScale)) : 'none',
-            'pointer-events': 'none'
-          }, rayLayer);
-        });
-
-        (rt.markers || []).forEach((m) => {
-          if (m.kind === 'cover_stop' || m.kind === 'armor_stop') {
-            createSvgEl('circle', {
-              cx: m.xM,
-              cy: -m.yM,
-              r: Math.max(0.14, 3.8 * pxScale),
-              fill: '#3fb950',
-              stroke: '#0e1217',
-              'stroke-width': Math.max(0.05, 1.1 * pxScale),
-              'pointer-events': 'none'
-            }, rayLayer);
-          } else if (m.kind === 'body_stop') {
-            createSvgEl('circle', {
-              cx: m.xM,
-              cy: -m.yM,
-              r: Math.max(0.15, 4.0 * pxScale),
-              fill: '#ff4d4d',
-              stroke: '#ffffff',
-              'stroke-width': Math.max(0.05, 1.0 * pxScale),
-              'pointer-events': 'none'
-            }, rayLayer);
-          } else if (m.kind === 'body_exit') {
-            createSvgEl('circle', {
-              cx: m.xM,
-              cy: -m.yM,
-              r: Math.max(0.18, 4.6 * pxScale),
-              fill: 'none',
-              stroke: '#f59e0b',
-              'stroke-width': Math.max(0.06, 1.5 * pxScale),
-              'pointer-events': 'none'
-            }, rayLayer);
-          } else if (m.kind === 'cover_pen') {
-            createSvgEl('circle', {
-              cx: m.xM,
-              cy: -m.yM,
-              r: Math.max(0.11, 3.0 * pxScale),
-              fill: '#f0ad4e',
-              stroke: '#0e1217',
-              'stroke-width': Math.max(0.04, 0.9 * pxScale),
-              'pointer-events': 'none'
-            }, rayLayer);
-          } else if (m.kind === 'ground') {
-            createSvgEl('circle', {
-              cx: m.xM,
-              cy: -m.yM,
-              r: Math.max(0.11, 3.0 * pxScale),
-              fill: '#6e7681',
-              stroke: '#0e1217',
-              'stroke-width': Math.max(0.04, 0.9 * pxScale),
-              'pointer-events': 'none'
-            }, rayLayer);
-          }
-        });
-      });
-    } else {
+    // Fallback un-traced shot rays overlay (when shot/burst/shotgun exists without rayTraces)
+    const hasTraces = Boolean(engagement && Array.isArray(engagement.rayTraces) && engagement.rayTraces.some(Boolean));
+    if (!hasTraces) {
       const simShots = lastSimResult && Array.isArray(lastSimResult.shots) ? lastSimResult.shots : [];
       const baseAzRad = (geo.azimuthDeg * Math.PI) / 180;
       const rangeM = geo.exactRangeM;
@@ -720,7 +632,7 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
       }
     }
 
-    // Distance pill at midpoint of LOF
+  // Distance pill at midpoint of LOF
     const mx = (sx + tx) * 0.5;
     const my = (sy + ty) * 0.5;
     const pillW = 66 * pxScale;
@@ -747,6 +659,337 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
     }, rayLayer);
     distTxt.textContent = geo.exactRangeM.toFixed(1) + 'm @ ' + formatDeg(geo.azimuthDeg);
   }
+
+  // Simulated 3D rays (firearm overpenetration/spread & detonation fragment trajectories)
+  const rayTraces = engagement && Array.isArray(engagement.rayTraces)
+    ? engagement.rayTraces.filter(Boolean)
+    : [];
+  if (rayTraces.length > 0) {
+    let chosenTraces = rayTraces;
+    if (rayTraces.length > 48) {
+      const important = new Set();
+      rayTraces.forEach((rt, i) => {
+        const hasOverpenOrMulti = rt.markers.some((m) => m.kind === 'body_exit' || m.kind === 'cover_stop');
+        if (i === engagement.selectedShotIdx || hasOverpenOrMulti) important.add(i);
+      });
+      const step = Math.max(1, Math.floor(rayTraces.length / 40));
+      for (let i = 0; i < rayTraces.length; i += step) important.add(i);
+      chosenTraces = [...important].sort((a, b) => a - b).map((i) => rayTraces[i]);
+    }
+
+    chosenTraces.forEach((rt) => {
+      const isSelShot = chosenTraces.length === 1 || rt.shotIdx === engagement.selectedShotIdx;
+      (rt.segments || []).forEach((seg) => {
+        const isOverpen = seg.phase === 'overpen';
+        createSvgEl('line', {
+          x1: seg.x1M,
+          y1: -seg.y1M,
+          x2: seg.x2M,
+          y2: -seg.y2M,
+          stroke: isOverpen
+            ? (isSelShot ? 'rgba(245, 158, 11, 0.88)' : 'rgba(245, 158, 11, 0.45)')
+            : (isSelShot ? 'rgba(255, 95, 86, 0.82)' : 'rgba(255, 95, 86, 0.34)'),
+          'stroke-width': (isSelShot ? 1.7 : 1.05) * pxScale,
+          'stroke-dasharray': isOverpen ? ((4 * pxScale) + ' ' + (2.5 * pxScale)) : 'none',
+          'pointer-events': 'none'
+        }, rayLayer);
+      });
+
+      (rt.markers || []).forEach((m) => {
+        if (m.kind === 'cover_stop' || m.kind === 'armor_stop') {
+          createSvgEl('circle', {
+            cx: m.xM,
+            cy: -m.yM,
+            r: Math.max(0.14, 3.8 * pxScale),
+            fill: '#3fb950',
+            stroke: '#0e1217',
+            'stroke-width': Math.max(0.05, 1.1 * pxScale),
+            'pointer-events': 'none'
+          }, rayLayer);
+        } else if (m.kind === 'body_stop') {
+          createSvgEl('circle', {
+            cx: m.xM,
+            cy: -m.yM,
+            r: Math.max(0.15, 4.0 * pxScale),
+            fill: '#ff4d4d',
+            stroke: '#ffffff',
+            'stroke-width': Math.max(0.05, 1.0 * pxScale),
+            'pointer-events': 'none'
+          }, rayLayer);
+        } else if (m.kind === 'body_exit') {
+          createSvgEl('circle', {
+            cx: m.xM,
+            cy: -m.yM,
+            r: Math.max(0.18, 4.6 * pxScale),
+            fill: 'none',
+            stroke: '#f59e0b',
+            'stroke-width': Math.max(0.06, 1.5 * pxScale),
+            'pointer-events': 'none'
+          }, rayLayer);
+        } else if (m.kind === 'cover_pen') {
+          createSvgEl('circle', {
+            cx: m.xM,
+            cy: -m.yM,
+            r: Math.max(0.11, 3.0 * pxScale),
+            fill: '#f0ad4e',
+            stroke: '#0e1217',
+            'stroke-width': Math.max(0.04, 0.9 * pxScale),
+            'pointer-events': 'none'
+          }, rayLayer);
+        } else if (m.kind === 'ground') {
+          createSvgEl('circle', {
+            cx: m.xM,
+            cy: -m.yM,
+            r: Math.max(0.11, 3.0 * pxScale),
+            fill: '#6e7681',
+            stroke: '#0e1217',
+            'stroke-width': Math.max(0.04, 0.9 * pxScale),
+            'pointer-events': 'none'
+          }, rayLayer);
+        }
+      });
+    });
+  }
+
+  // Intended explosive aim reticle & active grenade flight / bounce paths
+  const sampleGrenadeAtTime = (exp) => {
+    const pts = Array.isArray(exp?.points) ? exp.points : [];
+    if (pts.length === 0) {
+      return { xM: exp?.detonationPos?.xM || 0, yM: exp?.detonationPos?.yM || 0, zM: exp?.detonationPos?.zM || 0, airborne: false };
+    }
+    if (exp.status === 'detonated') {
+      const last = pts[pts.length - 1];
+      return { xM: exp.detonationPos?.xM ?? last.xM, yM: exp.detonationPos?.yM ?? last.yM, zM: exp.detonationPos?.zM ?? last.zM, airborne: false };
+    }
+    const t = Math.max(0, Number(exp.elapsedSec) || 0);
+    if (t <= pts[0].t) return pts[0];
+    for (let i = 1; i < pts.length; i++) {
+      if (t <= pts[i].t) {
+        const a = pts[i - 1];
+        const b = pts[i];
+        const span = Math.max(1e-5, b.t - a.t);
+        const f = Math.min(1, Math.max(0, (t - a.t) / span));
+        return {
+          xM: a.xM + (b.xM - a.xM) * f,
+          yM: a.yM + (b.yM - a.yM) * f,
+          zM: a.zM + (b.zM - a.zM) * f,
+          airborne: b.airborne
+        };
+      }
+    }
+    return pts[pts.length - 1];
+  };
+
+  if (db.simMode === 'explosive' && db.explosiveShot) {
+    const es = db.explosiveShot;
+    const ax = Number(es.targetX) || 0;
+    const ay = -(Number(es.targetY) || 0);
+    if (es.subMode !== 'place' && shooter?.pos) {
+      createSvgEl('line', {
+        x1: shooter.pos.xM,
+        y1: -shooter.pos.yM,
+        x2: ax,
+        y2: ay,
+        stroke: 'rgba(56, 189, 248, 0.45)',
+        'stroke-width': 1.3 * pxScale,
+        'stroke-dasharray': (4 * pxScale) + ' ' + (4 * pxScale),
+        'pointer-events': 'none'
+      }, rayLayer);
+    }
+    const crossR = Math.max(0.28, 7 * pxScale);
+    createSvgEl('circle', {
+      cx: ax,
+      cy: ay,
+      r: crossR,
+      fill: 'none',
+      stroke: '#38bdf8',
+      'stroke-width': 1.4 * pxScale,
+      'stroke-dasharray': (3 * pxScale) + ' ' + (2 * pxScale),
+      'pointer-events': 'none'
+    }, rayLayer);
+    createSvgEl('line', { x1: ax - crossR * 1.4, y1: ay, x2: ax + crossR * 1.4, y2: ay, stroke: '#38bdf8', 'stroke-width': 1.1 * pxScale, 'pointer-events': 'none' }, rayLayer);
+    createSvgEl('line', { x1: ax, y1: ay - crossR * 1.4, x2: ax, y2: ay + crossR * 1.4, stroke: '#38bdf8', 'stroke-width': 1.1 * pxScale, 'pointer-events': 'none' }, rayLayer);
+  }
+
+  const activeExps = Array.isArray(mapState.activeExplosives) ? mapState.activeExplosives : [];
+  activeExps.forEach((exp) => {
+    const pts = Array.isArray(exp.points) ? exp.points : [];
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      createSvgEl('line', {
+        x1: a.xM,
+        y1: -a.yM,
+        x2: b.xM,
+        y2: -b.yM,
+        stroke: b.airborne ? '#38bdf8' : '#f0ad4e',
+        'stroke-width': (b.airborne ? 1.8 : 1.4) * pxScale,
+        'stroke-dasharray': b.airborne ? 'none' : ((3.5 * pxScale) + ' ' + (2.5 * pxScale)),
+        'pointer-events': 'none'
+      }, rayLayer);
+    }
+    (exp.bounces || []).forEach((b) => {
+      createSvgEl('circle', {
+        cx: b.xM,
+        cy: -b.yM,
+        r: Math.max(0.11, 2.8 * pxScale),
+        fill: b.kind === 'wall' ? '#fb923c' : '#94a3b8',
+        stroke: '#0e1217',
+        'stroke-width': 0.8 * pxScale,
+        'pointer-events': 'none'
+      }, rayLayer);
+    });
+
+    const cur = sampleGrenadeAtTime(exp);
+    const gx = cur.xM;
+    const gy = -cur.yM;
+    const isDet = exp.status === 'detonated';
+    if (isDet) {
+      const bRad = engagement?.kind === 'explosive' && engagement?.detonationId === exp.id
+        ? engagement.blastRadii
+        : null;
+      const concR = bRad?.concussionRadiusM || 3.5;
+      const lethR = bRad?.lethalBlastRadiusM || 1.2;
+      createSvgEl('circle', {
+        cx: gx,
+        cy: gy,
+        r: concR,
+        fill: 'rgba(240, 173, 78, 0.06)',
+        stroke: 'rgba(240, 173, 78, 0.45)',
+        'stroke-width': 1.1 * pxScale,
+        'stroke-dasharray': (5 * pxScale) + ' ' + (4 * pxScale),
+        'pointer-events': 'none'
+      }, rayLayer);
+      createSvgEl('circle', {
+        cx: gx,
+        cy: gy,
+        r: lethR,
+        fill: 'rgba(255, 95, 86, 0.14)',
+        stroke: 'rgba(255, 95, 86, 0.7)',
+        'stroke-width': 1.3 * pxScale,
+        'pointer-events': 'none'
+      }, rayLayer);
+      createSvgEl('circle', {
+        cx: gx,
+        cy: gy,
+        r: Math.max(0.32, 6 * pxScale),
+        fill: 'rgba(255, 110, 64, 0.85)',
+        stroke: '#fff',
+        'stroke-width': 1.2 * pxScale,
+        'pointer-events': 'none'
+      }, rayLayer);
+    } else {
+      createSvgEl('circle', {
+        cx: gx,
+        cy: gy,
+        r: Math.max(0.22, 4.6 * pxScale),
+        fill: cur.zM > 0.05 ? '#38bdf8' : '#d99b38',
+        stroke: '#0e1217',
+        'stroke-width': 1.3 * pxScale,
+        'pointer-events': 'none'
+      }, rayLayer);
+    }
+
+    const rem = Math.max(0, (exp.fuseSec || 0) - (exp.elapsedSec || 0));
+    const lbl = createSvgEl('text', {
+      x: gx,
+      y: gy - Math.max(0.35, 8 * pxScale),
+      fill: isDet ? '#ff807c' : '#fde047',
+      'font-size': 9 * pxScale,
+      'font-weight': '700',
+      'font-family': 'monospace',
+      'text-anchor': 'middle',
+      'pointer-events': 'none'
+    }, rayLayer);
+    lbl.textContent = isDet
+      ? (cur.zM > 0.1 ? 'DETONATED (' + cur.zM.toFixed(1) + 'm)' : 'DETONATED')
+      : ('T-' + rem.toFixed(1) + 's' + (cur.zM > 0.05 ? ' (z ' + cur.zM.toFixed(1) + 'm)' : ''));
+  });
+
+  // Render Flying Long-Range Bullets
+  const activeBullets = (Array.isArray(mapState.activeBullets) ? mapState.activeBullets : []).filter((b) => b.status === 'flying');
+  activeBullets.forEach((b) => {
+    const oPos = b.originPos || db.combatants.find((c) => c.id === b.shooterId)?.pos;
+    if (!oPos) return;
+    let tPos = b.targetPos || db.combatants.find((c) => c.id === b.targetId)?.pos;
+    if (!tPos || (Math.hypot(tPos.xM - oPos.xM, tPos.yM - oPos.yM) < 0.05)) {
+      const azRad = ((Number(b.azimuthDeg) || 0) * Math.PI) / 180;
+      const dist = Math.max(5, Number(b.rangeM) || 20);
+      tPos = { xM: oPos.xM + Math.sin(azRad) * dist, yM: oPos.yM + Math.cos(azRad) * dist };
+    }
+    const ox = oPos.xM;
+    const oy = oPos.yM;
+    const tx = tPos.xM;
+    const ty = tPos.yM;
+
+    createSvgEl('line', {
+      x1: ox,
+      y1: -oy,
+      x2: tx,
+      y2: -ty,
+      stroke: 'rgba(56, 189, 248, 0.35)',
+      'stroke-width': 1.2 * pxScale,
+      'stroke-dasharray': (4 * pxScale) + ' ' + (3 * pxScale),
+      'pointer-events': 'none'
+    }, rayLayer);
+
+    const shots = Array.isArray(b.simResult?.shots) ? b.simResult.shots : [];
+    const elapsed = b.elapsedSec || 0;
+    let leadBx = ox;
+    let leadBy = oy;
+    let drewDot = false;
+
+    shots.forEach((s) => {
+      const t0 = s.shotTimeSec || 0;
+      const tof = s.timeOfFlight || 0;
+      if (elapsed < t0 || tof <= 0) return;
+      const frac = Math.min(1, Math.max(0, (elapsed - t0) / tof));
+      const bx = ox + (tx - ox) * frac;
+      const by = oy + (ty - oy) * frac;
+      const tailFrac = Math.max(0, frac - 0.07);
+      const sx = ox + (tx - ox) * tailFrac;
+      const sy = oy + (ty - oy) * tailFrac;
+      createSvgEl('line', {
+        x1: sx,
+        y1: -sy,
+        x2: bx,
+        y2: -by,
+        stroke: '#38bdf8',
+        'stroke-width': 2.1 * pxScale,
+        'stroke-linecap': 'round',
+        'pointer-events': 'none'
+      }, rayLayer);
+      createSvgEl('circle', {
+        cx: bx,
+        cy: -by,
+        r: Math.max(0.16, 3.6 * pxScale),
+        fill: '#e0f2fe',
+        stroke: '#0284c7',
+        'stroke-width': 1.1 * pxScale,
+        'pointer-events': 'none'
+      }, rayLayer);
+      if (!drewDot) {
+        leadBx = bx;
+        leadBy = by;
+        drewDot = true;
+      }
+    });
+
+    if (drewDot) {
+      const rem = Math.max(0, (b.impactTimeSec || 0) - elapsed);
+      const bLbl = createSvgEl('text', {
+        x: leadBx,
+        y: -leadBy - Math.max(0.32, 7.5 * pxScale),
+        fill: '#38bdf8',
+        'font-size': 8.5 * pxScale,
+        'font-weight': '700',
+        'font-family': 'monospace',
+        'text-anchor': 'middle',
+        'pointer-events': 'none'
+      }, rayLayer);
+      bLbl.textContent = 'T-' + rem.toFixed(2) + 's';
+    }
+  });
 
   // Render Combatant Tokens (Posture Footprint + Facing Cone + Rotate Handle)
   const selectedId = mapState.selectedCombatantId;
@@ -923,7 +1166,7 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
     lbl.textContent = c.name + postTag + roleTag;
 
     const vSum = victimMap.get(c.id);
-    if (vSum && vSum.hits.length > 0) {
+    if (vSum && (vSum.hits.length > 0 || (vSum.blast && vSum.blast.peakOverpressureKpa >= 18))) {
       const hitTxt = createSvgEl('text', {
         x: 0,
         y: lblY + 11 * pxScale,
@@ -934,8 +1177,13 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
         'text-anchor': 'middle',
         'pointer-events': 'none'
       }, rootG);
-      hitTxt.textContent =
-        vSum.hits.length + ' Hit' + (vSum.hits.length > 1 ? 's' : '') + ' • ' + vSum.combined.incapacitationPct + '% Incap';
+      if (vSum.blast) {
+        const fragLbl = vSum.hits.length > 0 ? vSum.hits.length + ' Frag' + (vSum.hits.length > 1 ? 's' : '') + ' + ' : '';
+        hitTxt.textContent = fragLbl + Math.round(vSum.blast.peakOverpressureKpa) + ' kPa • ' + vSum.combined.incapacitationPct + '% Incap';
+      } else {
+        hitTxt.textContent =
+          vSum.hits.length + ' Hit' + (vSum.hits.length > 1 ? 's' : '') + ' • ' + vSum.combined.incapacitationPct + '% Incap';
+      }
     }
   });
 
@@ -966,10 +1214,11 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
   const syncBtn = document.getElementById('btn-map-sync');
   if (syncBtn) syncBtn.classList.toggle('active', Boolean(mapState.syncGeometry));
 
-  container.classList.toggle('is-drawing', mapState.tool === 'wall');
-  document.getElementById('btn-map-tool-select')?.classList.toggle('active', mapState.tool !== 'wall');
+  container.classList.toggle('is-drawing', mapState.tool === 'wall' || mapState.tool === 'grenade_aim');
+  document.getElementById('btn-map-tool-select')?.classList.toggle('active', mapState.tool === 'select');
   document.getElementById('btn-map-tool-wall')?.classList.toggle('active', mapState.tool === 'wall');
   document.getElementById('map-wall-draw-opts')?.classList.toggle('hidden', mapState.tool !== 'wall');
+  document.getElementById('btn-exp-pick-point')?.classList.toggle('active', mapState.tool === 'grenade_aim');
 
   syncMapSelectionBar(db);
 }
@@ -1035,6 +1284,14 @@ export function bindMapInteractions(callbacks) {
     if (e.button !== 0 || !mapViewState.svgEl || !mapViewState.dbRef) return;
     const worldPt = clientToWorldM(mapViewState.svgEl, e.clientX, e.clientY);
     if (!worldPt) return;
+
+    if (mapViewState.dbRef.map?.tool === 'grenade_aim') {
+      e.preventDefault();
+      const step = e.shiftKey ? 0.5 : 0.1;
+      const snap = (v) => roundTenth(Math.round(v / step) * step);
+      callbacks.onPickExplosivePoint?.(snap(worldPt.xM), snap(worldPt.yM));
+      return;
+    }
 
     if (mapViewState.dbRef.map?.tool === 'wall') {
       e.preventDefault();

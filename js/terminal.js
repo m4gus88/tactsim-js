@@ -20,7 +20,8 @@ export const BULLET_TERMINAL_TYPES = {
   JHP: { label: 'JHP / Soft Point', cdPoint: 0.30, cdYaw: 1.05, maxExpand: 1.72, neckFactor: 0.35, fragThresholdMs: 500.0 },
   AP: { label: 'AP (Armor-Piercing)', cdPoint: 0.22, cdYaw: 0.98, maxExpand: 1.00, neckFactor: 1.45, fragThresholdMs: 1250.0 },
   Pellet: { label: 'Buckshot / Birdshot Pellet', cdPoint: 0.48, cdYaw: 0.52, maxExpand: 1.08, neckFactor: 2.00, fragThresholdMs: 2000.0 },
-  Slug: { label: 'Shotgun Lead Slug', cdPoint: 0.36, cdYaw: 0.65, maxExpand: 1.28, neckFactor: 0.60, fragThresholdMs: 650.0 }
+  Slug: { label: 'Shotgun Lead Slug', cdPoint: 0.36, cdYaw: 0.65, maxExpand: 1.28, neckFactor: 0.60, fragThresholdMs: 650.0 },
+  Fragment: { label: 'Explosive Fragment / Shrapnel', cdPoint: 0.72, cdYaw: 0.85, maxExpand: 1.00, neckFactor: 0.90, fragThresholdMs: 2500.0 }
 };
 
 export const COVER_MATERIALS = {
@@ -977,14 +978,15 @@ const BLEED_SEVERITY_ORDER = [
  * sees combined incapacitation, cumulative survival across 4 care tiers,
  * shortened critical intervention time, and unioned trauma flags.
  */
-export function combineBurstTerminalResults(shotTerminals) {
+export function combineBurstTerminalResults(shotTerminals, blastOutcome = null) {
   const hits = (shotTerminals || []).filter(Boolean);
   const coverStops = hits.filter((t) => t.stoppedBy === 'cover').length;
   const armorStops = hits.filter((t) => t.stoppedBy === 'armor').length;
   const wounds = hits.filter((t) => t.stoppedBy !== 'cover');
   const penetratingHits = wounds.filter((t) => !t.stoppedBy).length;
+  const hasBlastInjury = Boolean(blastOutcome && (blastOutcome.concussionIncapProb > 0 || (blastOutcome.flags && blastOutcome.flags.length > 0)));
 
-  if (wounds.length === 0) {
+  if (wounds.length === 0 && !hasBlastInjury) {
     return {
       totalHits: hits.length,
       penetratingHits: 0,
@@ -1083,6 +1085,25 @@ export function combineBurstTerminalResults(shotTerminals) {
     maxDaysList.push(Math.round(baseHeal * 1.5) + 3);
     if (majorCount === 0 && minorEnergyJ >= 250 && bestBleedIdx < 3) {
       bestBleedIdx = 3;
+    }
+  }
+
+  if (hasBlastInjury) {
+    ableProb *= 1 - clamp(blastOutcome.concussionIncapProb || 0, 0, 0.99);
+    const haz = blastOutcome.survivalMultipliers || [1, 1, 1, 1];
+    survUntreated *= haz[0];
+    survFirstAid *= haz[1];
+    survAid *= haz[2];
+    survHospital *= haz[3];
+    (blastOutcome.flags || []).forEach((f) => flagsSet.add(f));
+    if (Number.isFinite(blastOutcome.criticalTimeSec) && blastOutcome.criticalTimeSec < minCriticalSec) {
+      minCriticalSec = blastOutcome.criticalTimeSec;
+      stabilizationNote = blastOutcome.stabilizationNote || stabilizationNote;
+    }
+    if (Number.isFinite(blastOutcome.healingDaysMin)) minDaysList.push(blastOutcome.healingDaysMin);
+    if (Number.isFinite(blastOutcome.healingDaysMax)) maxDaysList.push(blastOutcome.healingDaysMax);
+    if (Number.isFinite(blastOutcome.bleedOrderIdx) && blastOutcome.bleedOrderIdx > bestBleedIdx) {
+      bestBleedIdx = blastOutcome.bleedOrderIdx;
     }
   }
 

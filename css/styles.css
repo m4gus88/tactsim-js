@@ -692,6 +692,85 @@ input:focus, select:focus {
   border-radius: 4px;
 }
 
+.explosive-inputs-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.exp-reach-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.exp-reach-note {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.active-explosives-box {
+  margin-top: 10px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.active-explosives-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.active-explosives-header h4 {
+  font-size: 0.8rem;
+  color: var(--accent);
+}
+
+.active-explosives-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.active-exp-card {
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.active-exp-main {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.active-exp-name {
+  font-size: 0.8rem;
+}
+
+.active-exp-meta {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.active-exp-actions {
+  display: flex;
+  gap: 6px;
+}
+
 .term-override-target-note {
   font-size: 0.74rem;
   font-family: var(--font-mono);
@@ -1085,6 +1164,18 @@ input:focus, select:focus {
   border-color: var(--accent);
 }
 
+.action-chip.is-grenade {
+  background: rgba(217, 83, 79, 0.25);
+  border-color: var(--danger);
+  color: #fde047;
+}
+
+.action-chip.is-bullet {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: #38bdf8;
+  color: #bae6fd;
+}
+
 .action-chip:hover {
   opacity: 0.85;
 }
@@ -1215,6 +1306,7 @@ input:focus, select:focus {
   .terminal-summary-grid,
   .survival-grid,
   .direct-inputs-grid,
+  .explosive-inputs-grid,
   .terminal-overrides-bar,
   .burst-combined-grid {
     grid-template-columns: 1fr 1fr;

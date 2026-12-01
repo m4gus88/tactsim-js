@@ -1,7 +1,7 @@
 const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 7,
+  schemaVersion: 8,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -26,6 +26,8 @@ export const DEFAULT_DATABASE = {
       thicknessMm: 100,
       heightTier: 'medium'
     },
+    activeExplosives: [],
+    activeBullets: [],
     obstacles: [
       {
         id: 'obs_sandbag_1',
@@ -71,6 +73,15 @@ export const DEFAULT_DATABASE = {
     yCm: 33
   },
   aimPoint: { preset: 'center_mass', xCm: 0, yCm: 33 },
+  explosiveShot: {
+    subMode: 'throw',
+    explosiveId: 'exp_m67',
+    targetX: 10.0,
+    targetY: 0.0,
+    placeZ: 0.0,
+    d100Roll: null,
+    clockHour: 'random'
+  },
   combatants: [
     {
       id: 'char_miller',
@@ -82,6 +93,7 @@ export const DEFAULT_DATABASE = {
       massKg: 82,
       zeroRangeM: 50,
       skill: 8,
+      strength: 6,
       muzzleDevice: 'flash_hider',
       choke: 'none',
       bodyArmor: 'ceramic_iv',
@@ -103,6 +115,7 @@ export const DEFAULT_DATABASE = {
       massKg: 74,
       zeroRangeM: 50,
       skill: 4,
+      strength: 5,
       muzzleDevice: 'brake',
       choke: 'none',
       bodyArmor: 'none',
@@ -123,6 +136,7 @@ export const DEFAULT_DATABASE = {
       massKg: 80,
       zeroRangeM: 50,
       skill: 6,
+      strength: 7,
       muzzleDevice: 'none',
       choke: 'improved_cylinder',
       bodyArmor: 'kevlar_iiia',
@@ -971,6 +985,68 @@ export const DEFAULT_DATABASE = {
       windDirDeg: 45,
       latitudeDeg: 47
     }
+  ],
+  explosives: [
+    {
+      id: 'exp_m67',
+      name: 'M67 Fragmentation Grenade (US/NATO)',
+      category: 'frag',
+      totalMassG: 400,
+      fillerMassG: 180,
+      tntEquiv: 1.35,
+      caseMassG: 205,
+      fragCount: 1150,
+      fragMeanGrains: 2.2,
+      gurneyConstMs: 2770,
+      fuseSec: 4.5,
+      diameterMm: 64,
+      restitution: 0.35
+    },
+    {
+      id: 'exp_rgd5',
+      name: 'RGD-5 Offensive Grenade (Eastern)',
+      category: 'frag',
+      totalMassG: 310,
+      fillerMassG: 110,
+      tntEquiv: 1.0,
+      caseMassG: 185,
+      fragCount: 650,
+      fragMeanGrains: 2.5,
+      gurneyConstMs: 2370,
+      fuseSec: 3.8,
+      diameterMm: 57,
+      restitution: 0.35
+    },
+    {
+      id: 'exp_f1',
+      name: 'F-1 Defensive Cast-Iron Grenade',
+      category: 'frag',
+      totalMassG: 600,
+      fillerMassG: 60,
+      tntEquiv: 1.0,
+      caseMassG: 520,
+      fragCount: 290,
+      fragMeanGrains: 9.0,
+      gurneyConstMs: 2370,
+      fuseSec: 3.8,
+      diameterMm: 55,
+      restitution: 0.32
+    },
+    {
+      id: 'exp_mk3a2',
+      name: 'MK3A2 Offensive Concussion Grenade',
+      category: 'concussion',
+      totalMassG: 440,
+      fillerMassG: 227,
+      tntEquiv: 1.0,
+      caseMassG: 30,
+      fragCount: 0,
+      fragMeanGrains: 0,
+      gurneyConstMs: 2370,
+      fuseSec: 4.5,
+      diameterMm: 54,
+      restitution: 0.32
+    }
   ]
 };
 
@@ -997,6 +1073,7 @@ function normalizeDatabase(parsed) {
     const p = c.pos && typeof c.pos === 'object' ? c.pos : defPos;
     return Object.assign({}, c, {
       skill: Number.isFinite(c.skill) ? c.skill : 5,
+      strength: Number.isFinite(c.strength) ? c.strength : 5,
       zeroRangeM: Number.isFinite(c.zeroRangeM) ? c.zeroRangeM : 50,
       muzzleDevice: c.muzzleDevice || 'none',
       choke: c.choke || 'none',
@@ -1037,12 +1114,14 @@ function normalizeDatabase(parsed) {
     syncGeometry: mp.syncGeometry !== undefined ? Boolean(mp.syncGeometry) : defMap.syncGeometry,
     selectedCombatantId: mp.selectedCombatantId !== undefined ? mp.selectedCombatantId : (merged.combatants.at(0)?.id || null),
     selectedObstacleId: mp.selectedObstacleId || null,
-    tool: mp.tool === 'wall' ? 'wall' : 'select',
+    tool: ['wall', 'grenade_aim'].includes(mp.tool) ? mp.tool : 'select',
     drawDefaults: {
       material: drawDef.material || defMap.drawDefaults.material,
       thicknessMm: Number.isFinite(drawDef.thicknessMm) ? drawDef.thicknessMm : defMap.drawDefaults.thicknessMm,
       heightTier: ['low', 'medium', 'high'].includes(drawDef.heightTier) ? drawDef.heightTier : defMap.drawDefaults.heightTier
     },
+    activeExplosives: Array.isArray(mp.activeExplosives) ? mp.activeExplosives : [],
+    activeBullets: Array.isArray(mp.activeBullets) ? mp.activeBullets : [],
     obstacles: normObstacles
   };
   merged.weapons = (merged.weapons || []).map((w) => {
@@ -1068,8 +1147,35 @@ function normalizeDatabase(parsed) {
       patternModifier: Number.isFinite(a.patternModifier) ? Math.max(0.1, a.patternModifier) : 1.0
     })
   );
+  merged.explosives = (Array.isArray(merged.explosives) && merged.explosives.length > 0
+    ? merged.explosives
+    : structuredClone(DEFAULT_DATABASE.explosives)
+  ).map((ex) => Object.assign({}, ex, {
+    category: ex.category || 'frag',
+    totalMassG: Number.isFinite(ex.totalMassG) ? ex.totalMassG : 400,
+    fillerMassG: Number.isFinite(ex.fillerMassG) ? ex.fillerMassG : 180,
+    tntEquiv: Number.isFinite(ex.tntEquiv) ? ex.tntEquiv : 1.0,
+    caseMassG: Number.isFinite(ex.caseMassG) ? ex.caseMassG : 200,
+    fragCount: Number.isFinite(ex.fragCount) ? Math.max(0, Math.round(ex.fragCount)) : 0,
+    fragMeanGrains: Number.isFinite(ex.fragMeanGrains) ? Math.max(0, ex.fragMeanGrains) : 2.0,
+    gurneyConstMs: Number.isFinite(ex.gurneyConstMs) ? ex.gurneyConstMs : 2500,
+    fuseSec: Number.isFinite(ex.fuseSec) ? Math.max(0.1, ex.fuseSec) : 4.0,
+    diameterMm: Number.isFinite(ex.diameterMm) ? Math.max(10, ex.diameterMm) : 60,
+    restitution: Number.isFinite(ex.restitution) ? Math.min(0.8, Math.max(0.05, ex.restitution)) : 0.35
+  }));
   merged.showAnatomy = Boolean(merged.showAnatomy);
-  merged.simMode = merged.simMode === 'direct' ? 'direct' : 'full';
+  merged.simMode = ['direct', 'explosive'].includes(merged.simMode) ? merged.simMode : 'full';
+  const defExp = DEFAULT_DATABASE.explosiveShot;
+  const es = merged.explosiveShot && typeof merged.explosiveShot === 'object' ? merged.explosiveShot : {};
+  merged.explosiveShot = {
+    subMode: es.subMode === 'place' ? 'place' : 'throw',
+    explosiveId: es.explosiveId || defExp.explosiveId,
+    targetX: Number.isFinite(es.targetX) ? es.targetX : defExp.targetX,
+    targetY: Number.isFinite(es.targetY) ? es.targetY : defExp.targetY,
+    placeZ: Number.isFinite(es.placeZ) ? Math.max(0, es.placeZ) : defExp.placeZ,
+    d100Roll: Number.isFinite(es.d100Roll) ? es.d100Roll : null,
+    clockHour: es.clockHour || 'random'
+  };
   const defDirect = DEFAULT_DATABASE.directShot;
   const ds = merged.directShot && typeof merged.directShot === 'object' ? merged.directShot : {};
   merged.directShot = {
