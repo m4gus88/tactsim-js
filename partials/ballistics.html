@@ -4,8 +4,9 @@
     <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
       <div class="mode-switch">
         <button type="button" class="toggle-btn active" id="btn-sim-mode-full">Full Ballistics</button>
-        <button type="button" class="toggle-btn" id="btn-sim-mode-direct">Place Shot (Direct)</button>
+        <button type="button" class="toggle-btn" id="btn-sim-mode-direct">Place Hit (Direct)</button>
         <button type="button" class="toggle-btn" id="btn-sim-mode-explosive">Explosive / Grenade</button>
+        <button type="button" class="toggle-btn" id="btn-sim-mode-melee">Melee Combat</button>
       </div>
       <select id="env-preset-select" class="input-sm" title="Load Environment Preset"></select>
       <button type="button" class="btn btn-sm" id="btn-hide-ballistics" title="Hide Ballistics &amp; Medical panel">Hide</button>
@@ -131,12 +132,21 @@
 
   <div id="sim-direct-controls" class="hidden">
     <div class="input-group-box">
-      <div class="target-header" style="margin-bottom:8px;">
-        <h3>Direct Bullet &amp; Impact Inputs</h3>
-        <select id="direct-ammo-preset" class="input-sm" title="Load Bullet Specs from Ammunition"></select>
+      <div class="target-header" style="margin-bottom:8px; flex-wrap:wrap; gap:6px;">
+        <h3>Direct Hit &amp; Impact Inputs</h3>
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+          <select id="direct-hit-kind" class="input-sm" title="Type of impact to place directly">
+            <option value="ballistic">Ballistic Projectile</option>
+            <option value="cut">Melee Cut / Slash</option>
+            <option value="pierce">Melee Pierce / Stab</option>
+            <option value="blunt">Melee Blunt / Crush</option>
+          </select>
+          <select id="direct-ammo-preset" class="input-sm" title="Load Bullet Specs from Ammunition"></select>
+          <select id="direct-melee-preset" class="input-sm hidden" title="Load Edge/Point Specs from Melee Weapon"></select>
+        </div>
       </div>
       <div class="direct-inputs-grid">
-        <div class="shot-param-field">
+        <div class="shot-param-field direct-ballistic-field">
           <label for="direct-bullet-type">Bullet Type</label>
           <select id="direct-bullet-type">
             <option value="FMJ">FMJ</option>
@@ -147,26 +157,69 @@
             <option value="Slug">Slug</option>
           </select>
         </div>
-        <div class="shot-param-field">
+        <div class="shot-param-field direct-ballistic-field">
           <label for="direct-mass-gr">Mass (gr)</label>
           <input type="number" id="direct-mass-gr" min="1" max="2000" step="0.1" value="175" />
         </div>
-        <div class="shot-param-field">
+        <div class="shot-param-field direct-ballistic-field">
           <label for="direct-diam-mm">Diameter (mm)</label>
           <input type="number" id="direct-diam-mm" min="1" max="50" step="0.01" value="7.82" />
         </div>
-        <div class="shot-param-field">
+        <div class="shot-param-field direct-ballistic-field">
           <label for="direct-len-mm">Length (mm)</label>
           <input type="number" id="direct-len-mm" min="1" max="150" step="0.1" value="31.5" />
         </div>
-        <div class="shot-param-field">
+        <div class="shot-param-field direct-ballistic-field">
           <label for="direct-impact-vel">Impact Vel (m/s)</label>
           <input type="number" id="direct-impact-vel" min="1" max="3000" step="1" value="750" />
         </div>
-        <div class="shot-param-field">
+        <div class="shot-param-field direct-ballistic-field">
           <label for="direct-angle-deg">Angle of Fall (°)</label>
           <input type="number" id="direct-angle-deg" min="-89" max="89" step="0.5" value="0" />
         </div>
+
+        <div class="shot-param-field direct-melee-common hidden">
+          <label for="direct-melee-energy">Impact Energy (J)</label>
+          <input type="number" id="direct-melee-energy" min="1" max="5000" step="5" value="120" />
+        </div>
+        <div class="shot-param-field direct-melee-cut hidden">
+          <label for="direct-cut-len">Contact Len (cm)</label>
+          <input type="number" id="direct-cut-len" min="1" max="40" step="0.5" value="10" />
+        </div>
+        <div class="shot-param-field direct-melee-cut hidden">
+          <label for="direct-bevel-deg">Edge Bevel (°)</label>
+          <input type="number" id="direct-bevel-deg" min="10" max="60" step="1" value="24" />
+        </div>
+        <div class="shot-param-field direct-melee-cut hidden">
+          <label for="direct-swing-clock">Swing Direction</label>
+          <select id="direct-swing-clock">
+            <option value="12:00">12:00 Overhead Chop</option>
+            <option value="1:30">1:30 High Forehand</option>
+            <option value="3:00">3:00 Horizontal (R→L)</option>
+            <option value="4:30">4:30 Low Rising</option>
+            <option value="6:00">6:00 Rising Uppercut</option>
+            <option value="7:30">7:30 Low Rising (L→R)</option>
+            <option value="9:00">9:00 Horizontal (L→R)</option>
+            <option value="10:30">10:30 High Backhand</option>
+          </select>
+        </div>
+        <div class="shot-param-field direct-melee-pierce hidden">
+          <label for="direct-pierce-tip">Tip Area (mm²)</label>
+          <input type="number" id="direct-pierce-tip" min="1" max="500" step="0.5" value="6.0" />
+        </div>
+        <div class="shot-param-field direct-melee-pierce hidden">
+          <label for="direct-taper-deg">Taper Angle (°)</label>
+          <input type="number" id="direct-taper-deg" min="8" max="60" step="1" value="20" />
+        </div>
+        <div class="shot-param-field direct-melee-blunt hidden">
+          <label for="direct-melee-impulse">Impulse (N·s)</label>
+          <input type="number" id="direct-melee-impulse" min="1" max="300" step="1" value="28" />
+        </div>
+        <div class="shot-param-field direct-melee-blunt hidden">
+          <label for="direct-blunt-area">Contact Area (cm²)</label>
+          <input type="number" id="direct-blunt-area" min="1" max="100" step="0.5" value="12" />
+        </div>
+
         <div class="shot-param-field">
           <label for="direct-x-cm">Impact X (cm)</label>
           <input type="number" id="direct-x-cm" step="0.5" value="0" />
@@ -177,7 +230,7 @@
         </div>
       </div>
     </div>
-    <button class="btn btn-primary btn-block" id="btn-place-shot">Evaluate Placed Shot</button>
+    <button class="btn btn-primary btn-block" id="btn-place-shot">Evaluate Placed Hit</button>
   </div>
 
   <div id="sim-explosive-controls" class="hidden">
@@ -241,6 +294,80 @@
     </div>
   </div>
 
+  <div id="sim-melee-controls" class="hidden">
+    <div class="input-group-box">
+      <div class="target-header" style="margin-bottom:8px; flex-wrap:wrap; gap:6px;">
+        <h3>Close-Quarters Melee Strike</h3>
+        <span class="badge" id="melee-reach-note">Reach Check</span>
+      </div>
+      <div class="melee-matchup-note" id="melee-matchup-note">—</div>
+      <div class="melee-inputs-grid">
+        <div class="shot-param-field">
+          <label for="melee-attack-mode">Attack Type</label>
+          <select id="melee-attack-mode">
+            <option value="thrust">Thrust / Stab</option>
+            <option value="swing">Swing / Strike</option>
+          </select>
+        </div>
+        <div class="shot-param-field">
+          <label for="melee-swing-clock">Swing Direction</label>
+          <select id="melee-swing-clock">
+            <option value="12:00">12:00 Overhead Chop</option>
+            <option value="1:30">1:30 High Forehand (R→L)</option>
+            <option value="3:00">3:00 Horizontal (R→L)</option>
+            <option value="4:30">4:30 Low Rising (R→L)</option>
+            <option value="6:00">6:00 Rising Uppercut</option>
+            <option value="7:30">7:30 Low Rising (L→R)</option>
+            <option value="9:00">9:00 Horizontal (L→R)</option>
+            <option value="10:30">10:30 High Backhand (L→R)</option>
+          </select>
+        </div>
+        <div class="shot-param-field">
+          <label for="melee-defense-mode">Defender Action</label>
+          <select id="melee-defense-mode">
+            <option value="parry">Weapon Parry</option>
+            <option value="shield">Shield Block</option>
+            <option value="dodge">Dodge / Evade</option>
+            <option value="none">No Defense / Surprised</option>
+          </select>
+        </div>
+        <div class="shot-param-field">
+          <label for="melee-x-cm">Aim X (cm)</label>
+          <input type="number" id="melee-x-cm" step="0.5" value="0" />
+        </div>
+        <div class="shot-param-field">
+          <label for="melee-y-cm">Aim Y (cm)</label>
+          <input type="number" id="melee-y-cm" step="0.5" value="33" />
+        </div>
+        <div class="shot-param-field">
+          <label for="melee-atk-d100">Attacker d100</label>
+          <input type="number" id="melee-atk-d100" min="1" max="100" step="1" placeholder="Auto" />
+        </div>
+        <div class="shot-param-field">
+          <label for="melee-def-d100">Defender d100</label>
+          <input type="number" id="melee-def-d100" min="1" max="100" step="1" placeholder="Auto" />
+        </div>
+        <div class="shot-param-field melee-feint-wrap">
+          <label for="melee-feint">Deception</label>
+          <label class="melee-feint-label" title="Costs +0.22s wind-up to delay defender reaction (requires Melee Skill >= 3)">
+            <input type="checkbox" id="melee-feint" />
+            <span>Feint</span>
+          </label>
+        </div>
+      </div>
+      <div class="melee-slider-row">
+        <label for="melee-telegraph">Telegraph / Commitment <strong id="melee-telegraph-val">35%</strong></label>
+        <input type="range" id="melee-telegraph" min="0" max="100" step="5" value="35" />
+      </div>
+      <div class="melee-preview-bar" id="melee-preview-note">Hit —% • Defense —% • Wind-up —s • — J</div>
+    </div>
+    <div class="melee-action-row">
+      <button class="btn btn-primary" id="btn-melee-strike">Strike Now</button>
+      <button class="btn btn-accent-outline" id="btn-melee-queue">Queue Strike (0.35s)</button>
+    </div>
+    <div class="melee-outcome-banner hidden" id="melee-outcome-banner"></div>
+  </div>
+
   <template id="tpl-active-explosive">
     <div class="active-exp-card">
       <div class="active-exp-main">
@@ -267,8 +394,8 @@
           <tr><td>Target Impact (X, Y)</td><td id="res-impact-coords">—</td></tr>
           <tr><td>Hit Location</td><td id="res-hit-zone">—</td></tr>
           <tr><td>Dispersion (Total)</td><td id="res-dispersion">—</td></tr>
-          <tr><td>Wpn / Shooter Roll</td><td id="res-dispersion-detail">—</td></tr>
-          <tr><td>Shooter Roll</td><td id="res-shooter-roll">—</td></tr>
+          <tr><td>Wpn / Attacker Roll</td><td id="res-dispersion-detail">—</td></tr>
+          <tr><td>Attacker Roll</td><td id="res-shooter-roll">—</td></tr>
           <tr><td>Muzzle Velocity</td><td id="res-muzzle-vel">—</td></tr>
           <tr><td>Peak Pressure / Burn</td><td id="res-chamber-pressure">—</td></tr>
           <tr><td>Muzzle Pressure</td><td id="res-muzzle-pressure">—</td></tr>
@@ -283,6 +410,7 @@
           <tr><td>Angle of Fall</td><td id="res-angle">—</td></tr>
         </tbody>
       </table>
+      <div class="impairment-callout hidden" id="workbench-impairment-note"></div>
     </div>
 
     <div class="target-box">

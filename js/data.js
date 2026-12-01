@@ -3,7 +3,7 @@ import { normalizeMedicalState } from './medical.js';
 const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 9,
+  schemaVersion: 10,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -64,6 +64,7 @@ export const DEFAULT_DATABASE = {
   terminalOverridesByCombatant: {},
   directShot: {
     placed: false,
+    hitKind: 'ballistic',
     ammoId: 'ammo_m118lr',
     bulletType: 'OTM',
     massGrains: 175,
@@ -71,6 +72,15 @@ export const DEFAULT_DATABASE = {
     lengthMm: 31.5,
     impactVelocityMs: 750,
     angleOfFallDeg: 0,
+    meleePresetId: '',
+    meleeEnergyJ: 120,
+    meleeImpulseNs: 28,
+    contactLenCm: 10.0,
+    bevelDeg: 24,
+    tipAreaMm2: 6.0,
+    taperDeg: 20,
+    contactAreaCm2: 12.0,
+    swingClock: '1:30',
     xCm: 0,
     yCm: 33
   },
@@ -84,17 +94,31 @@ export const DEFAULT_DATABASE = {
     d100Roll: null,
     clockHour: 'random'
   },
+  meleeStrike: {
+    attackMode: 'thrust',
+    swingClock: '1:30',
+    xCm: 0,
+    yCm: 33,
+    telegraph: 0.35,
+    feint: false,
+    defenseMode: 'parry',
+    d100Atk: null,
+    d100Def: null
+  },
   combatants: [
     {
       id: 'char_miller',
       name: 'Sgt. Miller',
       weaponId: 'wpn_m110',
       ammoId: 'ammo_m118lr',
+      meleeWeaponId: 'mwpn_combat_knife',
+      shieldId: 'shd_none',
       posture: 'Prone',
       heightCm: 180,
       massKg: 82,
       zeroRangeM: 50,
       skill: 8,
+      meleeSkill: 7,
       strength: 6,
       muzzleDevice: 'flash_hider',
       choke: 'none',
@@ -112,11 +136,14 @@ export const DEFAULT_DATABASE = {
       name: 'Insurgent Rashid',
       weaponId: 'wpn_ak74m',
       ammoId: 'ammo_7n6',
+      meleeWeaponId: 'mwpn_machete',
+      shieldId: 'shd_none',
       posture: 'Standing',
       heightCm: 175,
       massKg: 74,
       zeroRangeM: 50,
       skill: 4,
+      meleeSkill: 5,
       strength: 5,
       muzzleDevice: 'brake',
       choke: 'none',
@@ -133,11 +160,14 @@ export const DEFAULT_DATABASE = {
       name: 'Cpl. Davis',
       weaponId: 'wpn_benelli_m4',
       ammoId: 'ammo_12ga_00buck',
+      meleeWeaponId: 'mwpn_tomahawk',
+      shieldId: 'shd_none',
       posture: 'Crouched',
       heightCm: 178,
       massKg: 80,
       zeroRangeM: 50,
       skill: 6,
+      meleeSkill: 7,
       strength: 7,
       muzzleDevice: 'none',
       choke: 'improved_cylinder',
@@ -1049,6 +1079,342 @@ export const DEFAULT_DATABASE = {
       diameterMm: 54,
       restitution: 0.32
     }
+  ],
+  meleeWeapons: [
+    // --- Unarmed & Modern Tactical ---
+    {
+      id: 'mwpn_unarmed',
+      name: 'Unarmed (Fist / Elbow / Knee)',
+      era: 'modern',
+      category: 'unarmed',
+      grip: '1h',
+      massKg: 0.1,
+      lengthM: 0.05,
+      balancePct: 0.5,
+      reachMinM: 0.2,
+      reachMaxM: 0.9,
+      parryRating: 0.28,
+      swing: { damageType: 'blunt', edgeWidthMm: 45, contactLenCm: 7.0, bevelDeg: 180, effMassRatio: 1.0, extraBodyKg: 3.2 },
+      thrust: { damageType: 'blunt', tipAreaMm2: 1800, taperDeg: 180, effMassRatio: 1.0, extraBodyKg: 3.8 }
+    },
+    {
+      id: 'mwpn_combat_knife',
+      name: 'Combat Knife (Ka-Bar / Fairbairn)',
+      era: 'modern',
+      category: 'blade_short',
+      grip: '1h',
+      massKg: 0.32,
+      lengthM: 0.30,
+      balancePct: 0.42,
+      reachMinM: 0.2,
+      reachMaxM: 1.10,
+      parryRating: 0.48,
+      swing: { damageType: 'cut', edgeWidthMm: 0.4, contactLenCm: 7.5, bevelDeg: 22, effMassRatio: 0.85, extraBodyKg: 1.1 },
+      thrust: { damageType: 'pierce', tipAreaMm2: 4.5, taperDeg: 18, effMassRatio: 0.95, extraBodyKg: 2.8 }
+    },
+    {
+      id: 'mwpn_bayonet_rifle',
+      name: 'Rifle-Mounted Bayonet (M9 / 6H5)',
+      era: 'modern',
+      category: 'spear_polearm',
+      grip: '2h',
+      massKg: 3.6,
+      lengthM: 1.18,
+      balancePct: 0.46,
+      reachMinM: 0.7,
+      reachMaxM: 1.85,
+      parryRating: 0.88,
+      swing: { damageType: 'blunt', edgeWidthMm: 35, contactLenCm: 9.0, bevelDeg: 160, effMassRatio: 0.72, extraBodyKg: 2.2 },
+      thrust: { damageType: 'pierce', tipAreaMm2: 6.0, taperDeg: 22, effMassRatio: 0.92, extraBodyKg: 4.5 }
+    },
+    {
+      id: 'mwpn_machete',
+      name: 'Heavy Machete / Kukri (Modern)',
+      era: 'modern',
+      category: 'blade_long',
+      grip: '1h',
+      massKg: 0.65,
+      lengthM: 0.58,
+      balancePct: 0.62,
+      reachMinM: 0.35,
+      reachMaxM: 1.38,
+      parryRating: 0.72,
+      swing: { damageType: 'cut', edgeWidthMm: 0.55, contactLenCm: 10.5, bevelDeg: 26, effMassRatio: 0.88, extraBodyKg: 1.25 },
+      thrust: { damageType: 'pierce', tipAreaMm2: 14.0, taperDeg: 36, effMassRatio: 0.80, extraBodyKg: 2.4 }
+    },
+    {
+      id: 'mwpn_tomahawk',
+      name: 'Tactical Breaching Tomahawk',
+      era: 'modern',
+      category: 'axe_chopper',
+      grip: '1h',
+      massKg: 0.78,
+      lengthM: 0.44,
+      balancePct: 0.74,
+      reachMinM: 0.3,
+      reachMaxM: 1.25,
+      parryRating: 0.68,
+      swing: { damageType: 'cut', edgeWidthMm: 0.8, contactLenCm: 7.2, bevelDeg: 30, effMassRatio: 0.92, extraBodyKg: 1.35 },
+      thrust: { damageType: 'pierce', tipAreaMm2: 10.0, taperDeg: 28, effMassRatio: 0.88, extraBodyKg: 2.4 }
+    },
+    {
+      id: 'mwpn_baton',
+      name: 'Steel Expandable Baton',
+      era: 'modern',
+      category: 'blunt_1h',
+      grip: '1h',
+      massKg: 0.56,
+      lengthM: 0.64,
+      balancePct: 0.58,
+      reachMinM: 0.35,
+      reachMaxM: 1.42,
+      parryRating: 0.78,
+      swing: { damageType: 'blunt', edgeWidthMm: 18, contactLenCm: 6.5, bevelDeg: 180, effMassRatio: 0.82, extraBodyKg: 1.2 },
+      thrust: { damageType: 'blunt', tipAreaMm2: 240, taperDeg: 180, effMassRatio: 0.78, extraBodyKg: 2.6 }
+    },
+    {
+      id: 'mwpn_sledge',
+      name: 'Breaching Sledgehammer (2H)',
+      era: 'modern',
+      category: 'blunt_2h',
+      grip: '2h',
+      massKg: 3.8,
+      lengthM: 0.88,
+      balancePct: 0.82,
+      reachMinM: 0.65,
+      reachMaxM: 1.65,
+      parryRating: 0.64,
+      swing: { damageType: 'blunt', edgeWidthMm: 52, contactLenCm: 7.5, bevelDeg: 180, effMassRatio: 0.96, extraBodyKg: 3.4 },
+      thrust: null
+    },
+    // --- Historical / Medieval ---
+    {
+      id: 'mwpn_rondel',
+      name: 'Rondel Stiletto Dagger (Historical)',
+      era: 'historical',
+      category: 'blade_short',
+      grip: '1h',
+      massKg: 0.36,
+      lengthM: 0.42,
+      balancePct: 0.34,
+      reachMinM: 0.2,
+      reachMaxM: 1.18,
+      parryRating: 0.55,
+      swing: null,
+      thrust: { damageType: 'pierce', tipAreaMm2: 2.4, taperDeg: 12, effMassRatio: 0.96, extraBodyKg: 3.2 }
+    },
+    {
+      id: 'mwpn_arming_sword',
+      name: 'Medieval Arming Sword (1H)',
+      era: 'historical',
+      category: 'blade_long',
+      grip: '1h',
+      massKg: 1.12,
+      lengthM: 0.95,
+      balancePct: 0.46,
+      reachMinM: 0.45,
+      reachMaxM: 1.72,
+      parryRating: 1.05,
+      swing: { damageType: 'cut', edgeWidthMm: 0.45, contactLenCm: 11.5, bevelDeg: 24, effMassRatio: 0.80, extraBodyKg: 1.4 },
+      thrust: { damageType: 'pierce', tipAreaMm2: 7.0, taperDeg: 24, effMassRatio: 0.92, extraBodyKg: 3.1 }
+    },
+    {
+      id: 'mwpn_longsword',
+      name: 'Two-Handed Longsword (Historical)',
+      era: 'historical',
+      category: 'blade_long',
+      grip: '2h',
+      massKg: 1.55,
+      lengthM: 1.24,
+      balancePct: 0.42,
+      reachMinM: 0.60,
+      reachMaxM: 2.02,
+      parryRating: 1.24,
+      swing: { damageType: 'cut', edgeWidthMm: 0.45, contactLenCm: 12.5, bevelDeg: 24, effMassRatio: 0.84, extraBodyKg: 2.4 },
+      thrust: { damageType: 'pierce', tipAreaMm2: 6.2, taperDeg: 20, effMassRatio: 0.95, extraBodyKg: 4.3 }
+    },
+    {
+      id: 'mwpn_rapier',
+      name: 'Swept-Hilt Rapier (Historical)',
+      era: 'historical',
+      category: 'blade_long',
+      grip: '1h',
+      massKg: 1.05,
+      lengthM: 1.16,
+      balancePct: 0.35,
+      reachMinM: 0.55,
+      reachMaxM: 1.95,
+      parryRating: 1.18,
+      swing: { damageType: 'cut', edgeWidthMm: 0.50, contactLenCm: 7.0, bevelDeg: 28, effMassRatio: 0.58, extraBodyKg: 0.9 },
+      thrust: { damageType: 'pierce', tipAreaMm2: 3.2, taperDeg: 14, effMassRatio: 0.94, extraBodyKg: 3.2 }
+    },
+    {
+      id: 'mwpn_battle_axe',
+      name: 'Bearded Battle Axe (1H, Historical)',
+      era: 'historical',
+      category: 'axe_chopper',
+      grip: '1h',
+      massKg: 1.25,
+      lengthM: 0.78,
+      balancePct: 0.72,
+      reachMinM: 0.45,
+      reachMaxM: 1.55,
+      parryRating: 0.76,
+      swing: { damageType: 'cut', edgeWidthMm: 0.75, contactLenCm: 9.5, bevelDeg: 28, effMassRatio: 0.92, extraBodyKg: 1.55 },
+      thrust: null
+    },
+    {
+      id: 'mwpn_halberd',
+      name: 'Poleaxe / Halberd (2H, Historical)',
+      era: 'historical',
+      category: 'spear_polearm',
+      grip: '2h',
+      massKg: 2.55,
+      lengthM: 2.05,
+      balancePct: 0.68,
+      reachMinM: 1.05,
+      reachMaxM: 2.75,
+      parryRating: 1.12,
+      swing: { damageType: 'cut', edgeWidthMm: 0.85, contactLenCm: 10.0, bevelDeg: 30, effMassRatio: 0.92, extraBodyKg: 2.9 },
+      thrust: { damageType: 'pierce', tipAreaMm2: 6.8, taperDeg: 20, effMassRatio: 0.96, extraBodyKg: 4.8 }
+    },
+    {
+      id: 'mwpn_spear',
+      name: 'Winged Ash Spear (2H, Historical)',
+      era: 'historical',
+      category: 'spear_polearm',
+      grip: '2h',
+      massKg: 1.65,
+      lengthM: 2.15,
+      balancePct: 0.54,
+      reachMinM: 0.95,
+      reachMaxM: 2.85,
+      parryRating: 1.04,
+      swing: null,
+      thrust: { damageType: 'pierce', tipAreaMm2: 7.5, taperDeg: 22, effMassRatio: 0.95, extraBodyKg: 4.6 }
+    },
+    {
+      id: 'mwpn_mace',
+      name: 'Flanged Steel Mace (1H, Historical)',
+      era: 'historical',
+      category: 'blunt_1h',
+      grip: '1h',
+      massKg: 1.35,
+      lengthM: 0.66,
+      balancePct: 0.76,
+      reachMinM: 0.40,
+      reachMaxM: 1.42,
+      parryRating: 0.74,
+      swing: { damageType: 'blunt', edgeWidthMm: 16, contactLenCm: 6.0, bevelDeg: 95, effMassRatio: 0.92, extraBodyKg: 1.6 },
+      thrust: null
+    },
+    {
+      id: 'mwpn_warhammer',
+      name: 'Bec de Corbin / Maul (2H, Historical)',
+      era: 'historical',
+      category: 'blunt_2h',
+      grip: '2h',
+      massKg: 2.40,
+      lengthM: 1.55,
+      balancePct: 0.74,
+      reachMinM: 0.85,
+      reachMaxM: 2.30,
+      parryRating: 0.96,
+      swing: { damageType: 'blunt', edgeWidthMm: 24, contactLenCm: 6.5, bevelDeg: 130, effMassRatio: 0.94, extraBodyKg: 3.1 },
+      thrust: { damageType: 'pierce', tipAreaMm2: 8.5, taperDeg: 22, effMassRatio: 0.94, extraBodyKg: 4.4 }
+    }
+  ],
+  shields: [
+    {
+      id: 'shd_none',
+      name: 'None (No Shield)',
+      era: 'all',
+      widthCm: 0,
+      heightCm: 0,
+      massKg: 0,
+      thicknessMm: 0,
+      material: 'none',
+      parryBonus: 0,
+      passiveCoverFrac: 0,
+      cutDefeatJ: 0,
+      pierceDefeatJ: 0,
+      bluntDamping: 0
+    },
+    {
+      id: 'shd_riot',
+      name: 'Polycarbonate Riot Shield (Modern)',
+      era: 'modern',
+      widthCm: 52,
+      heightCm: 92,
+      massKg: 3.2,
+      thicknessMm: 4.5,
+      material: 'ballistic_glass',
+      parryBonus: 0.30,
+      passiveCoverFrac: 0.46,
+      cutDefeatJ: 600,
+      pierceDefeatJ: 400,
+      bluntDamping: 0.65
+    },
+    {
+      id: 'shd_ballistic',
+      name: 'NIJ IIIA Entry Ballistic Shield (Modern)',
+      era: 'modern',
+      widthCm: 50,
+      heightCm: 86,
+      massKg: 9.5,
+      thicknessMm: 16,
+      material: 'mild_steel',
+      parryBonus: 0.24,
+      passiveCoverFrac: 0.44,
+      cutDefeatJ: 1200,
+      pierceDefeatJ: 900,
+      bluntDamping: 0.82
+    },
+    {
+      id: 'shd_buckler',
+      name: 'Steel Fencing Buckler (Historical)',
+      era: 'historical',
+      widthCm: 32,
+      heightCm: 32,
+      massKg: 1.15,
+      thicknessMm: 2.0,
+      material: 'rha_steel',
+      parryBonus: 0.26,
+      passiveCoverFrac: 0.14,
+      cutDefeatJ: 950,
+      pierceDefeatJ: 800,
+      bluntDamping: 0.55
+    },
+    {
+      id: 'shd_heater',
+      name: 'Steel-Rimmed Heater Shield (Historical)',
+      era: 'historical',
+      widthCm: 48,
+      heightCm: 68,
+      massKg: 3.1,
+      thicknessMm: 12,
+      material: 'hardwood',
+      parryBonus: 0.34,
+      passiveCoverFrac: 0.36,
+      cutDefeatJ: 700,
+      pierceDefeatJ: 520,
+      bluntDamping: 0.68
+    },
+    {
+      id: 'shd_kite',
+      name: 'Norman Kite Shield (Historical)',
+      era: 'historical',
+      widthCm: 54,
+      heightCm: 105,
+      massKg: 4.4,
+      thicknessMm: 13,
+      material: 'hardwood',
+      parryBonus: 0.36,
+      passiveCoverFrac: 0.54,
+      cutDefeatJ: 750,
+      pierceDefeatJ: 560,
+      bluntDamping: 0.72
+    }
   ]
 };
 
@@ -1075,8 +1441,11 @@ function normalizeDatabase(parsed) {
     const p = c.pos && typeof c.pos === 'object' ? c.pos : defPos;
     return Object.assign({}, c, {
       skill: Number.isFinite(c.skill) ? c.skill : 5,
+      meleeSkill: Number.isFinite(c.meleeSkill) ? c.meleeSkill : (Number.isFinite(c.skill) ? c.skill : 5),
       strength: Number.isFinite(c.strength) ? c.strength : 5,
       zeroRangeM: Number.isFinite(c.zeroRangeM) ? c.zeroRangeM : 50,
+      meleeWeaponId: c.meleeWeaponId || 'mwpn_combat_knife',
+      shieldId: c.shieldId || 'shd_none',
       muzzleDevice: c.muzzleDevice || 'none',
       choke: c.choke || 'none',
       bodyArmor: c.bodyArmor || 'none',
@@ -1167,7 +1536,52 @@ function normalizeDatabase(parsed) {
     restitution: Number.isFinite(ex.restitution) ? Math.min(0.8, Math.max(0.05, ex.restitution)) : 0.35
   }));
   merged.showAnatomy = Boolean(merged.showAnatomy);
-  merged.simMode = ['direct', 'explosive'].includes(merged.simMode) ? merged.simMode : 'full';
+  merged.simMode = ['direct', 'explosive', 'melee'].includes(merged.simMode) ? merged.simMode : 'full';
+  merged.meleeWeapons = (Array.isArray(merged.meleeWeapons) && merged.meleeWeapons.length > 0
+    ? merged.meleeWeapons
+    : structuredClone(DEFAULT_DATABASE.meleeWeapons)
+  ).map((mw) => Object.assign({}, mw, {
+    era: mw.era || 'modern',
+    category: mw.category || 'blade_short',
+    grip: ['1h', '2h', '1h_2h'].includes(mw.grip) ? mw.grip : '1h',
+    massKg: Number.isFinite(mw.massKg) ? Math.max(0.05, mw.massKg) : 0.6,
+    lengthM: Number.isFinite(mw.lengthM) ? Math.max(0.05, mw.lengthM) : 0.4,
+    balancePct: Number.isFinite(mw.balancePct) ? Math.min(0.95, Math.max(0.1, mw.balancePct)) : 0.5,
+    reachMinM: Number.isFinite(mw.reachMinM) ? Math.max(0.1, mw.reachMinM) : 0.2,
+    reachMaxM: Number.isFinite(mw.reachMaxM) ? Math.max(0.4, mw.reachMaxM) : 1.2,
+    parryRating: Number.isFinite(mw.parryRating) ? Math.max(0.1, mw.parryRating) : 0.6,
+    swing: mw.swing && typeof mw.swing === 'object' ? Object.assign({}, mw.swing) : null,
+    thrust: mw.thrust && typeof mw.thrust === 'object' ? Object.assign({}, mw.thrust) : null
+  }));
+  merged.shields = (Array.isArray(merged.shields) && merged.shields.length > 0
+    ? merged.shields
+    : structuredClone(DEFAULT_DATABASE.shields)
+  ).map((sh) => Object.assign({}, sh, {
+    era: sh.era || 'modern',
+    widthCm: Number.isFinite(sh.widthCm) ? Math.max(0, sh.widthCm) : 0,
+    heightCm: Number.isFinite(sh.heightCm) ? Math.max(0, sh.heightCm) : 0,
+    massKg: Number.isFinite(sh.massKg) ? Math.max(0, sh.massKg) : 0,
+    thicknessMm: Number.isFinite(sh.thicknessMm) ? Math.max(0, sh.thicknessMm) : 0,
+    material: sh.material || 'none',
+    parryBonus: Number.isFinite(sh.parryBonus) ? Math.max(0, sh.parryBonus) : 0,
+    passiveCoverFrac: Number.isFinite(sh.passiveCoverFrac) ? Math.min(0.85, Math.max(0, sh.passiveCoverFrac)) : 0,
+    cutDefeatJ: Number.isFinite(sh.cutDefeatJ) ? Math.max(0, sh.cutDefeatJ) : 0,
+    pierceDefeatJ: Number.isFinite(sh.pierceDefeatJ) ? Math.max(0, sh.pierceDefeatJ) : 0,
+    bluntDamping: Number.isFinite(sh.bluntDamping) ? Math.min(0.95, Math.max(0, sh.bluntDamping)) : 0
+  }));
+  const defMelee = DEFAULT_DATABASE.meleeStrike;
+  const ms = merged.meleeStrike && typeof merged.meleeStrike === 'object' ? merged.meleeStrike : {};
+  merged.meleeStrike = {
+    attackMode: ['swing', 'thrust'].includes(ms.attackMode) ? ms.attackMode : defMelee.attackMode,
+    swingClock: ms.swingClock || defMelee.swingClock,
+    xCm: Number.isFinite(ms.xCm) ? ms.xCm : defMelee.xCm,
+    yCm: Number.isFinite(ms.yCm) ? ms.yCm : defMelee.yCm,
+    telegraph: Number.isFinite(ms.telegraph) ? Math.min(1, Math.max(0, ms.telegraph)) : defMelee.telegraph,
+    feint: Boolean(ms.feint),
+    defenseMode: ['parry', 'shield', 'dodge', 'none'].includes(ms.defenseMode) ? ms.defenseMode : defMelee.defenseMode,
+    d100Atk: Number.isFinite(ms.d100Atk) ? ms.d100Atk : null,
+    d100Def: Number.isFinite(ms.d100Def) ? ms.d100Def : null
+  };
   const defExp = DEFAULT_DATABASE.explosiveShot;
   const es = merged.explosiveShot && typeof merged.explosiveShot === 'object' ? merged.explosiveShot : {};
   merged.explosiveShot = {
@@ -1183,6 +1597,7 @@ function normalizeDatabase(parsed) {
   const ds = merged.directShot && typeof merged.directShot === 'object' ? merged.directShot : {};
   merged.directShot = {
     placed: Boolean(ds.placed),
+    hitKind: ['ballistic', 'cut', 'pierce', 'blunt'].includes(ds.hitKind) ? ds.hitKind : defDirect.hitKind,
     ammoId: ds.ammoId !== undefined ? ds.ammoId : defDirect.ammoId,
     bulletType: ds.bulletType || defDirect.bulletType,
     massGrains: Number.isFinite(ds.massGrains) ? ds.massGrains : defDirect.massGrains,
@@ -1190,6 +1605,15 @@ function normalizeDatabase(parsed) {
     lengthMm: Number.isFinite(ds.lengthMm) ? ds.lengthMm : defDirect.lengthMm,
     impactVelocityMs: Number.isFinite(ds.impactVelocityMs) ? ds.impactVelocityMs : defDirect.impactVelocityMs,
     angleOfFallDeg: Number.isFinite(ds.angleOfFallDeg) ? ds.angleOfFallDeg : defDirect.angleOfFallDeg,
+    meleePresetId: ds.meleePresetId || '',
+    meleeEnergyJ: Number.isFinite(ds.meleeEnergyJ) ? Math.max(1, ds.meleeEnergyJ) : defDirect.meleeEnergyJ,
+    meleeImpulseNs: Number.isFinite(ds.meleeImpulseNs) ? Math.max(0.5, ds.meleeImpulseNs) : defDirect.meleeImpulseNs,
+    contactLenCm: Number.isFinite(ds.contactLenCm) ? Math.max(1, ds.contactLenCm) : defDirect.contactLenCm,
+    bevelDeg: Number.isFinite(ds.bevelDeg) ? Math.max(10, ds.bevelDeg) : defDirect.bevelDeg,
+    tipAreaMm2: Number.isFinite(ds.tipAreaMm2) ? Math.max(1, ds.tipAreaMm2) : defDirect.tipAreaMm2,
+    taperDeg: Number.isFinite(ds.taperDeg) ? Math.max(8, ds.taperDeg) : defDirect.taperDeg,
+    contactAreaCm2: Number.isFinite(ds.contactAreaCm2) ? Math.max(1, ds.contactAreaCm2) : defDirect.contactAreaCm2,
+    swingClock: ds.swingClock || defDirect.swingClock,
     xCm: Number.isFinite(ds.xCm) ? ds.xCm : defDirect.xCm,
     yCm: Number.isFinite(ds.yCm) ? ds.yCm : defDirect.yCm
   };

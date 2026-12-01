@@ -1142,6 +1142,19 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
       }, rotG);
     }
 
+    if (isShooter && engagement?.meleeReachMaxM > 0) {
+      createSvgEl('circle', {
+        cx: 0,
+        cy: 0,
+        r: engagement.meleeReachMaxM,
+        fill: 'rgba(217, 155, 56, 0.05)',
+        stroke: engagement.meleeInReach ? '#3fb950' : '#f0ad4e',
+        'stroke-width': 0.05,
+        'stroke-dasharray': '0.18 0.12',
+        'pointer-events': 'none'
+      }, rootG);
+    }
+
     createSvgEl('circle', {
       cx: 0,
       cy: -handleDist,
@@ -1156,7 +1169,7 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
 
     // Crisp unrotated label underneath token
     const lblY = (c.posture === 'Prone' ? 1.55 : 0.72) * bodyScale + 6 * pxScale;
-    const roleTag = isShooter ? ' [S]' : isTarget ? ' [T]' : '';
+    const roleTag = isShooter ? ' [A]' : isTarget ? ' [T]' : '';
     const postTag = c.posture === 'Prone' ? ' (P)' : c.posture === 'Crouched' ? ' (C)' : ' (S)';
     const lbl = createSvgEl('text', {
       x: 0,
@@ -1238,7 +1251,7 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
     }
     geoBadge.textContent = geo.exactRangeM.toFixed(1) + ' m @ ' + formatDeg(geo.azimuthDeg) + ' • ' + formatAspectLabel(geo.aspect) + coverSuffix;
   } else if (geoBadge) {
-    geoBadge.textContent = 'Select Shooter & Target';
+    geoBadge.textContent = 'Select Attacker & Target';
   }
 
   const syncBtn = document.getElementById('btn-map-sync');

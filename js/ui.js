@@ -5,6 +5,7 @@ import {
   TREATMENT_CATALOG,
   normalizeMedicalState,
   computeEffectiveCapabilities,
+  buildEffectiveCombatant,
   buildCombinedWoundSpec,
   computeAggregateWoundPrognosis,
   formatMedDuration
@@ -15,6 +16,12 @@ import {
   evaluateBlastOnCombatant,
   generateFragmentRaysForCombatant
 } from './explosives.js';
+import {
+  SWING_DIRECTIONS,
+  computeMeleeProbabilities,
+  resolveMeleeExchange,
+  evaluateMeleeTerminal
+} from './melee.js';
 import {
   simulateTerminalBallistics,
   evaluateSingleCoverBarrier,
@@ -100,6 +107,24 @@ export function renderCombatantTracker(db, callbacks) {
         const bleedPart = v.bleedRateMlSec >= 0.1 ? ' • -' + v.bleedRateMlSec.toFixed(1) + 'mL/s' : '';
         vitalsText.textContent =
           'HR ' + v.hrBpm + ' • ' + v.sbpMmHg + '/' + v.dbpMmHg + ' • SpO2 ' + v.spO2Pct + '%' + bleedPart;
+      }
+    }
+    const capsLine = card.querySelector('.card-caps-line');
+    if (capsLine) {
+      if (!caps.canAct) {
+        capsLine.textContent = caps.deltaSummary;
+        capsLine.title = caps.deltaSummary;
+        capsLine.classList.remove('hidden');
+      } else if (caps.isImpaired && (caps.drivers.length > 0 || caps.effectiveSkill < caps.baseSkill || caps.effectiveMeleeSkill < caps.baseMeleeSkill || caps.effectiveStrength < caps.baseStrength)) {
+        const extraTag = med.paralyzed || med.legsDisabled ? ' • Prone' : (med.armsDisabled ? ' • Arm Dis.' : '');
+        capsLine.textContent =
+          `Shoot ${caps.baseSkill}→${caps.effectiveSkill} • Melee ${caps.baseMeleeSkill}→${caps.effectiveMeleeSkill} • Str ${caps.baseStrength}→${caps.effectiveStrength} • Spd ${Math.round(caps.actionSpeedMult * 100)}%${extraTag}`;
+        capsLine.title = caps.deltaSummary;
+        capsLine.classList.remove('hidden');
+      } else {
+        capsLine.classList.add('hidden');
+        capsLine.textContent = '';
+        capsLine.title = '';
       }
     }
     card.querySelector('.btn-open-med')?.addEventListener('click', () => callbacks.onOpenMedicalModal?.(char.id));
@@ -448,7 +473,8 @@ export async function renderTargetSVG(
   directMode = false,
   selectedShotIdx = 0,
   onSelectShot = null,
-  patternPois = null
+  patternPois = null,
+  meleeOverlay = null
 ) {
   const seq = ++targetViewState.renderSeq;
   const container = document.getElementById('target-svg-container');
@@ -568,13 +594,14 @@ export async function renderTargetSVG(
       createSvgEl('line', { x1: px, y1: py - arm, x2: px, y2: py + arm, stroke: 'rgba(217, 155, 56, 0.65)', 'stroke-width': Math.max(1, halfSpan * 0.006), 'pointer-events': 'none' }, overlayLayer);
     });
   } else if (!directMode && shotPositions.length === 1 && Math.hypot(shotPositions[0].relX, shotPositions[0].relY) > 2) {
+    const isRedir = Boolean(meleeOverlay?.redirected);
     createSvgEl('line', {
       x1: resolvedAim.xCm,
       y1: -resolvedAim.yCm,
       x2: shotPositions[0].impactXCm,
       y2: -shotPositions[0].impactYCm,
-      stroke: 'rgba(230, 237, 243, 0.25)',
-      'stroke-width': Math.max(1, halfSpan * 0.006),
+      stroke: isRedir ? '#38bdf8' : 'rgba(230, 237, 243, 0.25)',
+      'stroke-width': isRedir ? Math.max(1.5, halfSpan * 0.01) : Math.max(1, halfSpan * 0.006),
       'stroke-dasharray': `${halfSpan * 0.02} ${halfSpan * 0.015}`,
       'pointer-events': 'none'
     }, overlayLayer);
@@ -594,6 +621,38 @@ export async function renderTargetSVG(
   if (!directMode) {
     const reticleEl = buildReticleGroup(overlayLayer, halfSpan, false);
     reticleEl.setAttribute('transform', 'translate(' + resolvedAim.xCm + ' ' + (-resolvedAim.yCm) + ')');
+  }
+
+  if (meleeOverlay && meleeOverlay.swingDir) {
+    const sd = meleeOverlay.swingDir;
+    const ax = resolvedAim.xCm;
+    const ay = -resolvedAim.yCm;
+    const halfLen = 28;
+    const x1 = ax - sd.dx * halfLen;
+    const y1 = ay + sd.dy * halfLen;
+    const x2 = ax + sd.dx * halfLen;
+    const y2 = ay - sd.dy * halfLen;
+    createSvgEl('line', {
+      x1,
+      y1,
+      x2,
+      y2,
+      stroke: '#f0ad4e',
+      'stroke-width': Math.max(1.8, halfSpan * 0.012),
+      'stroke-dasharray': `${halfSpan * 0.03} ${halfSpan * 0.018}`,
+      'pointer-events': 'none'
+    }, overlayLayer);
+    const arrowLen = 7;
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    const a1x = x2 - arrowLen * Math.cos(ang - 0.5);
+    const a1y = y2 - arrowLen * Math.sin(ang - 0.5);
+    const a2x = x2 - arrowLen * Math.cos(ang + 0.5);
+    const a2y = y2 - arrowLen * Math.sin(ang + 0.5);
+    createSvgEl('polygon', {
+      points: `${x2.toFixed(1)},${y2.toFixed(1)} ${a1x.toFixed(1)},${a1y.toFixed(1)} ${a2x.toFixed(1)},${a2y.toFixed(1)}`,
+      fill: '#f0ad4e',
+      'pointer-events': 'none'
+    }, overlayLayer);
   }
 
   const shotInfos = shotPositions.map((pos) => {
@@ -846,7 +905,11 @@ function renderWoundProfileSVG(terminal, hitZone, containerId = 'wound-profile-s
     }, svg);
     stopMsg.textContent = terminal.stoppedBy === 'cover'
       ? 'STOPPED BY COVER — 0 CM BODY PENETRATION'
-      : 'DEFEATED BY ARMOR (BFD ' + (terminal.armorResult ? terminal.armorResult.bfdMm : 0) + ' mm)';
+      : terminal.stoppedBy === 'shield'
+        ? 'BLOCKED BY SHIELD — 0 CM BODY PENETRATION'
+        : terminal.stoppedBy === 'parry'
+          ? 'PARRIED — 0 CM BODY PENETRATION'
+          : 'DEFEATED BY ARMOR (BFD ' + (terminal.armorResult ? terminal.armorResult.bfdMm : 0) + ' mm)';
     container.replaceChildren(svg);
     return;
   }
@@ -934,7 +997,7 @@ function syncTermApplyBar({ victimSummary = null, terminal = null, combatant = n
     terminal: victimSummary ? null : terminal,
     hitZone: terminal?.hitZone || null
   });
-  if (!combatant || !spec || (!victimSummary && terminal && terminal.stoppedBy === 'cover')) {
+  if (!combatant || !spec || (!victimSummary && terminal && (terminal.stoppedBy === 'cover' || terminal.stoppedBy === 'parry' || (terminal.stoppedBy === 'shield' && !terminal.prognosis)))) {
     bar.classList.add('hidden');
     thrEl.textContent = '';
     if (resEl) resEl.textContent = '';
@@ -1014,7 +1077,7 @@ function renderTerminalPanel(terminal, hitZone, inspectCombatant = null, onReset
   const covList = Array.isArray(terminal.coverResults) && terminal.coverResults.length > 0
     ? terminal.coverResults
     : (terminal.coverResult ? [terminal.coverResult] : []);
-  if (barrierEl && (covList.length > 0 || terminal.armorResult)) {
+  if (barrierEl && (covList.length > 0 || terminal.armorResult || terminal.shieldResult)) {
     const parts = [];
     covList.forEach((c) => {
       const lbl = c.sourceLabel && c.sourceLabel !== c.label ? c.sourceLabel + ' (' + c.label + ')' : c.label;
@@ -1023,14 +1086,25 @@ function renderTerminalPanel(terminal, hitZone, inspectCombatant = null, onReset
         (c.penetrated ? 'PENETRATED (' + c.entryVelMs.toFixed(0) + ' → ' + c.exitVelMs.toFixed(0) + ' m/s)' : 'STOPPED')
       );
     });
+    if (terminal.shieldResult) {
+      const s = terminal.shieldResult;
+      parts.push(
+        'Shield (' + s.label + '): ' +
+        (s.penetrated ? 'BREACHED (' + Math.round(s.energyAbsorbedJ || 0) + ' J absorbed)' : 'BLOCKED (' + Math.round(s.energyAbsorbedJ || 0) + ' J stopped)')
+      );
+    }
     if (terminal.armorResult) {
       const a = terminal.armorResult;
-      parts.push(
-        'Armor (' + a.label + '): ' +
-        (a.penetrated
-          ? 'PENETRATED (' + a.entryVelMs.toFixed(0) + ' → ' + a.exitVelMs.toFixed(0) + ' m/s)'
-          : 'STOPPED (BFD ' + a.bfdMm + ' mm)')
-      );
+      const armorMsg = Number.isFinite(a.entryVelMs)
+        ? (a.penetrated
+            ? 'PENETRATED (' + a.entryVelMs.toFixed(0) + ' → ' + a.exitVelMs.toFixed(0) + ' m/s)'
+            : 'STOPPED (BFD ' + a.bfdMm + ' mm)')
+        : (a.note
+            ? a.note
+            : (a.penetrated
+                ? 'PENETRATED (' + Math.round(a.energyAbsorbedJ || 0) + ' J absorbed)'
+                : 'STOPPED (BFD ' + (a.bfdMm || 0) + ' mm)'));
+      parts.push('Armor (' + a.label + '): ' + armorMsg);
     }
     barrierEl.textContent = parts.join('  •  ');
     barrierEl.classList.remove('hidden');
@@ -1041,15 +1115,17 @@ function renderTerminalPanel(terminal, hitZone, inspectCombatant = null, onReset
   badge.style.color = terminal.stoppedBy ? '#3fb950' : '#ff807c';
   penEl.textContent = terminal.stoppedBy
     ? '0.0 / ' + terminal.totalDepthCm.toFixed(1) + ' cm (Stopped)'
-    : terminal.penetrationCm.toFixed(1) + ' / ' + terminal.totalDepthCm.toFixed(1) + ' cm' + (terminal.exited ? ' (Exit)' : '');
+    : terminal.isMelee && terminal.damageType === 'blunt'
+      ? 'Blunt Trauma (0 cm cut)'
+      : terminal.penetrationCm.toFixed(1) + ' / ' + terminal.totalDepthCm.toFixed(1) + ' cm' + (terminal.exited ? ' (Exit)' : '');
   engEl.textContent = Math.round(terminal.totalEnergyDepositedJ) + ' J' + (terminal.exited ? ' (Exit ' + Math.round(terminal.exitEnergyJ) + ' J)' : '');
   cavEl.textContent = terminal.totalCrushCm3.toFixed(1) + ' cm³ / ' + terminal.maxTempCavityCm.toFixed(1) + ' cm';
   bleedEl.textContent = terminal.trauma.bleedRate;
 
-  if (terminal.stoppedBy === 'cover') {
+  if (terminal.stoppedBy === 'cover' || terminal.stoppedBy === 'parry' || (terminal.stoppedBy === 'shield' && !terminal.prognosis)) {
     incapEl.textContent = '0%';
     incapEl.style.color = '#3fb950';
-    incapNoteEl.textContent = 'Stopped by cover';
+    incapNoteEl.textContent = terminal.stoppedBy === 'parry' ? 'Parried cleanly' : terminal.stoppedBy === 'shield' ? 'Blocked by shield' : 'Stopped by cover';
     critEl.textContent = 'Non-Critical';
     critEl.style.color = '';
     stabEl.textContent = 'No injury';
@@ -1123,6 +1199,31 @@ function clearReadoutFields() {
   CLEARABLE_READOUT_IDS.forEach((id) => {
     document.getElementById(id).textContent = '—';
   });
+  const impEl = document.getElementById('workbench-impairment-note');
+  if (impEl) {
+    impEl.classList.add('hidden');
+    impEl.textContent = '';
+  }
+}
+
+export function renderWorkbenchImpairmentCallout(combatantsWithRoles = []) {
+  const el = document.getElementById('workbench-impairment-note');
+  if (!el) return;
+  const lines = [];
+  combatantsWithRoles.forEach(({ role, combatant }) => {
+    if (!combatant) return;
+    const caps = computeEffectiveCapabilities(combatant);
+    if (!caps.canAct || (caps.isImpaired && caps.drivers.length > 0)) {
+      lines.push(`${role} (${combatant.name}): ${caps.deltaSummary}`);
+    }
+  });
+  if (lines.length === 0) {
+    el.classList.add('hidden');
+    el.textContent = '';
+  } else {
+    el.textContent = lines.join('  |  ');
+    el.classList.remove('hidden');
+  }
 }
 
 function resolveTerminalProtection(targetCombatant, overrides, mapCovers = null) {
@@ -1924,22 +2025,115 @@ async function applySecondaryTargetPlaneView({
 export async function renderDirectShotResults(directShot, targetCombatant, targetAspect, showAnatomy = false, terminalOverrides = null, mapContext = null) {
   document.getElementById('burst-results-bar')?.classList.add('hidden');
   document.getElementById('multi-target-panel')?.classList.add('hidden');
+  const hitKind = directShot?.hitKind || 'ballistic';
+  const isMeleeDirect = hitKind !== 'ballistic';
+  const swingDir = hitKind === 'cut' ? (SWING_DIRECTIONS[directShot?.swingClock || '1:30'] || SWING_DIRECTIONS['1:30']) : null;
+  const meleeOverlay = swingDir ? { swingDir } : null;
+
   const coords = directShot && directShot.placed
     ? { xCm: directShot.xCm, yCm: directShot.yCm }
     : null;
-  const renderInfo = await renderTargetSVG(coords, targetCombatant, targetAspect, null, showAnatomy, true);
+  const renderInfo = await renderTargetSVG(coords, targetCombatant, targetAspect, null, showAnatomy, true, 0, null, null, meleeOverlay);
   if (!renderInfo) return null;
 
   clearReadoutFields();
-  document.getElementById('res-aim').textContent = 'Direct Placement';
+  document.getElementById('res-aim').textContent = 'Direct Placement' + (isMeleeDirect ? ' (' + hitKind.toUpperCase() + ')' : '');
   const zoneEl = document.getElementById('res-hit-zone');
 
   if (!directShot || !directShot.placed) {
-    zoneEl.textContent = 'Click Target';
+    zoneEl.textContent = isMeleeDirect ? 'Click Target to Place ' + hitKind.toUpperCase() : 'Click Target';
     zoneEl.style.color = '#8b949e';
     renderTerminalPanel(null, null);
     syncTermApplyBar({ combatant: null });
     return null;
+  }
+
+  if (isMeleeDirect) {
+    const eJ = Math.max(1, Number(directShot.meleeEnergyJ) || 120);
+    const impNs = Math.max(0.5, Number(directShot.meleeImpulseNs) || 28);
+    let effMassKg = 2.5;
+    let velMs = 8.0;
+    let modeProfile = {};
+    if (hitKind === 'cut') {
+      effMassKg = 2.2;
+      velMs = Math.sqrt((2 * eJ) / effMassKg);
+      modeProfile = {
+        mode: 'swing',
+        damageType: 'cut',
+        edgeWidthMm: 0.55,
+        contactLenCm: Math.max(1, Number(directShot.contactLenCm) || 10),
+        bevelDeg: Math.max(10, Number(directShot.bevelDeg) || 24)
+      };
+    } else if (hitKind === 'pierce') {
+      effMassKg = 3.0;
+      velMs = Math.sqrt((2 * eJ) / effMassKg);
+      modeProfile = {
+        mode: 'thrust',
+        damageType: 'pierce',
+        tipAreaMm2: Math.max(1, Number(directShot.tipAreaMm2) || 6.0),
+        taperDeg: Math.max(8, Number(directShot.taperDeg) || 20)
+      };
+    } else {
+      velMs = (2 * eJ) / impNs;
+      effMassKg = (impNs * impNs) / (2 * eJ);
+      modeProfile = {
+        mode: 'swing',
+        damageType: 'blunt',
+        tipAreaMm2: Math.max(1, Number(directShot.contactAreaCm2) || 12) * 100
+      };
+    }
+    const impulseOut = hitKind === 'blunt' ? impNs : Math.sqrt(2 * effMassKg * eJ);
+    const prot = resolveTerminalProtection(targetCombatant, terminalOverrides, []);
+    const terminal = evaluateMeleeTerminal({
+      hitZone: renderInfo.hitZone,
+      zoneProfile: renderInfo.zoneProfile,
+      anatomyHits: renderInfo.anatomyHits || [],
+      target: targetCombatant,
+      atkWeapon: { name: 'Direct ' + hitKind.toUpperCase() },
+      kinematics: {
+        attackMode: modeProfile.mode,
+        damageType: hitKind,
+        modeProfile,
+        velocityMs: velMs,
+        effectiveMassKg: effMassKg,
+        kineticEnergyJ: eJ,
+        impulseNs: impulseOut
+      },
+      exchange: {
+        outcome: 'clean_hit',
+        summary: 'Direct Placed ' + hitKind.toUpperCase(),
+        energyMultiplier: 1.0,
+        shieldIntercepted: false
+      },
+      bodyArmorId: prot.bodyArmorId,
+      helmetId: prot.helmetId,
+      defShield: null
+    });
+
+    if (renderInfo.marker) {
+      const dotColor = renderInfo.hitZone === 'Miss' ? '#f0ad4e' : (terminal?.stoppedBy ? '#3fb950' : '#ff4d4d');
+      renderInfo.marker.core.setAttribute('fill', dotColor);
+      if (!renderInfo.marker.isSelected) renderInfo.marker.halo.setAttribute('fill', dotColor);
+    }
+
+    document.getElementById('res-burst-shot').textContent = 'Direct Melee ' + hitKind.toUpperCase();
+    document.getElementById('res-impact-coords').textContent =
+      '(' + fmtSigned(renderInfo.impactXCm) + ', ' + fmtSigned(renderInfo.impactYCm) + ') cm';
+    const organNames = [...new Set((renderInfo.anatomyHits || []).map((h) => h.organ))];
+    const organsLabel = organNames.length > 0 ? ' (' + organNames.join(', ') + ')' : '';
+    zoneEl.textContent = renderInfo.hitZone + organsLabel;
+    zoneEl.style.color = renderInfo.hitZone === 'Miss' ? '#8b949e' : '#ff6b6b';
+    document.getElementById('res-vel').textContent = velMs.toFixed(1) + ' m/s (' + impulseOut.toFixed(1) + ' N·s)';
+    document.getElementById('res-energy').textContent = Math.round(eJ) + ' J';
+
+    renderTerminalPanel(terminal, renderInfo.hitZone, null, mapContext?.onInspectVictim);
+    syncTermApplyBar({ terminal, combatant: terminal?.prognosis ? targetCombatant : null });
+    return {
+      kind: 'direct_melee',
+      primaryTarget: targetCombatant,
+      terminal,
+      hitZone: renderInfo.hitZone
+    };
   }
 
   const impactSpeed = Math.max(0, Number(directShot.impactVelocityMs) || 0);
@@ -2059,6 +2253,7 @@ export async function renderSimulationResults(
     document.getElementById('burst-results-bar')?.classList.add('hidden');
     document.getElementById('multi-target-panel')?.classList.add('hidden');
     clearReadoutFields();
+    renderWorkbenchImpairmentCallout([{ role: 'Attacker', combatant: mapContext?.shooter }]);
     const flying = (mapContext?.flyingBullets || []).filter((b) => b.status === 'flying');
     if (flying.length > 0) {
       const activeB = flying[flying.length - 1];
@@ -2186,6 +2381,7 @@ export async function renderSimulationResults(
   document.getElementById('res-spin').textContent = fmtSigned(result.spinDriftCm) + ' cm';
   document.getElementById('res-mach').textContent = 'Mach ' + result.terminalMach.toFixed(2);
   document.getElementById('res-angle').textContent = result.angleOfFallDeg.toFixed(2) + '°';
+  renderWorkbenchImpairmentCallout([{ role: 'Attacker', combatant: mapContext?.shooter }]);
 
   await applySecondaryTargetPlaneView({
     inspectView,
@@ -2241,23 +2437,37 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   if (activeTab === 'characters') {
     const wpnSel = formEl.querySelector('[name="weaponId"]');
     const ammoSel = formEl.querySelector('[name="ammoId"]');
+    const meleeSel = formEl.querySelector('[name="meleeWeaponId"]');
+    const shieldSel = formEl.querySelector('[name="shieldId"]');
     const armorSel = formEl.querySelector('[name="bodyArmor"]');
     const helmSel = formEl.querySelector('[name="helmet"]');
     db.weapons.forEach((w) => wpnSel.add(new Option(w.name, w.id)));
     db.ammo.forEach((a) => ammoSel.add(new Option(a.name, a.id)));
+    if (meleeSel) (db.meleeWeapons || []).forEach((mw) => meleeSel.add(new Option(mw.name, mw.id)));
+    if (shieldSel) (db.shields || []).forEach((sh) => shieldSel.add(new Option(sh.name, sh.id)));
     if (armorSel) Object.entries(BODY_ARMOR_PRESETS).forEach(([k, a]) => armorSel.add(new Option(a.label, k)));
     if (helmSel) Object.entries(HELMET_PRESETS).forEach(([k, h]) => helmSel.add(new Option(h.label, k)));
   }
-  
+
   const defaults = {
-    characters: { name: '', weaponId: db.weapons.at(0)?.id, ammoId: db.ammo.at(0)?.id, posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, strength: 5, muzzleDevice: 'none', choke: 'none', bodyArmor: 'none', helmet: 'none' },
+    characters: { name: '', weaponId: db.weapons.at(0)?.id, ammoId: db.ammo.at(0)?.id, meleeWeaponId: db.meleeWeapons?.at(1)?.id || db.meleeWeapons?.at(0)?.id, shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, meleeSkill: 5, strength: 5, muzzleDevice: 'none', choke: 'none', bodyArmor: 'none', helmet: 'none' },
     weapons: { name: '', sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0, massKg: 3.8, cyclicRpm: 600 },
     ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, pelletCount: 1, boreDiameterMm: 0, wadMassGrains: 0, patternModifier: 1.0, ballisticCoefficient: 0.505, dragModel: 'G1', bulletType: 'FMJ', caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
+    meleeWeapons: { name: '', era: 'modern', grip: '1h', massKg: 0.5, lengthM: 0.45, balancePct: 0.5, reachMinM: 0.25, reachMaxM: 1.25, parryRating: 0.65, swingDamageType: 'cut', swingContactLenCm: 8.5, thrustDamageType: 'pierce', thrustTipAreaMm2: 5.5 },
+    shields: { name: '', era: 'modern', widthCm: 48, heightCm: 76, massKg: 3.2, parryBonus: 0.28, passiveCoverFrac: 0.40, cutDefeatJ: 600, pierceDefeatJ: 400, bluntDamping: 0.65 },
     explosives: { name: '', category: 'frag', totalMassG: 400, fillerMassG: 180, tntEquiv: 1.35, caseMassG: 205, fragCount: 1150, fragMeanGrains: 2.2, gurneyConstMs: 2770, fuseSec: 4.5, diameterMm: 64, restitution: 0.35 },
     environments: { name: '', tempC: 15, pressureHpa: 1013, humidityPct: 50, windSpeedMs: 0, windDirDeg: 0, latitudeDeg: 45 }
   }[activeTab];
 
-  const source = currentItem || defaults;
+  let source = currentItem || defaults;
+  if (activeTab === 'meleeWeapons' && currentItem) {
+    source = Object.assign({}, currentItem, {
+      swingDamageType: currentItem.swing ? currentItem.swing.damageType : 'none',
+      swingContactLenCm: currentItem.swing ? currentItem.swing.contactLenCm : 8.0,
+      thrustDamageType: currentItem.thrust ? currentItem.thrust.damageType : 'none',
+      thrustTipAreaMm2: currentItem.thrust ? currentItem.thrust.tipAreaMm2 : 5.5
+    });
+  }
   Object.entries(source).forEach(([key, val]) => {
     const field = formEl.elements.namedItem(key);
     if (field && val !== undefined) field.value = val;
@@ -2352,7 +2562,7 @@ export function renderActiveBulletsList(db, callbacks) {
 
     const distTxt = Number.isFinite(b.rangeM) ? Math.round(b.rangeM) + 'm' : '—';
     frag.querySelector('.active-exp-meta').textContent =
-      (b.shooterName || 'Shooter') + ' → ' + (b.targetName || 'Target') + ' @ ' + distTxt;
+      (b.shooterName || 'Attacker') + ' → ' + (b.targetName || 'Target') + ' @ ' + distTxt;
 
     frag.querySelector('.btn-bullet-impact').addEventListener('click', () => callbacks.onImpactBullet?.(b.id));
     frag.querySelector('.btn-bullet-remove').addEventListener('click', () => callbacks.onRemoveBullet?.(b.id));
@@ -2854,6 +3064,7 @@ export function renderMedicalModal(db, combatantId, callbacks) {
 
   const capsEl = document.getElementById('med-caps-banner');
   if (capsEl) {
+    capsEl.title = caps.deltaSummary || '';
     if (med.consciousness === 'dead') {
       capsEl.textContent = 'Eliminated (Cardiac / Brain Death) — Actions Halted';
     } else if (!caps.canAct) {
@@ -2862,13 +3073,48 @@ export function renderMedicalModal(db, combatantId, callbacks) {
         : 'Stunned (' + (med.stunRemainingSec || 0).toFixed(1) + 's remaining) — Shocked / Unable to Act';
     } else {
       const notes = [];
-      notes.push('Skill ' + caps.baseSkill + ' → ' + caps.effectiveSkill);
+      notes.push('Shoot ' + caps.baseSkill + ' → ' + caps.effectiveSkill);
+      notes.push('Melee ' + caps.baseMeleeSkill + ' → ' + caps.effectiveMeleeSkill);
       notes.push('Str ' + caps.baseStrength + ' → ' + caps.effectiveStrength);
       notes.push('Sway ' + caps.extraSwayMult.toFixed(2) + 'x');
       notes.push('Speed ' + Math.round(caps.actionSpeedMult * 100) + '%');
       if (med.legsDisabled || med.paralyzed) notes.push('Forced Prone');
       if (med.armsDisabled) notes.push('Arm Trauma');
       capsEl.textContent = 'Active Capabilities: ' + notes.join(' • ');
+    }
+  }
+
+  const brkBox = document.getElementById('med-caps-breakdown');
+  if (brkBox) {
+    const showBrk = !caps.canAct || caps.isImpaired || caps.drivers.length > 0;
+    brkBox.classList.toggle('hidden', !showBrk);
+    if (showBrk) {
+      const setMod = (id, text, penalized) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.textContent = text;
+        el.style.color = !caps.canAct ? '#ff807c' : penalized ? '#fde047' : '#9be9a8';
+      };
+      setMod('med-mod-shoot', `${caps.baseSkill} → ${caps.effectiveSkill}`, caps.effectiveSkill < caps.baseSkill);
+      setMod('med-mod-melee', `${caps.baseMeleeSkill} → ${caps.effectiveMeleeSkill}`, caps.effectiveMeleeSkill < caps.baseMeleeSkill);
+      setMod('med-mod-str', `${caps.baseStrength} → ${caps.effectiveStrength}`, caps.effectiveStrength < caps.baseStrength);
+      setMod('med-mod-sway', `${caps.extraSwayMult.toFixed(2)}x`, caps.extraSwayMult > 1.02);
+      setMod('med-mod-recoil', `${Math.round(caps.recoilRecoveryMult * 100)}%`, caps.recoilRecoveryMult < 0.98);
+      setMod('med-mod-speed', `${Math.round(caps.actionSpeedMult * 100)}%`, caps.actionSpeedMult < 0.98);
+      setMod('med-mod-react', caps.reactDelayAddSec > 0 ? `+${caps.reactDelayAddSec.toFixed(2)}s` : '+0.00s', caps.reactDelayAddSec >= 0.01);
+      setMod('med-mod-posture', caps.maxPosture + (caps.canMove ? '' : ' (Locked)'), caps.maxPosture !== 'Standing' || !caps.canMove);
+
+      const drvList = document.getElementById('med-caps-drivers');
+      const drvTpl = document.getElementById('tpl-med-driver');
+      if (drvList && drvTpl) {
+        drvList.replaceChildren();
+        caps.drivers.forEach((d) => {
+          const frag = drvTpl.content.cloneNode(true);
+          frag.querySelector('.med-drv-name').textContent = `${d.label} (${d.valueText})`;
+          frag.querySelector('.med-drv-detail').textContent = d.detail;
+          drvList.appendChild(frag);
+        });
+      }
     }
   }
 
@@ -2975,7 +3221,8 @@ export function renderMedicalModal(db, combatantId, callbacks) {
       document.getElementById('med-detail-pen').textContent = activeWound.stoppedBy === 'armor'
         ? '0.0 / ' + (activeWound.totalDepthCm || 0).toFixed(1) + ' cm (Armor Stop)'
         : activeWound.totalDepthCm > 0
-          ? (activeWound.penetrationCm || 0).toFixed(1) + ' / ' + activeWound.totalDepthCm.toFixed(1) + ' cm' + (activeWound.exited ? ' (Exit)' : ' (Lodged)')
+          ? (activeWound.penetrationCm || 0).toFixed(1) + ' / ' + activeWound.totalDepthCm.toFixed(1) + ' cm' +
+            (activeWound.exited ? ' (Exit)' : (activeWound.incapacitationTitle?.includes('Cut') || activeWound.flags?.includes('Deep Laceration') || activeWound.flags?.includes('Blunt Concussion') ? ' (Melee)' : ' (Lodged)'))
           : (activeWound.blastKpa ? Math.round(activeWound.blastKpa) + ' kPa Blast' : '—');
       document.getElementById('med-detail-energy').textContent =
         Math.round(activeWound.totalEnergyDepositedJ || 0) + ' J' + (activeWound.exited ? ' (Exit ' + Math.round(activeWound.exitEnergyJ || 0) + ' J)' : '');
@@ -3015,4 +3262,354 @@ export function renderMedicalModal(db, combatantId, callbacks) {
       }
     }
   }
+}
+
+export function syncMeleeControls(meleeStrike, { atkWeapon = null, defWeapon = null, defShield = null, attacker = null, defender = null, distanceM = null } = {}) {
+  if (!meleeStrike) return;
+  const atkModeEl = document.getElementById('melee-attack-mode');
+  const swingClockEl = document.getElementById('melee-swing-clock');
+  const defModeEl = document.getElementById('melee-defense-mode');
+  const xEl = document.getElementById('melee-x-cm');
+  const yEl = document.getElementById('melee-y-cm');
+  const atkD100El = document.getElementById('melee-atk-d100');
+  const defD100El = document.getElementById('melee-def-d100');
+  const telEl = document.getElementById('melee-telegraph');
+  const telValEl = document.getElementById('melee-telegraph-val');
+  const feintEl = document.getElementById('melee-feint');
+
+  if (atkModeEl) {
+    const canSwing = Boolean(atkWeapon?.swing);
+    const canThrust = Boolean(atkWeapon?.thrust);
+    [...atkModeEl.options].forEach((opt) => {
+      if (opt.value === 'swing') opt.disabled = atkWeapon ? !canSwing : false;
+      if (opt.value === 'thrust') opt.disabled = atkWeapon ? !canThrust : false;
+    });
+    if (atkWeapon) {
+      if (meleeStrike.attackMode === 'swing' && !canSwing && canThrust) meleeStrike.attackMode = 'thrust';
+      if (meleeStrike.attackMode === 'thrust' && !canThrust && canSwing) meleeStrike.attackMode = 'swing';
+    }
+    atkModeEl.value = meleeStrike.attackMode || 'thrust';
+  }
+  if (swingClockEl) {
+    swingClockEl.value = meleeStrike.swingClock || '1:30';
+    swingClockEl.disabled = (meleeStrike.attackMode || 'thrust') !== 'swing';
+  }
+  if (defModeEl) {
+    const hasShield = Boolean(defShield && defShield.id !== 'shd_none' && defWeapon?.grip !== '2h');
+    const shOpt = [...defModeEl.options].find((o) => o.value === 'shield');
+    if (shOpt) shOpt.disabled = !hasShield;
+    if (meleeStrike.defenseMode === 'shield' && !hasShield) meleeStrike.defenseMode = 'parry';
+    defModeEl.value = meleeStrike.defenseMode || 'parry';
+  }
+  if (xEl && document.activeElement !== xEl) xEl.value = meleeStrike.xCm ?? 0;
+  if (yEl && document.activeElement !== yEl) yEl.value = meleeStrike.yCm ?? 33;
+  if (atkD100El && document.activeElement !== atkD100El) atkD100El.value = Number.isFinite(meleeStrike.d100Atk) ? meleeStrike.d100Atk : '';
+  if (defD100El && document.activeElement !== defD100El) defD100El.value = Number.isFinite(meleeStrike.d100Def) ? meleeStrike.d100Def : '';
+  const telPct = Math.round((meleeStrike.telegraph ?? 0.35) * 100);
+  if (telEl && document.activeElement !== telEl) telEl.value = telPct;
+  if (telValEl) telValEl.textContent = telPct + '%';
+
+  const effAtk = buildEffectiveCombatant(attacker);
+  const effDef = buildEffectiveCombatant(defender);
+  const atkSkill = effAtk ? (effAtk.meleeSkill ?? effAtk.skill ?? 5) : 5;
+  if (feintEl) {
+    feintEl.disabled = atkSkill < 3;
+    if (atkSkill < 3) meleeStrike.feint = false;
+    feintEl.checked = Boolean(meleeStrike.feint);
+  }
+
+  const matchupEl = document.getElementById('melee-matchup-note');
+  if (matchupEl) {
+    const atkTag = effAtk?._medCaps && (!effAtk._medCaps.canAct || effAtk._medCaps.isImpaired) ? ' [Impaired]' : '';
+    const defTag = effDef?._medCaps && (!effDef._medCaps.canAct || effDef._medCaps.isImpaired) ? ' [Impaired]' : '';
+    const atkTxt = (attacker ? attacker.name : 'Attacker') + atkTag + ': ' + (atkWeapon ? atkWeapon.name : 'Unarmed');
+    const shTxt = defShield && defShield.id !== 'shd_none' && defWeapon?.grip !== '2h' ? ' + ' + defShield.name : '';
+    const defTxt = (defender ? defender.name : 'Defender') + defTag + ': ' + (defWeapon ? defWeapon.name : 'Unarmed') + shTxt;
+    matchupEl.textContent = atkTxt + '  vs  ' + defTxt;
+  }
+
+  const probs = atkWeapon && attacker
+    ? computeMeleeProbabilities({
+        attacker: effAtk,
+        defender: effDef,
+        atkWeapon,
+        defWeapon,
+        defShield,
+        attackMode: meleeStrike.attackMode,
+        defenseMode: meleeStrike.defenseMode,
+        telegraph: meleeStrike.telegraph,
+        feint: meleeStrike.feint,
+        distanceM,
+        defCaps: effDef?._medCaps
+      })
+    : null;
+
+  const reachBadge = document.getElementById('melee-reach-note');
+  if (reachBadge && atkWeapon) {
+    if (Number.isFinite(distanceM)) {
+      if (probs?.reachStatus === 'out_of_reach') {
+        reachBadge.textContent = `Out of Reach (${distanceM.toFixed(1)}m > ${atkWeapon.reachMaxM.toFixed(1)}m)`;
+        reachBadge.style.color = '#ff807c';
+      } else if (probs?.reachStatus === 'too_close') {
+        reachBadge.textContent = `Too Close (${distanceM.toFixed(1)}m < ${atkWeapon.reachMinM.toFixed(1)}m)`;
+        reachBadge.style.color = '#fde047';
+      } else {
+        reachBadge.textContent = `In Reach (${distanceM.toFixed(1)}m / ${atkWeapon.reachMaxM.toFixed(1)}m)`;
+        reachBadge.style.color = '#3fb950';
+      }
+    } else {
+      reachBadge.textContent = `Reach ${atkWeapon.reachMinM.toFixed(1)}–${atkWeapon.reachMaxM.toFixed(1)} m`;
+      reachBadge.style.color = '';
+    }
+  }
+
+  const prevEl = document.getElementById('melee-preview-note');
+  const qBtn = document.getElementById('btn-melee-queue');
+  if (probs) {
+    const k = probs.kinematics;
+    const defModeLbl = probs.defenseMode === 'shield' ? 'Shield Block' : probs.defenseMode === 'dodge' ? 'Dodge' : probs.defenseMode === 'parry' ? 'Parry' : 'No Def';
+    if (prevEl) {
+      prevEl.textContent =
+        `Hit ${probs.hitChancePct}% (Exact ${probs.exactPct}%) • ${defModeLbl} ${probs.defenseChancePct}% (Clean ${probs.cleanDefPct}%) • Wind-up ${k.windupSec.toFixed(2)}s vs React ${probs.reactDelaySec.toFixed(2)}s • ${Math.round(k.kineticEnergyJ)} J`;
+      const tips = [];
+      if (effAtk?._medCaps && (!effAtk._medCaps.canAct || effAtk._medCaps.drivers.length > 0)) {
+        tips.push(`Attacker: ${effAtk._medCaps.deltaSummary}`);
+      }
+      if (effDef?._medCaps && (!effDef._medCaps.canAct || effDef._medCaps.drivers.length > 0)) {
+        tips.push(`Defender: ${effDef._medCaps.deltaSummary}`);
+      }
+      prevEl.title = tips.join(' | ') || 'Both combatants uninjured';
+    }
+    if (qBtn) {
+      qBtn.textContent = `Queue Strike (${k.windupSec.toFixed(2)}s)`;
+    }
+  }
+  return probs;
+}
+
+export async function renderMeleeStrikeResults({
+  meleeStrike,
+  attacker,
+  defender,
+  atkWeapon,
+  defWeapon,
+  defShield,
+  targetAspect = 'front',
+  showAnatomy = false,
+  terminalOverrides = null,
+  distanceM = null,
+  lastMeleeOutcome = null
+}) {
+  document.getElementById('burst-results-bar')?.classList.add('hidden');
+  document.getElementById('multi-target-panel')?.classList.add('hidden');
+  await applySecondaryTargetPlaneView({ inspectView: null, primaryTarget: defender, primaryAspect: targetAspect });
+
+  const probs = syncMeleeControls(meleeStrike, { atkWeapon, defWeapon, defShield, attacker, defender, distanceM });
+  const aimPt = { preset: 'custom', xCm: Number(meleeStrike?.xCm) || 0, yCm: Number(meleeStrike?.yCm) || 33 };
+  const swingDir = (meleeStrike?.attackMode || 'thrust') === 'swing'
+    ? (SWING_DIRECTIONS[meleeStrike?.swingClock || '1:30'] || SWING_DIRECTIONS['1:30'])
+    : null;
+  const meleeOverlay = (swingDir || lastMeleeOutcome?.exchange?.outcome === 'deflected_hit')
+    ? { swingDir, redirected: lastMeleeOutcome?.exchange?.outcome === 'deflected_hit' }
+    : null;
+
+  const hitMarkerCoord = lastMeleeOutcome && lastMeleeOutcome.exchange
+    ? {
+        xCm: lastMeleeOutcome.exchange.impactXCm - aimPt.xCm,
+        yCm: lastMeleeOutcome.exchange.impactYCm - aimPt.yCm
+      }
+    : null;
+
+  const renderInfo = await renderTargetSVG(
+    hitMarkerCoord,
+    defender,
+    targetAspect,
+    aimPt,
+    showAnatomy,
+    false,
+    0,
+    null,
+    null,
+    meleeOverlay
+  );
+  if (!renderInfo) return null;
+
+  clearReadoutFields();
+  document.getElementById('res-aim').textContent =
+    '(' + fmtSigned(aimPt.xCm) + ', ' + fmtSigned(aimPt.yCm) + ') cm' + (swingDir ? ' • ' + swingDir.label : ' • Thrust');
+
+  const zoneEl = document.getElementById('res-hit-zone');
+  const outcomeBanner = document.getElementById('melee-outcome-banner');
+  const reachMax = atkWeapon?.reachMaxM || 1.2;
+  const inReach = !Number.isFinite(distanceM) || distanceM <= reachMax + 0.05;
+
+  if (!lastMeleeOutcome) {
+    if (outcomeBanner) {
+      outcomeBanner.classList.add('hidden');
+      outcomeBanner.classList.remove('is-defended', 'is-deflect', 'is-hit');
+      outcomeBanner.textContent = '';
+    }
+    if (probs) {
+      document.getElementById('res-burst-shot').textContent =
+        (probs.kinematics.attackMode === 'swing' ? 'Swing / ' : 'Thrust / ') +
+        probs.kinematics.damageType.toUpperCase() +
+        ' (' + probs.kinematics.windupSec.toFixed(2) + 's)';
+      document.getElementById('res-shooter-roll').textContent =
+        'Hit ' + probs.hitChancePct + '% | ' + probs.defenseMode.toUpperCase() + ' ' + probs.defenseChancePct + '%';
+      document.getElementById('res-vel').textContent = probs.kinematics.velocityMs.toFixed(1) + ' m/s';
+      document.getElementById('res-energy').textContent = Math.round(probs.kinematics.kineticEnergyJ) + ' J';
+      document.getElementById('res-dispersion').textContent = '1σ ' + probs.kinematics.dispersionCm.toFixed(1) + ' cm';
+    }
+    zoneEl.textContent = inReach ? 'Click Strike Now or Queue Strike' : 'Out of Melee Reach';
+    zoneEl.style.color = inReach ? '#8b949e' : '#ff807c';
+    renderWorkbenchImpairmentCallout([
+      { role: 'Attacker', combatant: attacker },
+      { role: 'Defender', combatant: defender }
+    ]);
+    renderTerminalPanel(null, null);
+    syncTermApplyBar({ combatant: null });
+    return { kind: 'melee', meleeReachMaxM: reachMax, meleeInReach: inReach };
+  }
+
+  const { exchange, probs: resProbs } = lastMeleeOutcome;
+  const kin = resProbs.kinematics;
+  const selInfo = renderInfo.shotInfos[0] || renderInfo;
+
+  // Determine the originally aimed zone so deflections/redirections report Aimed -> Redirected cleanly
+  const scale = (defender && Number.isFinite(defender.heightCm) ? defender.heightCm : 175) / 175;
+  const aimZone = targetViewState.svgEl
+    ? detectHitZoneFromSvg(targetViewState.svgEl, aimPt.xCm / scale, -aimPt.yCm / scale).zone
+    : 'Target';
+
+  // Re-evaluate terminal trauma against defender's actual SVG anatomy at the final landed coordinates!
+  const prot = resolveTerminalProtection(defender, terminalOverrides, []);
+  const terminal = evaluateMeleeTerminal({
+    hitZone: selInfo.hitZone,
+    zoneProfile: selInfo.zoneProfile,
+    anatomyHits: selInfo.anatomyHits || [],
+    target: defender,
+    atkWeapon,
+    kinematics: kin,
+    exchange,
+    bodyArmorId: prot.bodyArmorId,
+    helmetId: prot.helmetId,
+    defShield
+  });
+  lastMeleeOutcome.terminal = terminal;
+
+  if (selInfo.marker) {
+    const dotColor = selInfo.hitZone === 'Miss' || terminal?.stoppedBy
+      ? (terminal?.stoppedBy === 'shield' || terminal?.stoppedBy === 'parry' || terminal?.stoppedBy === 'armor' ? '#3fb950' : '#f0ad4e')
+      : '#ff4d4d';
+    selInfo.marker.core.setAttribute('fill', dotColor);
+    if (!selInfo.marker.isSelected) selInfo.marker.halo.setAttribute('fill', dotColor);
+  }
+
+  const organNames = [...new Set((selInfo.anatomyHits || []).map((h) => h.organ))];
+  const organsLabel = organNames.length > 0 ? ' (' + organNames.join(', ') + ')' : '';
+  const finalZoneLabel = selInfo.hitZone + organsLabel;
+
+  let verdictClass = 'is-hit';
+  let verdictTitle = 'DIRECT HIT ON ' + finalZoneLabel;
+  let verdictDetail = '';
+  const atkRollTxt = (exchange.atkAuto ? 'Auto ' : '') + exchange.rollAtk;
+  const defRollTxt = exchange.rollDef !== null ? (' | Def ' + (exchange.defAuto ? 'Auto ' : '') + exchange.rollDef + '/' + resProbs.defenseChancePct + '%') : '';
+  const defModeUpper = resProbs.defenseMode === 'shield' ? 'SHIELD DEFLECT' : resProbs.defenseMode === 'dodge' ? 'DODGE' : 'PARRY';
+
+  if (exchange.outcome === 'out_of_reach') {
+    verdictClass = 'is-defended';
+    verdictTitle = 'OUT OF REACH — Strike Fell Short';
+    verdictDetail = `Range ${Number.isFinite(distanceM) ? distanceM.toFixed(1) + 'm' : '—'} > ${atkWeapon.reachMaxM.toFixed(1)}m`;
+  } else if (exchange.outcome === 'attacker_miss') {
+    verdictClass = 'is-defended';
+    verdictTitle = 'ATTACK MISSED TARGET (0 Damage)';
+    verdictDetail = `Aimed ${aimZone} • Atk d100 ${atkRollTxt} > ${resProbs.hitChancePct}%`;
+  } else if (exchange.outcome === 'parried') {
+    verdictClass = 'is-defended';
+    verdictTitle = 'FULLY PARRIED BY ' + (defWeapon?.name || 'Weapon') + ' (0 Damage)';
+    verdictDetail = `Aimed ${aimZone} • Atk d100 ${atkRollTxt}/${resProbs.hitChancePct}% vs Clean Parry d100 ${exchange.rollDef} <= ${resProbs.cleanDefPct}%`;
+  } else if (exchange.outcome === 'dodged') {
+    verdictClass = 'is-defended';
+    verdictTitle = 'CLEANLY DODGED — Attack Whiffed (0 Damage)';
+    verdictDetail = `Aimed ${aimZone} • Atk d100 ${atkRollTxt}/${resProbs.hitChancePct}% vs Clean Dodge d100 ${exchange.rollDef} <= ${resProbs.cleanDefPct}%`;
+  } else if (exchange.outcome === 'shield_blocked') {
+    verdictClass = 'is-defended';
+    verdictTitle = 'FULLY BLOCKED BY SHIELD (' + (defShield?.name || 'Shield') + ')';
+    verdictDetail = exchange.rollDef !== null && exchange.rollDef <= resProbs.cleanDefPct
+      ? `Aimed ${aimZone} • Clean Block d100 ${exchange.rollDef} <= ${resProbs.cleanDefPct}%`
+      : `Passive frontal shield coverage intercepted ${aimZone}`;
+  } else if (exchange.outcome === 'deflected_hit') {
+    const lossPct = Math.round((1 - exchange.energyMultiplier) * 100);
+    if (selInfo.hitZone === 'Miss') {
+      verdictClass = 'is-defended';
+      verdictTitle = `PARTIAL ${defModeUpper} — DEFLECTED CLEAR OF TARGET`;
+      verdictDetail = `Aimed ${aimZone} → Slipped off silhouette (Miss) • Def d100 ${exchange.rollDef} <= ${resProbs.defenseChancePct}%`;
+    } else if (selInfo.hitZone !== aimZone) {
+      verdictClass = 'is-deflect';
+      verdictTitle = `PARTIAL ${defModeUpper} — REDIRECTED TO ${finalZoneLabel}`;
+      verdictDetail = `Aimed ${aimZone} → Redirected to ${selInfo.hitZone} (-${lossPct}% Energy) • Def d100 ${exchange.rollDef} <= ${resProbs.defenseChancePct}%`;
+    } else {
+      verdictClass = 'is-deflect';
+      verdictTitle = `GLANCING ${defModeUpper} HIT ON ${finalZoneLabel}`;
+      verdictDetail = `Reduced to ${Math.round(kin.kineticEnergyJ * exchange.energyMultiplier)} J (-${lossPct}%) • Def d100 ${exchange.rollDef} <= ${resProbs.defenseChancePct}%`;
+    }
+  } else {
+    const defFailTxt = resProbs.defenseChancePct > 0
+      ? `${defModeUpper} failed (Def d100 ${exchange.rollDef} > ${resProbs.defenseChancePct}%)`
+      : 'Undefended';
+    if (selInfo.hitZone === 'Miss') {
+      verdictClass = 'is-defended';
+      verdictTitle = 'MARGINAL DRIFT — MISSED SILHOUETTE';
+      verdictDetail = `Aimed ${aimZone} → Drifted off edge (Atk d100 ${atkRollTxt}/${resProbs.hitChancePct}%)`;
+    } else if (selInfo.hitZone !== aimZone) {
+      verdictClass = 'is-hit';
+      verdictTitle = `MARGINAL HIT — DRIFTED TO ${finalZoneLabel}`;
+      verdictDetail = `Aimed ${aimZone} → Landed ${selInfo.hitZone} • ${defFailTxt}`;
+    } else {
+      verdictClass = 'is-hit';
+      verdictTitle = `DIRECT HIT ON ${finalZoneLabel}`;
+      verdictDetail = `Atk d100 ${atkRollTxt} <= ${resProbs.hitChancePct}% • ${defFailTxt}`;
+    }
+  }
+
+  if (outcomeBanner) {
+    outcomeBanner.textContent = verdictTitle + ' — ' + verdictDetail;
+    outcomeBanner.classList.remove('hidden', 'is-defended', 'is-deflect', 'is-hit');
+    outcomeBanner.classList.add(verdictClass);
+  }
+
+  document.getElementById('res-burst-shot').textContent =
+    atkWeapon.name + ' (' + kin.damageType.toUpperCase() + ', ' + kin.windupSec.toFixed(2) + 's)';
+  document.getElementById('res-coords').textContent =
+    '(' + fmtSigned(exchange.impactXCm - aimPt.xCm) + ', ' + fmtSigned(exchange.impactYCm - aimPt.yCm) + ') cm';
+  document.getElementById('res-impact-coords').textContent =
+    '(' + fmtSigned(exchange.impactXCm) + ', ' + fmtSigned(exchange.impactYCm) + ') cm';
+  document.getElementById('res-dispersion').textContent =
+    'Hit ' + resProbs.hitChancePct + '% (Exact ' + resProbs.exactPct + '%)';
+  document.getElementById('res-dispersion-detail').textContent =
+    'React margin ' + (resProbs.reactMarginSec >= 0 ? '+' : '') + resProbs.reactMarginSec.toFixed(2) + 's';
+  document.getElementById('res-shooter-roll').textContent =
+    'Atk ' + atkRollTxt + '/' + resProbs.hitChancePct + '%' + defRollTxt;
+  document.getElementById('res-vel').textContent = kin.velocityMs.toFixed(1) + ' m/s (' + kin.effectiveMassKg.toFixed(1) + ' kg)';
+  document.getElementById('res-energy').textContent =
+    Math.round(kin.kineticEnergyJ * exchange.energyMultiplier) + ' J (' + kin.impulseNs.toFixed(1) + ' N·s)';
+
+  zoneEl.textContent = verdictTitle;
+  zoneEl.style.color = verdictClass === 'is-defended' ? '#3fb950' : verdictClass === 'is-deflect' ? '#fde047' : '#ff6b6b';
+  renderWorkbenchImpairmentCallout([
+    { role: 'Attacker', combatant: attacker },
+    { role: 'Defender', combatant: defender }
+  ]);
+
+  renderTerminalPanel(terminal, selInfo.hitZone, null, null);
+  syncTermApplyBar({ terminal, combatant: terminal?.prognosis ? defender : null });
+
+  return {
+    kind: 'melee',
+    meleeReachMaxM: reachMax,
+    meleeInReach: inReach,
+    primaryTarget: defender,
+    terminal,
+    hitZone: selInfo.hitZone
+  };
 }

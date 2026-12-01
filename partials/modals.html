@@ -6,8 +6,10 @@
     </div>
     <div class="modal-tabs" id="modal-tabs">
       <button class="tab-btn active" data-tab="characters">Characters</button>
-      <button class="tab-btn" data-tab="weapons">Weapons</button>
+      <button class="tab-btn" data-tab="weapons">Firearms</button>
       <button class="tab-btn" data-tab="ammo">Ammunition</button>
+      <button class="tab-btn" data-tab="meleeWeapons">Melee</button>
+      <button class="tab-btn" data-tab="shields">Shields</button>
       <button class="tab-btn" data-tab="explosives">Explosives</button>
       <button class="tab-btn" data-tab="environments">Environment</button>
     </div>
@@ -54,8 +56,10 @@
 
 <template id="tpl-form-characters">
   <div class="form-row"><label>Character Name</label><input name="name" required /></div>
-  <div class="form-row"><label>Equipped Weapon</label><select name="weaponId"></select></div>
+  <div class="form-row"><label>Equipped Firearm</label><select name="weaponId"></select></div>
   <div class="form-row"><label>Loaded Ammo</label><select name="ammoId"></select></div>
+  <div class="form-row"><label>Melee Weapon</label><select name="meleeWeaponId"></select></div>
+  <div class="form-row"><label>Held Shield</label><select name="shieldId"></select></div>
   <div class="form-row">
     <label>Default Posture</label>
     <select name="posture">
@@ -67,7 +71,8 @@
   <div class="form-row"><label>Height (cm)</label><input type="number" name="heightCm" required /></div>
   <div class="form-row"><label>Body Mass (kg)</label><input type="number" name="massKg" required /></div>
   <div class="form-row"><label>Zero Range (m)</label><input type="number" step="5" name="zeroRangeM" required /></div>
-  <div class="form-row"><label>Shooter Skill (1-10)</label><input type="number" min="1" max="10" step="0.5" name="skill" required /></div>
+  <div class="form-row"><label>Shooting Skill (1-10)</label><input type="number" min="1" max="10" step="0.5" name="skill" required /></div>
+  <div class="form-row"><label>Melee Skill (1-10)</label><input type="number" min="1" max="10" step="0.5" name="meleeSkill" required /></div>
   <div class="form-row"><label>Strength (1-10)</label><input type="number" min="1" max="10" step="0.5" name="strength" required /></div>
   <div class="form-row">
     <label>Muzzle Device</label>
@@ -183,6 +188,68 @@
   <div class="form-row"><label>Latitude (°)</label><input type="number" step="0.5" name="latitudeDeg" required /></div>
 </template>
 
+<template id="tpl-form-meleeWeapons">
+  <div class="form-row"><label>Weapon Name</label><input name="name" required /></div>
+  <div class="form-row">
+    <label>Era</label>
+    <select name="era">
+      <option value="modern">Modern / Tactical</option>
+      <option value="historical">Historical / Medieval</option>
+    </select>
+  </div>
+  <div class="form-row">
+    <label>Grip</label>
+    <select name="grip">
+      <option value="1h">One-Handed (1H)</option>
+      <option value="2h">Two-Handed (2H)</option>
+    </select>
+  </div>
+  <div class="form-row"><label>Mass (kg)</label><input type="number" min="0.05" max="20" step="0.05" name="massKg" required /></div>
+  <div class="form-row"><label>Length (m)</label><input type="number" min="0.05" max="4" step="0.05" name="lengthM" required /></div>
+  <div class="form-row"><label>Balance CoM (0.1–0.9)</label><input type="number" min="0.1" max="0.95" step="0.02" name="balancePct" required /></div>
+  <div class="form-row"><label>Min Reach (m)</label><input type="number" min="0.1" max="3" step="0.05" name="reachMinM" required /></div>
+  <div class="form-row"><label>Max Reach (m)</label><input type="number" min="0.4" max="4.5" step="0.05" name="reachMaxM" required /></div>
+  <div class="form-row"><label>Parry Rating (0.2–1.3)</label><input type="number" min="0.1" max="1.5" step="0.05" name="parryRating" required /></div>
+  <div class="form-row">
+    <label>Swing Damage</label>
+    <select name="swingDamageType">
+      <option value="none">None (Thrust-Only)</option>
+      <option value="cut">Cut / Slash</option>
+      <option value="blunt">Blunt / Crush</option>
+    </select>
+  </div>
+  <div class="form-row"><label>Swing Contact Len (cm)</label><input type="number" min="1" max="40" step="0.5" name="swingContactLenCm" /></div>
+  <div class="form-row">
+    <label>Thrust Damage</label>
+    <select name="thrustDamageType">
+      <option value="none">None (Swing-Only)</option>
+      <option value="pierce">Pierce / Stab</option>
+      <option value="blunt">Blunt / Jab</option>
+    </select>
+  </div>
+  <div class="form-row"><label>Thrust Tip Area (mm²)</label><input type="number" min="1" max="3000" step="0.5" name="thrustTipAreaMm2" /></div>
+</template>
+
+<template id="tpl-form-shields">
+  <div class="form-row"><label>Shield Name</label><input name="name" required /></div>
+  <div class="form-row">
+    <label>Era</label>
+    <select name="era">
+      <option value="modern">Modern / Tactical</option>
+      <option value="historical">Historical / Medieval</option>
+      <option value="all">Universal</option>
+    </select>
+  </div>
+  <div class="form-row"><label>Width (cm)</label><input type="number" min="0" max="120" step="1" name="widthCm" required /></div>
+  <div class="form-row"><label>Height (cm)</label><input type="number" min="0" max="180" step="1" name="heightCm" required /></div>
+  <div class="form-row"><label>Mass (kg)</label><input type="number" min="0" max="30" step="0.1" name="massKg" required /></div>
+  <div class="form-row"><label>Parry Bonus (0–0.5)</label><input type="number" min="0" max="0.6" step="0.02" name="parryBonus" required /></div>
+  <div class="form-row"><label>Passive Cover (0–0.85)</label><input type="number" min="0" max="0.85" step="0.02" name="passiveCoverFrac" required /></div>
+  <div class="form-row"><label>Cut Defeat (J)</label><input type="number" min="0" max="5000" step="10" name="cutDefeatJ" required /></div>
+  <div class="form-row"><label>Pierce Defeat (J)</label><input type="number" min="0" max="5000" step="10" name="pierceDefeatJ" required /></div>
+  <div class="form-row"><label>Blunt Damping (0–0.95)</label><input type="number" min="0" max="0.95" step="0.02" name="bluntDamping" required /></div>
+</template>
+
 <template id="tpl-form-actions">
   <div class="form-actions">
     <button type="submit" class="btn btn-primary">Save Entry</button>
@@ -213,6 +280,27 @@
       </div>
 
       <div class="med-caps-banner" id="med-caps-banner">Conscious • Full Combat Effectiveness</div>
+
+      <div class="input-group-box med-caps-breakdown hidden" id="med-caps-breakdown">
+        <div class="med-mods-grid">
+          <div class="term-stat"><span class="term-label">Shoot Skill</span><span class="term-val" id="med-mod-shoot">—</span></div>
+          <div class="term-stat"><span class="term-label">Melee Skill</span><span class="term-val" id="med-mod-melee">—</span></div>
+          <div class="term-stat"><span class="term-label">Strength</span><span class="term-val" id="med-mod-str">—</span></div>
+          <div class="term-stat"><span class="term-label">Aim Sway</span><span class="term-val" id="med-mod-sway">—</span></div>
+          <div class="term-stat"><span class="term-label">Recoil Recov.</span><span class="term-val" id="med-mod-recoil">—</span></div>
+          <div class="term-stat"><span class="term-label">Action Speed</span><span class="term-val" id="med-mod-speed">—</span></div>
+          <div class="term-stat"><span class="term-label">React Delay</span><span class="term-val" id="med-mod-react">—</span></div>
+          <div class="term-stat"><span class="term-label">Max Posture</span><span class="term-val" id="med-mod-posture">—</span></div>
+        </div>
+        <div class="med-drivers-list" id="med-caps-drivers"></div>
+      </div>
+
+      <template id="tpl-med-driver">
+        <div class="med-driver-chip">
+          <strong class="med-drv-name"></strong>
+          <span class="med-drv-detail"></span>
+        </div>
+      </template>
 
       <div class="input-group-box med-prognosis-box" id="med-combined-prognosis-box">
         <div class="target-header" style="margin-bottom:8px; flex-wrap:wrap; gap:6px;">

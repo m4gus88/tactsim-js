@@ -9,6 +9,7 @@ import {
 import { simulateBurstBallistics, computeBurstShotCount } from './ballistics.js';
 import { simulateGrenadeThrow, computeMaxThrowSpeedMs } from './explosives.js';
 import { COVER_MATERIALS, COVER_HEIGHT_TIERS } from './terminal.js';
+import { computeMeleeProbabilities, resolveMeleeExchange } from './melee.js';
 import {
   normalizeMedicalState,
   buildCombinedWoundSpec,
@@ -28,12 +29,15 @@ import {
   renderSimulationResults,
   renderDirectShotResults,
   renderExplosiveDetonationResults,
+  renderMeleeStrikeResults,
   renderDataManager,
   renderMedicalModal,
   renderActiveExplosivesList,
   renderActiveBulletsList,
   bindTargetInteraction,
   syncAimControls,
+  syncMeleeControls,
+  renderWorkbenchImpairmentCallout,
   populateTerminalOverrideOptions
 } from './ui.js';
 import {
@@ -46,6 +50,7 @@ import {
 let db = loadDatabase();
 let lastSimResult = null;
 let lastMapEngagement = null;
+let lastMeleeOutcome = null;
 let inspectedVictimId = null;
 let selectedDetonationId = null;
 let selectedBurstShotIdx = 0;
@@ -56,14 +61,72 @@ let medModalCharId = null;
 let selectedMedWoundId = null;
 
 function drawMap() {
-  const activeEng = (db.simMode === 'direct' || db.simMode === 'explosive' || lastSimResult) ? lastMapEngagement : null;
+  const activeEng = (db.simMode === 'direct' || db.simMode === 'explosive' || db.simMode === 'melee' || lastSimResult) ? lastMapEngagement : null;
   renderTacticalMap(db, lastSimResult, activeEng);
 }
 
 function clearSimState() {
   lastSimResult = null;
   lastMapEngagement = null;
+  lastMeleeOutcome = null;
   inspectedVictimId = null;
+}
+
+function getMeleeMatchup(attackerId = db.shooterId, defenderId = db.targetId) {
+  const attacker = db.combatants.find((c) => c.id === attackerId) || db.combatants.at(0) || null;
+  const defender = db.combatants.find((c) => c.id === defenderId) || null;
+  const weapons = db.meleeWeapons || [];
+  const shields = db.shields || [];
+  const atkWeapon = weapons.find((w) => w.id === attacker?.meleeWeaponId) || weapons.at(1) || weapons.at(0) || null;
+  const defWeapon = weapons.find((w) => w.id === defender?.meleeWeaponId) || weapons.at(0) || null;
+  const defShield = shields.find((s) => s.id === defender?.shieldId) || null;
+  const distanceM = (db.map?.syncGeometry && attacker && defender && attacker.id !== defender.id)
+    ? computeShooterTargetGeometry(attacker, defender).exactRangeM
+    : null;
+  return { attacker, defender, atkWeapon, defWeapon, defShield, distanceM };
+}
+
+function executeMeleeOrder(order = null) {
+  const m = order || db.meleeStrike || {};
+  const { attacker, defender, atkWeapon, defWeapon, defShield, distanceM } = getMeleeMatchup(order?.attackerId, order?.defenderId);
+  if (!attacker || !defender || !atkWeapon) return null;
+
+  const effAtk = buildEffectiveCombatant(attacker);
+  const effDef = buildEffectiveCombatant(defender);
+  const probs = computeMeleeProbabilities({
+    attacker: effAtk,
+    defender: effDef,
+    atkWeapon,
+    defWeapon,
+    defShield,
+    attackMode: m.attackMode || 'thrust',
+    defenseMode: m.defenseMode || 'parry',
+    telegraph: m.telegraph ?? 0.35,
+    feint: Boolean(m.feint),
+    distanceM,
+    defCaps: effDef?._medCaps
+  });
+  if (!probs) return null;
+
+  const exchange = resolveMeleeExchange({
+    probs,
+    aimXCm: Number(m.xCm) || 0,
+    aimYCm: Number(m.yCm) || 33,
+    swingClock: m.swingClock || '1:30',
+    targetAspect: db.targetAspect || 'front',
+    defShield,
+    d100Atk: m.d100Atk,
+    d100Def: m.d100Def
+  });
+
+  lastMeleeOutcome = { exchange, probs, defenderId: defender.id, terminal: null };
+  if (order) {
+    db.shooterId = attacker.id;
+    db.targetId = defender.id;
+    db.simMode = 'melee';
+    syncTargetControls();
+  }
+  return lastMeleeOutcome;
 }
 
 function getCombatantOverrides(combatantId) {
@@ -210,10 +273,22 @@ function persistAndRefresh() {
 
   populateEnvironmentDropdown();
   populateDirectAmmoDropdown();
+  populateDirectMeleeDropdown();
   populateExplosiveDropdown();
   populateMapObstacleDropdowns();
   syncFireModeControls();
   syncExplosiveControls();
+  if (db.simMode === 'melee') {
+    const mMatch = getMeleeMatchup(db.shooterId, db.targetId);
+    syncMeleeControls(db.meleeStrike, mMatch);
+    renderWorkbenchImpairmentCallout([
+      { role: 'Attacker', combatant: mMatch.attacker },
+      { role: 'Defender', combatant: mMatch.defender }
+    ]);
+  } else {
+    const att = db.combatants.find((c) => c.id === db.shooterId);
+    renderWorkbenchImpairmentCallout([{ role: 'Attacker', combatant: att }]);
+  }
   renderActiveBulletsList(db, {
     onImpactBullet(bulId) {
       const b = (db.map?.activeBullets || []).find((x) => x.id === bulId);
@@ -285,6 +360,21 @@ function populateDirectAmmoDropdown() {
   select.value = db.directShot && db.directShot.ammoId ? db.directShot.ammoId : '';
 }
 
+function populateDirectMeleeDropdown() {
+  const select = document.getElementById('direct-melee-preset');
+  if (!select) return;
+  const hitKind = db.directShot?.hitKind || 'cut';
+  select.replaceChildren(new Option('Custom Melee Hit Specs', ''));
+  (db.meleeWeapons || []).forEach((mw) => {
+    const hasMatch =
+      (hitKind === 'cut' && mw.swing?.damageType === 'cut') ||
+      (hitKind === 'pierce' && mw.thrust?.damageType === 'pierce') ||
+      (hitKind === 'blunt' && (mw.swing?.damageType === 'blunt' || mw.thrust?.damageType === 'blunt'));
+    if (hasMatch) select.add(new Option(mw.name, mw.id));
+  });
+  select.value = db.directShot?.meleePresetId || '';
+}
+
 function applyEnvironmentPreset(envId) {
   const env = db.environments.find((e) => e.id === envId);
   if (!env) return;
@@ -302,6 +392,7 @@ function advanceClock(deltaSeconds) {
   if (deltaSeconds <= 0) return;
   db.clock = Math.round((db.clock + deltaSeconds) * 1000) / 1000;
 
+  let meleeCompleted = false;
   db.combatants.forEach((char) => {
     const caps = computeEffectiveCapabilities(char);
     if (caps.canAct && caps.actionSpeedMult > 0) {
@@ -315,6 +406,9 @@ function advanceClock(deltaSeconds) {
           if (current.treatmentKey) {
             const medTarget = db.combatants.find((t) => t.id === (current.medicalTargetId || char.id));
             if (medTarget) applyMedicalTreatment(medTarget, current.treatmentKey, true);
+          } else if (current.meleeOrder) {
+            executeMeleeOrder(current.meleeOrder);
+            meleeCompleted = true;
           }
         } else {
           current.elapsed = Math.round((current.elapsed + timeBudget) * 1000) / 1000;
@@ -366,7 +460,7 @@ function advanceClock(deltaSeconds) {
   }
 
   persistAndRefresh();
-  if (detonatedId || impactedBullet || db.simMode === 'explosive' || (db.map?.activeBullets || []).length > 0) {
+  if (detonatedId || impactedBullet || meleeCompleted || db.simMode === 'explosive' || (db.map?.activeBullets || []).length > 0) {
     refreshBallisticsView();
   } else {
     drawMap();
@@ -466,6 +560,22 @@ async function runRefreshBallisticsView() {
   };
   if (db.simMode === 'direct') {
     lastMapEngagement = await renderDirectShotResults(db.directShot, target, db.targetAspect, db.showAnatomy, primaryOverrides, mapContext);
+  } else if (db.simMode === 'melee') {
+    const mMatch = getMeleeMatchup(db.shooterId, db.targetId);
+    const activeOutcome = lastMeleeOutcome && lastMeleeOutcome.defenderId === mMatch.defender?.id ? lastMeleeOutcome : null;
+    lastMapEngagement = await renderMeleeStrikeResults({
+      meleeStrike: db.meleeStrike,
+      attacker: mMatch.attacker,
+      defender: mMatch.defender,
+      atkWeapon: mMatch.atkWeapon,
+      defWeapon: mMatch.defWeapon,
+      defShield: mMatch.defShield,
+      targetAspect: db.targetAspect,
+      showAnatomy: db.showAnatomy,
+      terminalOverrides: primaryOverrides,
+      distanceM: mMatch.distanceM,
+      lastMeleeOutcome: activeOutcome
+    });
   } else if (db.simMode === 'explosive') {
     const environment = {
       tempC: parseFloat(document.getElementById('sim-temp')?.value) || 15,
@@ -563,17 +673,37 @@ function syncFireModeControls() {
 
 function syncDirectControls(directShot) {
   if (!directShot) return;
+  const kind = directShot.hitKind || 'ballistic';
+  const isBal = kind === 'ballistic';
+  document.getElementById('direct-ammo-preset')?.classList.toggle('hidden', !isBal);
+  document.getElementById('direct-melee-preset')?.classList.toggle('hidden', isBal);
+  document.querySelectorAll('.direct-ballistic-field').forEach((el) => el.classList.toggle('hidden', !isBal));
+  document.querySelectorAll('.direct-melee-common').forEach((el) => el.classList.toggle('hidden', isBal));
+  document.querySelectorAll('.direct-melee-cut').forEach((el) => el.classList.toggle('hidden', kind !== 'cut'));
+  document.querySelectorAll('.direct-melee-pierce').forEach((el) => el.classList.toggle('hidden', kind !== 'pierce'));
+  document.querySelectorAll('.direct-melee-blunt').forEach((el) => el.classList.toggle('hidden', kind !== 'blunt'));
+
   const setVal = (id, val) => {
     const el = document.getElementById(id);
     if (el && document.activeElement !== el) el.value = val;
   };
+  setVal('direct-hit-kind', kind);
   setVal('direct-ammo-preset', directShot.ammoId || '');
+  setVal('direct-melee-preset', directShot.meleePresetId || '');
   setVal('direct-bullet-type', directShot.bulletType || 'FMJ');
   setVal('direct-mass-gr', directShot.massGrains);
   setVal('direct-diam-mm', directShot.diameterMm);
   setVal('direct-len-mm', directShot.lengthMm);
   setVal('direct-impact-vel', directShot.impactVelocityMs);
   setVal('direct-angle-deg', directShot.angleOfFallDeg);
+  setVal('direct-melee-energy', directShot.meleeEnergyJ ?? 120);
+  setVal('direct-cut-len', directShot.contactLenCm ?? 10);
+  setVal('direct-bevel-deg', directShot.bevelDeg ?? 24);
+  setVal('direct-swing-clock', directShot.swingClock || '1:30');
+  setVal('direct-pierce-tip', directShot.tipAreaMm2 ?? 6.0);
+  setVal('direct-taper-deg', directShot.taperDeg ?? 20);
+  setVal('direct-melee-impulse', directShot.meleeImpulseNs ?? 28);
+  setVal('direct-blunt-area', directShot.contactAreaCm2 ?? 12);
   setVal('direct-x-cm', Number(directShot.xCm || 0).toFixed(1));
   setVal('direct-y-cm', Number(directShot.yCm || 0).toFixed(1));
 }
@@ -610,12 +740,17 @@ function syncExplosiveControls() {
       reachEl.textContent = 'Direct Blast @ (' + Number(es.targetX || 0).toFixed(1) + ', ' + Number(es.targetY || 0).toFixed(1) + ', z=' + Number(es.placeZ || 0).toFixed(1) + ') m';
       reachEl.style.color = '';
     } else {
+      const throwerCaps = computeEffectiveCapabilities(thrower);
       const dist = Math.hypot((es.targetX || 0) - (thrower.pos?.xM || 0), (es.targetY || 0) - (thrower.pos?.yM || 0));
-      const vMax = computeMaxThrowSpeedMs(thrower, explosive);
+      const vMax = computeMaxThrowSpeedMs(buildEffectiveCombatant(thrower), explosive);
       const maxRangeM = Math.round(((vMax * vMax) / 9.80665 + 1.2) * 0.88 * 10) / 10;
       const overMax = dist > maxRangeM;
+      const strLbl = throwerCaps.effectiveStrength < throwerCaps.baseStrength
+        ? `Str ${throwerCaps.effectiveStrength}/${throwerCaps.baseStrength} [Impaired]`
+        : `Str ${throwerCaps.baseStrength}`;
       reachEl.textContent =
-        'Str ' + (thrower.strength || 5) + ' (' + thrower.posture + ') • Dist ' + dist.toFixed(1) + ' / Max ' + maxRangeM.toFixed(1) + ' m';
+        strLbl + ' (' + thrower.posture + ') • Dist ' + dist.toFixed(1) + ' / Max ' + maxRangeM.toFixed(1) + ' m';
+      reachEl.title = throwerCaps.deltaSummary || '';
       reachEl.style.color = overMax ? '#f0ad4e' : '';
     }
   }
@@ -626,20 +761,29 @@ function syncTargetControls() {
   const isFull = mode === 'full';
   const isDirect = mode === 'direct';
   const isExp = mode === 'explosive';
+  const isMelee = mode === 'melee';
   document.getElementById('btn-sim-mode-full')?.classList.toggle('active', isFull);
   document.getElementById('btn-sim-mode-direct')?.classList.toggle('active', isDirect);
   document.getElementById('btn-sim-mode-explosive')?.classList.toggle('active', isExp);
+  document.getElementById('btn-sim-mode-melee')?.classList.toggle('active', isMelee);
 
   document.getElementById('sim-full-controls')?.classList.toggle('hidden', !isFull);
   document.getElementById('sim-direct-controls')?.classList.toggle('hidden', !isDirect);
   document.getElementById('sim-explosive-controls')?.classList.toggle('hidden', !isExp);
+  document.getElementById('sim-melee-controls')?.classList.toggle('hidden', !isMelee);
   document.getElementById('env-preset-select')?.classList.toggle('hidden', !isFull);
   document.querySelector('.aim-controls')?.classList.toggle('hidden', !isFull);
   document.querySelector('.sight-toggle')?.classList.toggle('hidden', !isFull);
 
   const hoverEl = document.getElementById('target-hover-readout');
   if (hoverEl) {
-    hoverEl.textContent = isDirect ? 'Click target to place shot' : isExp ? 'Explosive / Grenade Mode' : 'Click target to set aim point';
+    hoverEl.textContent = isDirect
+      ? 'Click target to place shot'
+      : isExp
+        ? 'Explosive / Grenade Mode'
+        : isMelee
+          ? 'Click target silhouette to set melee aim point'
+          : 'Click target to set aim point';
   }
 
   const aspectSelect = document.getElementById('target-aspect-select');
@@ -658,6 +802,9 @@ function syncTargetControls() {
   syncAimControls(db.aimPoint);
   syncDirectControls(db.directShot);
   syncExplosiveControls();
+  if (isMelee) {
+    syncMeleeControls(db.meleeStrike, getMeleeMatchup(db.shooterId, db.targetId));
+  }
 }
 
 function resetSimulatorInputs() {
@@ -794,11 +941,45 @@ function refreshDataManager() {
         const id = existingId || (tab + '_' + Date.now());
 
         const entry = Object.assign({ id: id }, formData);
+        const strFields = new Set([
+          'id', 'name', 'weaponId', 'ammoId', 'meleeWeaponId', 'shieldId',
+          'posture', 'twistDirection', 'muzzleDevice', 'choke', 'dragModel',
+          'propellantClass', 'bulletType', 'bodyArmor', 'helmet', 'category',
+          'era', 'grip', 'material', 'swingDamageType', 'thrustDamageType'
+        ]);
         Object.keys(entry).forEach((k) => {
-          if (!['id', 'name', 'weaponId', 'ammoId', 'posture', 'twistDirection', 'muzzleDevice', 'choke', 'dragModel', 'propellantClass', 'bulletType', 'bodyArmor', 'helmet', 'category'].includes(k)) {
+          if (!strFields.has(k)) {
             entry[k] = parseFloat(entry[k]);
           }
         });
+
+        if (targetKey === 'meleeWeapons') {
+          const swType = entry.swingDamageType || 'none';
+          const thType = entry.thrustDamageType || 'none';
+          entry.swing = swType === 'none'
+            ? null
+            : {
+                damageType: swType,
+                edgeWidthMm: swType === 'blunt' ? 24 : 0.5,
+                contactLenCm: Number.isFinite(entry.swingContactLenCm) ? entry.swingContactLenCm : 8.5,
+                bevelDeg: swType === 'blunt' ? 140 : 25,
+                effMassRatio: 0.88,
+                extraBodyKg: entry.grip === '2h' ? 2.4 : 1.3
+              };
+          entry.thrust = thType === 'none'
+            ? null
+            : {
+                damageType: thType,
+                tipAreaMm2: Number.isFinite(entry.thrustTipAreaMm2) ? entry.thrustTipAreaMm2 : (thType === 'blunt' ? 300 : 5.5),
+                taperDeg: thType === 'blunt' ? 180 : 20,
+                effMassRatio: 0.94,
+                extraBodyKg: entry.grip === '2h' ? 4.2 : 2.8
+              };
+          delete entry.swingDamageType;
+          delete entry.swingContactLenCm;
+          delete entry.thrustDamageType;
+          delete entry.thrustTipAreaMm2;
+        }
 
         if (targetKey === 'combatants') {
           const prev = db.combatants.find((c) => c.id === id);
@@ -1227,6 +1408,82 @@ function bindEvents() {
     refreshBallisticsView();
   });
 
+  document.getElementById('btn-sim-mode-melee')?.addEventListener('click', () => {
+    db.simMode = 'melee';
+    inspectedVictimId = null;
+    if (db.map.tool === 'grenade_aim') db.map.tool = 'select';
+    syncTargetControls();
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
+
+  const readMeleeFields = (clearOutcome = true, refresh = true) => {
+    if (!db.meleeStrike) db.meleeStrike = {};
+    const m = db.meleeStrike;
+    const atkMode = document.getElementById('melee-attack-mode')?.value;
+    const swClock = document.getElementById('melee-swing-clock')?.value;
+    const defMode = document.getElementById('melee-defense-mode')?.value;
+    const xVal = parseFloat(document.getElementById('melee-x-cm')?.value);
+    const yVal = parseFloat(document.getElementById('melee-y-cm')?.value);
+    const atkR = parseFloat(document.getElementById('melee-atk-d100')?.value);
+    const defR = parseFloat(document.getElementById('melee-def-d100')?.value);
+    const telPct = parseFloat(document.getElementById('melee-telegraph')?.value);
+    const feintChk = document.getElementById('melee-feint')?.checked;
+
+    if (atkMode) m.attackMode = atkMode;
+    if (swClock) m.swingClock = swClock;
+    if (defMode) m.defenseMode = defMode;
+    if (Number.isFinite(xVal)) m.xCm = xVal;
+    if (Number.isFinite(yVal)) m.yCm = yVal;
+    m.d100Atk = Number.isFinite(atkR) && atkR >= 1 && atkR <= 100 ? Math.round(atkR) : null;
+    m.d100Def = Number.isFinite(defR) && defR >= 1 && defR <= 100 ? Math.round(defR) : null;
+    if (Number.isFinite(telPct)) m.telegraph = Math.min(1, Math.max(0, telPct / 100));
+    m.feint = Boolean(feintChk);
+    if (clearOutcome) lastMeleeOutcome = null;
+    if (refresh) {
+      saveDatabase(db);
+      refreshBallisticsView();
+    }
+  };
+
+  ['melee-attack-mode', 'melee-swing-clock', 'melee-defense-mode', 'melee-x-cm', 'melee-y-cm', 'melee-atk-d100', 'melee-def-d100', 'melee-feint', 'melee-telegraph']
+    .forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const ev = el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input';
+      el.addEventListener(ev, () => readMeleeFields(id !== 'melee-atk-d100' && id !== 'melee-def-d100', true));
+    });
+
+  document.getElementById('btn-melee-strike')?.addEventListener('click', () => {
+    readMeleeFields(false, false);
+    const resEl = document.getElementById('term-apply-result');
+    if (resEl) resEl.textContent = '';
+    executeMeleeOrder(null);
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
+
+  document.getElementById('btn-melee-queue')?.addEventListener('click', () => {
+    readMeleeFields(false, false);
+    const mMatch = getMeleeMatchup(db.shooterId, db.targetId);
+    if (!mMatch.attacker || !mMatch.defender || !mMatch.atkWeapon) return;
+    const probs = syncMeleeControls(db.meleeStrike, mMatch);
+    const windup = probs?.kinematics?.windupSec || 0.35;
+    const ms = db.meleeStrike;
+    const atkLbl = ms.attackMode === 'swing' ? 'Swing' : 'Thrust';
+    mMatch.attacker.actionQueue.push({
+      id: 'act_melee_' + Date.now(),
+      label: `${mMatch.atkWeapon.name.split(' ')[0]} ${atkLbl} → ${mMatch.defender.name}`,
+      duration: windup,
+      elapsed: 0.0,
+      meleeOrder: Object.assign({}, ms, {
+        attackerId: mMatch.attacker.id,
+        defenderId: mMatch.defender.id
+      })
+    });
+    persistAndRefresh();
+  });
+
   document.getElementById('btn-exp-mode-throw')?.addEventListener('click', () => {
     db.explosiveShot.subMode = 'throw';
     syncExplosiveControls();
@@ -1365,6 +1622,44 @@ function bindEvents() {
     }
   });
 
+  document.getElementById('direct-hit-kind')?.addEventListener('change', (e) => {
+    db.directShot.hitKind = e.target.value || 'ballistic';
+    db.directShot.meleePresetId = '';
+    populateDirectMeleeDropdown();
+    syncDirectControls(db.directShot);
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
+
+  document.getElementById('direct-melee-preset')?.addEventListener('change', (e) => {
+    const mwId = e.target.value;
+    const mw = (db.meleeWeapons || []).find((w) => w.id === mwId);
+    db.directShot.meleePresetId = mwId;
+    if (mw) {
+      const kind = db.directShot.hitKind || 'cut';
+      const prof = kind === 'cut' ? mw.swing : kind === 'pierce' ? mw.thrust : (mw.swing || mw.thrust);
+      const attacker = buildEffectiveCombatant(db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0));
+      const kin = computeMeleeProbabilities({ attacker, defender: null, atkWeapon: mw, attackMode: kind === 'cut' ? 'swing' : (mw.thrust?.damageType === kind ? 'thrust' : 'swing'), telegraph: 0.4 })?.kinematics;
+      if (kin) {
+        db.directShot.meleeEnergyJ = Math.round(kin.kineticEnergyJ);
+        db.directShot.meleeImpulseNs = Math.round(kin.impulseNs * 10) / 10;
+      }
+      if (kind === 'cut' && prof) {
+        db.directShot.contactLenCm = prof.contactLenCm || 10;
+        db.directShot.bevelDeg = prof.bevelDeg || 24;
+      } else if (kind === 'pierce' && prof) {
+        db.directShot.tipAreaMm2 = prof.tipAreaMm2 || 6;
+        db.directShot.taperDeg = prof.taperDeg || 20;
+      } else if (kind === 'blunt' && prof) {
+        const cm2 = prof.tipAreaMm2 ? prof.tipAreaMm2 / 100 : ((prof.edgeWidthMm || 25) * (prof.contactLenCm || 6) / 10);
+        db.directShot.contactAreaCm2 = Math.round(Math.max(2, cm2) * 10) / 10;
+      }
+    }
+    syncDirectControls(db.directShot);
+    saveDatabase(db);
+    if (db.directShot.placed) refreshBallisticsView();
+  });
+
   document.getElementById('direct-ammo-preset')?.addEventListener('change', (e) => {
     const ammoId = e.target.value;
     const ammo = db.ammo.find((a) => a.id === ammoId);
@@ -1386,12 +1681,21 @@ function bindEvents() {
       return Number.isFinite(v) ? v : fallback;
     };
     const bType = document.getElementById('direct-bullet-type')?.value || 'FMJ';
+    db.directShot.hitKind = document.getElementById('direct-hit-kind')?.value || db.directShot.hitKind || 'ballistic';
     db.directShot.bulletType = bType;
     db.directShot.massGrains = Math.max(1, num('direct-mass-gr', db.directShot.massGrains));
     db.directShot.diameterMm = Math.max(1, num('direct-diam-mm', db.directShot.diameterMm));
     db.directShot.lengthMm = Math.max(1, num('direct-len-mm', db.directShot.lengthMm));
     db.directShot.impactVelocityMs = Math.max(0, num('direct-impact-vel', db.directShot.impactVelocityMs));
     db.directShot.angleOfFallDeg = num('direct-angle-deg', db.directShot.angleOfFallDeg);
+    db.directShot.meleeEnergyJ = Math.max(1, num('direct-melee-energy', db.directShot.meleeEnergyJ));
+    db.directShot.contactLenCm = Math.max(1, num('direct-cut-len', db.directShot.contactLenCm));
+    db.directShot.bevelDeg = Math.max(10, num('direct-bevel-deg', db.directShot.bevelDeg));
+    db.directShot.swingClock = document.getElementById('direct-swing-clock')?.value || db.directShot.swingClock || '1:30';
+    db.directShot.tipAreaMm2 = Math.max(1, num('direct-pierce-tip', db.directShot.tipAreaMm2));
+    db.directShot.taperDeg = Math.max(8, num('direct-taper-deg', db.directShot.taperDeg));
+    db.directShot.meleeImpulseNs = Math.max(0.5, num('direct-melee-impulse', db.directShot.meleeImpulseNs));
+    db.directShot.contactAreaCm2 = Math.max(1, num('direct-blunt-area', db.directShot.contactAreaCm2));
     db.directShot.xCm = num('direct-x-cm', db.directShot.xCm);
     db.directShot.yCm = num('direct-y-cm', db.directShot.yCm);
     if (markPlaced) db.directShot.placed = true;
@@ -1399,7 +1703,12 @@ function bindEvents() {
     if (db.directShot.placed) refreshBallisticsView();
   };
 
-  ['direct-bullet-type', 'direct-mass-gr', 'direct-diam-mm', 'direct-len-mm', 'direct-impact-vel', 'direct-angle-deg', 'direct-x-cm', 'direct-y-cm']
+  [
+    'direct-bullet-type', 'direct-mass-gr', 'direct-diam-mm', 'direct-len-mm', 'direct-impact-vel', 'direct-angle-deg',
+    'direct-melee-energy', 'direct-cut-len', 'direct-bevel-deg', 'direct-swing-clock',
+    'direct-pierce-tip', 'direct-taper-deg', 'direct-melee-impulse', 'direct-blunt-area',
+    'direct-x-cm', 'direct-y-cm'
+  ]
     .forEach((id) => {
       const el = document.getElementById(id);
       if (el) {
@@ -1408,6 +1717,11 @@ function bindEvents() {
             db.directShot.ammoId = '';
             const presetSel = document.getElementById('direct-ammo-preset');
             if (presetSel) presetSel.value = '';
+          }
+          if (id.startsWith('direct-melee-') || id.startsWith('direct-cut-') || id.startsWith('direct-bevel-') || id.startsWith('direct-pierce-') || id.startsWith('direct-taper-') || id.startsWith('direct-blunt-')) {
+            db.directShot.meleePresetId = '';
+            const mSel = document.getElementById('direct-melee-preset');
+            if (mSel) mSel.value = '';
           }
           readDirectFields(false);
         });
@@ -1527,6 +1841,15 @@ function bindEvents() {
   bindTargetInteraction((xCm, yCm) => {
     if (db.simMode === 'explosive') return;
     if (inspectedVictimId && inspectedVictimId !== db.targetId) return;
+    if (db.simMode === 'melee') {
+      db.meleeStrike.xCm = xCm;
+      db.meleeStrike.yCm = yCm;
+      lastMeleeOutcome = null;
+      syncMeleeControls(db.meleeStrike, getMeleeMatchup(db.shooterId, db.targetId));
+      saveDatabase(db);
+      refreshBallisticsView();
+      return;
+    }
     if (db.simMode === 'direct') {
       db.directShot.xCm = xCm;
       db.directShot.yCm = yCm;
@@ -1618,7 +1941,7 @@ function bindEvents() {
     const vSum = (eng?.victimSummaries || []).find((v) => v.combatantId === activeId) || null;
     const targetChar = db.combatants.find((c) => c.id === (vSum?.combatantId || activeId));
     if (!targetChar) return;
-    const term = !vSum ? (eng?.primaryTerminalResults?.[selectedBurstShotIdx] || eng?.primaryTerminalResults?.[0] || null) : null;
+    const term = !vSum ? (eng?.primaryTerminalResults?.[selectedBurstShotIdx] || eng?.primaryTerminalResults?.[0] || eng?.terminal || null) : null;
     const spec = buildCombinedWoundSpec({ victimSummary: vSum, terminal: term, hitZone: term?.hitZone });
     if (!spec) return;
 

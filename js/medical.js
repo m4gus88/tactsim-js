@@ -169,7 +169,19 @@ export function buildWoundSpecFromOutcome({
   let ableAll = 1.0;
   let awakeProb = 1.0;
 
-  if (terminal && terminal.stoppedBy !== 'cover') {
+  const hasHarmfulTerminal = Boolean(
+    terminal &&
+    terminal.hitZone &&
+    terminal.hitZone !== 'Miss' &&
+    terminal.stoppedBy !== 'cover' &&
+    terminal.stoppedBy !== 'parry' &&
+    !(terminal.stoppedBy === 'shield' && !terminal.prognosis) &&
+    (terminal.stoppedBy === 'armor' || (terminal.layerResults && terminal.layerResults.length > 0))
+  );
+  const hasBlast = Boolean(blast && blast.peakOverpressureKpa >= 35);
+  if (!hasHarmfulTerminal && !hasBlast) return null;
+
+  if (hasHarmfulTerminal) {
     (terminal.trauma?.flags || []).forEach((f) => {
       if (f !== 'Stopped by Cover') flags.push(f);
     });
@@ -276,7 +288,7 @@ export function buildWoundSpecFromOutcome({
       }
 
       // General soft-tissue capillary/venous hemorrhage based on permanent crush cavity
-      const softBleed = clamp(crushTotal * 0.045, 0.08, 2.2);
+      const softBleed = clamp(crushTotal * 0.045, 0.08, 2.2) + (terminal.meleeBleedBonusMlSec || 0);
       if (hitZone.includes('Arms') || hitZone.includes('Legs')) {
         bleedExtremityMlSec += softBleed;
       } else if (hitZone.includes('Neck') || hitZone.includes('Pelvis')) {
@@ -284,6 +296,14 @@ export function buildWoundSpecFromOutcome({
       } else {
         bleedPackableMlSec += softBleed * 0.6;
         bleedInternalMlSec += softBleed * 0.4;
+      }
+
+      if (terminal.meleeConcussionAdd > 0) {
+        concussionAdd += terminal.meleeConcussionAdd;
+        if (incapCategory === 'shock' && terminal.meleeConcussionAdd >= 35) incapCategory = 'cns';
+      }
+      if (terminal.meleeUnconProb > 0) {
+        awakeProb *= 1 - clamp(terminal.meleeUnconProb, 0, 0.94);
       }
 
       // Soft-tissue systemic shock rarely causes instant unconsciousness by itself (~3-18%)
@@ -1167,6 +1187,7 @@ export function computeEffectiveCapabilities(combatant) {
   const med = normalizeMedicalState(combatant?.medical, combatant);
   const v = med.vitals;
   const baseSkill = clamp(Number.isFinite(combatant?.skill) ? combatant.skill : 5, 1, 10);
+  const baseMeleeSkill = clamp(Number.isFinite(combatant?.meleeSkill) ? combatant.meleeSkill : baseSkill, 1, 10);
   const baseStrength = clamp(Number.isFinite(combatant?.strength) ? combatant.strength : 5, 1, 10);
 
   const isDead = med.consciousness === 'dead';
@@ -1185,6 +1206,8 @@ export function computeEffectiveCapabilities(combatant) {
 
   const totalSkillPen = painPen + concPen + hrPen + hypoxiaPen + hypoMapPen + armSkillPen;
   const effectiveSkill = Math.round(clamp(baseSkill - totalSkillPen, 1, 10) * 10) / 10;
+  const totalMeleePen = totalSkillPen + (med.legsDisabled ? 1.5 : 0) + (med.armsDisabled ? 0.5 : 0);
+  const effectiveMeleeSkill = Math.round(clamp(baseMeleeSkill - totalMeleePen, 1, 10) * 10) / 10;
 
   const lossFrac = med.bloodLossMl / Math.max(1000, med.bloodVolumeMaxMl);
   const strMult = clamp(
@@ -1213,6 +1236,84 @@ export function computeEffectiveCapabilities(combatant) {
     ? 0
     : Math.round(clamp(1 - lossFrac * 0.6 - (med.painLoad / 100) * 0.25 - (med.concussionLoad / 100) * 0.3 - (med.legsDisabled ? 0.25 : 0), 0.35, 1.0) * 100) / 100;
 
+  const reactDelayAddSec = Math.round(((med.concussionLoad / 100) * 0.16 + (med.painLoad / 100) * 0.08) * 100) / 100;
+
+  // Build exact human-readable physiological impairment drivers & net deltas
+  const drivers = [];
+  if (med.painLoad >= 1) {
+    const pParts = [];
+    if (painPen >= 0.05) pParts.push('-' + painPen.toFixed(1) + ' Shoot/Melee');
+    if (med.painLoad >= 4) pParts.push('-' + Math.round((med.painLoad / 100) * 25) + '% Str/Spd');
+    if (med.painLoad >= 5) pParts.push('+' + ((med.painLoad / 100) * 0.65).toFixed(2) + 'x Sway');
+    const rPain = (med.painLoad / 100) * 0.08;
+    if (rPain >= 0.01) pParts.push('+' + rPain.toFixed(2) + 's React');
+    drivers.push({ label: 'Pain Load', valueText: Math.round(med.painLoad) + '%', detail: pParts.join(', ') || 'Mild discomfort' });
+  }
+  if (med.concussionLoad >= 1) {
+    const cParts = [];
+    if (concPen >= 0.05) cParts.push('-' + concPen.toFixed(1) + ' Shoot/Melee');
+    if (med.concussionLoad >= 4) cParts.push('+' + ((med.concussionLoad / 100) * 0.6).toFixed(2) + 'x Sway, -' + Math.round((med.concussionLoad / 100) * 30) + '% Spd');
+    const rConc = (med.concussionLoad / 100) * 0.16;
+    if (rConc >= 0.01) cParts.push('+' + rConc.toFixed(2) + 's React');
+    drivers.push({ label: 'Concussion', valueText: Math.round(med.concussionLoad) + '%', detail: cParts.join(', ') || 'Mild dizziness' });
+  }
+  if (lossFrac >= 0.02) {
+    const bParts = [
+      '-' + Math.round(lossFrac * 95) + '% Str',
+      '-' + Math.round(lossFrac * 60) + '% Spd'
+    ];
+    drivers.push({ label: 'Blood Loss', valueText: '-' + Math.round(lossFrac * 100) + '%', detail: bParts.join(', ') });
+  }
+  if (hrPen >= 0.05) {
+    const hrSway = (v.hrBpm - 115) / 80;
+    drivers.push({
+      label: 'Tachycardia',
+      valueText: v.hrBpm + ' bpm',
+      detail: '-' + hrPen.toFixed(1) + ' Shoot/Melee, +' + hrSway.toFixed(2) + 'x Sway'
+    });
+  }
+  if (hypoxiaPen >= 0.05 || v.spO2Pct < 92) {
+    const hParts = [];
+    if (hypoxiaPen >= 0.05) hParts.push('-' + hypoxiaPen.toFixed(1) + ' Shoot/Melee');
+    if (v.spO2Pct < 92) hParts.push('-18% Str');
+    drivers.push({ label: 'Hypoxia (SpO2)', valueText: v.spO2Pct + '%', detail: hParts.join(', ') });
+  }
+  if (hypoMapPen >= 0.05) {
+    drivers.push({ label: 'Low BP (MAP)', valueText: v.mapMmHg + ' mmHg', detail: '-' + hypoMapPen.toFixed(1) + ' Shoot/Melee' });
+  }
+  if (med.armsDisabled) {
+    drivers.push({
+      label: 'Arm Trauma',
+      valueText: 'Disabled',
+      detail: '-2.4 Shoot, -2.9 Melee, -45% Str, +0.80x Sway, -35% Recoil Rec.'
+    });
+  }
+  if (med.paralyzed || med.legsDisabled) {
+    drivers.push({
+      label: med.paralyzed ? 'Spinal Paralysis' : 'Lower Limb Fracture',
+      valueText: 'Forced Prone',
+      detail: med.legsDisabled ? '-1.5 Melee, -25% Spd, Dodge & Posture Locked' : 'Mobility & Posture Locked Prone'
+    });
+  }
+
+  const dShoot = Math.round((effectiveSkill - baseSkill) * 10) / 10;
+  const dMelee = Math.round((effectiveMeleeSkill - baseMeleeSkill) * 10) / 10;
+  const dStr = Math.round((effectiveStrength - baseStrength) * 10) / 10;
+  const deltaParts = [];
+  if (dShoot < 0) deltaParts.push(dShoot.toFixed(1) + ' Shoot');
+  if (dMelee < 0) deltaParts.push(dMelee.toFixed(1) + ' Melee');
+  if (dStr < 0) deltaParts.push(dStr.toFixed(1) + ' Str');
+  if (extraSwayMult > 1.02) deltaParts.push(extraSwayMult.toFixed(2) + 'x Sway');
+  if (recoilRecoveryMult < 0.98) deltaParts.push(Math.round(recoilRecoveryMult * 100) + '% Recoil');
+  if (canAct && actionSpeedMult < 0.98) deltaParts.push(Math.round(actionSpeedMult * 100) + '% Spd');
+  if (reactDelayAddSec >= 0.01) deltaParts.push('+' + reactDelayAddSec.toFixed(2) + 's React');
+  const driverNames = drivers.map((d) => d.label);
+  const deltaSummary = !canAct
+    ? (isDead ? 'Dead (KIA) — 0% Capabilities' : isUnconscious ? 'Unconscious — Dropped Prone, 0% Capabilities' : 'Stunned (' + (med.stunRemainingSec || 0).toFixed(1) + 's) — Incapacitated')
+    : (deltaParts.length > 0
+        ? 'Penalties: ' + deltaParts.join(', ') + (driverNames.length > 0 ? ' (' + driverNames.join(' + ') + ')' : '')
+        : 'No active capability penalties');
+
   return {
     consciousness: med.consciousness,
     canAct,
@@ -1220,11 +1321,16 @@ export function computeEffectiveCapabilities(combatant) {
     maxPosture,
     baseSkill,
     effectiveSkill,
+    baseMeleeSkill,
+    effectiveMeleeSkill,
     baseStrength,
     effectiveStrength,
     extraSwayMult,
     recoilRecoveryMult,
     actionSpeedMult,
+    reactDelayAddSec,
+    drivers,
+    deltaSummary,
     isImpaired: totalSkillPen >= 0.4 || strMult < 0.95 || med.paralyzed || med.legsDisabled || med.armsDisabled || med.wounds.length > 0
   };
 }
@@ -1234,6 +1340,7 @@ export function buildEffectiveCombatant(combatant) {
   const caps = computeEffectiveCapabilities(combatant);
   return Object.assign({}, combatant, {
     skill: caps.effectiveSkill,
+    meleeSkill: caps.effectiveMeleeSkill,
     strength: caps.effectiveStrength,
     _medCaps: caps
   });

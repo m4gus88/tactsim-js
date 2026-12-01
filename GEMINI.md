@@ -22,7 +22,7 @@ tactsim-js/
 ├── partials/
 │   ├── map.html                  # Main 2D overhead 1m-grid tactical map + token bar
 │   ├── tracker.html              # Hideable Combatant Tracker right-dock panel + card template
-│   ├── ballistics.html           # Workbench inputs (Full / Direct / Explosive), Readout & Terminal panel
+│   ├── ballistics.html           # Workbench inputs (Full / Direct / Explosive / Melee), Readout & Terminal panel
 │   ├── timeline.html             # Collapsible Action Timeline drawer + swimlane/chip templates
 │   └── modals.html               # Data Manager & Queue Action modals + form <template>s
 ├── assets/
@@ -36,6 +36,7 @@ tactsim-js/
     ├── internal-ballistics.js    # Nobel–Abel + Vieille + Lagrange RK4 chamber/barrel solver (zero DOM)
     ├── ballistics.js             # External RK4 solver (G1/G7/SPHERE), dispersion, recoil & shotgun patterns
     ├── explosives.js             # 3D grenade throw/bounce, Kinney–Graham blast & Gurney fragmentation solver
+    ├── melee.js                  # Swing/thrust kinematics, hit vs parry/shield/dodge d100 & Cut/Pierce/Blunt solver
     ├── terminal.js               # Cover/Armor/Poncelet tissue solver, wound profile & medical prognosis
     ├── medical.js                # Persistent wounds, ATLS hemorrhage/HR/BP/SpO2 physiology, roll-under & care
     ├── ui.js                     # Template cloning, SVG target/wound mounting, isPointInFill & forms
@@ -57,7 +58,8 @@ tactsim-js/
 * **Terminal Ballistics, Map Ray Propagation & Medical Prognosis:**
   * Solves barriers sequentially (`Cover(s) → Body Armor/Helmet → Body Tissues`), supporting `Auto (From Map)` chronological 3D obstacle + combatant raytracing across the entire map (via `collectRayMapEvents()`, `evaluateSingleCoverBarrier()`, and cached silhouette SVG hit-testing), including overpenetration continuation with residual exit velocity/destabilization, per-combatant terminal overrides (`terminalOverridesByCombatant`), Target Plane silhouette switching across struck victims, `Bullet Retained / Lodged` trauma flagging on non-exiting tissue impacts, and manual terminal recalculation (`#btn-rerun-terminal`) without re-rolling external coordinates.
   * Computes permanent crush cavity, temporary cavitation envelope, Behind-Armor Blunt Trauma (BFD), incapacitation %, critical window before survival roll, healing time, and 4-tier survival (`Untreated`, `First Aid / TCCC`, `Aid Station / Trauma`, `Hospital / Surgery`), plus cumulative multi-hit aggregation via `combineBurstTerminalResults()`.
-* **Combatant-Owned Gear & Setup:** `zeroRangeM`, `muzzleDevice`, `choke`, `bodyArmor`, `helmet`, and `strength` (`1–10`) belong to each `combatant` object, not `weapon` (weapons act as base templates that characters customize).
+* **Combatant-Owned Gear & Setup:** `zeroRangeM`, `muzzleDevice`, `choke`, `bodyArmor`, `helmet`, `meleeWeaponId`, `shieldId`, `meleeSkill`, and `strength` (`1–10`) belong to each `combatant` object, not weapon templates; `meleeWeapons` & `shields` remain cleanly separated from firearm `weapons` & `ammo`.
+* **Melee Combat (`js/melee.js`):** Models rotational swing & linear thrust kinematics with **Telegraphing** (`0.0–1.0`) and skill-gated **Feinting**, dual `d100` roll-under **Attacker Hit vs Defender Parry / Shield Block / Dodge** against human choice reaction latency, glancing hit redirection onto peripheral SVG coordinates, non-ballistic armor resistance (`cutDefeatJ`, `pierceDefeatJ` scaled by `tipAreaMm2`, `bluntDamping` across modern & historical armors), and Cut / Pierce / Blunt terminal tissue trauma integrated into `js/medical.js`.
 * **Explosives, Grenade Flight & Detonation Physics (`js/explosives.js`):**
   * **3D Throw & Ricochet:** Models throw impulse vs grenade mass from thrower `strength`, Rayleigh `d100Roll`/`clockHour` angular throw error from `skill`, RK2/Euler air-drag flight with 2D cover wall intersection (`HeightTier`) and ground bounce restitution, synchronized against `fuseSec` on the top-bar Encounter Clock.
   * **Kinney–Graham Airblast & Cover Shielding:** Scales TNT-equivalent mass (`chargeKg * reFactor`) via Hopkinson–Cranz scaled distance $Z = R / W^{1/3}$ with height-of-burst surface reflection boost (`1.6x` near ground) and obstacle line-of-sight diffraction shielding (`0.42x` behind tall walls, `0.65x` behind crouching cover), feeding Tympanic Rupture (`>= 35 kPa`), Blast Concussion (`>= 45 kPa`), and Pulmonary Blast Injury (`>= 110 kPa`) into `combineBurstTerminalResults(shotTerminals, blastOutcome)`.

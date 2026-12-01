@@ -1564,3 +1564,174 @@ input:focus, select:focus {
     gap: 4px;
   }
 }
+
+/* Melee Workbench Controls */
+.melee-matchup-note {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.melee-inputs-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.melee-feint-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  font-size: 0.78rem;
+  color: var(--text-main);
+  cursor: pointer;
+}
+
+.melee-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.melee-slider-row label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.melee-slider-row input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.melee-preview-bar {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 4px;
+  padding: 5px 8px;
+}
+
+.melee-action-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.melee-outcome-banner {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 5px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #e6edf3;
+}
+
+.melee-outcome-banner.is-defended {
+  background: rgba(63, 185, 80, 0.12);
+  border-color: rgba(63, 185, 80, 0.45);
+  color: #9be9a8;
+}
+
+.melee-outcome-banner.is-deflect {
+  background: rgba(240, 173, 78, 0.14);
+  border-color: rgba(240, 173, 78, 0.5);
+  color: #fde047;
+}
+
+.melee-outcome-banner.is-hit {
+  background: rgba(217, 83, 79, 0.15);
+  border-color: rgba(217, 83, 79, 0.5);
+  color: #ffb3b8;
+}
+
+/* Wound Capability Breakdowns & Callouts */
+.card-caps-line {
+  font-family: var(--font-mono);
+  font-size: 0.71rem;
+  color: #fde047;
+  background: rgba(240, 173, 78, 0.09);
+  border: 1px solid rgba(240, 173, 78, 0.28);
+  border-radius: 4px;
+  padding: 3px 6px;
+  margin-bottom: 6px;
+}
+
+.med-caps-breakdown {
+  padding: 8px 10px;
+}
+
+.med-mods-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.med-drivers-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.med-driver-chip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: var(--bg-input);
+  border: 1px solid rgba(240, 173, 78, 0.28);
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 0.74rem;
+}
+
+.med-drv-name {
+  color: #fde047;
+  font-family: var(--font-mono);
+}
+
+.med-drv-detail {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+}
+
+.impairment-callout {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: rgba(240, 173, 78, 0.1);
+  border: 1px solid rgba(240, 173, 78, 0.35);
+  color: #fde047;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
+@media (max-width: 1050px) {
+  .med-mods-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 1050px) {
+  .melee-inputs-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
