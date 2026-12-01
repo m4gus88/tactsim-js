@@ -74,4 +74,4 @@ Penetration is evaluated in order: **Cover → Body Armor / Helmet → Body Tiss
 ---
 
 ## Architecture Notes
-See [js/GEMINI.md](file:///c:/Users/m4gus/tactsim-js/tactsim-js/js/GEMINI.md) for the physics pipeline, SVG data-attribute contracts, and engineering guidelines.
+See [TECHNICAL.md](TECHNICAL.md) for the full mathematical and physical models, and [GEMINI.md](GEMINI.md) for project conventions and SVG contracts.

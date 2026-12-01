@@ -15,11 +15,14 @@
 ```text
 tactsim-js/
 ├── index.html                    # Slim layout shell + top clock bar + partial mount points
+├── GEMINI.md                     # Project context, SVG contract & engineering guidelines
+├── TECHNICAL.md                  # Detailed math & physics reference for all simulation models
 ├── README.md                     # GM usage manual & physics feature overview
+├── PLANNED.md                    # Unprioritized feature backlog (remove items once completed)
 ├── partials/
 │   ├── map.html                  # Main 2D overhead 1m-grid tactical map + token bar
 │   ├── tracker.html              # Hideable Combatant Tracker right-dock panel + card template
-│   ├── ballistics.html           # Workbench inputs (Full / Direct / Burst), Readout & Terminal panel
+│   ├── ballistics.html           # Workbench inputs (Full / Direct / Explosive), Readout & Terminal panel
 │   ├── timeline.html             # Collapsible Action Timeline drawer + swimlane/chip templates
 │   └── modals.html               # Data Manager & Queue Action modals + form <template>s
 ├── assets/
@@ -27,7 +30,6 @@ tactsim-js/
 ├── css/
 │   └── styles.css                # Dark tactical theme (#12161b bg, #1b2128 panels, #d99b38 amber, #d9534f danger)
 └── js/
-    ├── GEMINI.md                 # Project context, SVG contract & physics conventions
     ├── loader.js                 # Async loader for HTML partials + cached SVG silhouette loader
     ├── data.js                   # Default presets, schemaVersion migration, localStorage & JSON I/O
     ├── map.js                    # 2D overhead SVG map, posture/facing tokens, pan/zoom & geo sync
@@ -45,7 +47,7 @@ tactsim-js/
 * `js/ui.js` queries hits via `shape.isPointInFill(new DOMPoint(unscaledX, unscaledY))` and passes the resolved `zoneProfile` and `anatomyHits` to `js/terminal.js` (`buildTissueStack()`). Keep `const SVG_NS = 'http://www.w3.org/2000/svg'` as a plain string literal in `js/ui.js`.
 
 ## Domain & Physics Conventions
-* **Internal Units:** Physics modules (`js/internal-ballistics.js`, `js/ballistics.js`, `js/terminal.js`) operate in metric SI (`m`, `m/s`, `kg`, `Pa`, `N·s`, `J`, `rad`) and convert shooter/cartridge units (`grains`, `mm`, `inches`, `hPa`, `°C`, `MOA`) at solver boundaries.
+* **Internal Units:** Physics modules (`js/internal-ballistics.js`, `js/ballistics.js`, `js/explosives.js`, `js/terminal.js`) operate in metric SI (`m`, `m/s`, `kg`, `Pa`, `N·s`, `J`, `rad`) and convert shooter/cartridge units (`grains`, `mm`, `inches`, `hPa`, `°C`, `MOA`) at solver boundaries.
 * **Internal Ballistics:** Supports bottleneck rifles/pistols and cylindrical low-pressure 12ga shotgun hulls (`shotgun_flake`). Multi-pellet shells accelerate `pelletCount * massGrains + wadMassGrains` across `boreDiameterMm`, and `barrelTwistInches = 0` disables rotational mass inertia and gyroscopic spin drift.
 * **External Ballistics, Bursts & Shotguns:**
   * Single projectiles use `G1` or `G7` drag tables; spherical pellets use `SPHERE` compressible drag derived from pellet mass and cross-sectional area.
@@ -59,3 +61,4 @@ tactsim-js/
   * **3D Throw & Ricochet:** Models throw impulse vs grenade mass from thrower `strength`, Rayleigh `d100Roll`/`clockHour` angular throw error from `skill`, RK2/Euler air-drag flight with 2D cover wall intersection (`HeightTier`) and ground bounce restitution, synchronized against `fuseSec` on the top-bar Encounter Clock.
   * **Kinney–Graham Airblast & Cover Shielding:** Scales TNT-equivalent mass (`chargeKg * reFactor`) via Hopkinson–Cranz scaled distance $Z = R / W^{1/3}$ with height-of-burst surface reflection boost (`1.6x` near ground) and obstacle line-of-sight diffraction shielding (`0.42x` behind tall walls, `0.65x` behind crouching cover), feeding Tympanic Rupture (`>= 35 kPa`), Blast Concussion (`>= 45 kPa`), and Pulmonary Blast Injury (`>= 110 kPa`) into `combineBurstTerminalResults(shotTerminals, blastOutcome)`.
   * **Gurney Fragmentation & Silhouette Integration:** Computes fragment initial velocity $V_0 = \sqrt{2E} / \sqrt{M/C + 0.5}$ (spherical/cylindrical geometry), samples deterministic solid-angle fragment rays (`createSeededRng`) with Mott mass distribution and chunk drag (`Cd = 1.15`) against each combatant's posture bounds and 8-aspect SVG silhouette (`BULLET_TERMINAL_TYPES.Fragment`), propagating through cover obstacles and per-victim `terminalOverridesByCombatant`.
+* **Encounter Clock & In-Flight Projectiles:** Flying/armed explosives (`db.map.activeExplosives`) and long-range shots with `timeOfFlight >= 0.20 s` (`db.map.activeBullets`) tick forward on the Encounter Clock (`advanceClock` / `advanceToNextEvent`), render moving positions on the 2D map and inside the **In-Flight Projectiles** Action Timeline swimlane, and auto-clear from the tracker upon detonation or impact.

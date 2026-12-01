@@ -1,0 +1,286 @@
+# tactsim-js — Technical & Mathematical Reference
+
+This document details the internal simulation pipeline, mathematical models, physical constants, and abstract character-stat mechanics powering `tactsim-js`. All physics solvers operate in **SI base units** (`m`, `s`, `kg`, `Pa`, `N·s`, `J`, `rad`) internally and convert user-facing units (`grains`, `mm`, `in`, `hPa`, `°C`, `MOA`, `cm`) at module boundaries.
+
+---
+
+## Table of Contents
+1. [Architecture & Simulation Loop](#1-architecture--simulation-loop)
+2. [Combatant Stats, Posture & Gear Mechanics](#2-combatant-stats-posture--gear-mechanics)
+3. [Internal Ballistics (`js/internal-ballistics.js`)](#3-internal-ballistics-jsinternal-ballisticsjs)
+4. [External Ballistics, Dispersion, Bursts & Shotguns (`js/ballistics.js`)](#4-external-ballistics-dispersion-bursts--shotguns-jsballisticsjs)
+5. [2D/3D Map Geometry, Relative Aspect & Ray Propagation (`js/map.js`, `js/ui.js`)](#5-2d3d-map-geometry-relative-aspect--ray-propagation-jsmapjs-jsuijs)
+6. [Terminal Ballistics & Medical Prognosis (`js/terminal.js`)](#6-terminal-ballistics--medical-prognosis-jsterminaljs)
+7. [Explosives, Grenade Throws & Detonation Physics (`js/explosives.js`)](#7-explosives-grenade-throws--detonation-physics-jsexplosivesjs)
+8. [Encounter Clock & In-Flight Projectiles (`js/app.js`)](#8-encounter-clock--in-flight-projectiles-jsappjs)
+
+---
+
+## 1. Architecture & Simulation Loop
+
+```text
+  Weapon + Ammo + TempC ──▶ simulateInternalBallistics() ──▶ Muzzle Velocity, Pressure, Burn %
+                                      │
+  Shooter + Env + Geo ────────────────▼
+                          simulateBurstBallistics()       ──▶ External RK4 Trajectories, TOF, POA/POI, Recoil
+                                      │
+           ┌── TOF < 0.20s ───────────┴── TOF >= 0.20s ──▶ map.activeBullets (Encounter Clock flight)
+           ▼                                                        │ (on arrival / Impact Now)
+  collectRayMapEvents() + SVG isPointInFill() ◀─────────────────────┘
+           │
+           ▼
+  propagateMapShots() ──▶ simulateTerminalBallistics()   ──▶ Sequential Cover → Armor → Tissue Stack
+           │
+           └──▶ combineBurstTerminalResults()            ──▶ Victim Summaries, Incap %, 4-Tier Survival
+
+  Thrower + Explosive ──▶ simulateGrenadeThrow()         ──▶ map.activeExplosives (3D Arc + Bounces + Fuse)
+                                      │ (on fuse / Detonate Now)
+                                      ▼
+  computeBlastOverpressureKpa() + generateFragmentRaysForCombatant()
+           │
+           └──▶ Sequential Cover → Armor → Tissue + Blast Combine ──▶ Victim Blast + Frag Prognosis
+```
+
+* **Zero Build Step & State Store**: Vanilla ES2022 modules (`js/*.js`) paired with HTML partials (`partials/*.html`) and SVG silhouettes (`assets/silhouettes/*.svg`). All state persists in `localStorage` (`ballistica_ttrpg_db_v1`, currently `schemaVersion: 8`) normalized via `normalizeDatabase()` in `js/data.js`.
+* **Concurrency Guard**: `refreshBallisticsView()` in `js/app.js` serializes async SVG silhouette loading and terminal evaluation through a sequential promise queue (`refreshQueue`) and sequence counter (`refreshSeq`) so rapid UI inputs never interleave stale DOM updates.
+
+---
+
+## 2. Combatant Stats, Posture & Gear Mechanics
+
+Abstract RPG attributes (`skill`, `strength`) and physical character descriptors (`posture`, `heightCm`, `massKg`, `zeroRangeM`, `muzzleDevice`, `choke`, `bodyArmor`, `helmet`) map continuously into the physics equations below.
+
+### 2.1 `skill` (`1–10`)
+Normalized to a dimensionless skill factor:
+$$s = \frac{\text{clamp}(\text{skill}, 1, 10) - 1}{9} \in [0, 1]$$
+
+`skill` governs four mechanics:
+
+1. **Firearm Aim Sway, Handling & Acquisition (`computeShooterDispersionParams`)**:
+   * **Breathing/Heart-Rate Base Prone Sway (`MOA`, $1\sigma$)**:
+     $$\sigma_{\text{prone}} = 0.35 + 2.15 \cdot (1 - s)^{1.5}$$
+     Scaled by posture & hold-fatigue multipliers (see §2.3 & §4.3): $\sigma_{\text{sway}} = \sigma_{\text{prone}} \cdot M_{\text{posture}} \cdot M_{\text{fatigue}}$.
+   * **Trigger Control / Anticipation (`MOA`, $1\sigma$)**:
+     $$\sigma_{\text{handling}} = 0.15 + 3.0 \cdot (1 - s)^{1.8}$$
+   * **Sight Acquisition Settling over `aimTimeSec`**:
+     $$\sigma_{\text{snap}} = 6.0 + 24.0 \cdot (1 - s)^{1.4}, \qquad \tau = 0.25 + 0.55 \cdot (1 - s)$$
+     $$\sigma_{\text{acquire}} = \sigma_{\text{snap}} \cdot e^{-t_{\text{aim}} / \tau}$$
+   * Total shooter angular $1\sigma$ uncertainty (at `aimTimeSec = t`): $\sigma_{\text{total}} = \sqrt{\sigma_{\text{sway}}^2 + \sigma_{\text{handling}}^2 + \sigma_{\text{acquire}}^2}$.
+
+2. **Burst Recoil Control & Recovery (`computeRecoilDynamics`, `simulateBurstBallistics`)**:
+   * **Posture-Modified Recovery Rate (`MOA/s` decay exponent)**:
+     $$r_{\text{rec}} = \bigl(1.6 + 6.8 \cdot s^{1.1}\bigr) \cdot M_{\text{rec,posture}}$$
+     where $M_{\text{rec,posture}}$ is `1.35` (`Prone`), `1.15` (`Crouched`), or `1.0` (`Standing`).
+   * **Lateral Yaw Walk & Burst Dispersion**: Each follow-up round ($i > 0$) picks up systematic lateral bias $0.14(1.15 - 0.65 s)$, random yaw jitter $\mathcal{N}(0, 0.28(1.15 - 0.55 s))$, and extra dynamic sight-picture dispersion proportional to $(1.2 - 0.65 s)$.
+
+3. **Grenade Throw Accuracy (`simulateGrenadeThrow`)**:
+   * Let $f_{\text{reach}} = \min\bigl(1.5, d_{\text{target}} / \max(5, R_{\max})\bigr)$ be the fraction of the thrower's max throw range.
+   * Lateral angular $1\sigma$ scatter (degrees):
+     $$\sigma_{\theta} = \bigl(6.5 - 4.7 \cdot s^{0.85}\bigr) \cdot \bigl(0.45 + 0.75 f_{\text{reach}}\bigr)$$
+   * Launch speed / range fractional $1\sigma$ scatter:
+     $$\sigma_v = \bigl(0.14 - 0.10 \cdot s^{0.85}\bigr) \cdot \bigl(0.45 + 0.65 f_{\text{reach}}\bigr)$$
+
+**GM Scale & Real-World Benchmark (`skill = 5` is the baseline midpoint fallback):**
+
+| Skill | Tier / Archetype | Example Preset | Prone 1.2s Aim ($1\sigma$) | Standing 1.2s Aim ($1\sigma$) | Snap Shot 0.5s Stand ($1\sigma$) | Recoil Recovery | Grenade Max-Range Scatter |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `1–2` | Untrained / Panicked Novice | — | `7.81 – 6.18 MOA` | `10.53 – 8.68 MOA` | `18.00 – 15.09 MOA` | `1.60 – 2.21 /s` | `6.50° / 14%` – `5.77° / 12.5%` |
+| `3–4` | Basic Conscript / Irregular | `Insurgent Rashid (4)` | `4.77 – 3.56 MOA` | `7.03 – 5.59 MOA` | `12.41 – 9.96 MOA` | `2.90 – 3.63 /s` | `5.19° / 11.2%` – `4.65° / 10.1%` |
+| `5` | Baseline Trained Adult (Model Midpoint) | — | `2.57 MOA` | `4.35 MOA` | `7.78 MOA` | `4.39 /s` | `4.14° / 9.0%` |
+| `6–7` | Competent Soldier / Veteran | `Cpl. Davis (6)` | `1.78 – 1.18 MOA` | `3.31 – 2.46 MOA` | `5.86 – 4.24 MOA` | `5.16 – 5.95 /s` | `3.65° / 7.9%` – `3.17° / 6.9%` |
+| `8–9` | Professional Marksman / SOF | `Sgt. Miller (8)` | `0.76 – 0.50 MOA` | `1.80 – 1.31 MOA` | `2.92 – 1.93 MOA` | `6.76 – 7.57 /s` | `2.70° / 5.9%` – `2.25° / 5.0%` |
+| `10` | Elite Tier-1 / Olympic Peak | — | `0.38 MOA` | `1.06 MOA` | `1.34 MOA` | `8.40 /s` | `1.80° / 4.0%` |
+
+*(Note: $1\sigma$ Rayleigh dispersion means `50%` of shots fall within $\approx 1.18\sigma$, `90%` within $\approx 2.15\sigma$, and `99%` (`d100 = 99`) within $\approx 3.03\sigma$.)*
+
+### 2.2 `strength` (`1–10`)
+`strength` (`5` = baseline average adult fallback) currently governs **grenade launch velocity and maximum throw distance** (`computeMaxThrowSpeedMs`):
+$$V_{\max} = 20.8 \cdot (0.68 + 0.064 \cdot \text{strength}) \cdot M_{\text{posture,throw}} \cdot \left(\frac{0.40}{\max(0.12, m_{\text{kg}})}\right)^{0.30}$$
+Heavier grenades scale down speed cleanly via $(0.40 / m_{\text{kg}})^{0.30}$.
+
+**GM Scale & M67 (`400 g`, `175 cm` thrower) Range Benchmarks:**
+
+| Strength | Physical Tier | Example Preset | Standing $V_{\max}$ | Standing Max Throw | Crouched Max Throw | Prone Max Throw |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `1–2` | Frail / Severely Underbuilt | — | `15.5 – 16.8 m/s` | `22.6 – 26.4 m` | `16.2 – 19.0 m` | `8.5 – 10.0 m` |
+| `3–4` | Slight / Below-Average Adult | — | `18.1 – 19.5 m/s` | `30.6 – 35.1 m` | `22.0 – 25.3 m` | `11.6 – 13.3 m` |
+| `5` | Average Fit Adult (Model Midpoint) | `Insurgent Rashid (5)` | `20.8 m/s` | `39.9 m` | `28.8 m` | `15.1 m` |
+| `6–7` | Athletic / Strong Soldier | `Sgt. Miller (6)`, `Cpl. Davis (7)` | `22.1 – 23.5 m/s` | `45.0 – 50.5 m` | `32.5 – 36.4 m` | `17.1 – 19.2 m` |
+| `8–9` | Heavy Strength Athlete / Powerlifter | — | `24.8 – 26.1 m/s` | `56.2 – 62.3 m` | `40.6 – 45.0 m` | `21.4 – 23.8 m` |
+| `10` | Peak Human / Elite Javelin-Quarterback Arm | — | `27.5 m/s` | `68.7 m` | `49.6 m` | `26.2 m` |
+
+### 2.3 `posture` (`Standing`, `Crouched`, `Prone`)
+| Parameter | Standing | Crouched | Prone | Source |
+| :--- | :--- | :--- | :--- | :--- |
+| Firearm Sway Multiplier ($M_{\text{posture}}$) | `3.0x` | `1.8x` | `1.0x` | `ballistics.js` |
+| Aim Fatigue Onset / Rate (`s` / `+mult/s`) | `4.0s` / `0.08` | `6.0s` / `0.08` | `10.0s` / `0.03` | `ballistics.js` |
+| Recoil Stance Coupling | `1.0x` | `1.45x` | `2.1x` | `ballistics.js` |
+| Recoil Recovery Multiplier | `1.0x` | `1.15x` | `1.35x` | `ballistics.js` |
+| Firearm Muzzle Height (`m`, $h_m = \text{heightCm}/100$) | `0.84 * h_m` | `0.54 * h_m` | `0.28 m` | `map.js` |
+| Grenade Release Height (`m`) | `0.88 * h_m` | `0.58 * h_m` | `0.30 m` | `explosives.js` |
+| Grenade Throw Speed Mult ($M_{\text{posture,throw}}$) | `1.0x` | `0.85x` | `0.62x` | `explosives.js` |
+| Bounding Height Above Ground (`m`, scaled by $h_m/1.75$) | `0.05 – 1.82` | `0.05 – 1.18` | `0.05 – 0.42` | `explosives.js` |
+| Ground Y Offset in Silhouette Space (`cm`, scaled) | `-105` | `-60` | `-16` | `map.js`, `explosives.js` |
+
+### 2.4 Body Size (`heightCm`, `massKg`)
+* **Tissue Stack Scaling (`buildTissueStack`)**:
+  $$\text{bodyScale} = \text{clamp}\!\left(\sqrt{\frac{\text{heightCm}}{175} \cdot \frac{\text{massKg}}{78}},\; 0.75,\; 1.45\right)$$
+  All anatomical tissue layer thicknesses scale by $\text{bodyScale} \cdot \text{obliquity}$.
+* **Silhouette Vertical Coordinate Scaling (`ui.js`)**: Target silhouette Y coordinates scale by $\text{heightCm}/175$, while X width stays at `1.0`.
+* **Recoil Mass Coupling (`computeRecoilDynamics`)**: $\text{shooterMassScale} = \text{clamp}(\text{massKg} / 78, 0.75, 1.25)$ scales uncompensated recoil climb inversely.
+* **Systemic Shock Normalization (`computeMedicalPrognosis`)**: $\text{massNorm} = \text{clamp}(78 / \max(30, \text{massKg}), 0.7, 1.3)$ scales systemic shock contribution inversely with body mass.
+
+### 2.5 Combatant-Owned Gear (`zeroRangeM`, `muzzleDevice`, `choke`, `bodyArmor`, `helmet`)
+* `zeroRangeM`: Optic zero distance solved in vacuum/ICAO air ($15^\circ\text{C}$, $1.225\text{ kg/m}^3$, windless) via 24-iteration bisection on `integrateTrajectory()`.
+* `muzzleDevice`: Modifies gas impulse factor $k_{\text{gas}}$ and climb multiplier:
+  * `none`: $k_{\text{gas}} = 1.55$, `climbMult = 1.00`
+  * `flash_hider`: $k_{\text{gas}} = 1.45$, `climbMult = 0.94`
+  * `suppressor`: $k_{\text{gas}} = 1.15$, `climbMult = 0.80`
+  * `brake`: $k_{\text{gas}} = 0.72$, `climbMult = 0.58`
+* `choke`: Multi-pellet Gaussian 1σ base cone (`none` / `cylinder = 34.0 MOA`, `improved_cylinder = 26.0 MOA`, `modified = 20.0 MOA`, `full = 14.0 MOA`), multiplied by `ammo.patternModifier`.
+* `bodyArmor` / `helmet`: Equipped armor presets protecting specific `hitZone` prefixes (`Thorax`/`Abdomen` vs `Head`).
+
+---
+
+## 3. Internal Ballistics (`js/internal-ballistics.js`)
+
+Zero-DOM chamber-and-barrel solver integrating projectile travel $x$, velocity $v$, and burnt propellant fraction $z \in [0.015, 1.0]$ with **4th-order Runge-Kutta (RK4)** at time step $\Delta t = 2 \times 10^{-6}\text{ s}$ up to $t_{\max} = 25\text{ ms}$ (linearly interpolated at $x = x_{\text{travel}}$).
+
+* **Payload & Bore Geometry**:
+  * Supports bottleneck cartridges and multi-pellet smoothbore shells:
+    $$m_b = \bigl(m_{\text{pellet}} \cdot N_{\text{pellets}} + m_{\text{wad}}\bigr) \cdot 6.479891\times 10^{-5}\text{ kg}$$
+  * Effective bore cross-sectional area $A = \pi (d_{\text{bore}}/2)^2$ uses `ammo.boreDiameterMm` when $>0$ (essential for 12ga wads/shot cups) or `ammo.diameterMm` otherwise.
+  * **Rotational Inertia Equivalent Mass**: When `barrelTwistInches > 0` (disabled for smoothbore `0`), rifling spin acceleration adds:
+    $$m_{\text{rot}} = \left(0.42\,m_b r^2\right)\left(\frac{2\pi}{\text{twist}_{\text{m}}}\right)^2, \qquad m_{\text{eff}} = m_b + m_{\text{rot}}$$
+* **Nobel–Abel Equation of State & Lagrange Gradient**:
+  * Chamber free volume at $(x, z)$ with propellant solid density $\rho_p = 1600\text{ kg/m}^3$ and gas covolume $\eta = 0.0010\text{ m}^3/\text{kg}$:
+    $$V_{\text{free}} = \max\!\left(10^{-9},\; V_0 - \frac{m_p (1 - z)}{\rho_p} + A x - \eta m_p z\right)$$
+  * Energy balance with effective thermal efficiency $0.85$, specific heat ratio $\gamma = 1.24$, and decaying primer igniter pulse:
+    $$E_{\text{gas}} = 0.85\,F_{\text{impetus}} m_p z + E_{\text{primer}} - (\gamma - 1)\cdot \frac{1}{2}\left(m_{\text{eff}} + \frac{m_p}{3}\right)v^2$$
+  * Mean, projectile-base, and breech pressures (Lagrange gradient):
+    $$P_{\text{mean}} = \frac{E_{\text{gas}}}{V_{\text{free}}}, \qquad P_{\text{base}} = \frac{P_{\text{mean}}}{1 + m_p / (3 m_{\text{eff}})}, \qquad P_{\text{breech}} = P_{\text{base}}\left(1 + \frac{m_p}{2 m_{\text{eff}}}\right)$$
+* **Vieille Burn Law + Form Function + Temperature Sensitivity**:
+  * Ambient propellant temperature adjusts burn coefficient:
+    $$k_T = \text{clamp}\bigl(1 + 0.0012\,(T_C - 15),\; 0.8,\; 1.25\bigr)$$
+  * Form function $\phi(z) = (1 - z)^{\lambda}(1 + \theta z)$ and burn rate:
+    $$\frac{dz}{dt} = k_{\text{burn,100MPa}}\,k_T\,\phi(z)\left(\frac{P_{\text{mean}}}{10^8\text{ Pa}}\right)^{\alpha}$$
+  * Projectile remains locked until $P_{\text{base}} \ge P_{\text{start}}$, then accelerates under $F_{\text{net}} = A\,(0.96 P_{\text{base}} - P_{\text{atm}})$ (modeling ~4% barrel/engraving friction).
+
+---
+
+## 4. External Ballistics, Dispersion, Bursts & Shotguns (`js/ballistics.js`)
+
+### 4.1 Atmosphere & Drag Tables
+* **Moist Air Density (`computeAtmosphere`)**: Computes saturation vapor pressure via the Magnus formula $610.78 \exp\bigl(17.27 T_C / (T_C + 237.3)\bigr)$, partial dry/vapor pressures $P_d, P_v$, moist gas density $\rho = P_d / (R_d T_K) + P_v / (R_v T_K)$, and humid speed of sound $c = 331.3\sqrt{T_K / 273.15}(1 + 0.0016\, P_v/P)$.
+* **Drag Models (`G1`, `G7`, `SPHERE`)**:
+  * `G1` and `G7` convert empirical BC (`lb/in²`) via $1\text{ lb/in}^2 = 703.06958\text{ kg/m}^2$ and piecewise-linearly interpolate $C_d(M)$ across Mach `0.0–5.0`.
+  * `SPHERE` (buckshot/birdshot pellets) derives cross-sectional area directly from pellet mass & diameter ($BC_{\text{metric}} = m_{\text{kg}} / A_{\text{sphere}}$) and uses compressible sphere drag $C_d(M) \in [0.47, 1.01]$.
+
+### 4.2 3D RK4 Trajectory Integration (`integrateTrajectory`)
+Integrates downrange $x$, vertical $y$, lateral $z$ (and velocities $v_x, v_y, v_z$) with **RK4** at $\Delta t = 0.001\text{ s}$ up to `targetRangeM` (max `15 s`), linearly interpolating at $x = \text{targetRangeM}$:
+* Relative airspeed $\mathbf{v}_{\text{rel}} = (v_x - w_x,\; v_y,\; v_z - w_z)$ from wind speed/azimuth relative to shooter azimuth.
+* Drag acceleration: $\mathbf{a}_{\text{drag}} = -\frac{\rho}{2\,BC_{\text{metric}}}\,C_d(M)\,|\mathbf{v}_{\text{rel}}|\,\mathbf{v}_{\text{rel}}$.
+* Gravity: $-g = -9.80665\text{ m/s}^2$ along $y$.
+* 3D Coriolis acceleration: $\mathbf{a}_{\text{cor}} = -2\,\boldsymbol{\Omega} \times \mathbf{v}$ from Earth rotation $\Omega = 7.2921159\times 10^{-5}\text{ rad/s}$, `latitudeDeg`, and `azimuthDeg` (vertical Eötvös term reported as `coriolisVertCm`).
+* **Gyroscopic Spin Drift (`computeSpinDriftMeters`)**: Disabled when `dragModel === 'SPHERE'` or `barrelTwistInches <= 0`; otherwise computes Miller gyroscopic stability $S_g \ge 1$ and Litz's empirical curve $\text{drift}_{\text{in}} = 1.25\,(S_g + 1.2)\,t^{1.83}$ signed by twist direction.
+
+### 4.3 Dispersion (`d100Roll` & Weapon Cone)
+* **Weapon Mechanical Dispersion**: Rejection-sampled 2D Gaussian strictly bounded within radial radius $R = \text{accuracyMoa}/2$ with $\sigma = R/2$.
+* **Shooter Rayleigh Quantile Dispersion (`sampleShooterDispersionMoa`)**:
+  * Combines $\sigma_{\text{total}}$ from `skill`, `posture`, `aimTimeSec`, and hold-fatigue:
+    if $t_{\text{aim}} > t_{\text{fatigue}}$, multiplies sway by $\min(2.5, 1 + r_{\text{fatigue}}(t_{\text{aim}} - t_{\text{fatigue}}))$.
+  * Player `d100Roll` ($k \in [1, 100]$, lower = tighter) maps via inverse Rayleigh CDF to exact radial angular error:
+    $$p = \frac{k - 0.5}{100}, \qquad r_{\text{MOA}} = \sigma_{\text{eff}}\sqrt{-2 \ln(1 - p)}$$
+  * `clockHour` ($1..12$) sets angle $\theta = (h \bmod 12)\cdot 30^\circ$, decomposed as $x = r \sin\theta$, $y = r \cos\theta$.
+
+### 4.4 Bursts & Multi-Pellet Shotguns (`simulateBurstBallistics`)
+* **Burst Timing & Impulse**: Round interval $\Delta t = 60 / \text{cyclicRpm}$. Total ejecta + gas impulse:
+  $$I_{\text{recoil}} = \bigl(m_{\text{payload}} + k_{\text{gas}} m_{\text{propellant}}\bigr)\,V_{\text{muzzle}}$$
+* **Cumulative Climb & Recovery**: Uncompensated climb per shot $\Delta\theta_{\text{kick}} = \text{climbMult}\,(I / \sqrt{m_{\text{wpn}}})\,(18.0 / (\text{stanceCoupling}\cdot\text{shooterMassScale}))$. Between shots ($i > 0$), pitch and yaw accumulate kick and decay exponentially by $e^{-r_{\text{rec}}\Delta t}$ and $e^{-1.15 r_{\text{rec}}\Delta t}$.
+* **Shotgun Shells**: All pellets in a single pull share `sharedWeaponDisp`, `sharedShooterDisp`, and recoil offset, while each pellet samples independent 2D Gaussian choke offsets $\mathcal{N}(0, \sigma_{\text{pattern}}^2)$, minor muzzle-velocity jitter $\mathcal{N}(1, 0.022^2)$ clamped `[0.85, 1.12]`, and uniform disk bore exit offsets ($r \le 0.85\,r_{\text{bore}}$).
+
+---
+
+## 5. 2D/3D Map Geometry, Relative Aspect & Ray Propagation (`js/map.js`, `js/ui.js`)
+
+* **Shooter–Target Geometry (`computeShooterTargetGeometry`)**: Compass azimuth ($0^\circ = \text{North/+Y}$, $90^\circ = \text{East/+X}$), horizontal distance, and relative 8-way target facing aspect (`resolveRelativeAspect`) partitioned into `45°` sectors (`±22.5°` centered at `0°, ±45°, ±90°, ±135°, 180°`).
+* **Cover Height Tiers (`COVER_HEIGHT_TIERS`)**: `low = 0.45 m` (Prone), `medium = 1.10 m` (Crouched), `high = 2.40 m` (Standing Wall).
+* **3D Ray Intersections (`collectRayMapEvents`)**:
+  1. Casts a 3D line from shooter weapon height $h_{\text{shooter}}$ at $(x_s, y_s)$ through the lateral/vertical target-plane coordinates $(x_{\text{cm}}, y_{\text{cm}})$ at $(x_t, y_t)$ and extends downrange to `max(120, 2.5 * range, range + 45)` m or ground impact ($z = 0$).
+  2. Collects every obstacle segment crossed where $0 \le z_{\text{ray}} \le h_{\text{cover}}$ (computing horizontal obliquity angle $\cos^{-1}|\hat{w} \times \hat{r}|$) and every bystander combatant within lateral aperture $\pm 105\text{ cm}$ and vertical range $[-0.05, 2.2]\text{ m}$, sorting chronologically by distance.
+  3. **Silhouette SVG Hit Query (`isPointInFill`)**: Loads cached standalone SVG (`assets/silhouettes/{posture}-{aspect}.svg`) and tests `(unscaledX, unscaledY)` via `SVGGeometryElement.isPointInFill()`. Internal organs (`<g data-layer="anatomy">`) carry `data-z-ranges` normalized `0.0–1.0` ray depth fractions resolved into centimeter intervals (`buildTissueStack()`).
+  4. **Overpenetration Air Attenuation**: Between consecutive events along the ray, velocity decays via $v' = v \cdot e^{-k_{\text{air}}\Delta d}$ where $k_{\text{air}} = \ln(v_0 / v_{\text{impact}}) / d_{\text{target}}$. If a projectile exits cover or a combatant with $v_{\text{exit}} > 15\text{ m/s}$, propagation continues downrange with `preDestabilized` carried forward.
+
+---
+
+## 6. Terminal Ballistics & Medical Prognosis (`js/terminal.js`)
+
+Barriers are solved sequentially: **Cover(s) → Body Armor / Helmet → Body Tissues**.
+
+### 6.1 Cover & Armor Penetration (`penetrateBarrier`)
+* **Effective Oblique Thickness**: $t_{\text{eff}} = t_{\text{nom}} / \max(0.45, \cos(\min(62^\circ, |\theta_{\text{total}}|)))$, combining vertical angle of fall and horizontal wall obliquity.
+* **Modified Yield Strength $R_y$**:
+  * For armor hit by Spitzer projectiles ($L/D \ge 2.2$) at $v > 480\text{ m/s}$: $R_y \leftarrow R_y \cdot \text{spitzerCut}$ (models sharp rifle cores slicing soft Kevlar/UHMWPE fibers).
+  * `AP` projectiles scale $R_y \leftarrow R_y \cdot \text{apFactor}$; `JHP` scales $R_y \leftarrow 1.15 R_y$.
+* **Poncelet Stepwise Deceleration** (`ds = 0.25 mm` steps (stopping at $v \le 5.0\text{ m/s}$) through $t_{\text{eff}}$):
+  $$F = \frac{1}{2}\rho_{\text{mat}}\,C_d\,A_{\text{front}}\,v^2 + A_{\text{front}}\,R_y, \qquad \Delta E = F\,\Delta s$$
+  where $C_d = 0.85$ (`JHP`), `0.55` (`AP`), or `0.72` (all other types). Non-`AP` hits on hard cover or armor flag `destabilized = true`.
+* **Behind-Armor Blunt Trauma (`buildBluntTraumaResult`)**: When body armor or helmet stops a shot ($v_{\text{exit}} = 0$), backface deformation scales by $\text{BFD}_{\text{mm}} = \text{clamp}\bigl(\sqrt{E_{\text{abs}}}\cdot \text{bfdScale},\; 1,\; 55\bigr)$ with blunt trauma tiers at `≥ 22 mm` (`15%` torso / `28%` head incap) and `≥ 38 mm` (`35%` torso / `55%` head incap).
+
+### 6.2 Tissue Penetration & Cavity Model (`simulateTerminalBallistics`)
+Integrates through the ordered tissue stack (`Skin`, `Skeletal Muscle`, `Lung`, `Heart`, `Liver`, `Brain`, `Viscera`, `Major Artery`, `Rib/Sternum`, `Cortical Bone`) at step $\Delta s = 1\text{ mm}$ ($v_{\text{stop}} \le 5\text{ m/s}$):
+* **Effective Area $A_{\text{eff}}$ & Drag $C_d$**:
+  * **JHP**: Expands radially over first $45\text{ mm}$ to $1 + (e_{\max} - 1)\cdot \text{clamp}((v_{\text{impact}} - 250)/140, 0, 1)$, raising $C_d$ by $+0.52\cdot\text{grow}$.
+  * **Spitzer (FMJ / OTM / AP)**: Remains nose-on for neck length $L_{\text{neck}} = 3.8 L \cdot f_{\text{neck}}$, then yaws smoothly up to $\sin^2\psi$ transitioning toward broadside area $A_{\text{side}} \cdot f_{\text{frag}}$ (if $v_{\text{impact}} > v_{\text{frag}}$, fragmenting factor up to `1.55x`) and yaw drag $C_{d,\text{yaw}}$. Hard bone hits or prior cover/armor destabilization jumpstart yaw ($\ge 0.35$–$0.45$).
+  * **Pellet / Slug / Fragment**: Fixed $e_{\max}$ area factor with `Fragment` using blunt chunk drag $C_{d,\text{point}} = 0.72$, $e_{\max} = 1.0$.
+* **Step Energy Loss & Cavitation**:
+  $$F_{\text{total}} = \frac{1}{2}\rho_{\text{tissue}}\,C_d\,A_{\text{eff}}\,v^2 + A_{\text{eff}}\,R_{y,\text{tissue}}$$
+  (Bone yield $R_y$ reduced to `0.45x` for `AP`).
+  * **Permanent Crush Volume**: $\Delta V_{\text{crush}} = A_{\text{eff}}\,\Delta s$.
+  * **Temporary Cavity Diameter (`cm`)**: $D_{\text{temp}} = \min(22.0,\; 0.17\sqrt{F_{\text{total}}})$ in soft tissues (`0` in bone).
+  * **Lodged / Retained Check**: Exited if $v > 0$ and $\text{penetrationCm} \ge \text{totalDepthCm} - 0.15$; otherwise flags `Bullet Retained / Lodged`.
+
+### 6.3 Incapacitation & 4-Tier Survival (`computeMedicalPrognosis`, `combineBurstTerminalResults`)
+* **4-Tier Survival (`Untreated`, `First Aid / TCCC`, `Aid Station / Trauma`, `Hospital / Surgery`)**: Starts at `[0.99, 0.995, 0.998, 0.999]` and multiplies survival modifiers for overall energy/crush load plus each compromised structure (Brain, Heart, Carotid vs extremity Artery, Liver, Lung, Viscera, Cervical vs Thoracic/Lumbar Spine, Dense Bone).
+* **Single-Hit Incapacitation (`incapacitationPct`)**: Combines independent terms $P(\text{able}) = \prod (1 - p_i)$, starting with baseline `systemicShock`:
+  $$p_{\text{sys}} = \text{clamp}\!\left(\frac{(0.025 E_{\text{dep}} + 0.7 V_{\text{crush}} + 1.1 D_{\text{temp,max}})\,\text{massNorm}}{100},\; 0.02,\; 0.75\right)$$
+  followed by organ/fracture hazard terms (`Brain 0.94–0.99`, `Cervical Spine 0.95`, `Thoracic Spine 0.82`, `Heart 0.70–0.88`, `Carotid 0.75`, `Femoral Artery 0.45`, `Weight-bearing Bone 0.76`, `Liver 0.35–0.67`, `Lung 0.25–0.53`, `Viscera 0.20–0.44`, `Limb Bone 0.42`, `Rib 0.20`). Clamped `1%–99%`.
+* **Multi-Hit & Blast Combination (`combineBurstTerminalResults`)**: Multiplies `(1 - incap)` across major hits, aggregates superficial `< 35 J` non-vital hits (`minorShock`), multiplies by `(1 - concussionIncapProb)` and blast survival multipliers, tightens critical window via $t_{\text{crit}} / (1 + 0.25(\text{bleedCount} - 1))$, and unions all trauma flags.
+
+---
+
+## 7. Explosives, Grenade Throws & Detonation Physics (`js/explosives.js`)
+
+### 7.1 3D Grenade Throw Trajectory & Bounces
+* **Launch Envelope**: Nominal lob angle $\theta = 42^\circ$, aerodynamic drag parameter $k_d = \frac{1}{2}\rho_{\text{air}} C_d A_{\text{grenade}} / m_{\text{kg}}$ ($C_d = 0.48$), air density $\rho_{\text{air}} = P / (287.058\,T_K)$. Ideal required launch speed adjusted for drag and modest post-landing ground roll distance (`min(1.6, 0.14 d)`), clamped at $V_{\max}$ (from `strength`, `posture`, and grenade mass).
+* **Rayleigh Throw Scatter**: Applies `d100Roll` quantile radial factor $\sqrt{-2\ln(1-q)}$ and `clockHour` (`12:00` = long/overshoot, `6:00` = short, `3:00` = right) with `skill`-governed lateral & range error (§2.1).
+* **3D Integration (`stepThrowFlight`)**: Semi-implicit Euler at $\Delta t = 0.01\text{ s}$ up to `fuseSec`:
+  * **Air Drag**: $\mathbf{a} = -k_d |\mathbf{v}|\mathbf{v} - g\hat{z}$.
+  * **Cover Wall Reflection**: When $z_{\text{avg}} \le h_{\text{cover}}$ across a map obstacle segment with inward normal $\hat{n}$ ($\mathbf{v}\cdot\hat{n} < 0$), reflects horizontal velocity $\mathbf{v}' = (\mathbf{v} - (1 + e)\mathbf{v}_n)\cdot 0.82$ and scales $v_z$ by `0.85`.
+  * **Ground Bounce & Roll**: On $z \le 0$, if $|v_z| > 0.75\text{ m/s}$, rebounds vertically ($e \in [0.15, 0.65]$) and dampens horizontal speed by `0.48`; otherwise transitions to ground roll with `8.5 m/s²` sliding friction until stopping.
+
+### 7.2 Kinney–Graham Chemical Airblast & Cover Shielding
+* **TNT-Equivalent Scaled Distance (Hopkinson–Cranz)**:
+  $$W_{\text{eff}} = m_{\text{filler,kg}} \cdot \text{RE} \cdot f_{\text{surface}}, \qquad Z = \frac{\max(0.15, d_{3\text{D}})}{W_{\text{eff}}^{1/3}}$$
+  where $f_{\text{surface}} = 1.7$ for near-ground bursts ($z \le 0.35\text{ m}$) to model surface shock reflection, else `1.0`.
+* **Peak Incident Overpressure (`computeBlastOverpressureKpa`)**:
+  $$P_{\text{raw}} = P_{\text{atm,kPa}} \cdot \frac{808\bigl(1 + (Z / 4.5)^2\bigr)}{\sqrt{1 + (Z / 0.048)^2}\sqrt{1 + (Z / 0.32)^2}\sqrt{1 + (Z / 1.35)^2}}$$
+* **Obstacle Diffraction Shielding (`evaluateBlastOnCombatant`)**: Intersecting a map wall along the ray to combatant mid-height applies attenuation `0.30x` (`Standing Wall`), `0.52x` (`Crouching Cover`), or `0.72x` (`Prone Cover`).
+* **Radii & Injury Thresholds**: Binary-searches `140 kPa` (lethal blast circle) and `35 kPa` (concussion circle). Medical flags trigger at `>= 35 kPa` (`Tympanic Rupture`), `>= 45 kPa` (`Blast Overpressure Concussion`, `25%–90%` incap), and `>= 110 kPa` (`Pulmonary Blast Injury`, `75%–99%` incap & critical decompression hazard).
+
+### 7.3 Gurney Fragmentation & Solid-Angle Sampling
+* **Gurney Initial Velocity (`computeGurneyVelocityMs`)**: For munitions with `fragCount > 0` and casing mass $M > 0.005\text{ kg}$:
+  $$V_0 = 0.76 \cdot G \cdot \left(\frac{M_{\text{case}}}{C_{\text{filler}}} + 0.6\right)^{-0.5}$$
+* **Solid-Angle Ray Sampling (`generateFragmentRaysForCombatant`)**: Using a deterministic FNV-1a seeded PRNG (`createSeededRng`) keyed on detonation ID + coordinates:
+  * Expected fragments intersecting a combatant's posture bounding box at 3D distance $d$:
+    $$E[N] = N_{\text{frag}} \cdot \frac{w_{\text{box}}\,h_{\text{box}}}{4\pi d^2}$$
+    rounded stochastically (capped at `48` sampled rays/combatant; max `45 m`).
+  * **Mott Mass Distribution & Chunk Drag**: Each sampled fragment draws mass $m \sim m_{\text{mean}}\cdot U(0.55, 1.45)$, equivalent steel sphere diameter ($d = (6m / (\pi \cdot 7850))^{1/3}$), initial speed $V_0 \cdot U(0.88, 1.12)$, and air drag deceleration $v_{\text{impact}} = v_{\text{launch}} e^{-k_{\text{drag}} d_{\text{ray}}}$ with $C_d = 1.15$, before evaluating cover obstacles, armor, and exact SVG silhouette anatomy using `BULLET_TERMINAL_TYPES.Fragment`.
+
+---
+
+## 8. Encounter Clock & In-Flight Projectiles (`js/app.js`)
+
+* **Clock Advancement**: Stepping `+0.1s`, `+1.0s`, or `Next Event` advances `db.clock` (`1 ms` internal precision, `0.1 s` readout), steps sequential combatant `actionQueue` tasks, and advances active projectiles simultaneously:
+  * **Grenades (`db.map.activeExplosives`)**: Track `elapsedSec` across `flying` → `armed` (`elapsedSec >= flightTimeToGroundSec`) → `detonated` (`elapsedSec >= fuseSec`). While non-detonated, grenades appear in **In-Flight Projectiles** in the Action Timeline and are removed from the tracker upon detonation.
+  * **Long-Range Bullets (`db.map.activeBullets`)**: Shots with `max(timeOfFlight) >= 0.20 s` enter real-time flight (`status: 'flying'`) instead of resolving immediately on click. They show in **In-Flight Projectiles** (`Action Timeline`), **In-Flight Bullets** (with **Impact Now**), and animated cyan tracer dots on the 2D map (`elapsedSec - shotTimeSec` / `timeOfFlight`), resolving external/terminal impact and removing themselves from the tracker once `elapsedSec >= impactTimeSec`.
