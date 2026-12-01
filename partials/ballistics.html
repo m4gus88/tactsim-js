@@ -157,21 +157,6 @@
     <button class="btn btn-primary btn-block" id="btn-place-shot">Evaluate Placed Shot</button>
   </div>
 
-  <div class="burst-results-bar hidden" id="burst-results-bar">
-    <div class="burst-bar-header">
-      <span class="burst-summary-title" id="burst-summary-title">Burst Summary</span>
-      <span class="burst-recoil-meta" id="burst-recoil-meta"></span>
-    </div>
-    <div class="burst-shot-pills" id="burst-shot-pills"></div>
-    <div class="burst-combined-grid">
-      <div class="term-stat"><span class="term-label">Hits / Energy</span><span class="term-val" id="burst-comb-hits">—</span></div>
-      <div class="term-stat"><span class="term-label">Combined Incap</span><span class="term-val" id="burst-comb-incap">—</span></div>
-      <div class="term-stat"><span class="term-label">Critical Window</span><span class="term-val" id="burst-comb-crit">—</span></div>
-      <div class="term-stat"><span class="term-label">Survival (0 / FA / Aid / Hosp)</span><span class="term-val" id="burst-comb-surv">—</span></div>
-    </div>
-    <div class="term-flags" id="burst-comb-flags"></div>
-  </div>
-
   <div class="sim-results-grid">
     <div class="readout-box">
       <h3>Ballistics Readout</h3>
@@ -204,7 +189,7 @@
 
     <div class="target-box">
       <div class="target-header">
-        <h3>Target Plane (cm)</h3>
+        <h3 id="target-plane-title">Target Plane (cm)</h3>
         <div style="display:flex; gap:6px; align-items:center;">
           <button type="button" class="toggle-btn btn-xray" id="btn-toggle-xray" title="Toggle internal organ & bone X-Ray overlay">X-Ray</button>
           <select id="target-aspect-select" class="input-sm" title="Target Facing Angle">
@@ -245,6 +230,21 @@
     </div>
   </div>
 
+  <div class="burst-results-bar hidden" id="burst-results-bar">
+    <div class="burst-bar-header">
+      <span class="burst-summary-title" id="burst-summary-title">Burst Summary</span>
+      <span class="burst-recoil-meta" id="burst-recoil-meta"></span>
+    </div>
+    <div class="burst-shot-pills" id="burst-shot-pills"></div>
+    <div class="burst-combined-grid">
+      <div class="term-stat"><span class="term-label">Hits / Energy</span><span class="term-val" id="burst-comb-hits">—</span></div>
+      <div class="term-stat"><span class="term-label">Combined Incap</span><span class="term-val" id="burst-comb-incap">—</span></div>
+      <div class="term-stat"><span class="term-label">Critical Window</span><span class="term-val" id="burst-comb-crit">—</span></div>
+      <div class="term-stat"><span class="term-label">Survival (0 / FA / Aid / Hosp)</span><span class="term-val" id="burst-comb-surv">—</span></div>
+    </div>
+    <div class="term-flags" id="burst-comb-flags"></div>
+  </div>
+
   <div class="multi-target-panel hidden" id="multi-target-panel">
     <div class="multi-target-header">
       <h3>Downrange &amp; Multi-Target Hits</h3>
@@ -265,6 +265,8 @@
         <span class="badge" id="term-trauma-badge">Standby</span>
       </div>
     </div>
+
+    <div class="term-override-target-note" id="term-override-target-label"></div>
 
     <template id="tpl-victim-card">
       <div class="victim-card">

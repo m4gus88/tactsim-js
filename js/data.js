@@ -1,7 +1,7 @@
 const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 6,
+  schemaVersion: 7,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -57,6 +57,7 @@ export const DEFAULT_DATABASE = {
     bodyArmor: 'character',
     helmet: 'character'
   },
+  terminalOverridesByCombatant: {},
   directShot: {
     placed: false,
     ammoId: 'ammo_m118lr',
@@ -1091,6 +1092,26 @@ function normalizeDatabase(parsed) {
     bodyArmor: ov.bodyArmor || defOv.bodyArmor,
     helmet: ov.helmet || defOv.helmet
   };
+  const rawOvMap = merged.terminalOverridesByCombatant && typeof merged.terminalOverridesByCombatant === 'object'
+    ? merged.terminalOverridesByCombatant
+    : {};
+  const normOvMap = {};
+  Object.entries(rawOvMap).forEach(([cid, cOv]) => {
+    if (!cOv || typeof cOv !== 'object') return;
+    normOvMap[cid] = {
+      coverMaterial: cOv.coverMaterial || 'auto',
+      coverThicknessMm: Number.isFinite(cOv.coverThicknessMm) ? cOv.coverThicknessMm : 0,
+      bodyArmor: cOv.bodyArmor || 'character',
+      helmet: cOv.helmet || 'character'
+    };
+  });
+  if (merged.targetId && !normOvMap[merged.targetId]) {
+    const tOv = merged.terminalOverrides;
+    if (tOv.coverMaterial !== 'auto' || tOv.bodyArmor !== 'character' || tOv.helmet !== 'character') {
+      normOvMap[merged.targetId] = Object.assign({}, tOv);
+    }
+  }
+  merged.terminalOverridesByCombatant = normOvMap;
   const prevVersion = Number(parsed && parsed.schemaVersion) || 1;
   if (prevVersion < 2) {
     const davis = merged.combatants.find((c) => c.id === 'char_davis');

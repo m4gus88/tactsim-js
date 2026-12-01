@@ -692,6 +692,18 @@ input:focus, select:focus {
   border-radius: 4px;
 }
 
+.term-override-target-note {
+  font-size: 0.74rem;
+  font-family: var(--font-mono);
+  color: #38bdf8;
+  margin-bottom: 6px;
+}
+
+.target-box.is-inspecting-secondary .aim-controls,
+.target-box.is-inspecting-secondary .sight-toggle {
+  display: none;
+}
+
 .term-barrier-banner {
   background: rgba(56, 189, 248, 0.1);
   border: 1px solid rgba(56, 189, 248, 0.45);

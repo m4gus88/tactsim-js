@@ -183,7 +183,7 @@ function classifyLayerDamage(layerType, energyDepositedJ, crushVolCm3, tempCavit
   return 'Minor Laceration';
 }
 
-function summarizeTrauma(layerResults, totalEnergyJ, totalCrushCm3, hitZone) {
+function summarizeTrauma(layerResults, totalEnergyJ, totalCrushCm3, hitZone, exited = true) {
   const flags = [];
   let bleedRate = 'Minimal';
   let incapacitation = 'Light / Pain';
@@ -242,6 +242,10 @@ function summarizeTrauma(layerResults, totalEnergyJ, totalCrushCm3, hitZone) {
       incapacitation = 'Pain / Impairment';
       if (bleedRate === 'Minimal') bleedRate = 'Low-Moderate';
     }
+  }
+
+  if (!exited) {
+    flags.push('Bullet Retained / Lodged');
   }
 
   return { flags, bleedRate, incapacitation };
@@ -922,7 +926,7 @@ export function simulateTerminalBallistics({
   const maxTempCavityCm = layerResults.reduce((acc, l) => Math.max(acc, l.tempCavityPeakCm), 0);
   const penetrationCm = Math.round(s * 1000) / 10;
   const exited = v > 0 && penetrationCm >= totalDepthCm - 0.15;
-  const trauma = summarizeTrauma(layerResults, totalEnergyDepositedJ, totalCrushCm3, hitZone);
+  const trauma = summarizeTrauma(layerResults, totalEnergyDepositedJ, totalCrushCm3, hitZone, exited);
   const prognosis = computeMedicalPrognosis({
     layerResults,
     totalEnergyDepositedJ,

@@ -46,6 +46,26 @@ function clearSimState() {
   inspectedVictimId = null;
 }
 
+function getCombatantOverrides(combatantId) {
+  if (!combatantId) return db.terminalOverrides;
+  if (!db.terminalOverridesByCombatant || typeof db.terminalOverridesByCombatant !== 'object') {
+    db.terminalOverridesByCombatant = {};
+  }
+  if (!db.terminalOverridesByCombatant[combatantId]) {
+    if (combatantId === db.targetId && db.terminalOverrides) {
+      db.terminalOverridesByCombatant[combatantId] = Object.assign({}, db.terminalOverrides);
+    } else {
+      db.terminalOverridesByCombatant[combatantId] = {
+        coverMaterial: 'auto',
+        coverThicknessMm: 0,
+        bodyArmor: 'character',
+        helmet: 'character'
+      };
+    }
+  }
+  return db.terminalOverridesByCombatant[combatantId];
+}
+
 function syncDockVisibility() {
   const showTracker = db.uiPanels?.tracker !== false;
   const showBallistics = db.uiPanels?.ballistics !== false;
@@ -247,19 +267,20 @@ function populateMapObstacleDropdowns() {
 async function refreshBallisticsView() {
   const target = db.combatants.find((c) => c.id === db.targetId) || null;
   const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
+  const primaryOverrides = getCombatantOverrides(target?.id);
   const mapContext = {
     shooter,
     obstacles: db.map?.obstacles || [],
     combatants: db.combatants,
+    overridesByCombatant: db.terminalOverridesByCombatant,
     inspectedCombatantId: inspectedVictimId,
     onInspectVictim(cid) {
       inspectedVictimId = cid || null;
       refreshBallisticsView();
     }
   };
-  populateTerminalOverrideOptions(target, db.terminalOverrides);
   if (db.simMode === 'direct') {
-    lastMapEngagement = await renderDirectShotResults(db.directShot, target, db.targetAspect, db.showAnatomy, db.terminalOverrides, mapContext);
+    lastMapEngagement = await renderDirectShotResults(db.directShot, target, db.targetAspect, db.showAnatomy, primaryOverrides, mapContext);
   } else {
     const ammo = shooter ? (db.ammo.find((a) => a.id === shooter.ammoId) || db.ammo.at(0)) : db.ammo.at(0);
     lastMapEngagement = await renderSimulationResults(
@@ -270,7 +291,7 @@ async function refreshBallisticsView() {
       db.aimPoint,
       ammo,
       db.showAnatomy,
-      db.terminalOverrides,
+      primaryOverrides,
       selectedBurstShotIdx,
       (idx) => {
         selectedBurstShotIdx = idx;
@@ -279,6 +300,13 @@ async function refreshBallisticsView() {
       mapContext
     );
   }
+  const activeInspect = inspectedVictimId
+    ? (lastMapEngagement?.victimSummaries || []).find((v) => v.combatantId === inspectedVictimId)
+    : null;
+  const ovTarget = activeInspect ? activeInspect.combatant : target;
+  const isSecondary = Boolean(activeInspect && !activeInspect.isPrimaryTarget);
+  if (!activeInspect && inspectedVictimId) inspectedVictimId = null;
+  populateTerminalOverrideOptions(ovTarget, getCombatantOverrides(ovTarget?.id), isSecondary);
   drawMap();
   saveDatabase(db);
 }
@@ -891,12 +919,22 @@ function bindEvents() {
   const bodyArmorOvEl = document.getElementById('term-override-body-armor');
   const helmetOvEl = document.getElementById('term-override-helmet');
 
+  const getActiveOverrideTargetId = () => inspectedVictimId || db.targetId;
+  const syncLegacyTargetOverride = (cid, ov) => {
+    if (cid === db.targetId) {
+      db.terminalOverrides = Object.assign({}, ov);
+    }
+  };
+
   coverMatEl?.addEventListener('change', (e) => {
+    const cid = getActiveOverrideTargetId();
+    const ov = getCombatantOverrides(cid);
     const matKey = e.target.value;
-    db.terminalOverrides.coverMaterial = matKey;
+    ov.coverMaterial = matKey;
     const mat = COVER_MATERIALS[matKey];
-    db.terminalOverrides.coverThicknessMm = mat ? mat.defaultMm : 0;
-    if (coverThickEl) coverThickEl.value = db.terminalOverrides.coverThicknessMm;
+    ov.coverThicknessMm = mat ? mat.defaultMm : 0;
+    if (coverThickEl) coverThickEl.value = ov.coverThicknessMm;
+    syncLegacyTargetOverride(cid, ov);
     saveDatabase(db);
     refreshBallisticsView();
   });
@@ -904,19 +942,28 @@ function bindEvents() {
   coverThickEl?.addEventListener('input', (e) => {
     const val = parseFloat(e.target.value);
     if (!Number.isFinite(val)) return;
-    db.terminalOverrides.coverThicknessMm = Math.max(0, val);
+    const cid = getActiveOverrideTargetId();
+    const ov = getCombatantOverrides(cid);
+    ov.coverThicknessMm = Math.max(0, val);
+    syncLegacyTargetOverride(cid, ov);
     saveDatabase(db);
     refreshBallisticsView();
   });
 
   bodyArmorOvEl?.addEventListener('change', (e) => {
-    db.terminalOverrides.bodyArmor = e.target.value;
+    const cid = getActiveOverrideTargetId();
+    const ov = getCombatantOverrides(cid);
+    ov.bodyArmor = e.target.value;
+    syncLegacyTargetOverride(cid, ov);
     saveDatabase(db);
     refreshBallisticsView();
   });
 
   helmetOvEl?.addEventListener('change', (e) => {
-    db.terminalOverrides.helmet = e.target.value;
+    const cid = getActiveOverrideTargetId();
+    const ov = getCombatantOverrides(cid);
+    ov.helmet = e.target.value;
+    syncLegacyTargetOverride(cid, ov);
     saveDatabase(db);
     refreshBallisticsView();
   });
@@ -974,6 +1021,7 @@ function bindEvents() {
   if (aimYInput) aimYInput.addEventListener('input', handleManualAimInput);
 
   bindTargetInteraction((xCm, yCm) => {
+    if (inspectedVictimId && inspectedVictimId !== db.targetId) return;
     if (db.simMode === 'direct') {
       db.directShot.xCm = xCm;
       db.directShot.yCm = yCm;

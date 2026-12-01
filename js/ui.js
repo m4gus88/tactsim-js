@@ -1022,12 +1022,19 @@ function resolveTerminalProtection(targetCombatant, overrides, mapCovers = null)
   return { covers, bodyArmorId, helmetId };
 }
 
-export function populateTerminalOverrideOptions(targetCombatant, overrides) {
+export function populateTerminalOverrideOptions(targetCombatant, overrides, isSecondaryInspect = false) {
   const coverSel = document.getElementById('term-cover-material');
   const coverThickEl = document.getElementById('term-cover-thickness');
   const armorSel = document.getElementById('term-override-body-armor');
   const helmetSel = document.getElementById('term-override-helmet');
+  const targetLbl = document.getElementById('term-override-target-label');
   if (!coverSel || !armorSel || !helmetSel) return;
+
+  if (targetLbl) {
+    targetLbl.textContent = targetCombatant
+      ? 'Armor & Cover Overrides for: ' + targetCombatant.name + (isSecondaryInspect ? ' (Downrange)' : ' (Primary Target)')
+      : '';
+  }
 
   if (coverSel.options.length === 0) {
     coverSel.add(new Option('Auto (From Map)', 'auto'));
@@ -1061,7 +1068,7 @@ function fmtSignedMoa(val) {
   return (num >= 0 ? '+' : '') + num.toFixed(1) + '′';
 }
 
-function renderBurstSummaryBar(burstData, shotInfos, terminalResults, selectedShotIdx, onSelectShot) {
+function renderBurstSummaryBar(burstData, shotInfos, terminalResults, selectedShotIdx, onSelectShot, activeVictim = null) {
   const bar = document.getElementById('burst-results-bar');
   if (!bar) return;
 
@@ -1072,7 +1079,16 @@ function renderBurstSummaryBar(burstData, shotInfos, terminalResults, selectedSh
   }
   bar.classList.remove('hidden');
 
-  const combined = combineBurstTerminalResults(terminalResults);
+  const isSecondaryView = Boolean(activeVictim && !activeVictim.isPrimaryTarget);
+  const victimHitByShotIdx = new Map();
+  if (isSecondaryView) {
+    (activeVictim.hits || []).forEach((h) => victimHitByShotIdx.set(h.shotIdx, h));
+  }
+
+  const effectiveTerms = isSecondaryView
+    ? shots.map((_, idx) => victimHitByShotIdx.get(idx)?.terminal || null)
+    : terminalResults;
+  const combined = combineBurstTerminalResults(effectiveTerms);
   const titleEl = document.getElementById('burst-summary-title');
   const metaEl = document.getElementById('burst-recoil-meta');
   const pillsEl = document.getElementById('burst-shot-pills');
@@ -1093,6 +1109,9 @@ function renderBurstSummaryBar(burstData, shotInfos, terminalResults, selectedSh
     titleEl.textContent =
       shots.length + '-Round ' + modeLabel + ' (' + burstData.burstDurationSec.toFixed(2) + ' s @ ' + burstData.rpm + ' RPM)';
   }
+  if (isSecondaryView) {
+    titleEl.textContent += ' — Hits on ' + activeVictim.combatant.name;
+  }
 
   const rec = burstData.recoilSummary;
   const metaParts = [];
@@ -1111,20 +1130,21 @@ function renderBurstSummaryBar(burstData, shotInfos, terminalResults, selectedSh
   let pillIndices = shots.map((_, i) => i);
   let omittedNote = null;
   if (shots.length > 24) {
-    const hitIdx = pillIndices.filter((i) => shotInfos[i] && shotInfos[i].hitZone !== 'Miss');
-    hitIdx.sort((a, b) => (terminalResults[b]?.totalEnergyDepositedJ || 0) - (terminalResults[a]?.totalEnergyDepositedJ || 0));
+    const hitIdx = pillIndices.filter((i) => isSecondaryView ? victimHitByShotIdx.has(i) : (shotInfos[i] && shotInfos[i].hitZone !== 'Miss'));
+    hitIdx.sort((a, b) => (effectiveTerms[b]?.totalEnergyDepositedJ || 0) - (effectiveTerms[a]?.totalEnergyDepositedJ || 0));
     const shown = new Set(hitIdx.slice(0, 24));
     shown.add(selectedShotIdx);
     pillIndices = [...shown].sort((a, b) => a - b);
     const missCount = shots.length - hitIdx.length;
-    const omittedHits = Math.max(0, hitIdx.length - pillIndices.filter((i) => shotInfos[i]?.hitZone !== 'Miss').length);
+    const omittedHits = Math.max(0, hitIdx.length - pillIndices.filter((i) => isSecondaryView ? victimHitByShotIdx.has(i) : shotInfos[i]?.hitZone !== 'Miss').length);
     omittedNote = (omittedHits > 0 ? '+' + omittedHits + ' more hits, ' : '') + missCount + ' misses (click dots on target to inspect)';
   }
 
   pillIndices.forEach((idx) => {
     const shot = shots[idx];
-    const info = shotInfos[idx];
-    const term = terminalResults[idx];
+    const vHit = isSecondaryView ? victimHitByShotIdx.get(idx) : null;
+    const info = isSecondaryView ? (vHit ? { hitZone: vHit.hitZone } : null) : shotInfos[idx];
+    const term = effectiveTerms[idx];
     const isMiss = !info || info.hitZone === 'Miss';
     const isStopped = Boolean(term && term.stoppedBy);
     const dotColor = isMiss ? '#f0ad4e' : isStopped ? '#3fb950' : '#ff4d4d';
@@ -1284,7 +1304,14 @@ async function propagateMapShots({
   const obstacles = Array.isArray(mapContext?.obstacles) ? mapContext.obstacles : [];
   const combatants = Array.isArray(mapContext?.combatants) ? mapContext.combatants : [];
   const canMapTrace = Boolean(shooter && targetCombatant && shooter.id !== targetCombatant.id);
-  const manualCoverMode = Boolean(terminalOverrides?.coverMaterial && terminalOverrides.coverMaterial !== 'auto');
+  const getOvFor = (combatantId) => {
+    if (combatantId && mapContext?.overridesByCombatant && mapContext.overridesByCombatant[combatantId]) {
+      return mapContext.overridesByCombatant[combatantId];
+    }
+    return combatantId === targetCombatant?.id ? terminalOverrides : null;
+  };
+  const primaryOv = getOvFor(targetCombatant?.id);
+  const manualCoverMode = Boolean(primaryOv?.coverMaterial && primaryOv.coverMaterial !== 'auto');
 
   const preRays = canMapTrace
     ? shotInputs.map((s) =>
@@ -1319,7 +1346,7 @@ async function propagateMapShots({
   const rayTraces = new Array(shotInputs.length).fill(null);
   const victimsMap = new Map();
 
-  const recordVictimHit = (combatant, isPrimaryTarget, distanceM, hitZone, terminal, shotIdx) => {
+  const recordVictimHit = ({ combatant, isPrimaryTarget, distanceM, hitZone, terminal, shotIdx, impactXCm, impactYCm, aspect, entryVelMs, anatomyHits }) => {
     if (!combatant || !terminal) return;
     let bucket = victimsMap.get(combatant.id);
     if (!bucket) {
@@ -1337,7 +1364,12 @@ async function propagateMapShots({
       shotIdx,
       distanceM,
       hitZone,
-      terminal
+      terminal,
+      impactXCm,
+      impactYCm,
+      aspect,
+      entryVelMs,
+      anatomyHits: anatomyHits || []
     });
   };
 
@@ -1346,7 +1378,7 @@ async function propagateMapShots({
     const ray = preRays[idx];
 
     if (!ray) {
-      const prot = resolveTerminalProtection(targetCombatant, terminalOverrides, []);
+      const prot = resolveTerminalProtection(targetCombatant, primaryOv, []);
       const term = simulateTerminalBallistics({
         ammo: s.ammo,
         impactVelocityMs: s.impactVelocity,
@@ -1360,7 +1392,21 @@ async function propagateMapShots({
         helmetId: prot.helmetId
       });
       primaryTerminalResults[idx] = term;
-      if (term) recordVictimHit(targetCombatant, true, 0, info.hitZone, term, idx);
+      if (term) {
+        recordVictimHit({
+          combatant: targetCombatant,
+          isPrimaryTarget: true,
+          distanceM: 0,
+          hitZone: info.hitZone,
+          terminal: term,
+          shotIdx: idx,
+          impactXCm: info.impactXCm,
+          impactYCm: info.impactYCm,
+          aspect: 'front',
+          entryVelMs: s.impactVelocity,
+          anatomyHits: info.anatomyHits
+        });
+      }
       return;
     }
 
@@ -1421,7 +1467,19 @@ async function propagateMapShots({
               target: targetCombatant,
               coverResults: [...pendingCovers]
             });
-            recordVictimHit(targetCombatant, true, ray.targetRangeM, info.hitZone, primaryOutcome, idx);
+            recordVictimHit({
+              combatant: targetCombatant,
+              isPrimaryTarget: true,
+              distanceM: ray.targetRangeM,
+              hitZone: info.hitZone,
+              terminal: primaryOutcome,
+              shotIdx: idx,
+              impactXCm: info.impactXCm,
+              impactYCm: info.impactYCm,
+              aspect: ev.aspect || 'front',
+              entryVelMs: vCur,
+              anatomyHits: info.anatomyHits
+            });
           }
           stopReason = 'cover';
           terminated = true;
@@ -1458,13 +1516,9 @@ async function propagateMapShots({
         vCur *= Math.exp(-kAir * Math.max(0, ev.distanceM - lastDistM));
         lastDistM = ev.distanceM;
 
-        const prot = ev.isPrimaryTarget
-          ? resolveTerminalProtection(targetCombatant, terminalOverrides, [])
-          : {
-              covers: [],
-              bodyArmorId: ev.combatant.bodyArmor || 'none',
-              helmetId: ev.combatant.helmet || 'none'
-            };
+        const cOv = getOvFor(ev.combatant.id);
+        const prot = resolveTerminalProtection(ev.combatant, cOv, []);
+        const hasManualCovForC = Boolean(cOv?.coverMaterial && cOv.coverMaterial !== 'auto');
 
         const term = simulateTerminalBallistics({
           ammo: s.ammo,
@@ -1474,7 +1528,7 @@ async function propagateMapShots({
           anatomyHits: cHit.anatomyHits,
           angleOfFallDeg: s.angleOfFallDeg,
           target: ev.combatant,
-          covers: ev.isPrimaryTarget && manualCoverMode ? prot.covers : [],
+          covers: hasManualCovForC ? prot.covers : [],
           preCoverResults: ev.isPrimaryTarget && manualCoverMode ? [] : pendingCovers,
           preDestabilized: preDestab,
           bodyArmorId: prot.bodyArmorId,
@@ -1485,7 +1539,19 @@ async function propagateMapShots({
         segments.push({ x1M: segStart.xM, y1M: segStart.yM, x2M: ev.xM, y2M: ev.yM, phase: segPhase });
 
         if (term) {
-          recordVictimHit(ev.combatant, ev.isPrimaryTarget, ev.distanceM, cHit.hitZone, term, idx);
+          recordVictimHit({
+            combatant: ev.combatant,
+            isPrimaryTarget: ev.isPrimaryTarget,
+            distanceM: ev.distanceM,
+            hitZone: cHit.hitZone,
+            terminal: term,
+            shotIdx: idx,
+            impactXCm: ev.isPrimaryTarget ? info.impactXCm : ev.localXCm,
+            impactYCm: ev.isPrimaryTarget ? info.impactYCm : ev.localYCm,
+            aspect: ev.aspect,
+            entryVelMs: vCur,
+            anatomyHits: cHit.anatomyHits
+          });
         }
         if (ev.isPrimaryTarget) {
           hasPassedPrimary = true;
@@ -1628,8 +1694,97 @@ function renderMultiTargetPanel(engagement, selectedShotIdx, targetCombatant, ma
   , activeInspect.hits[0]);
 
   return picked
-    ? { combatant: activeInspect.combatant, hitZone: picked.hitZone, terminal: picked.terminal }
+    ? {
+        victim: activeInspect,
+        combatant: activeInspect.combatant,
+        isPrimaryTarget: activeInspect.isPrimaryTarget,
+        hitZone: picked.hitZone,
+        terminal: picked.terminal,
+        pickedHit: picked
+      }
     : null;
+}
+
+async function applySecondaryTargetPlaneView({
+  inspectView,
+  primaryTarget,
+  primaryAspect,
+  selectedShotIdx,
+  showAnatomy,
+  onSelectShot,
+  massGrains
+}) {
+  const targetBox = document.querySelector('.target-box');
+  const titleEl = document.getElementById('target-plane-title');
+  const aspectSel = document.getElementById('target-aspect-select');
+
+  if (!inspectView || inspectView.isPrimaryTarget || !inspectView.victim) {
+    targetBox?.classList.remove('is-inspecting-secondary');
+    if (titleEl) titleEl.textContent = 'Target Plane (cm)';
+    if (aspectSel && primaryAspect) aspectSel.value = primaryAspect;
+    return;
+  }
+
+  const v = inspectView.victim;
+  const hits = v.hits || [];
+  let activeLocalIdx = hits.findIndex((h) => h.shotIdx === selectedShotIdx);
+  if (activeLocalIdx === -1 && hits.length > 0) {
+    activeLocalIdx = hits.reduce(
+      (bestIdx, h, i) => ((h.terminal?.totalEnergyDepositedJ || 0) > (hits[bestIdx]?.terminal?.totalEnergyDepositedJ || -1) ? i : bestIdx),
+      0
+    );
+  }
+  const picked = hits[activeLocalIdx] || inspectView.pickedHit;
+  if (!picked) return;
+
+  targetBox?.classList.add('is-inspecting-secondary');
+  if (titleEl) titleEl.textContent = 'Target Plane — ' + v.combatant.name + ' (cm)';
+  if (aspectSel) aspectSel.value = picked.aspect || 'front';
+
+  const secInfo = await renderTargetSVG(
+    hits.map((h) => ({ xCm: h.impactXCm, yCm: h.impactYCm })),
+    v.combatant,
+    picked.aspect || 'front',
+    null,
+    showAnatomy,
+    true,
+    Math.max(0, activeLocalIdx),
+    (localIdx) => {
+      const targetHit = hits[localIdx];
+      if (targetHit && onSelectShot) onSelectShot(targetHit.shotIdx);
+    }
+  );
+  if (secInfo && Array.isArray(secInfo.shotInfos)) {
+    secInfo.shotInfos.forEach((si, i) => {
+      const term = hits[i]?.terminal;
+      if (si && si.marker) {
+        const dotColor = !term ? '#8b949e' : (term.stoppedBy ? '#3fb950' : '#ff4d4d');
+        si.marker.core.setAttribute('fill', dotColor);
+        if (!si.marker.isSelected) si.marker.halo.setAttribute('fill', dotColor);
+      }
+    });
+  }
+
+  const coordsEl = document.getElementById('res-impact-coords');
+  const zoneEl = document.getElementById('res-hit-zone');
+  const velEl = document.getElementById('res-vel');
+  const engEl = document.getElementById('res-energy');
+  if (coordsEl) {
+    coordsEl.textContent = '(' + fmtSigned(picked.impactXCm || 0) + ', ' + fmtSigned(picked.impactYCm || 0) + ') cm';
+  }
+  if (zoneEl) {
+    const organNames = [...new Set((picked.anatomyHits || []).map((h) => h.organ))];
+    const organsLabel = organNames.length > 0 ? ' (' + organNames.join(', ') + ')' : '';
+    zoneEl.textContent = picked.hitZone + organsLabel;
+    zoneEl.style.color = '#ff6b6b';
+  }
+  if (velEl && Number.isFinite(picked.entryVelMs)) {
+    velEl.textContent = picked.entryVelMs.toFixed(1) + ' m/s';
+  }
+  if (engEl && Number.isFinite(picked.entryVelMs) && Number.isFinite(massGrains)) {
+    const eJ = 0.5 * (massGrains * 0.00006479891) * picked.entryVelMs * picked.entryVelMs;
+    engEl.textContent = Math.round(eJ) + ' J';
+  }
 }
 
 export async function renderDirectShotResults(directShot, targetCombatant, targetAspect, showAnatomy = false, terminalOverrides = null, mapContext = null) {
@@ -1691,6 +1846,15 @@ export async function renderDirectShotResults(directShot, targetCombatant, targe
   });
   engagement.selectedShotIdx = 0;
   const inspectView = renderMultiTargetPanel(engagement, 0, targetCombatant, mapContext);
+  await applySecondaryTargetPlaneView({
+    inspectView,
+    primaryTarget: targetCombatant,
+    primaryAspect: targetAspect,
+    selectedShotIdx: 0,
+    showAnatomy,
+    onSelectShot: null,
+    massGrains
+  });
   const primaryTerm = engagement.primaryTerminalResults[0] || null;
   if (inspectView) {
     renderTerminalPanel(inspectView.terminal, inspectView.hitZone, inspectView.combatant, mapContext?.onInspectVictim);
@@ -1789,8 +1953,15 @@ export async function renderSimulationResults(
     }
   });
 
-  renderBurstSummaryBar(burstData, renderInfo.shotInfos, terminalResults, safeIdx, onSelectShot);
   const inspectView = renderMultiTargetPanel(engagement, safeIdx, targetCombatant, mapContext);
+  renderBurstSummaryBar(
+    burstData,
+    renderInfo.shotInfos,
+    terminalResults,
+    safeIdx,
+    onSelectShot,
+    inspectView?.victim || null
+  );
 
   const result = shots[safeIdx];
   const coords = coordsList[safeIdx];
@@ -1856,6 +2027,16 @@ export async function renderSimulationResults(
   document.getElementById('res-spin').textContent = fmtSigned(result.spinDriftCm) + ' cm';
   document.getElementById('res-mach').textContent = 'Mach ' + result.terminalMach.toFixed(2);
   document.getElementById('res-angle').textContent = result.angleOfFallDeg.toFixed(2) + '°';
+
+  await applySecondaryTargetPlaneView({
+    inspectView,
+    primaryTarget: targetCombatant,
+    primaryAspect: targetAspect,
+    selectedShotIdx: safeIdx,
+    showAnatomy,
+    onSelectShot,
+    massGrains: ammo?.massGrains || 175
+  });
 
   if (inspectView) {
     renderTerminalPanel(inspectView.terminal, inspectView.hitZone, inspectView.combatant, mapContext?.onInspectVictim);
