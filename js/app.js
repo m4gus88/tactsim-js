@@ -9,7 +9,7 @@ import {
 import { simulateBurstBallistics, computeBurstShotCount } from './ballistics.js';
 import { simulateGrenadeThrow, computeMaxThrowSpeedMs, evaluateIncendiaryOnCombatant } from './explosives.js';
 import { COVER_MATERIALS, COVER_HEIGHT_TIERS } from './terminal.js';
-import { computeMeleeProbabilities, resolveMeleeExchange } from './melee.js';
+import { computeMeleeProbabilities, resolveMeleeExchange, MELEE_PREP_PRESETS } from './melee.js';
 import { BURN_PRESETS } from './burns.js';
 import {
   normalizeMedicalState,
@@ -87,7 +87,7 @@ function getMeleeMatchup(attackerId = db.shooterId, defenderId = db.targetId) {
   const distanceM = (db.map?.syncGeometry && attacker && defender && attacker.id !== defender.id)
     ? computeShooterTargetGeometry(attacker, defender).exactRangeM
     : null;
-  return { attacker, defender, atkWeapon, defWeapon, defShield, distanceM };
+  return { attacker, defender, atkWeapon, defWeapon, defShield, distanceM, clockSec: db.clock };
 }
 
 function executeMeleeOrder(order = null) {
@@ -97,6 +97,21 @@ function executeMeleeOrder(order = null) {
 
   const effAtk = buildEffectiveCombatant(attacker);
   const effDef = buildEffectiveCombatant(defender);
+
+  const rawAtkPrep = attacker.meleePrep || null;
+  const prepAlive = rawAtkPrep && (rawAtkPrep.expiresAtClockSec ?? Infinity) > db.clock;
+  const prepApplies = prepAlive && (!rawAtkPrep.targetId || rawAtkPrep.targetId === defender.id || rawAtkPrep.type === 'tame');
+  const activeAtkPrep = prepApplies ? rawAtkPrep : null;
+
+  const defFirstAct = defender.actionQueue?.at(0) || null;
+  const defRecovery = defFirstAct?.meleeRecovery
+    ? {
+        active: true,
+        kind: defFirstAct.meleeRecovery.kind || 'contact',
+        remainingSec: Math.max(0, defFirstAct.duration - defFirstAct.elapsed)
+      }
+    : null;
+
   const probs = computeMeleeProbabilities({
     attacker: effAtk,
     defender: effDef,
@@ -108,7 +123,9 @@ function executeMeleeOrder(order = null) {
     telegraph: m.telegraph ?? 0.35,
     feint: Boolean(m.feint),
     distanceM,
-    defCaps: effDef?._medCaps
+    defCaps: effDef?._medCaps,
+    atkPrep: activeAtkPrep,
+    defRecovery
   });
   if (!probs) return null;
 
@@ -122,6 +139,39 @@ function executeMeleeOrder(order = null) {
     d100Atk: m.d100Atk,
     d100Def: m.d100Def
   });
+
+  // Executing a strike consumes any pre-strike preparation on the attacker.
+  attacker.meleePrep = null;
+
+  // Forced weapon parry, deflection, or dodge breaks the defender's own preparation;
+  // off-hand/shield defense keeps the defender's main-weapon preparation intact.
+  if (
+    defender.meleePrep &&
+    ['parried', 'dodged', 'deflected_hit'].includes(exchange.outcome) &&
+    probs.defenseMode !== 'shield'
+  ) {
+    defender.meleePrep = null;
+  }
+
+  // Automatically queue after-strike recovery on the attacker's timeline.
+  const recSec = Number(exchange.recoverySec) || 0;
+  if (recSec > 0) {
+    if (attacker.actionQueue.at(0)?.meleeRecovery) {
+      attacker.actionQueue.shift();
+    }
+    const kindLabel = exchange.recoveryKind === 'whiff'
+      ? 'Whiff'
+      : exchange.recoveryKind === 'parried'
+        ? 'Rebound'
+        : 'Guard';
+    attacker.actionQueue.unshift({
+      id: 'act_recov_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      label: `Recover Guard (${kindLabel})`,
+      duration: recSec,
+      elapsed: 0.0,
+      meleeRecovery: { kind: exchange.recoveryKind || 'contact' }
+    });
+  }
 
   lastMeleeOutcome = { exchange, probs, defenderId: defender.id, terminal: null };
   if (order) {
@@ -579,6 +629,15 @@ function advanceClock(deltaSeconds) {
           } else if (current.extinguishTargetId) {
             const exTarget = db.combatants.find((t) => t.id === current.extinguishTargetId);
             if (exTarget) stopActiveBurnOnCombatant(exTarget);
+          } else if (current.meleePrepType) {
+            const preset = MELEE_PREP_PRESETS[current.meleePrepType];
+            const ttl = preset?.ttlSec || 5.0;
+            char.meleePrep = {
+              type: current.meleePrepType,
+              targetId: current.meleePrepType === 'tame' ? null : (current.meleePrepTargetId || null),
+              expiresAtClockSec: Math.round((db.clock + ttl) * 1000) / 1000
+            };
+            meleeCompleted = true;
           } else if (current.meleeOrder) {
             executeMeleeOrder(current.meleeOrder);
             meleeCompleted = true;
@@ -590,6 +649,12 @@ function advanceClock(deltaSeconds) {
       }
     }
     stepCombatantPhysiology(char, deltaSeconds, db.clock);
+    if (char.meleePrep) {
+      if ((char.meleePrep.expiresAtClockSec ?? Infinity) <= db.clock || char.medical?.consciousness !== 'conscious') {
+        char.meleePrep = null;
+        meleeCompleted = true;
+      }
+    }
   });
 
   let detonatedId = null;
@@ -636,7 +701,7 @@ function advanceClock(deltaSeconds) {
   persistAndRefresh();
   if (medModalCharId) refreshMedicalModalView();
   const anyBurning = db.combatants.some((c) => (c.medical?.activeBurns || []).length > 0);
-  if (detonatedId || impactedBullet || meleeCompleted || db.simMode === 'explosive' || (db.map?.activeBullets || []).length > 0 || anyBurning) {
+  if (detonatedId || impactedBullet || meleeCompleted || db.simMode === 'explosive' || db.simMode === 'melee' || (db.map?.activeBullets || []).length > 0 || anyBurning) {
     refreshBallisticsView();
   } else {
     drawMap();
@@ -750,7 +815,8 @@ async function runRefreshBallisticsView() {
       showAnatomy: db.showAnatomy,
       terminalOverrides: primaryOverrides,
       distanceM: mMatch.distanceM,
-      lastMeleeOutcome: activeOutcome
+      lastMeleeOutcome: activeOutcome,
+      clockSec: db.clock
     });
   } else if (db.simMode === 'explosive') {
     const environment = {
@@ -1666,12 +1732,44 @@ function bindEvents() {
       el.addEventListener(ev, () => readMeleeFields(id !== 'melee-atk-d100' && id !== 'melee-def-d100', true));
     });
 
+  document.getElementById('melee-prep-type')?.addEventListener('change', (e) => {
+    db.meleeStrike.prepType = e.target.value || 'seme';
+    saveDatabase(db);
+    syncMeleeControls(db.meleeStrike, getMeleeMatchup(db.shooterId, db.targetId));
+  });
+
+  document.getElementById('btn-melee-queue-prep')?.addEventListener('click', () => {
+    const prepType = document.getElementById('melee-prep-type')?.value || db.meleeStrike.prepType || 'seme';
+    const preset = MELEE_PREP_PRESETS[prepType];
+    const mMatch = getMeleeMatchup(db.shooterId, db.targetId);
+    if (!preset || !mMatch.attacker) return;
+    db.meleeStrike.prepType = preset.key;
+    mMatch.attacker.actionQueue.push({
+      id: 'act_prep_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      label: 'Melee Prep: ' + preset.shortLabel,
+      duration: preset.durationSec,
+      elapsed: 0.0,
+      meleePrepType: preset.key,
+      meleePrepTargetId: preset.key === 'tame' ? null : (mMatch.defender?.id || null)
+    });
+    persistAndRefresh();
+    refreshBallisticsView();
+  });
+
+  document.getElementById('btn-melee-clear-prep')?.addEventListener('click', () => {
+    const attacker = db.combatants.find((c) => c.id === db.shooterId);
+    if (!attacker || !attacker.meleePrep) return;
+    attacker.meleePrep = null;
+    persistAndRefresh();
+    refreshBallisticsView();
+  });
+
   document.getElementById('btn-melee-strike')?.addEventListener('click', () => {
     readMeleeFields(false, false);
     const resEl = document.getElementById('term-apply-result');
     if (resEl) resEl.textContent = '';
     executeMeleeOrder(null);
-    saveDatabase(db);
+    persistAndRefresh();
     refreshBallisticsView();
   });
 
@@ -1684,7 +1782,7 @@ function bindEvents() {
     const ms = db.meleeStrike;
     const atkLbl = ms.attackMode === 'swing' ? 'Swing' : 'Thrust';
     mMatch.attacker.actionQueue.push({
-      id: 'act_melee_' + Date.now(),
+      id: 'act_melee_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
       label: `${mMatch.atkWeapon.name.split(' ')[0]} ${atkLbl} → ${mMatch.defender.name}`,
       duration: windup,
       elapsed: 0.0,
@@ -2238,6 +2336,9 @@ function bindEvents() {
     const rawVal = parseFloat(rollEl?.value);
     const customRoll = Number.isFinite(rawVal) && rawVal >= 1 && rawVal <= 100 ? rawVal : null;
     const applied = applyWoundSpecToCombatant(targetChar, spec, customRoll, Math.random, db.clock);
+    if (applied && (!spec.stoppedBy || (spec.incapPct || 0) >= 8 || (spec.totalBleedMlSec || 0) > 0)) {
+      targetChar.meleePrep = null;
+    }
     if (rollEl && applied?.rollResult) rollEl.value = '';
 
     const resEl = document.getElementById('term-apply-result');
@@ -2258,7 +2359,10 @@ function bindEvents() {
       if (!char) return;
       const spec = buildCombinedWoundSpec({ victimSummary: vSum });
       if (!spec) return;
-      applyWoundSpecToCombatant(char, spec, null, Math.random, db.clock);
+      const applied = applyWoundSpecToCombatant(char, spec, null, Math.random, db.clock);
+      if (applied && (!spec.stoppedBy || (spec.incapPct || 0) >= 8 || (spec.totalBleedMlSec || 0) > 0)) {
+        char.meleePrep = null;
+      }
       count++;
     });
     const resEl = document.getElementById('term-apply-result');
@@ -2274,6 +2378,8 @@ function bindEvents() {
     const parts = e.target.value.split('|');
     document.getElementById('action-label').value = parts.at(0);
     document.getElementById('action-duration').value = parts.at(1);
+    const formEl = document.getElementById('action-form');
+    if (formEl) formEl.dataset.prepType = parts.at(2) || '';
   });
 
   document.getElementById('action-form').addEventListener('submit', (e) => {
@@ -2282,15 +2388,26 @@ function bindEvents() {
     const label = document.getElementById('action-label').value.trim();
     const duration = parseFloat(document.getElementById('action-duration').value);
     const char = db.combatants.find((c) => c.id === charId);
+    const formEl = e.currentTarget;
+    const prepType = formEl.dataset.prepType && MELEE_PREP_PRESETS[formEl.dataset.prepType] && label.toLowerCase().includes('melee prep')
+      ? formEl.dataset.prepType
+      : null;
     if (char && label && duration > 0) {
-      char.actionQueue.push({
-        id: 'act_' + Date.now(),
+      const item = {
+        id: 'act_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
         label: label,
         duration: duration,
         elapsed: 0.0
-      });
+      };
+      if (prepType) {
+        item.meleePrepType = prepType;
+        item.meleePrepTargetId = prepType === 'tame' ? null : (char.id === db.targetId ? db.shooterId : db.targetId);
+      }
+      char.actionQueue.push(item);
+      formEl.dataset.prepType = '';
       document.getElementById('action-modal').classList.add('hidden');
       persistAndRefresh();
+      refreshBallisticsView();
     }
   });
 

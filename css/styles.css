@@ -1724,6 +1724,52 @@ input:focus, select:focus {
   color: var(--text-muted);
 }
 
+.melee-prep-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.melee-prep-row select {
+  flex: 1;
+  min-width: 0;
+}
+
+.melee-prep-status {
+  margin-top: 6px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  background: rgba(56, 189, 248, 0.11);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #7dd3fc;
+  font-family: var(--font-mono);
+  font-size: 0.73rem;
+}
+
+.melee-prep-status.is-recovering {
+  background: rgba(240, 173, 78, 0.13);
+  border-color: rgba(240, 173, 78, 0.42);
+  color: #fde047;
+}
+
+.card-prep-line {
+  font-family: var(--font-mono);
+  font-size: 0.71rem;
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  border-radius: 4px;
+  padding: 3px 6px;
+  margin-bottom: 6px;
+}
+
+.card-prep-line.is-recovering {
+  color: #fde047;
+  background: rgba(240, 173, 78, 0.1);
+  border-color: rgba(240, 173, 78, 0.35);
+}
+
 .med-caps-breakdown {
   padding: 8px 10px;
 }

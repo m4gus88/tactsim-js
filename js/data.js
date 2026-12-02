@@ -106,6 +106,7 @@ export const DEFAULT_DATABASE = {
     yCm: 33,
     telegraph: 0.35,
     feint: false,
+    prepType: 'seme',
     defenseMode: 'parry',
     d100Atk: null,
     d100Def: null
@@ -1474,6 +1475,13 @@ function normalizeDatabase(parsed) {
       bodyArmor: c.bodyArmor || 'none',
       helmet: c.helmet || 'none',
       medical: normalizeMedicalState(c.medical, c),
+      meleePrep: c.meleePrep && typeof c.meleePrep === 'object' && ['seme', 'tame', 'bind', 'step'].includes(c.meleePrep.type)
+        ? {
+            type: c.meleePrep.type,
+            targetId: c.meleePrep.targetId || null,
+            expiresAtClockSec: Number.isFinite(c.meleePrep.expiresAtClockSec) ? c.meleePrep.expiresAtClockSec : 999999
+          }
+        : null,
       pos: {
         xM: Number.isFinite(p.xM) ? p.xM : defPos.xM,
         yM: Number.isFinite(p.yM) ? p.yM : defPos.yM,
@@ -1604,6 +1612,7 @@ function normalizeDatabase(parsed) {
     yCm: Number.isFinite(ms.yCm) ? ms.yCm : defMelee.yCm,
     telegraph: Number.isFinite(ms.telegraph) ? Math.min(1, Math.max(0, ms.telegraph)) : defMelee.telegraph,
     feint: Boolean(ms.feint),
+    prepType: ['seme', 'tame', 'bind', 'step'].includes(ms.prepType) ? ms.prepType : defMelee.prepType,
     defenseMode: ['parry', 'shield', 'dodge', 'none'].includes(ms.defenseMode) ? ms.defenseMode : defMelee.defenseMode,
     d100Atk: Number.isFinite(ms.d100Atk) ? ms.d100Atk : null,
     d100Def: Number.isFinite(ms.d100Def) ? ms.d100Def : null

@@ -388,7 +388,18 @@
         <label for="melee-telegraph">Telegraph / Commitment <strong id="melee-telegraph-val">35%</strong></label>
         <input type="range" id="melee-telegraph" min="0" max="100" step="5" value="35" />
       </div>
+      <div class="melee-prep-status hidden" id="melee-prep-status"></div>
       <div class="melee-preview-bar" id="melee-preview-note">Hit —% • Defense —% • Wind-up —s • — J</div>
+    </div>
+    <div class="melee-prep-row">
+      <select id="melee-prep-type" class="input-sm" title="Preparation technique to queue before striking">
+        <option value="seme">Seme / Seek Opening (1.5s • +15% Hit)</option>
+        <option value="tame">Coiled Set / Tame (2.0s • -28% Wind-up)</option>
+        <option value="bind">Blade Beat / Bind (0.9s • -18% Def Parry)</option>
+        <option value="step">Offline Angle Step (1.2s • +12% Exact)</option>
+      </select>
+      <button type="button" class="btn btn-sm btn-accent-outline" id="btn-melee-queue-prep" title="Queue preparation action onto attacker timeline">Queue Prep (1.5s)</button>
+      <button type="button" class="btn btn-sm hidden" id="btn-melee-clear-prep" title="Clear active preparation bonus">Clear Prep</button>
     </div>
     <div class="melee-action-row">
       <button class="btn btn-primary" id="btn-melee-strike">Strike Now</button>

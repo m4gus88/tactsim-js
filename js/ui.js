@@ -20,6 +20,7 @@ import {
 import { evaluateBurnTerminal, computeZoneBurnTbsa, computeBurnAreaStats } from './burns.js';
 import {
   SWING_DIRECTIONS,
+  MELEE_PREP_PRESETS,
   computeMeleeProbabilities,
   resolveMeleeExchange,
   evaluateMeleeTerminal
@@ -144,6 +145,26 @@ export function renderCombatantTracker(db, callbacks) {
         burnBar.querySelector('.btn-stop-burn')?.addEventListener('click', () => callbacks.onStopBurn?.(char.id));
       } else {
         burnBar.classList.add('hidden');
+      }
+    }
+
+    const prepLine = card.querySelector('.card-prep-line');
+    if (prepLine) {
+      const recObj = currentAct?.meleeRecovery || null;
+      const prepObj = char.meleePrep && (char.meleePrep.expiresAtClockSec ?? Infinity) > db.clock ? char.meleePrep : null;
+      const prepSpec = prepObj ? MELEE_PREP_PRESETS[prepObj.type] : null;
+      if (recObj) {
+        prepLine.textContent = `Recovering Guard (${remaining.toFixed(2)}s • Exposed to Counter)`;
+        prepLine.classList.remove('hidden');
+        prepLine.classList.add('is-recovering');
+      } else if (prepSpec) {
+        const ttlLeft = Math.max(0, (prepObj.expiresAtClockSec ?? db.clock) - db.clock);
+        prepLine.textContent = `Melee Prep: ${prepSpec.shortLabel} (${ttlLeft.toFixed(1)}s left)`;
+        prepLine.classList.remove('hidden', 'is-recovering');
+      } else {
+        prepLine.classList.add('hidden');
+        prepLine.classList.remove('is-recovering');
+        prepLine.textContent = '';
       }
     }
 
@@ -3760,7 +3781,7 @@ export function renderMedicalModal(db, combatantId, callbacks) {
   }
 }
 
-export function syncMeleeControls(meleeStrike, { atkWeapon = null, defWeapon = null, defShield = null, attacker = null, defender = null, distanceM = null } = {}) {
+export function syncMeleeControls(meleeStrike, { atkWeapon = null, defWeapon = null, defShield = null, attacker = null, defender = null, distanceM = null, clockSec = null } = {}) {
   if (!meleeStrike) return;
   const atkModeEl = document.getElementById('melee-attack-mode');
   const swingClockEl = document.getElementById('melee-swing-clock');
@@ -3772,6 +3793,33 @@ export function syncMeleeControls(meleeStrike, { atkWeapon = null, defWeapon = n
   const telEl = document.getElementById('melee-telegraph');
   const telValEl = document.getElementById('melee-telegraph-val');
   const feintEl = document.getElementById('melee-feint');
+  const prepTypeEl = document.getElementById('melee-prep-type');
+  const prepQBtn = document.getElementById('btn-melee-queue-prep');
+  const prepClearBtn = document.getElementById('btn-melee-clear-prep');
+  const prepStatusEl = document.getElementById('melee-prep-status');
+
+  const rawPrep = attacker?.meleePrep || null;
+  const prepAlive = rawPrep && (!Number.isFinite(clockSec) || (rawPrep.expiresAtClockSec ?? Infinity) > clockSec);
+  const prepApplies = prepAlive && (!rawPrep.targetId || !defender || rawPrep.targetId === defender.id || rawPrep.type === 'tame');
+  const activeAtkPrep = prepApplies ? rawPrep : null;
+
+  const defFirstAct = defender?.actionQueue?.at(0) || null;
+  const defRecInfo = defFirstAct?.meleeRecovery
+    ? {
+        active: true,
+        kind: defFirstAct.meleeRecovery.kind || 'contact',
+        remainingSec: Math.max(0, defFirstAct.duration - defFirstAct.elapsed)
+      }
+    : null;
+
+  if (prepTypeEl) {
+    prepTypeEl.value = meleeStrike.prepType || 'seme';
+    const selPrep = MELEE_PREP_PRESETS[prepTypeEl.value] || MELEE_PREP_PRESETS.seme;
+    if (prepQBtn) prepQBtn.textContent = `Queue Prep (${selPrep.durationSec.toFixed(1)}s)`;
+  }
+  if (prepClearBtn) {
+    prepClearBtn.classList.toggle('hidden', !prepAlive);
+  }
 
   if (atkModeEl) {
     const canSwing = Boolean(atkWeapon?.swing);
@@ -3836,9 +3884,34 @@ export function syncMeleeControls(meleeStrike, { atkWeapon = null, defWeapon = n
         telegraph: meleeStrike.telegraph,
         feint: meleeStrike.feint,
         distanceM,
-        defCaps: effDef?._medCaps
+        defCaps: effDef?._medCaps,
+        atkPrep: activeAtkPrep,
+        defRecovery: defRecInfo
       })
     : null;
+
+  if (prepStatusEl) {
+    const statusParts = [];
+    if (activeAtkPrep && probs?.atkPrep) {
+      const ttlTxt = Number.isFinite(clockSec) && Number.isFinite(activeAtkPrep.expiresAtClockSec)
+        ? ` • ${Math.max(0, activeAtkPrep.expiresAtClockSec - clockSec).toFixed(1)}s left`
+        : '';
+      statusParts.push(`Attacker Prep: ${probs.atkPrep.shortLabel}${ttlTxt}`);
+    }
+    if (probs?.defRecovery) {
+      const rKind = probs.defRecovery.kind === 'whiff' ? 'Whiff Overshoot' : probs.defRecovery.kind === 'parried' ? 'Parry Rebound' : 'Strike Recovery';
+      statusParts.push(`Defender Exposed (${rKind}, ${defRecInfo.remainingSec.toFixed(2)}s left): -${probs.defRecovery.defensePenPct}% Def, +${probs.defRecovery.reactAddSec.toFixed(2)}s React`);
+    }
+    if (statusParts.length > 0) {
+      prepStatusEl.textContent = statusParts.join('  |  ');
+      prepStatusEl.classList.remove('hidden');
+      prepStatusEl.classList.toggle('is-recovering', Boolean(probs?.defRecovery));
+    } else {
+      prepStatusEl.classList.add('hidden');
+      prepStatusEl.classList.remove('is-recovering');
+      prepStatusEl.textContent = '';
+    }
+  }
 
   const reachBadge = document.getElementById('melee-reach-note');
   if (reachBadge && atkWeapon) {
@@ -3866,7 +3939,7 @@ export function syncMeleeControls(meleeStrike, { atkWeapon = null, defWeapon = n
     const defModeLbl = probs.defenseMode === 'shield' ? 'Shield Block' : probs.defenseMode === 'dodge' ? 'Dodge' : probs.defenseMode === 'parry' ? 'Parry' : 'No Def';
     if (prevEl) {
       prevEl.textContent =
-        `Hit ${probs.hitChancePct}% (Exact ${probs.exactPct}%) • ${defModeLbl} ${probs.defenseChancePct}% (Clean ${probs.cleanDefPct}%) • Wind-up ${k.windupSec.toFixed(2)}s vs React ${probs.reactDelaySec.toFixed(2)}s • ${Math.round(k.kineticEnergyJ)} J`;
+        `Hit ${probs.hitChancePct}% (Exact ${probs.exactPct}%) • ${defModeLbl} ${probs.defenseChancePct}% (Clean ${probs.cleanDefPct}%) • Wind-up ${k.windupSec.toFixed(2)}s / Recov ~${(k.baseRecoverySec || 0.45).toFixed(2)}s • React ${probs.reactDelaySec.toFixed(2)}s • ${Math.round(k.kineticEnergyJ)} J`;
       const tips = [];
       if (effAtk?._medCaps && (!effAtk._medCaps.canAct || effAtk._medCaps.drivers.length > 0)) {
         tips.push(`Attacker: ${effAtk._medCaps.deltaSummary}`);
@@ -3894,13 +3967,14 @@ export async function renderMeleeStrikeResults({
   showAnatomy = false,
   terminalOverrides = null,
   distanceM = null,
-  lastMeleeOutcome = null
+  lastMeleeOutcome = null,
+  clockSec = null
 }) {
   document.getElementById('burst-results-bar')?.classList.add('hidden');
   document.getElementById('multi-target-panel')?.classList.add('hidden');
   await applySecondaryTargetPlaneView({ inspectView: null, primaryTarget: defender, primaryAspect: targetAspect });
 
-  const probs = syncMeleeControls(meleeStrike, { atkWeapon, defWeapon, defShield, attacker, defender, distanceM });
+  const probs = syncMeleeControls(meleeStrike, { atkWeapon, defWeapon, defShield, attacker, defender, distanceM, clockSec });
   const aimPt = { preset: 'custom', xCm: Number(meleeStrike?.xCm) || 0, yCm: Number(meleeStrike?.yCm) || 33 };
   const swingDir = (meleeStrike?.attackMode || 'thrust') === 'swing'
     ? (SWING_DIRECTIONS[meleeStrike?.swingClock || '1:30'] || SWING_DIRECTIONS['1:30'])
@@ -4089,7 +4163,11 @@ export async function renderMeleeStrikeResults({
   }
 
   if (outcomeBanner) {
-    outcomeBanner.textContent = verdictTitle + ' — ' + verdictDetail;
+    const recNote = Number.isFinite(exchange.recoverySec)
+      ? ` • Recov ${exchange.recoverySec.toFixed(2)}s queued`
+      : '';
+    const prepNote = resProbs.atkPrep ? ` • Prep: ${resProbs.atkPrep.label}` : '';
+    outcomeBanner.textContent = verdictTitle + ' — ' + verdictDetail + prepNote + recNote;
     outcomeBanner.classList.remove('hidden', 'is-defended', 'is-deflect', 'is-hit');
     outcomeBanner.classList.add(verdictClass);
   }

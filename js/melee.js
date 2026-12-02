@@ -22,6 +22,73 @@ export const SWING_DIRECTIONS = {
   '10:30': { label: '10:30 High Backhand (L->R)', deg: 135, dx: 0.707, dy: -0.707 }
 };
 
+export const MELEE_PREP_PRESETS = {
+  seme: {
+    key: 'seme',
+    label: 'Seek Opening / Seme',
+    shortLabel: 'Seme (+15% Hit, Tight Aim)',
+    durationSec: 1.5,
+    ttlSec: 5.0,
+    hitBonusPct: 15,
+    exactBonusPct: 6,
+    dispersionMult: 0.75,
+    windupMult: 1.0,
+    defReactAddSec: 0.06,
+    parryPenPct: 0,
+    shieldPenPct: 0,
+    cleanMarginPenPct: 0,
+    tooCloseMitigation: 0
+  },
+  tame: {
+    key: 'tame',
+    label: 'Coiled Set / Tame',
+    shortLabel: 'Tame (-28% Wind-up)',
+    durationSec: 2.0,
+    ttlSec: 5.0,
+    hitBonusPct: 4,
+    exactBonusPct: 4,
+    dispersionMult: 0.92,
+    windupMult: 0.72,
+    defReactAddSec: 0.03,
+    parryPenPct: 0,
+    shieldPenPct: 0,
+    cleanMarginPenPct: 6,
+    tooCloseMitigation: 0
+  },
+  bind: {
+    key: 'bind',
+    label: 'Blade Beat / Bind',
+    shortLabel: 'Bind (-18% Parry / -12% Shield)',
+    durationSec: 0.9,
+    ttlSec: 4.0,
+    hitBonusPct: 6,
+    exactBonusPct: 0,
+    dispersionMult: 1.0,
+    windupMult: 0.95,
+    defReactAddSec: 0.04,
+    parryPenPct: 18,
+    shieldPenPct: 12,
+    cleanMarginPenPct: 8,
+    tooCloseMitigation: 0
+  },
+  step: {
+    key: 'step',
+    label: 'Angle / Offline Step',
+    shortLabel: 'Offline Step (+12% Exact, -14% Shield)',
+    durationSec: 1.2,
+    ttlSec: 4.5,
+    hitBonusPct: 5,
+    exactBonusPct: 12,
+    dispersionMult: 0.85,
+    windupMult: 1.0,
+    defReactAddSec: 0.03,
+    parryPenPct: 6,
+    shieldPenPct: 14,
+    cleanMarginPenPct: 5,
+    tooCloseMitigation: 0.5
+  }
+};
+
 function clamp(v, min, max) {
   return Math.min(max, Math.max(min, v));
 }
@@ -41,14 +108,15 @@ export function getMeleeModeProfile(meleeWeapon, attackMode = 'thrust') {
 
 /**
  * Compute rotational / linear swing or thrust kinematics, kinetic energy,
- * telegraph wind-up duration, and dispersion from combatant Strength & Skill.
+ * telegraph wind-up duration, baseline recovery, and dispersion from Strength & Skill.
  */
 export function computeMeleeKinematics({
   attacker,
   meleeWeapon,
   attackMode = 'thrust',
   telegraph = 0.35,
-  feint = false
+  feint = false,
+  prepType = null
 }) {
   const modeProfile = getMeleeModeProfile(meleeWeapon, attackMode);
   if (!modeProfile || !meleeWeapon) return null;
@@ -57,6 +125,7 @@ export function computeMeleeKinematics({
   const mSkill = clamp(Number.isFinite(attacker?.meleeSkill) ? attacker.meleeSkill : (attacker?.skill ?? 5), 1, 10);
   const tel = clamp(Number.isFinite(telegraph) ? telegraph : 0.35, 0, 1);
   const canFeint = Boolean(feint) && mSkill >= 3;
+  const prepSpec = prepType ? (MELEE_PREP_PRESETS[prepType] || null) : null;
   const isTwoHand = meleeWeapon.grip === '2h';
   const twoHandMult = isTwoHand ? 1.24 : 1.0;
 
@@ -98,15 +167,25 @@ export function computeMeleeKinematics({
   const kineticEnergyJ = Math.round(0.5 * effectiveMassKg * velocityMs * velocityMs * 10) / 10;
   const impulseNs = Math.round(effectiveMassKg * velocityMs * 10) / 10;
 
-  // Wind-up exposure window (telegraph adds both power and reaction time for defender)
+  // Wind-up exposure window (telegraph adds both power and reaction time; Tame prep coils launch faster)
   const inertiaDelay = clamp(Math.sqrt(inertiaKgM2) * 0.20, 0.05, 0.32);
   const speedSkillMult = 1.12 - 0.024 * mSkill;
   const feintAddSec = canFeint ? 0.22 : 0.0;
-  const windupSec = Math.round(clamp((0.12 + inertiaDelay + 0.42 * tel) * speedSkillMult + feintAddSec, 0.17, 0.95) * 100) / 100;
+  const baseWindup = (0.12 + inertiaDelay + 0.42 * tel) * speedSkillMult * (prepSpec ? prepSpec.windupMult : 1.0);
+  const windupSec = Math.round(clamp(baseWindup + feintAddSec, 0.14, 0.95) * 100) / 100;
+
+  // Baseline guard-recovery time after contact (scaled further by miss/parry overshoot)
+  const recovSkillMult = 1.14 - 0.025 * mSkill;
+  const recovStrMult = 1.08 - 0.015 * str;
+  const recovModeMult = modeProfile.mode === 'thrust' ? 0.86 : 1.0;
+  const baseRecoverySec = Math.round(
+    clamp((0.18 + inertiaDelay * 1.45 + 0.34 * tel) * recovSkillMult * recovStrMult * recovModeMult, 0.24, 1.15) * 100
+  ) / 100;
 
   // Aim dispersion radius (1 sigma in cm on target plane)
   const baseSigmaCm = clamp(10.5 - 0.85 * mSkill, 1.8, 10.0);
-  const dispersionCm = Math.round(baseSigmaCm * (1 + 0.48 * tel + (attacker?.posture === 'Prone' ? 0.35 : 0)) * 10) / 10;
+  const dispPrepMult = prepSpec ? prepSpec.dispersionMult : 1.0;
+  const dispersionCm = Math.round(baseSigmaCm * dispPrepMult * (1 + 0.48 * tel + (attacker?.posture === 'Prone' ? 0.35 : 0)) * 10) / 10;
 
   return {
     attackMode: modeProfile.mode,
@@ -114,18 +193,43 @@ export function computeMeleeKinematics({
     modeProfile,
     telegraph: tel,
     feintActive: canFeint,
+    prepType: prepSpec ? prepSpec.key : null,
     velocityMs,
     effectiveMassKg,
     kineticEnergyJ,
     impulseNs,
     windupSec,
+    baseRecoverySec,
     dispersionCm
   };
 }
 
 /**
+ * Compute post-strike guard recovery duration and biomechanical exposure class
+ * from weapon inertia, strike commitment, and whether target/armor arrested the blow.
+ */
+export function computeMeleeRecoverySec({ kinematics, outcome = 'clean_hit' }) {
+  const base = Number.isFinite(kinematics?.baseRecoverySec) ? kinematics.baseRecoverySec : 0.45;
+  const isSwing = kinematics?.attackMode === 'swing';
+  let mult = 1.0;
+  let kind = 'contact';
+  if (outcome === 'attacker_miss' || outcome === 'out_of_reach') {
+    mult = isSwing ? 1.62 : 1.35;
+    kind = 'whiff';
+  } else if (outcome === 'parried' || outcome === 'shield_blocked') {
+    mult = 1.22;
+    kind = 'parried';
+  } else if (outcome === 'dodged') {
+    mult = isSwing ? 1.48 : 1.28;
+    kind = 'whiff';
+  }
+  const recoverySec = Math.round(clamp(base * mult, 0.25, 1.65) * 100) / 100;
+  return { recoverySec, recoveryKind: kind };
+}
+
+/**
  * Compute Attacker Hit %, Exact Precision %, Defender Defense %, Clean Defense %,
- * Feint Reaction Penalty, and Distance Reach validation.
+ * Feint / Preparation / Recovery penalties, and Distance Reach validation.
  */
 export function computeMeleeProbabilities({
   attacker,
@@ -138,9 +242,19 @@ export function computeMeleeProbabilities({
   telegraph = 0.35,
   feint = false,
   distanceM = null,
-  defCaps = null
+  defCaps = null,
+  atkPrep = null,
+  defRecovery = null
 }) {
-  const kin = computeMeleeKinematics({ attacker, meleeWeapon: atkWeapon, attackMode, telegraph, feint });
+  const prepSpec = atkPrep && atkPrep.type ? (MELEE_PREP_PRESETS[atkPrep.type] || null) : null;
+  const kin = computeMeleeKinematics({
+    attacker,
+    meleeWeapon: atkWeapon,
+    attackMode,
+    telegraph,
+    feint,
+    prepType: prepSpec ? prepSpec.key : null
+  });
   if (!kin) return null;
 
   const atkSkill = clamp(Number.isFinite(attacker?.meleeSkill) ? attacker.meleeSkill : (attacker?.skill ?? 5), 1, 10);
@@ -155,7 +269,7 @@ export function computeMeleeProbabilities({
       reachModPct = -999;
     } else if (distanceM < atkWeapon.reachMinM) {
       reachStatus = 'too_close';
-      reachModPct = -22;
+      reachModPct = -22 * (1 - (prepSpec ? prepSpec.tooCloseMitigation : 0));
     } else {
       reachModPct = kin.attackMode === 'thrust' ? 3 : 0;
     }
@@ -165,9 +279,12 @@ export function computeMeleeProbabilities({
   if (attacker?.posture === 'Prone') postureAtkMod -= 26;
   else if (attacker?.posture === 'Crouched') postureAtkMod -= 4;
 
-  const rawHitPct = 36 + atkSkill * 5.6 - kin.telegraph * 14 + reachModPct + postureAtkMod + (kin.feintActive ? 4 : 0);
-  const hitChancePct = reachStatus === 'out_of_reach' ? 0 : Math.round(clamp(rawHitPct, 5, 96));
-  const exactPct = hitChancePct <= 0 ? 0 : Math.max(3, Math.round(hitChancePct * clamp(0.45 + atkSkill * 0.035 - kin.telegraph * 0.12, 0.25, 0.78)));
+  const prepHitBonus = prepSpec ? prepSpec.hitBonusPct : 0;
+  const prepExactBonus = prepSpec ? prepSpec.exactBonusPct : 0;
+  const rawHitPct = 36 + atkSkill * 5.6 - kin.telegraph * 14 + reachModPct + postureAtkMod + (kin.feintActive ? 4 : 0) + prepHitBonus;
+  const hitChancePct = reachStatus === 'out_of_reach' ? 0 : Math.round(clamp(rawHitPct, 5, 97));
+  const exactRatio = clamp(0.45 + atkSkill * 0.035 - kin.telegraph * 0.12 + prepExactBonus * 0.008, 0.25, 0.85);
+  const exactPct = hitChancePct <= 0 ? 0 : Math.max(3, Math.round(clamp(hitChancePct * exactRatio, 3, hitChancePct)));
 
   // --- Defender Reaction & Defense Probability ---
   const med = defender?.medical;
@@ -185,46 +302,59 @@ export function computeMeleeProbabilities({
   if (kin.feintActive) {
     feintPenaltySec = clamp(0.08 + 0.03 * (atkSkill - defSkill), 0.04, 0.28);
   }
+  const prepReactAdd = prepSpec ? prepSpec.defReactAddSec : 0;
+  const recKind = defRecovery && defRecovery.active ? (defRecovery.kind || 'contact') : null;
+  const recReactAdd = recKind === 'whiff' ? 0.14 : recKind === 'parried' ? 0.08 : recKind === 'contact' ? 0.05 : 0;
 
   const reactPhysAdd = defCaps && Number.isFinite(defCaps.reactDelayAddSec)
     ? defCaps.reactDelayAddSec
     : ((concLoad / 100) * 0.16 + (painLoad / 100) * 0.08);
   const reactDelaySec = clamp(
-    0.40 - 0.018 * defSkill + reactPhysAdd + feintPenaltySec,
+    0.40 - 0.018 * defSkill + reactPhysAdd + feintPenaltySec + prepReactAdd + recReactAdd,
     0.18,
-    0.72
+    0.85
   );
   const reactMarginSec = kin.windupSec - reactDelaySec;
 
   let defenseChancePct = 0;
   let cleanDefPct = 0;
+  let recoveryPenPct = 0;
   if (canAct && activeDefMode !== 'none' && reachStatus !== 'out_of_reach') {
     // Logistic reaction curve centered around margin = -0.05s
     const reactFactor = 1 / (1 + Math.exp(-8.5 * (reactMarginSec + 0.05)));
     const skillDiff = defSkill - atkSkill;
+    const skillLeverage = clamp((atkSkill - defSkill) * 1.5, -5, 6);
 
     if (activeDefMode === 'dodge') {
       const defArmorWeightKg = (BODY_ARMOR_PRESETS[defender?.bodyArmor]?.thicknessMm || 0) * 0.35 + (defShield?.massKg || 0);
       const encumbrancePen = clamp(defArmorWeightKg * 1.4, 0, 18);
       const mobilityPen = legsDisabled ? 45 : (defender?.posture === 'Prone' ? 38 : defender?.posture === 'Crouched' ? 10 : 0);
-      const baseDodge = 18 + defSkill * 4.5 + (defStr - 5) * 1.5 + skillDiff * 3.0 + (reactFactor - 0.5) * 44 - encumbrancePen - mobilityPen;
+      recoveryPenPct = recKind === 'whiff' ? 32 : recKind === 'parried' ? 20 : recKind === 'contact' ? 18 : 0;
+      const baseDodge = 18 + defSkill * 4.5 + (defStr - 5) * 1.5 + skillDiff * 3.0 + (reactFactor - 0.5) * 44 - encumbrancePen - mobilityPen - recoveryPenPct;
       defenseChancePct = Math.round(clamp(baseDodge, 4, 88));
-      cleanDefPct = Math.round(defenseChancePct * 0.62);
+      const cleanMult = (recKind === 'whiff' ? 0.52 : 0.62) - (prepSpec ? prepSpec.cleanMarginPenPct * 0.005 : 0);
+      cleanDefPct = Math.round(defenseChancePct * clamp(cleanMult, 0.38, 0.72));
     } else if (activeDefMode === 'shield' && hasShield) {
       const shieldBonus = (defShield.parryBonus || 0.28) * 100;
       const armPen = armsDisabled ? 35 : 0;
       const pronePen = defender?.posture === 'Prone' ? 22 : 0;
-      const baseBlock = 26 + defSkill * 4.4 + shieldBonus + skillDiff * 2.5 + (reactFactor - 0.5) * 40 - armPen - pronePen;
-      defenseChancePct = Math.round(clamp(baseBlock, 8, 94));
-      cleanDefPct = Math.round(defenseChancePct * 0.72);
+      const prepShPen = prepSpec && prepSpec.shieldPenPct > 0 ? Math.max(4, prepSpec.shieldPenPct + skillLeverage * 0.5) : 0;
+      recoveryPenPct = recKind === 'whiff' ? 15 : recKind === 'parried' ? 8 : recKind === 'contact' ? 6 : 0;
+      const baseBlock = 26 + defSkill * 4.4 + shieldBonus + skillDiff * 2.5 + (reactFactor - 0.5) * 40 - armPen - pronePen - prepShPen - recoveryPenPct;
+      defenseChancePct = Math.round(clamp(baseBlock, 6, 94));
+      const cleanMult = (recKind === 'whiff' ? 0.60 : 0.72) - (prepSpec ? prepSpec.cleanMarginPenPct * 0.005 : 0);
+      cleanDefPct = Math.round(defenseChancePct * clamp(cleanMult, 0.45, 0.76));
     } else {
       const pRating = defWeapon ? (defWeapon.parryRating ?? 0.5) : 0.28;
       const armPen = armsDisabled ? 40 : 0;
       const pronePen = defender?.posture === 'Prone' ? 25 : 0;
       const reachDiffPen = atkWeapon && defWeapon ? clamp((atkWeapon.reachMaxM - defWeapon.reachMaxM) * 8, -10, 14) : 6;
-      const baseParry = 14 + defSkill * 4.8 + pRating * 26 + skillDiff * 3.2 + (reactFactor - 0.5) * 42 - reachDiffPen - armPen - pronePen;
+      const prepParPen = prepSpec && prepSpec.parryPenPct > 0 ? Math.max(6, prepSpec.parryPenPct + skillLeverage) : 0;
+      recoveryPenPct = recKind === 'whiff' ? 34 : recKind === 'parried' ? 20 : recKind === 'contact' ? 14 : 0;
+      const baseParry = 14 + defSkill * 4.8 + pRating * 26 + skillDiff * 3.2 + (reactFactor - 0.5) * 42 - reachDiffPen - armPen - pronePen - prepParPen - recoveryPenPct;
       defenseChancePct = Math.round(clamp(baseParry, 4, 90));
-      cleanDefPct = Math.round(defenseChancePct * 0.60);
+      const cleanMult = (recKind === 'whiff' ? 0.48 : 0.60) - (prepSpec ? prepSpec.cleanMarginPenPct * 0.006 : 0);
+      cleanDefPct = Math.round(defenseChancePct * clamp(cleanMult, 0.35, 0.68));
     }
   }
 
@@ -237,6 +367,8 @@ export function computeMeleeProbabilities({
     exactPct,
     defenseMode: activeDefMode,
     hasShield,
+    atkPrep: prepSpec ? { type: prepSpec.key, label: prepSpec.label, shortLabel: prepSpec.shortLabel } : null,
+    defRecovery: recKind ? { active: true, kind: recKind, defensePenPct: recoveryPenPct, reactAddSec: recReactAdd } : null,
     reactDelaySec: Math.round(reactDelaySec * 100) / 100,
     reactMarginSec: Math.round(reactMarginSec * 100) / 100,
     feintPenaltySec: Math.round(feintPenaltySec * 100) / 100,
@@ -271,9 +403,11 @@ export function resolveMeleeExchange({
   const rollDef = defAuto ? (Math.floor(rng() * 100) + 1) : Math.round(d100Def);
 
   if (probs.reachStatus === 'out_of_reach' || rollAtk > probs.hitChancePct) {
+    const out = probs.reachStatus === 'out_of_reach' ? 'out_of_reach' : 'attacker_miss';
+    const rec = computeMeleeRecoverySec({ kinematics: kin, outcome: out });
     return {
-      outcome: probs.reachStatus === 'out_of_reach' ? 'out_of_reach' : 'attacker_miss',
-      summary: probs.reachStatus === 'out_of_reach'
+      outcome: out,
+      summary: out === 'out_of_reach'
         ? 'Target Out of Melee Reach — Swing Fell Short'
         : `Attacker Missed (d100 ${rollAtk} > ${probs.hitChancePct}%)`,
       rollAtk,
@@ -285,7 +419,9 @@ export function resolveMeleeExchange({
       swingDir,
       energyMultiplier: 0,
       isGlancing: false,
-      shieldIntercepted: false
+      shieldIntercepted: false,
+      recoverySec: rec.recoverySec,
+      recoveryKind: rec.recoveryKind
     };
   }
 
@@ -374,6 +510,7 @@ export function resolveMeleeExchange({
     }
   }
 
+  const rec = computeMeleeRecoverySec({ kinematics: kin, outcome });
   return {
     outcome,
     summary,
@@ -386,7 +523,9 @@ export function resolveMeleeExchange({
     swingDir,
     energyMultiplier,
     isGlancing,
-    shieldIntercepted
+    shieldIntercepted,
+    recoverySec: rec.recoverySec,
+    recoveryKind: rec.recoveryKind
   };
 }
 
