@@ -1,5 +1,4 @@
 ### Planned
-* Initiative / decision time
 * Ammo tracking
 * Bows and crossbows
 * Fatigue and adrenaline simulation

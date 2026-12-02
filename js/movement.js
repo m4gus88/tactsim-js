@@ -148,6 +148,7 @@ export function getCombatantMotionState(combatant, db = null) {
     !moveItem ||
     moveItem.type !== 'waypoint' ||
     !caps.canMove ||
+    (combatant.decision && (combatant.decision.elapsed || 0) < (combatant.decision.duration || 0)) ||
     isMovementPausedByAction(moveItem, firstAct)
   ) {
     return {

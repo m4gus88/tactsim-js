@@ -7,13 +7,14 @@ import {
 } from './terminal.js';
 import { normalizeInventoryList, computeCombatantInventorySummary } from './inventory.js';
 import { normalizeMoveQueue } from './movement.js';
+import { normalizeDecisionState } from './decision.js';
 
-export { normalizeInventoryList, computeCombatantInventorySummary, normalizeMoveQueue };
+export { normalizeInventoryList, computeCombatantInventorySummary, normalizeMoveQueue, normalizeDecisionState };
 
 const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 19,
+  schemaVersion: 20,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -46,6 +47,7 @@ export const DEFAULT_DATABASE = {
     tool: 'select',
     movePace: 'tactical',
     moveAutoFace: true,
+    decisionContext: 'replan',
     drawDefaults: {
       material: 'concrete',
       thicknessMm: 100,
@@ -1743,6 +1745,7 @@ function normalizeDatabase(parsed) {
       inventory: normalizeInventoryList(c.inventory),
       actionQueue: Array.isArray(c.actionQueue) ? c.actionQueue : [],
       moveQueue: normalizeMoveQueue(c.moveQueue),
+      decision: normalizeDecisionState(c.decision),
       medical: normalizeMedicalState(c.medical, c),
       meleePrep: c.meleePrep && typeof c.meleePrep === 'object' && ['seme', 'tame', 'bind', 'step'].includes(c.meleePrep.type)
         ? {
@@ -1832,6 +1835,7 @@ function normalizeDatabase(parsed) {
     tool: ['wall', 'smoke', 'grenade_aim', 'move'].includes(mp.tool) ? mp.tool : 'select',
     movePace: ['walk', 'tactical', 'sprint'].includes(mp.movePace) ? mp.movePace : 'tactical',
     moveAutoFace: mp.moveAutoFace !== undefined ? Boolean(mp.moveAutoFace) : true,
+    decisionContext: ['replan', 'continuation', 'surprise', 'none'].includes(mp.decisionContext) ? mp.decisionContext : 'replan',
     drawDefaults: {
       material: drawDef.material || defMap.drawDefaults.material,
       thicknessMm: Number.isFinite(drawDef.thicknessMm) ? drawDef.thicknessMm : defMap.drawDefaults.thicknessMm,

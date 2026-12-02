@@ -83,6 +83,15 @@
         <option value="sprint">Sprint (Max Speed)</option>
       </select>
     </div>
+    <div class="map-field-inline">
+      <label for="map-move-decision">OODA</label>
+      <select id="map-move-decision" title="Decision context applied when clicking map waypoints">
+        <option value="replan" selected>Re-plan</option>
+        <option value="continuation">Continue</option>
+        <option value="surprise">Surprise</option>
+        <option value="none">Instant</option>
+      </select>
+    </div>
     <label class="map-field-inline" style="cursor:pointer;" title="Automatically rotate combatant facing toward each movement waypoint">
       <input type="checkbox" id="map-move-auto-face" checked />
       <span>Auto-Face</span>

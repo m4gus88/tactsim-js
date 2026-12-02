@@ -127,6 +127,16 @@
         </div>
         <div class="muted-text" id="move-eta-preview" style="font-size:0.76rem; padding-top:2px;"></div>
       </div>
+      <div class="form-row">
+        <label for="action-decision-context">OODA Context</label>
+        <select id="action-decision-context" title="Reaction / decision state when queueing this order">
+          <option value="replan" selected>Tactical Re-plan (OODA Delay)</option>
+          <option value="continuation">Pre-planned / Continuation (Quick)</option>
+          <option value="surprise">Ambush / Unexpected Surprise (Slow)</option>
+          <option value="none">Instant / No Decision Delay (GM Bypass)</option>
+        </select>
+      </div>
+      <div class="decision-preview-line" id="decision-time-preview">OODA Decision Time: 0.00 s</div>
       <div class="form-actions">
         <button type="submit" class="btn btn-primary">Add to Queue</button>
       </div>

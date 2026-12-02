@@ -49,6 +49,11 @@ import {
 } from './medical.js';
 import { classifyActionDomain } from './inventory.js';
 import {
+  DECISION_CONTEXT_PRESETS,
+  normalizeDecisionState,
+  computeDecisionTimeSpec
+} from './decision.js';
+import {
   MOVE_PACE_PRESETS,
   normalizeMoveQueue,
   computeCombatantMoveSpeedMs,
@@ -385,6 +390,13 @@ function persistAndRefresh() {
         refreshBallisticsView();
       }
       if (medModalCharId === charId) refreshMedicalModalView();
+    },
+    onCancelDecision(charId) {
+      const char = db.combatants.find((c) => c.id === charId);
+      if (!char || !char.decision) return;
+      char.decision = null;
+      persistAndRefresh();
+      if (db.simMode === 'full' || db.simMode === 'melee') refreshBallisticsView();
     }
   });
 
@@ -423,6 +435,7 @@ function persistAndRefresh() {
       const char = db.combatants.find((c) => c.id === charId);
       if (char) {
         char.actionQueue = char.actionQueue.filter((a) => a.id !== actionId);
+        reconcileDecisionAfterCancel(char);
         persistAndRefresh();
         if (db.simMode === 'full' || db.simMode === 'melee') refreshBallisticsView();
       }
@@ -431,10 +444,18 @@ function persistAndRefresh() {
       const char = db.combatants.find((c) => c.id === charId);
       if (char && Array.isArray(char.moveQueue)) {
         char.moveQueue = char.moveQueue.filter((m) => m.id !== moveId);
+        reconcileDecisionAfterCancel(char);
         clearSimState();
         persistAndRefresh();
         if (db.simMode === 'full' || db.simMode === 'melee') refreshBallisticsView();
       }
+    },
+    onCancelDecision(charId) {
+      const char = db.combatants.find((c) => c.id === charId);
+      if (!char || !char.decision) return;
+      char.decision = null;
+      persistAndRefresh();
+      if (db.simMode === 'full' || db.simMode === 'melee') refreshBallisticsView();
     },
     onRemoveExplosive: removeExplosiveById,
     onRemoveBullet: removeBulletById
@@ -804,16 +825,33 @@ function advanceClock(deltaSeconds) {
   let moveProgressed = false;
   db.combatants.forEach((char) => {
     const caps = computeEffectiveCapabilities(char, db);
+    let execDelta = deltaSeconds;
+    if (char.decision) {
+      if (!caps.canAct || caps.actionSpeedMult <= 0) {
+        if (char.medical?.consciousness === 'dead') char.decision = null;
+        execDelta = 0;
+      } else {
+        const decRem = Math.max(0, (char.decision.duration || 0) - (char.decision.elapsed || 0));
+        if (execDelta >= decRem - 0.0001) {
+          execDelta = Math.max(0, execDelta - decRem);
+          char.decision = null;
+        } else {
+          char.decision.elapsed = Math.round(((char.decision.elapsed || 0) + execDelta) * 1000) / 1000;
+          execDelta = 0;
+        }
+      }
+    }
+
     const preMove = Array.isArray(char.moveQueue) ? (char.moveQueue.at(0) || null) : null;
     const sprintRem = preMove && preMove.type === 'waypoint' && preMove.pace === 'sprint'
-      ? (getCombatantMoveRemainingSec(char, caps, preMove) ?? deltaSeconds)
+      ? (getCombatantMoveRemainingSec(char, caps, preMove) ?? execDelta)
       : 0;
     const sprintBlockedWindow = preMove && preMove.type === 'waypoint' && preMove.pace === 'sprint'
-      ? Math.min(deltaSeconds, sprintRem)
+      ? Math.min(execDelta, sprintRem)
       : 0;
 
-    if (caps.canAct && caps.actionSpeedMult > 0) {
-      let realTimeLeft = deltaSeconds;
+    if (execDelta > 0.0001 && caps.canAct && caps.actionSpeedMult > 0) {
+      let realTimeLeft = execDelta;
       let sprintOffsetApplied = false;
       while (realTimeLeft > 0.0001 && char.actionQueue.length > 0) {
         const current = char.actionQueue.at(0);
@@ -855,9 +893,11 @@ function advanceClock(deltaSeconds) {
       }
     }
 
-    const mvRes = stepCombatantMovement(char, deltaSeconds, db);
-    if (mvRes.moved || mvRes.postureChanged) {
-      moveProgressed = true;
+    if (execDelta > 0.0001) {
+      const mvRes = stepCombatantMovement(char, execDelta, db);
+      if (mvRes.moved || mvRes.postureChanged) {
+        moveProgressed = true;
+      }
     }
 
     stepCombatantPhysiology(char, deltaSeconds, db.clock);
@@ -931,22 +971,31 @@ function advanceToNextEvent() {
   let minRemaining = Infinity;
   db.combatants.forEach((char) => {
     const caps = computeEffectiveCapabilities(char, db);
-    const firstMove = Array.isArray(char.moveQueue) ? (char.moveQueue.at(0) || null) : null;
-    if (caps.canAct && char.actionQueue.length > 0) {
-      const firstAct = char.actionQueue.at(0);
-      if (!isActionPausedByMovement(firstAct, firstMove)) {
-        const spd = getActionSpeedForItem(caps, firstAct);
-        if (spd > 0) {
-          const rem = (firstAct.duration - firstAct.elapsed) / spd;
-          if (rem > 0 && rem < minRemaining) {
-            minRemaining = rem;
+    if (char.decision) {
+      if (caps.canAct && caps.actionSpeedMult > 0) {
+        const decRem = (char.decision.duration || 0) - (char.decision.elapsed || 0);
+        if (decRem > 0 && decRem < minRemaining) {
+          minRemaining = decRem;
+        }
+      }
+    } else {
+      const firstMove = Array.isArray(char.moveQueue) ? (char.moveQueue.at(0) || null) : null;
+      if (caps.canAct && char.actionQueue.length > 0) {
+        const firstAct = char.actionQueue.at(0);
+        if (!isActionPausedByMovement(firstAct, firstMove)) {
+          const spd = getActionSpeedForItem(caps, firstAct);
+          if (spd > 0) {
+            const rem = (firstAct.duration - firstAct.elapsed) / spd;
+            if (rem > 0 && rem < minRemaining) {
+              minRemaining = rem;
+            }
           }
         }
       }
-    }
-    const moveRem = getCombatantMoveRemainingSec(char, caps, firstMove);
-    if (Number.isFinite(moveRem) && moveRem > 0 && moveRem < minRemaining) {
-      minRemaining = moveRem;
+      const moveRem = getCombatantMoveRemainingSec(char, caps, firstMove);
+      if (Number.isFinite(moveRem) && moveRem > 0 && moveRem < minRemaining) {
+        minRemaining = moveRem;
+      }
     }
     const med = char.medical;
     if (med && med.consciousness === 'stunned' && med.stunRemainingSec > 0 && med.stunRemainingSec < minRemaining) {
@@ -1467,10 +1516,74 @@ function runBallistics() {
   return refreshBallisticsView();
 }
 
+function getCombatantOrderSnapshot(char) {
+  if (!char) return null;
+  const actLen = Array.isArray(char.actionQueue) ? char.actionQueue.length : 0;
+  const movLen = Array.isArray(char.moveQueue) ? char.moveQueue.length : 0;
+  return {
+    hadDecision: Boolean(char.decision),
+    decStarted: Boolean(char.decision && (char.decision.elapsed || 0) > 0.001),
+    wasActionIdle: actLen === 0,
+    wasMoveIdle: movLen === 0,
+    wasFullyIdle: actLen === 0 && movLen === 0
+  };
+}
+
+function getDefaultDecisionContext() {
+  const key = db?.map?.decisionContext;
+  return DECISION_CONTEXT_PRESETS[key] ? key : 'replan';
+}
+
+function applyDecisionForQueuedOrder(char, prevSnap, contextKey = null) {
+  if (!char) return;
+  const ctx = DECISION_CONTEXT_PRESETS[contextKey] ? contextKey : getDefaultDecisionContext();
+  if (ctx === 'none') return;
+  if (prevSnap?.hadDecision && !prevSnap.decStarted) {
+    char.decision = computeDecisionTimeSpec({
+      combatant: char,
+      actionQueue: char.actionQueue,
+      moveQueue: char.moveQueue,
+      context: ctx,
+      environment: db.environment,
+      db
+    });
+    return;
+  }
+  char.decision = computeDecisionTimeSpec({
+    combatant: char,
+    actionQueue: char.actionQueue,
+    moveQueue: char.moveQueue,
+    context: ctx,
+    environment: db.environment,
+    db
+  });
+}
+
+function reconcileDecisionAfterCancel(char) {
+  if (!char) return;
+  const actLen = Array.isArray(char.actionQueue) ? char.actionQueue.length : 0;
+  const movLen = Array.isArray(char.moveQueue) ? char.moveQueue.length : 0;
+  if (actLen === 0 && movLen === 0) {
+    char.decision = null;
+    return;
+  }
+  if (char.decision && (char.decision.elapsed || 0) < 0.001) {
+    char.decision = computeDecisionTimeSpec({
+      combatant: char,
+      actionQueue: char.actionQueue,
+      moveQueue: char.moveQueue,
+      context: char.decision.context || getDefaultDecisionContext(),
+      environment: db.environment,
+      db
+    });
+  }
+}
+
 function queueMoveWaypointForCombatant(charId, xM, yM, opts = {}) {
   const char = db.combatants.find((c) => c.id === charId);
   if (!char || !Number.isFinite(xM) || !Number.isFinite(yM)) return;
   if (!Array.isArray(char.moveQueue)) char.moveQueue = [];
+  const prevSnap = opts.skipDecision ? null : getCombatantOrderSnapshot(char);
   const prevWp = [...char.moveQueue].reverse().find((m) => m && m.type === 'waypoint');
   const startX = prevWp ? prevWp.targetX : (char.pos?.xM || 0);
   const startY = prevWp ? prevWp.targetY : (char.pos?.yM || 0);
@@ -1488,6 +1601,9 @@ function queueMoveWaypointForCombatant(charId, xM, yM, opts = {}) {
     coveredM: 0,
     autoFace
   });
+  if (!opts.skipDecision) {
+    applyDecisionForQueuedOrder(char, prevSnap, opts.decisionContext || null);
+  }
   if (char.id === db.shooterId || char.id === db.targetId) {
     clearSimState();
   }
@@ -1504,18 +1620,22 @@ function syncActionModalFields() {
   document.getElementById('action-track-fields')?.classList.toggle('hidden', track !== 'action');
   document.getElementById('move-track-fields')?.classList.toggle('hidden', track !== 'move');
 
+  const previewActions = Array.isArray(char?.actionQueue) ? [...char.actionQueue] : [];
+  const previewMoves = Array.isArray(char?.moveQueue) ? [...char.moveQueue] : [];
+
   if (track === 'move') {
     const kind = document.getElementById('move-kind-select')?.value || 'waypoint';
     document.getElementById('move-waypoint-fields')?.classList.toggle('hidden', kind !== 'waypoint');
     document.getElementById('move-posture-fields')?.classList.toggle('hidden', kind !== 'posture');
     document.getElementById('move-turn-fields')?.classList.toggle('hidden', kind !== 'turn');
 
-    const etaEl = document.getElementById('move-eta-preview');
-    if (etaEl && char) {
-      if (kind === 'waypoint') {
-        const pace = document.getElementById('move-pace-select')?.value || 'tactical';
-        const tx = parseFloat(document.getElementById('move-target-x')?.value);
-        const ty = parseFloat(document.getElementById('move-target-y')?.value);
+    const pace = document.getElementById('move-pace-select')?.value || 'tactical';
+    if (kind === 'waypoint') {
+      const tx = parseFloat(document.getElementById('move-target-x')?.value);
+      const ty = parseFloat(document.getElementById('move-target-y')?.value);
+      previewMoves.push({ type: 'waypoint', pace, label: 'Move' });
+      const etaEl = document.getElementById('move-eta-preview');
+      if (etaEl && char) {
         const prevWp = [...(char.moveQueue || [])].reverse().find((m) => m && m.type === 'waypoint');
         const sx = prevWp ? prevWp.targetX : (char.pos?.xM || 0);
         const sy = prevWp ? prevWp.targetY : (char.pos?.yM || 0);
@@ -1524,11 +1644,44 @@ function syncActionModalFields() {
         etaEl.textContent = spd > 0.05
           ? `Speed: ${spd.toFixed(2)} m/s (${char.posture}) • Distance: ${dist.toFixed(1)} m • ETA: ${(dist / spd).toFixed(2)} s`
           : 'Combatant cannot translate (immobilized / unconscious)';
-      } else {
+      }
+    } else {
+      previewMoves.push({ type: kind, label: kind === 'posture' ? 'Posture' : 'Turn' });
+      const etaEl = document.getElementById('move-eta-preview');
+      if (etaEl && char) {
         const caps = computeEffectiveCapabilities(char, db);
         const mvSpd = caps.speedByDomain?.movement ?? 1.0;
         etaEl.textContent = `Movement speed multiplier: ${Math.round(mvSpd * 100)}% (Agility + Load)`;
       }
+    }
+  } else {
+    const lbl = document.getElementById('action-label')?.value.trim() || 'Action';
+    const domVal = document.getElementById('action-domain')?.value || 'auto';
+    const formEl = document.getElementById('action-form');
+    const prepType = formEl?.dataset?.prepType && lbl.toLowerCase().includes('melee prep') ? formEl.dataset.prepType : null;
+    const item = { label: lbl, duration: parseFloat(document.getElementById('action-duration')?.value) || 1.0 };
+    if (prepType) item.meleePrepType = prepType;
+    item.domain = (domVal && domVal !== 'auto') ? domVal : classifyActionDomain(item);
+    previewActions.push(item);
+  }
+
+  const decEl = document.getElementById('decision-time-preview');
+  if (decEl && char) {
+    const ctxKey = document.getElementById('action-decision-context')?.value || getDefaultDecisionContext();
+    if (ctxKey === 'none') {
+      decEl.textContent = 'OODA Decision Time: 0.00 s (Instant / GM Bypass)';
+    } else {
+      const spec = computeDecisionTimeSpec({
+        combatant: char,
+        actionQueue: previewActions,
+        moveQueue: previewMoves,
+        context: ctxKey,
+        environment: db.environment,
+        db
+      });
+      decEl.textContent = spec
+        ? `OODA Decision Time: ${spec.duration.toFixed(2)} s (${spec.domainLabel} • Skill ${spec.skillUsed.toFixed(1)}${spec.isDualTrack ? ' • Dual-Track' : ''})`
+        : 'OODA Decision Time: 0.00 s';
     }
   }
 }
@@ -1569,6 +1722,8 @@ function openActionModal(charId, initialTrack = 'action') {
     posSel.value = spSpec.postures.find((p) => p !== char.posture) || char.posture;
   }
   if (facEl) facEl.value = Math.round(char.pos?.facingDeg || 0);
+  const decCtxEl = document.getElementById('action-decision-context');
+  if (decCtxEl) decCtxEl.value = getDefaultDecisionContext();
 
   syncActionModalFields();
   document.getElementById('action-modal').classList.remove('hidden');
@@ -1657,6 +1812,7 @@ function refreshDataManager() {
           }
           entry.actionQueue = prev ? prev.actionQueue : [];
           entry.moveQueue = prev ? normalizeMoveQueue(prev.moveQueue) : [];
+          entry.decision = prev ? normalizeDecisionState(prev.decision) : null;
           entry.inventory = prev ? normalizeInventoryList(prev.inventory) : [];
           entry.pos = prev && prev.pos ? prev.pos : { xM: 0, yM: -4, facingDeg: 0 };
           entry.medical = normalizeMedicalState(prev ? prev.medical : null, entry);
@@ -1738,15 +1894,18 @@ function refreshMedicalModalView() {
       const provider = db.combatants.find((c) => c.id === providerId);
       const tgt = db.combatants.find((c) => c.id === targetId);
       if (!provider || !tgt || !tSpec) return;
+      const prevSnap = getCombatantOrderSnapshot(provider);
       const suffix = providerId !== targetId ? ' → ' + tgt.name : '';
       provider.actionQueue.push({
         id: 'act_med_' + Date.now(),
         label: tSpec.label + suffix,
         duration: tSpec.durationSec,
         elapsed: 0.0,
+        domain: 'medical',
         treatmentKey: tSpec.key,
         medicalTargetId: targetId
       });
+      applyDecisionForQueuedOrder(provider, prevSnap);
       persistAndRefresh();
     },
     onStopBurn(charId, burnId = null) {
@@ -1760,13 +1919,16 @@ function refreshMedicalModalView() {
     onQueueExtinguish(charId) {
       const char = db.combatants.find((c) => c.id === charId);
       if (!char) return;
+      const prevSnap = getCombatantOrderSnapshot(char);
       char.actionQueue.push({
         id: 'act_ext_' + Date.now(),
         label: 'Drop & Roll (Extinguish)',
         duration: 4.0,
         elapsed: 0.0,
+        domain: 'medical',
         extinguishTargetId: charId
       });
+      applyDecisionForQueuedOrder(char, prevSnap);
       persistAndRefresh();
       refreshMedicalModalView();
     }
@@ -2023,6 +2185,11 @@ function bindEvents() {
     saveDatabase(db);
     drawMap();
   });
+  document.getElementById('map-move-decision')?.addEventListener('change', (e) => {
+    db.map.decisionContext = DECISION_CONTEXT_PRESETS[e.target.value] ? e.target.value : 'replan';
+    saveDatabase(db);
+    drawMap();
+  });
   document.getElementById('map-move-auto-face')?.addEventListener('change', (e) => {
     db.map.moveAutoFace = Boolean(e.target.checked);
     saveDatabase(db);
@@ -2032,6 +2199,7 @@ function bindEvents() {
     const c = db.combatants.find((x) => x.id === cid);
     if (!c) return;
     c.moveQueue = [];
+    reconcileDecisionAfterCancel(c);
     if (c.id === db.shooterId || c.id === db.targetId) clearSimState();
     persistAndRefresh();
     if (db.simMode === 'full' || db.simMode === 'melee') refreshBallisticsView();
@@ -2437,15 +2605,18 @@ function bindEvents() {
     const preset = MELEE_PREP_PRESETS[prepType];
     const mMatch = getMeleeMatchup(db.shooterId, db.targetId);
     if (!preset || !mMatch.attacker) return;
+    const prevSnap = getCombatantOrderSnapshot(mMatch.attacker);
     db.meleeStrike.prepType = preset.key;
     mMatch.attacker.actionQueue.push({
       id: 'act_prep_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
       label: 'Melee Prep: ' + preset.shortLabel,
       duration: preset.durationSec,
       elapsed: 0.0,
+      domain: 'melee',
       meleePrepType: preset.key,
       meleePrepTargetId: preset.key === 'tame' ? null : (mMatch.defender?.id || null)
     });
+    applyDecisionForQueuedOrder(mMatch.attacker, prevSnap);
     persistAndRefresh();
     refreshBallisticsView();
   });
@@ -2471,6 +2642,7 @@ function bindEvents() {
     readMeleeFields(false, false);
     const mMatch = getMeleeMatchup(db.shooterId, db.targetId);
     if (!mMatch.attacker || !mMatch.defender || !mMatch.atkWeapon) return;
+    const prevSnap = getCombatantOrderSnapshot(mMatch.attacker);
     const probs = syncMeleeControls(db.meleeStrike, mMatch);
     const windup = probs?.kinematics?.windupSec || 0.35;
     const ms = db.meleeStrike;
@@ -2480,11 +2652,13 @@ function bindEvents() {
       label: `${mMatch.atkWeapon.name.split(' ')[0]} ${atkLbl} → ${mMatch.defender.name}`,
       duration: windup,
       elapsed: 0.0,
+      domain: 'melee',
       meleeOrder: Object.assign({}, ms, {
         attackerId: mMatch.attacker.id,
         defenderId: mMatch.defender.id
       })
     });
+    applyDecisionForQueuedOrder(mMatch.attacker, prevSnap);
     persistAndRefresh();
   });
 
@@ -2950,7 +3124,8 @@ function bindEvents() {
       pos: { xM: spawnX, yM: spawnY, facingDeg: 270 },
       inventory: [],
       actionQueue: [],
-      moveQueue: []
+      moveQueue: [],
+      decision: null
     };
     animal.medical = normalizeMedicalState(null, animal);
     db.combatants.push(animal);
@@ -3179,7 +3354,7 @@ function bindEvents() {
     drawMap();
   });
 
-  ['action-track-select', 'move-kind-select', 'move-pace-select', 'move-target-x', 'move-target-y']
+  ['action-track-select', 'action-label', 'action-duration', 'action-domain', 'action-decision-context', 'move-kind-select', 'move-pace-select', 'move-target-x', 'move-target-y']
     .forEach((id) => {
       const el = document.getElementById(id);
       if (!el) return;
@@ -3198,12 +3373,14 @@ function bindEvents() {
     if (domSel) {
       domSel.value = classifyActionDomain({ label: parts.at(0), meleePrepType: parts.at(2) || null });
     }
+    syncActionModalFields();
   });
 
   document.getElementById('action-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const charId = document.getElementById('action-combatant-id').value;
     const track = document.getElementById('action-track-select')?.value || 'action';
+    const ctxKey = document.getElementById('action-decision-context')?.value || getDefaultDecisionContext();
     const char = db.combatants.find((c) => c.id === charId);
     if (!char) return;
 
@@ -3216,8 +3393,9 @@ function bindEvents() {
         const pace = document.getElementById('move-pace-select')?.value || 'tactical';
         const autoFace = Boolean(document.getElementById('move-auto-face-chk')?.checked);
         if (!Number.isFinite(tx) || !Number.isFinite(ty)) return;
-        queueMoveWaypointForCombatant(charId, tx, ty, { pace, autoFace });
+        queueMoveWaypointForCombatant(charId, tx, ty, { pace, autoFace, decisionContext: ctxKey });
       } else if (kind === 'posture') {
+        const prevSnap = getCombatantOrderSnapshot(char);
         const targetPosture = document.getElementById('move-posture-target')?.value || 'Crouched';
         const dur = parseFloat(document.getElementById('move-posture-duration')?.value);
         char.moveQueue.push({
@@ -3228,8 +3406,10 @@ function bindEvents() {
           duration: Number.isFinite(dur) && dur > 0 ? dur : 0.9,
           elapsed: 0
         });
+        applyDecisionForQueuedOrder(char, prevSnap, ctxKey);
         persistAndRefresh();
       } else {
+        const prevSnap = getCombatantOrderSnapshot(char);
         const deg = parseFloat(document.getElementById('move-turn-facing')?.value);
         const dur = parseFloat(document.getElementById('move-turn-duration')?.value);
         const normDeg = Number.isFinite(deg) ? ((Math.round(deg) % 360) + 360) % 360 : 0;
@@ -3241,6 +3421,7 @@ function bindEvents() {
           duration: Number.isFinite(dur) && dur > 0 ? dur : 0.4,
           elapsed: 0
         });
+        applyDecisionForQueuedOrder(char, prevSnap, ctxKey);
         persistAndRefresh();
       }
       document.getElementById('action-modal').classList.add('hidden');
@@ -3256,6 +3437,7 @@ function bindEvents() {
       ? formEl.dataset.prepType
       : null;
     if (label && Number.isFinite(duration) && duration > 0) {
+      const prevSnap = getCombatantOrderSnapshot(char);
       const item = {
         id: 'act_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
         label: label,
@@ -3274,6 +3456,7 @@ function bindEvents() {
         item.meleePrepTargetId = prepType === 'tame' ? null : (char.id === db.targetId ? db.shooterId : db.targetId);
       }
       char.actionQueue.push(item);
+      applyDecisionForQueuedOrder(char, prevSnap, ctxKey);
       formEl.dataset.prepType = '';
       document.getElementById('action-modal').classList.add('hidden');
       persistAndRefresh();

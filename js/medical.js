@@ -1500,6 +1500,7 @@ export function resolveSurvivalRoll(combatant, careTier = 'currentPct', rawRoll 
     combatant.posture = 'Prone';
     combatant.actionQueue = [];
     combatant.moveQueue = [];
+    combatant.decision = null;
     recomputeVitalsSnapshot(med);
   }
   const tierLabels = {

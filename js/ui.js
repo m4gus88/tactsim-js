@@ -243,10 +243,34 @@ export function renderCombatantTracker(db, callbacks) {
       }
     }
 
+    const decBar = card.querySelector('.card-decision-bar');
+    const dec = char.decision || null;
+    if (decBar) {
+      if (dec && (dec.duration || 0) > 0) {
+        const decRem = Math.max(0, (dec.duration || 0) - (dec.elapsed || 0));
+        const decPct = Math.min(100, Math.max(0, ((dec.elapsed || 0) / Math.max(0.05, dec.duration || 0.1)) * 100));
+        const decTxt = decBar.querySelector('.decision-status-text');
+        const decFill = decBar.querySelector('.decision-progress-fill');
+        const dualTag = dec.isDualTrack ? ' • Dual' : '';
+        if (decTxt) {
+          decTxt.textContent = `OODA ${dec.label || 'Decide'}: ${decRem.toFixed(2)}s (${dec.domainLabel || 'General'}${dualTag})`;
+        }
+        if (decFill) decFill.style.width = decPct + '%';
+        decBar.classList.remove('hidden');
+        decBar.addEventListener('click', (e) => {
+          e.stopPropagation();
+          callbacks.onCancelDecision?.(char.id);
+        });
+      } else {
+        decBar.classList.add('hidden');
+      }
+    }
+
     const firstMove = Array.isArray(char.moveQueue) ? (char.moveQueue.at(0) || null) : null;
     const actPaused = Boolean(currentAct && firstMove && isActionPausedByMovement(currentAct, firstMove));
+    const decWaitSuffix = dec ? ' [Waiting: Decide]' : '';
     card.querySelector('.status-text').textContent = currentAct
-      ? currentAct.label + ': ' + remaining.toFixed(1) + 's remaining' + (actPaused ? ' [Paused: Sprint]' : '')
+      ? currentAct.label + ': ' + remaining.toFixed(1) + 's remaining' + (actPaused ? ' [Paused: Sprint]' : '') + decWaitSuffix
       : 'Ready / Idle';
     card.querySelector('.queued-count').textContent = char.actionQueue.length > 1 ? '+' + (char.actionQueue.length - 1) + ' queued' : '';
     card.querySelector('.progress-fill').style.width = pct + '%';
@@ -275,11 +299,11 @@ export function renderCombatantTracker(db, callbacks) {
           const totalD = Math.max(0.05, curMove.totalDistM || ((curMove.coveredM || 0) + remDist));
           mvPct = Math.min(100, Math.max(0, (1 - remDist / totalD) * 100));
           const etaPart = Number.isFinite(remSec) ? `${remSec.toFixed(1)}s` : `${remDist.toFixed(1)}m`;
-          mvText.textContent = `${paceLbl} → (${curMove.targetX.toFixed(1)}, ${curMove.targetY.toFixed(1)}): ${etaPart} @ ${spdMs.toFixed(1)}m/s` + (mvPaused ? ' [Paused]' : '');
+          mvText.textContent = `${paceLbl} → (${curMove.targetX.toFixed(1)}, ${curMove.targetY.toFixed(1)}): ${etaPart} @ ${spdMs.toFixed(1)}m/s` + (mvPaused ? ' [Paused]' : '') + decWaitSuffix;
         } else {
           const mvRem = Math.max(0, (curMove.duration || 0.5) - (curMove.elapsed || 0));
           mvPct = Math.min(100, ((curMove.elapsed || 0) / Math.max(0.1, curMove.duration || 0.5)) * 100);
-          mvText.textContent = `${curMove.label}: ${mvRem.toFixed(1)}s` + (mvPaused ? ' [Paused]' : '');
+          mvText.textContent = `${curMove.label}: ${mvRem.toFixed(1)}s` + (mvPaused ? ' [Paused]' : '') + decWaitSuffix;
         }
         mvQ.textContent = moveQueue.length > 1 ? '+' + (moveQueue.length - 1) + ' queued' : '';
         mvFill.style.width = mvPct + '%';
@@ -336,6 +360,26 @@ export function renderTimeline(db, callbacks) {
     rowFrag.querySelector('.btn-lane-add').addEventListener('click', () => callbacks.onOpenActionModal(char.id));
     rowFrag.querySelector('.btn-lane-add-move')?.addEventListener('click', () => callbacks.onOpenMoveModal?.(char.id));
 
+    const decSubrow = rowFrag.querySelector('.swimlane-subrow-decision');
+    const decTrackDiv = rowFrag.querySelector('.swimlane-track-decision');
+    const dec = char.decision || null;
+    if (decSubrow && decTrackDiv) {
+      if (dec && (dec.duration || 0) > 0) {
+        decSubrow.classList.remove('hidden');
+        const decRem = Math.max(0, (dec.duration || 0) - (dec.elapsed || 0));
+        const chipFrag = chipTpl.content.cloneNode(true);
+        const chip = chipFrag.querySelector('.action-chip');
+        chip.classList.add('is-decision', 'active-first');
+        const dualTag = dec.isDualTrack ? ' • Dual-Track' : '';
+        chip.querySelector('.chip-label').textContent = `${dec.label || 'Decide'} (${decRem.toFixed(2)}s • ${dec.domainLabel || 'General'} S${Number(dec.skillUsed || 0).toFixed(1)}${dualTag})`;
+        chip.title = 'OODA Decision Gate — click to cancel / skip decision delay';
+        chip.addEventListener('click', () => callbacks.onCancelDecision?.(char.id));
+        decTrackDiv.appendChild(chipFrag);
+      } else {
+        decSubrow.classList.add('hidden');
+      }
+    }
+
     const actTrackDiv = rowFrag.querySelector('.swimlane-track-actions');
     if (char.actionQueue.length === 0) {
       const emptyMsg = document.createElement('span');
@@ -347,11 +391,12 @@ export function renderTimeline(db, callbacks) {
         const rem = Math.max(0, act.duration - act.elapsed);
         const spd = getActionSpeedForItem(caps, act);
         const paused = idx === 0 && isActionPausedByMovement(act, firstMove);
+        const waitingDec = idx === 0 && Boolean(dec);
         const chipFrag = chipTpl.content.cloneNode(true);
         const chip = chipFrag.querySelector('.action-chip');
-        if (idx === 0) chip.classList.add('active-first');
-        if (paused) chip.classList.add('is-paused');
-        chip.querySelector('.chip-label').textContent = act.label + ' (' + rem.toFixed(1) + 's)' + (paused ? ' [Paused]' : '');
+        if (idx === 0 && !dec) chip.classList.add('active-first');
+        if (paused || waitingDec) chip.classList.add('is-paused');
+        chip.querySelector('.chip-label').textContent = act.label + ' (' + rem.toFixed(1) + 's)' + (paused ? ' [Paused]' : '') + (waitingDec ? ' [Waiting]' : '');
         if (spd > 0) {
           const effSec = (rem / spd).toFixed(2);
           chip.title = `Click to remove • Effective rate ${Math.round(spd * 100)}% (~${effSec}s clock)`;
@@ -373,11 +418,12 @@ export function renderTimeline(db, callbacks) {
         let prevY = char.pos?.yM || 0;
         moveQueue.forEach((mv, idx) => {
           const paused = idx === 0 && (isMovementPausedByAction(mv, firstAct) || (mv.type === 'waypoint' && !caps.canMove));
+          const waitingDec = idx === 0 && Boolean(dec);
           const chipFrag = chipTpl.content.cloneNode(true);
           const chip = chipFrag.querySelector('.action-chip');
           chip.classList.add('is-move-chip');
-          if (idx === 0) chip.classList.add('active-first');
-          if (paused) chip.classList.add('is-paused');
+          if (idx === 0 && !dec) chip.classList.add('active-first');
+          if (paused || waitingDec) chip.classList.add('is-paused');
 
           let labelTxt = mv.label || 'Move';
           if (mv.type === 'waypoint') {
@@ -393,6 +439,7 @@ export function renderTimeline(db, callbacks) {
             labelTxt = `${mv.label} (${rem}s)`;
           }
           if (paused) labelTxt += ' [Paused]';
+          if (waitingDec) labelTxt += ' [Waiting]';
           chip.querySelector('.chip-label').textContent = labelTxt;
           chip.addEventListener('click', () => callbacks.onRemoveMoveAction?.(char.id, mv.id));
           mvTrackDiv.appendChild(chipFrag);

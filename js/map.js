@@ -1634,10 +1634,12 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
   const mvHintEl = document.getElementById('map-move-target-hint');
   const mvSpdEl = document.getElementById('map-move-speed-info');
   const mvPaceEl = document.getElementById('map-move-pace');
+  const mvDecEl = document.getElementById('map-move-decision');
   const mvAutoEl = document.getElementById('map-move-auto-face');
   const mvClrEl = document.getElementById('btn-map-clear-moves');
   const activePace = mapState.movePace || 'tactical';
   if (mvPaceEl && document.activeElement !== mvPaceEl) mvPaceEl.value = activePace;
+  if (mvDecEl && document.activeElement !== mvDecEl) mvDecEl.value = mapState.decisionContext || 'replan';
   if (mvAutoEl && document.activeElement !== mvAutoEl) mvAutoEl.checked = mapState.moveAutoFace !== false;
   if (mvComb) {
     if (mvHintEl) mvHintEl.textContent = `Route ${mvComb.name} (${mvComb.posture}):`;

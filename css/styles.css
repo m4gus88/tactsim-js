@@ -2239,3 +2239,74 @@ input:focus, select:focus {
     gap: 4px;
   }
 }
+
+.card-decision-bar {
+  margin: 4px 0 6px 0;
+  padding: 5px 8px;
+  background: rgba(217, 155, 56, 0.12);
+  border: 1px solid rgba(217, 155, 56, 0.45);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.card-decision-bar:hover {
+  background: rgba(217, 155, 56, 0.2);
+}
+
+.decision-bar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.decision-status-text {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.btn-cancel-decision {
+  padding: 1px 6px;
+  font-size: 0.68rem;
+  border-color: rgba(217, 155, 56, 0.5);
+  color: var(--accent);
+}
+
+.decision-progress-track {
+  height: 4px;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.decision-progress-fill {
+  background: var(--accent);
+}
+
+.swimlane-tag.is-decision {
+  background: rgba(217, 155, 56, 0.16);
+  color: var(--accent);
+  border-color: rgba(217, 155, 56, 0.45);
+}
+
+.action-chip.is-decision {
+  background: rgba(217, 155, 56, 0.15);
+  border-color: rgba(217, 155, 56, 0.65);
+  color: #f3c46b;
+}
+
+.action-chip.is-decision:hover {
+  border-color: var(--danger);
+  color: #ffd3d1;
+}
+
+.decision-preview-line {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--accent);
+  padding: 4px 8px;
+  background: rgba(217, 155, 56, 0.08);
+  border: 1px solid rgba(217, 155, 56, 0.28);
+  border-radius: 4px;
+}
+
