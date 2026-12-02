@@ -1,10 +1,11 @@
 import { normalizeMedicalState } from './medical.js';
 import { getSpeciesSpec, normalizeSpeciesKey, normalizePostureForSpecies, HUMAN_STANCE_PRESETS } from './species.js';
+import { buildDefaultArmorArray, syncArmorCatalog } from './terminal.js';
 
 const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 14,
+  schemaVersion: 15,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -1651,7 +1652,8 @@ export const DEFAULT_DATABASE = {
       pierceDefeatJ: 560,
       bluntDamping: 0.72
     }
-  ]
+  ],
+  armors: buildDefaultArmorArray()
 };
 
 function normalizeDatabase(parsed) {
@@ -1702,6 +1704,7 @@ function normalizeDatabase(parsed) {
       bodyArmor: spSpec.isAnimal ? (c.bodyArmor || 'none') : (c.bodyArmor || 'none'),
       helmet: spSpec.isAnimal ? 'none' : (c.helmet || 'none'),
       visionOptic: spSpec.isAnimal ? 'none' : (c.visionOptic || 'none'),
+      actionQueue: Array.isArray(c.actionQueue) ? c.actionQueue : [],
       medical: normalizeMedicalState(c.medical, c),
       meleePrep: c.meleePrep && typeof c.meleePrep === 'object' && ['seme', 'tame', 'bind', 'step'].includes(c.meleePrep.type)
         ? {
@@ -2068,6 +2071,32 @@ function normalizeDatabase(parsed) {
         }
       });
   }
+  merged.armors = (Array.isArray(merged.armors) && merged.armors.length > 0
+    ? merged.armors
+    : buildDefaultArmorArray()
+  ).filter((a) => a && a.id && a.id !== 'none').map((a) => Object.assign({}, a, {
+    label: a.label || a.name || a.id,
+    name: a.name || a.label || a.id,
+    slot: a.slot === 'helmet' ? 'helmet' : 'body',
+    era: a.era || 'modern',
+    thicknessMm: Number.isFinite(a.thicknessMm) ? Math.max(0, a.thicknessMm) : 5,
+    rho: Number.isFinite(a.rho) ? Math.max(100, a.rho) : 1440,
+    ryieldMpa: Number.isFinite(a.ryieldMpa) ? Math.max(10, a.ryieldMpa) : 500,
+    spitzerCut: Number.isFinite(a.spitzerCut) ? Math.min(1, Math.max(0.05, a.spitzerCut)) : 0.85,
+    apFactor: Number.isFinite(a.apFactor) ? Math.min(1.2, Math.max(0.1, a.apFactor)) : 0.5,
+    bfdScale: Number.isFinite(a.bfdScale) ? Math.max(0, a.bfdScale) : 0.4,
+    cutDefeatJ: Number.isFinite(a.cutDefeatJ) ? Math.max(0, a.cutDefeatJ) : 150,
+    pierceDefeatJ: Number.isFinite(a.pierceDefeatJ) ? Math.max(0, a.pierceDefeatJ) : 100,
+    pierceTipFactor: Number.isFinite(a.pierceTipFactor) ? Math.min(1, Math.max(0.1, a.pierceTipFactor)) : 0.85,
+    bluntDamping: Number.isFinite(a.bluntDamping) ? Math.min(0.95, Math.max(0, a.bluntDamping)) : 0.35,
+    flashAtten: Number.isFinite(a.flashAtten) ? Math.min(0.98, Math.max(0, a.flashAtten)) : 0.75,
+    sustainedFactor: Number.isFinite(a.sustainedFactor) ? Math.min(1, Math.max(0.05, a.sustainedFactor)) : 0.35,
+    meltRisk: Boolean(a.meltRisk),
+    covers: Array.isArray(a.covers) && a.covers.length > 0 ? a.covers.slice() : (a.slot === 'helmet' ? ['Head'] : ['Thorax']),
+    color: a.color || '#5b7083'
+  }));
+  syncArmorCatalog(merged.armors);
+
   merged.schemaVersion = DEFAULT_DATABASE.schemaVersion;
   return merged;
 }
@@ -2075,12 +2104,18 @@ function normalizeDatabase(parsed) {
 export function loadDatabase() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return structuredClone(DEFAULT_DATABASE);
+    if (!raw) {
+      const def = structuredClone(DEFAULT_DATABASE);
+      syncArmorCatalog(def.armors);
+      return def;
+    }
     const parsed = JSON.parse(raw);
     return normalizeDatabase(parsed);
   } catch (err) {
     console.warn('Failed to parse localStorage database, loading defaults:', err);
-    return structuredClone(DEFAULT_DATABASE);
+    const def = structuredClone(DEFAULT_DATABASE);
+    syncArmorCatalog(def.armors);
+    return def;
   }
 }
 
@@ -2098,29 +2133,121 @@ export function resetDatabase() {
   } catch (err) {
     console.warn('Failed to clear localStorage database:', err);
   }
-  return structuredClone(DEFAULT_DATABASE);
+  const def = structuredClone(DEFAULT_DATABASE);
+  syncArmorCatalog(def.armors);
+  return def;
 }
 
-export function exportDatabaseToJson(db) {
-  const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+export const TRANSFER_CATEGORIES = [
+  { key: 'combatants', label: 'Combatants & Animals', defaultLabel: 'No combatants' },
+  { key: 'weapons', label: 'Firearms', defaultLabel: 'No firearms' },
+  { key: 'ammo', label: 'Ammunition', defaultLabel: 'No ammo' },
+  { key: 'meleeWeapons', label: 'Melee & Natural Weapons', defaultLabel: 'No melee weapons' },
+  { key: 'shields', label: 'Shields', defaultLabel: 'No shields' },
+  { key: 'armors', label: 'Body Armor & Helmets', defaultLabel: 'No armors' },
+  { key: 'explosives', label: 'Explosives, Molotov & Smoke', defaultLabel: 'No explosives' },
+  { key: 'environments', label: 'Environment Presets', defaultLabel: 'No environment presets' }
+];
+
+const SCENE_FIELDS = [
+  'clock', 'shooterId', 'targetId', 'sightMode', 'targetAspect', 'showAnatomy',
+  'simMode', 'environment', 'uiPanels', 'map', 'meleeStrike', 'explosiveShot',
+  'directShot', 'aimPoint', 'terminalOverrides', 'terminalOverridesByCombatant'
+];
+
+export function buildFilteredExportPayload(db, selection = {}) {
+  const payload = {
+    schemaVersion: db.schemaVersion || DEFAULT_DATABASE.schemaVersion,
+    exportKind: 'tactsim_filtered',
+    exportedAt: new Date().toISOString()
+  };
+
+  const selectedIdsMap = selection.selectedIdsByCategory || {};
+  TRANSFER_CATEGORIES.forEach(({ key }) => {
+    const idSet = selectedIdsMap[key];
+    const items = Array.isArray(db[key]) ? db[key] : [];
+    if (idSet instanceof Set) {
+      if (idSet.size > 0) {
+        payload[key] = structuredClone(items.filter((item) => idSet.has(item.id)));
+      }
+    } else if (Array.isArray(idSet)) {
+      if (idSet.length > 0) {
+        const s = new Set(idSet);
+        payload[key] = structuredClone(items.filter((item) => s.has(item.id)));
+      }
+    } else if (selection.includeAll !== false) {
+      payload[key] = structuredClone(items);
+    }
+  });
+
+  if (selection.includeScene) {
+    SCENE_FIELDS.forEach((field) => {
+      if (db[field] !== undefined) {
+        payload[field] = structuredClone(db[field]);
+      }
+    });
+  }
+
+  return payload;
+}
+
+export function exportFilteredDatabaseToJson(db, selection = {}, filenamePrefix = '') {
+  const payload = buildFilteredExportPayload(db, selection);
+  const cleanPrefix = (filenamePrefix || 'ballistica-ttrpg')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'ballistica-ttrpg';
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'ballistica-ttrpg-' + new Date().toISOString().slice(0, 10) + '.json';
+  a.download = cleanPrefix + '-' + new Date().toISOString().slice(0, 10) + '.json';
   a.click();
   URL.revokeObjectURL(url);
+  return payload;
 }
 
-export function importDatabaseFromFile(file) {
+export function exportDatabaseToJson(db) {
+  return exportFilteredDatabaseToJson(db, { includeAll: true, includeScene: true }, 'ballistica-ttrpg');
+}
+
+export function inspectImportPayload(parsed) {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Invalid JSON structure.');
+  }
+  const hasAnyCategory = TRANSFER_CATEGORIES.some(({ key }) => Array.isArray(parsed[key]) && parsed[key].length > 0);
+  const hasScene = SCENE_FIELDS.some((k) => parsed[k] !== undefined && ['environment', 'map', 'clock', 'shooterId', 'targetId', 'terminalOverridesByCombatant'].includes(k));
+  if (!hasAnyCategory && !hasScene) {
+    throw new Error('JSON contains no recognized TactSim categories or scene data.');
+  }
+
+  const normalized = normalizeDatabase(parsed);
+  const categories = {};
+  TRANSFER_CATEGORIES.forEach(({ key }) => {
+    if (Array.isArray(parsed[key])) {
+      const rawIds = new Set(parsed[key].map((it) => it && it.id).filter(Boolean));
+      categories[key] = normalized[key].filter((item, idx) => rawIds.size > 0 ? rawIds.has(item.id) : idx < parsed[key].length);
+    } else {
+      categories[key] = [];
+    }
+  });
+
+  return {
+    raw: parsed,
+    normalized,
+    categories,
+    hasScene,
+    schemaVersion: Number(parsed.schemaVersion) || 1
+  };
+}
+
+export function parseJsonImportFile(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
       try {
         const parsed = JSON.parse(reader.result);
-        if (!parsed.combatants || !parsed.weapons || !parsed.ammo) {
-          throw new Error('Invalid Ballistica JSON schema.');
-        }
-        resolve(normalizeDatabase(parsed));
+        resolve(inspectImportPayload(parsed));
       } catch (err) {
         reject(err);
       }
@@ -2128,4 +2255,103 @@ export function importDatabaseFromFile(file) {
     reader.onerror = () => reject(reader.error);
     reader.readAsText(file);
   });
+}
+
+export function mergeImportedDatabase(currentDb, inspected, options = {}) {
+  const mode = options.mode === 'replace' ? 'replace' : 'merge';
+  const conflictPolicy = ['overwrite', 'skip', 'copy'].includes(options.conflictPolicy)
+    ? options.conflictPolicy
+    : 'overwrite';
+  const selectedIdsMap = options.selectedIdsByCategory || {};
+
+  if (mode === 'replace') {
+    const replacedSource = structuredClone(inspected.raw);
+    TRANSFER_CATEGORIES.forEach(({ key }) => {
+      const idSet = selectedIdsMap[key];
+      if (Array.isArray(inspected.categories[key]) && inspected.categories[key].length > 0) {
+        if (idSet instanceof Set || Array.isArray(idSet)) {
+          const s = idSet instanceof Set ? idSet : new Set(idSet);
+          replacedSource[key] = structuredClone(inspected.categories[key].filter((it) => s.has(it.id)));
+        }
+      }
+    });
+    if (options.includeScene === false) {
+      SCENE_FIELDS.forEach((f) => delete replacedSource[f]);
+    }
+    return normalizeDatabase(replacedSource);
+  }
+
+  // Merge selected categories into currentDb
+  const nextDb = structuredClone(currentDb);
+  const idRemap = {};
+  TRANSFER_CATEGORIES.forEach(({ key }) => {
+    idRemap[key] = new Map();
+    const available = inspected.categories[key] || [];
+    if (available.length === 0) return;
+
+    const rawSel = selectedIdsMap[key];
+    const selSet = rawSel instanceof Set ? rawSel : Array.isArray(rawSel) ? new Set(rawSel) : null;
+    const toImport = selSet ? available.filter((it) => selSet.has(it.id)) : available;
+    if (toImport.length === 0) return;
+
+    if (!Array.isArray(nextDb[key])) nextDb[key] = [];
+    const existingList = nextDb[key];
+
+    toImport.forEach((item) => {
+      const copyItem = structuredClone(item);
+      const existingIdx = existingList.findIndex((e) => e.id === copyItem.id);
+      if (existingIdx === -1) {
+        existingList.push(copyItem);
+      } else if (conflictPolicy === 'overwrite') {
+        existingList[existingIdx] = copyItem;
+      } else if (conflictPolicy === 'copy') {
+        let suffix = 2;
+        let newId = copyItem.id + '_imp_' + suffix;
+        while (existingList.some((e) => e.id === newId)) {
+          suffix++;
+          newId = copyItem.id + '_imp_' + suffix;
+        }
+        idRemap[key].set(copyItem.id, newId);
+        copyItem.id = newId;
+        if (copyItem.name) copyItem.name = copyItem.name + ' (Copy)';
+        if (copyItem.label) copyItem.label = copyItem.label + ' (Copy)';
+        existingList.push(copyItem);
+      }
+      // conflictPolicy === 'skip' -> keep existing entry untouched
+    });
+  });
+
+  // Remap gear references on newly copied combatants if both gear & combatant were copied
+  if (idRemap.combatants.size > 0) {
+    idRemap.combatants.forEach((newCid) => {
+      const c = nextDb.combatants.find((x) => x.id === newCid);
+      if (!c) return;
+      if (c.weaponId && idRemap.weapons.has(c.weaponId)) c.weaponId = idRemap.weapons.get(c.weaponId);
+      if (c.ammoId && idRemap.ammo.has(c.ammoId)) c.ammoId = idRemap.ammo.get(c.ammoId);
+      if (c.meleeWeaponId && idRemap.meleeWeapons.has(c.meleeWeaponId)) c.meleeWeaponId = idRemap.meleeWeapons.get(c.meleeWeaponId);
+      if (c.shieldId && idRemap.shields.has(c.shieldId)) c.shieldId = idRemap.shields.get(c.shieldId);
+      if (c.bodyArmor && idRemap.armors.has(c.bodyArmor)) c.bodyArmor = idRemap.armors.get(c.bodyArmor);
+      if (c.helmet && idRemap.armors.has(c.helmet)) c.helmet = idRemap.armors.get(c.helmet);
+    });
+  }
+
+  if (options.includeScene && inspected.hasScene) {
+    const raw = inspected.raw;
+    SCENE_FIELDS.forEach((field) => {
+      if (raw[field] !== undefined) {
+        nextDb[field] = structuredClone(raw[field]);
+      }
+    });
+  }
+
+  // Ensure shooterId/targetId always point to valid combatants
+  const validCids = new Set((nextDb.combatants || []).map((c) => c.id));
+  if (!validCids.has(nextDb.shooterId)) nextDb.shooterId = nextDb.combatants[0]?.id || null;
+  if (!validCids.has(nextDb.targetId)) nextDb.targetId = nextDb.combatants[1]?.id || nextDb.combatants[0]?.id || null;
+
+  return normalizeDatabase(nextDb);
+}
+
+export function importDatabaseFromFile(file) {
+  return parseJsonImportFile(file).then((inspected) => inspected.normalized);
 }

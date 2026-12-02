@@ -1,14 +1,21 @@
 import { loadPartials } from './loader.js';
 import {
+  TRANSFER_CATEGORIES,
   loadDatabase,
   saveDatabase,
   resetDatabase,
-  exportDatabaseToJson,
-  importDatabaseFromFile
+  exportFilteredDatabaseToJson,
+  parseJsonImportFile,
+  mergeImportedDatabase
 } from './data.js';
 import { simulateBurstBallistics, computeBurstShotCount } from './ballistics.js';
 import { simulateGrenadeThrow, computeMaxThrowSpeedMs, evaluateIncendiaryOnCombatant } from './explosives.js';
-import { COVER_MATERIALS, COVER_HEIGHT_TIERS } from './terminal.js';
+import {
+  COVER_MATERIALS,
+  COVER_HEIGHT_TIERS,
+  syncArmorCatalog,
+  coversModeToArray
+} from './terminal.js';
 import { computeMeleeProbabilities, resolveMeleeExchange, MELEE_PREP_PRESETS } from './melee.js';
 import { BURN_PRESETS } from './burns.js';
 import {
@@ -47,6 +54,7 @@ import {
   renderExplosiveDetonationResults,
   renderMeleeStrikeResults,
   renderDataManager,
+  renderTransferCategoryList,
   renderMedicalModal,
   renderActiveExplosivesList,
   renderActiveBulletsList,
@@ -75,6 +83,11 @@ let customBurstShots = 3;
 let dmActiveTab = 'characters';
 let dmSelectedId = db.combatants.at(0) ? db.combatants.at(0).id : null;
 let medModalCharId = null;
+let exportSelectionIds = {};
+let exportCatController = null;
+let pendingImportInspected = null;
+let importSelectionIds = {};
+let importCatController = null;
 let selectedMedWoundId = null;
 
 function drawMap() {
@@ -1384,7 +1397,7 @@ function refreshDataManager() {
           'posture', 'twistDirection', 'muzzleDevice', 'choke', 'dragModel',
           'propellantClass', 'bulletType', 'bodyArmor', 'helmet', 'visionOptic',
           'ambientLight', 'category', 'era', 'grip', 'material',
-          'swingDamageType', 'thrustDamageType'
+          'swingDamageType', 'thrustDamageType', 'slot', 'coversMode', 'meltRisk'
         ]);
         Object.keys(entry).forEach((k) => {
           if (!strFields.has(k)) {
@@ -1420,6 +1433,14 @@ function refreshDataManager() {
           delete entry.thrustTipAreaMm2;
         }
 
+        if (targetKey === 'armors') {
+          entry.label = entry.name || id;
+          entry.slot = entry.slot === 'helmet' ? 'helmet' : 'body';
+          entry.covers = coversModeToArray(entry.coversMode, entry.slot);
+          entry.meltRisk = entry.meltRisk === 'true' || entry.meltRisk === true;
+          delete entry.coversMode;
+        }
+
         if (targetKey === 'combatants') {
           const prev = db.combatants.find((c) => c.id === id);
           const spSpec = getSpeciesSpec(entry.species);
@@ -1447,6 +1468,7 @@ function refreshDataManager() {
         } else {
           db[targetKey].push(entry);
         }
+        if (targetKey === 'armors') syncArmorCatalog(db.armors);
 
         dmSelectedId = id;
         lastSimResult = null;
@@ -1462,6 +1484,17 @@ function refreshDataManager() {
           return;
         }
         db[targetKey] = db[targetKey].filter((item) => item.id !== id);
+        if (targetKey === 'armors') {
+          db.combatants.forEach((c) => {
+            if (c.bodyArmor === id) c.bodyArmor = 'none';
+            if (c.helmet === id) c.helmet = 'none';
+          });
+          Object.values(db.terminalOverridesByCombatant || {}).forEach((ov) => {
+            if (ov.bodyArmor === id) ov.bodyArmor = 'character';
+            if (ov.helmet === id) ov.helmet = 'character';
+          });
+          syncArmorCatalog(db.armors);
+        }
         if (db.shooterId === id) db.shooterId = db.combatants.at(0).id;
         if (db.targetId === id) db.targetId = db.combatants.at(0).id;
         dmSelectedId = db[targetKey].at(0) ? db[targetKey].at(0).id : null;
@@ -2876,10 +2909,177 @@ function bindEvents() {
     }
   });
 
-  document.getElementById('btn-export-json').addEventListener('click', () => exportDatabaseToJson(db));
-  document.getElementById('btn-import-json').addEventListener('click', () => {
+  const countSelectedItems = (selMap) =>
+    Object.values(selMap).reduce((sum, s) => sum + (s instanceof Set ? s.size : 0), 0);
+
+  const updateExportSummary = () => {
+    const cnt = countSelectedItems(exportSelectionIds);
+    const incScene = Boolean(document.getElementById('export-include-scene')?.checked);
+    const sumEl = document.getElementById('export-selection-summary');
+    const okBtn = document.getElementById('btn-export-confirm');
+    if (sumEl) sumEl.textContent = cnt + ' items selected' + (incScene ? ' + Active Scene' : '');
+    if (okBtn) okBtn.disabled = cnt === 0 && !incScene;
+  };
+
+  const openExportModal = () => {
+    exportSelectionIds = {};
+    TRANSFER_CATEGORIES.forEach(({ key }) => {
+      exportSelectionIds[key] = new Set((db[key] || []).map((item) => item.id));
+    });
+    const listEl = document.getElementById('export-category-list');
+    exportCatController = renderTransferCategoryList({
+      listEl,
+      categoriesMeta: TRANSFER_CATEGORIES,
+      itemsByCategory: db,
+      selectedIdsByCategory: exportSelectionIds,
+      onChange: updateExportSummary
+    });
+    const sceneChk = document.getElementById('export-include-scene');
+    if (sceneChk) sceneChk.checked = true;
+    updateExportSummary();
+    document.getElementById('export-modal')?.classList.remove('hidden');
+  };
+
+  document.getElementById('btn-export-json')?.addEventListener('click', openExportModal);
+  document.getElementById('btn-close-export')?.addEventListener('click', () => {
+    document.getElementById('export-modal')?.classList.add('hidden');
+  });
+  document.getElementById('btn-cancel-export')?.addEventListener('click', () => {
+    document.getElementById('export-modal')?.classList.add('hidden');
+  });
+  document.getElementById('export-include-scene')?.addEventListener('change', updateExportSummary);
+  document.getElementById('btn-export-select-all')?.addEventListener('click', () => {
+    exportCatController?.setAll(true);
+    const sc = document.getElementById('export-include-scene');
+    if (sc) sc.checked = true;
+    updateExportSummary();
+  });
+  document.getElementById('btn-export-select-none')?.addEventListener('click', () => {
+    exportCatController?.setAll(false);
+    const sc = document.getElementById('export-include-scene');
+    if (sc) sc.checked = false;
+    updateExportSummary();
+  });
+  document.getElementById('btn-export-confirm')?.addEventListener('click', () => {
+    const prefix = document.getElementById('export-filename-prefix')?.value || 'ballistica-ttrpg';
+    const includeScene = Boolean(document.getElementById('export-include-scene')?.checked);
+    exportFilteredDatabaseToJson(
+      db,
+      { selectedIdsByCategory: exportSelectionIds, includeScene },
+      prefix
+    );
+    document.getElementById('export-modal')?.classList.add('hidden');
+  });
+
+  const updateImportSummary = () => {
+    const cnt = countSelectedItems(importSelectionIds);
+    const incScene = Boolean(document.getElementById('import-include-scene')?.checked);
+    const mode = document.querySelector('input[name="importMode"]:checked')?.value || 'merge';
+    const mergeOpts = document.getElementById('import-merge-opts');
+    if (mergeOpts) mergeOpts.classList.toggle('hidden', mode !== 'merge');
+    const sumEl = document.getElementById('import-selection-summary');
+    const okBtn = document.getElementById('btn-import-confirm');
+    if (sumEl) sumEl.textContent = (mode === 'replace' ? 'Replace DB: ' : 'Merge: ') + cnt + ' items' + (incScene ? ' + Scene' : '');
+    if (okBtn) okBtn.disabled = cnt === 0 && !incScene;
+  };
+
+  const openImportModal = (fileName, inspected) => {
+    pendingImportInspected = inspected;
+    importSelectionIds = {};
+    const summaryParts = [];
+    TRANSFER_CATEGORIES.forEach(({ key, label }) => {
+      const list = inspected.categories[key] || [];
+      if (list.length > 0) {
+        importSelectionIds[key] = new Set(list.map((it) => it.id));
+        summaryParts.push(list.length + ' ' + label);
+      }
+    });
+    if (inspected.hasScene) summaryParts.push('Active Scene');
+
+    const fnEl = document.getElementById('import-file-name');
+    const metaEl = document.getElementById('import-file-summary');
+    if (fnEl) fnEl.textContent = fileName || 'Imported JSON';
+    if (metaEl) metaEl.textContent = 'Schema v' + inspected.schemaVersion + ' • Contains: ' + (summaryParts.join(', ') || 'Empty');
+
+    const mergeRadio = document.querySelector('input[name="importMode"][value="merge"]');
+    if (mergeRadio) mergeRadio.checked = true;
+    const polSel = document.getElementById('import-conflict-policy');
+    if (polSel) polSel.value = 'overwrite';
+
+    const sceneWrap = document.getElementById('import-scene-wrap');
+    const sceneChk = document.getElementById('import-include-scene');
+    if (sceneWrap) sceneWrap.classList.toggle('hidden', !inspected.hasScene);
+    if (sceneChk) sceneChk.checked = Boolean(inspected.hasScene && countSelectedItems(importSelectionIds) === 0);
+
+    importCatController = renderTransferCategoryList({
+      listEl: document.getElementById('import-category-list'),
+      categoriesMeta: TRANSFER_CATEGORIES,
+      itemsByCategory: inspected.categories,
+      selectedIdsByCategory: importSelectionIds,
+      onChange: updateImportSummary
+    });
+    updateImportSummary();
+    document.getElementById('import-modal')?.classList.remove('hidden');
+  };
+
+  document.getElementById('btn-import-json')?.addEventListener('click', () => {
     document.getElementById('file-import-input').click();
   });
+  document.getElementById('btn-import-choose-other')?.addEventListener('click', () => {
+    document.getElementById('file-import-input').click();
+  });
+  document.getElementById('btn-close-import')?.addEventListener('click', () => {
+    document.getElementById('import-modal')?.classList.add('hidden');
+  });
+  document.getElementById('btn-cancel-import')?.addEventListener('click', () => {
+    document.getElementById('import-modal')?.classList.add('hidden');
+  });
+  document.querySelectorAll('input[name="importMode"]').forEach((r) => {
+    r.addEventListener('change', () => {
+      const mode = document.querySelector('input[name="importMode"]:checked')?.value || 'merge';
+      const sceneChk = document.getElementById('import-include-scene');
+      if (sceneChk && pendingImportInspected?.hasScene) {
+        sceneChk.checked = mode === 'replace';
+      }
+      updateImportSummary();
+    });
+  });
+  document.getElementById('import-include-scene')?.addEventListener('change', updateImportSummary);
+  document.getElementById('btn-import-select-all')?.addEventListener('click', () => {
+    importCatController?.setAll(true);
+    const sc = document.getElementById('import-include-scene');
+    if (sc && pendingImportInspected?.hasScene) sc.checked = true;
+    updateImportSummary();
+  });
+  document.getElementById('btn-import-select-none')?.addEventListener('click', () => {
+    importCatController?.setAll(false);
+    const sc = document.getElementById('import-include-scene');
+    if (sc) sc.checked = false;
+    updateImportSummary();
+  });
+  document.getElementById('btn-import-confirm')?.addEventListener('click', () => {
+    if (!pendingImportInspected) return;
+    const mode = document.querySelector('input[name="importMode"]:checked')?.value || 'merge';
+    const conflictPolicy = document.getElementById('import-conflict-policy')?.value || 'overwrite';
+    const includeScene = Boolean(document.getElementById('import-include-scene')?.checked);
+    db = mergeImportedDatabase(db, pendingImportInspected, {
+      mode,
+      conflictPolicy,
+      includeScene,
+      selectedIdsByCategory: importSelectionIds
+    });
+    pendingImportInspected = null;
+    clearSimState();
+    medModalCharId = null;
+    document.getElementById('medical-modal')?.classList.add('hidden');
+    document.getElementById('import-modal')?.classList.add('hidden');
+    dmSelectedId = db.combatants.at(0) ? db.combatants.at(0).id : null;
+    syncEnvStateToDom();
+    syncTargetControls();
+    persistAndRefresh();
+    refreshBallisticsView();
+  });
+
   document.getElementById('btn-reset-defaults').addEventListener('click', () => {
     if (!confirm('Reset all combatants, gear, encounter clock, and simulator inputs to default values?')) {
       return;
@@ -2899,12 +3099,8 @@ function bindEvents() {
     const file = e.target.files.item(0);
     if (!file) return;
     try {
-      db = await importDatabaseFromFile(file);
-      lastSimResult = null;
-      syncEnvStateToDom();
-      syncTargetControls();
-      persistAndRefresh();
-      refreshBallisticsView();
+      const inspected = await parseJsonImportFile(file);
+      openImportModal(file.name, inspected);
     } catch (err) {
       alert('Import failed: ' + err.message);
     }

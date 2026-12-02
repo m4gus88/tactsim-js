@@ -130,14 +130,18 @@ export function evaluateBurnTerminal({
     if (hPreset && hPreset.thicknessMm > 0) {
       activeArmor = hPreset;
       armorKey = helmetId;
-      thermalProp = THERMAL_ARMOR_PROPS[helmetId] || THERMAL_ARMOR_PROPS.kevlar_ach;
+      thermalProp = Number.isFinite(hPreset.flashAtten)
+        ? { flashAtten: hPreset.flashAtten, sustainedFactor: hPreset.sustainedFactor ?? 0.35, meltRisk: Boolean(hPreset.meltRisk) }
+        : (THERMAL_ARMOR_PROPS[helmetId] || THERMAL_ARMOR_PROPS.kevlar_ach);
     }
   } else {
     const bPreset = BODY_ARMOR_PRESETS[bodyArmorId];
     if (bPreset && bPreset.thicknessMm > 0 && bPreset.covers.some((p) => hitZone.includes(p))) {
       activeArmor = bPreset;
       armorKey = bodyArmorId;
-      thermalProp = THERMAL_ARMOR_PROPS[bodyArmorId] || THERMAL_ARMOR_PROPS.kevlar_iiia;
+      thermalProp = Number.isFinite(bPreset.flashAtten)
+        ? { flashAtten: bPreset.flashAtten, sustainedFactor: bPreset.sustainedFactor ?? 0.35, meltRisk: Boolean(bPreset.meltRisk) }
+        : (THERMAL_ARMOR_PROPS[bodyArmorId] || THERMAL_ARMOR_PROPS.kevlar_iiia);
     }
   }
 

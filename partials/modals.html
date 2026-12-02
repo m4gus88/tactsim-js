@@ -10,6 +10,7 @@
       <button class="tab-btn" data-tab="ammo">Ammunition</button>
       <button class="tab-btn" data-tab="meleeWeapons">Melee</button>
       <button class="tab-btn" data-tab="shields">Shields</button>
+      <button class="tab-btn" data-tab="armors">Armors</button>
       <button class="tab-btn" data-tab="explosives">Explosives</button>
       <button class="tab-btn" data-tab="environments">Environment</button>
     </div>
@@ -273,6 +274,54 @@
   <div class="form-row"><label>Blunt Damping (0–0.95)</label><input type="number" min="0" max="0.95" step="0.02" name="bluntDamping" required /></div>
 </template>
 
+<template id="tpl-form-armors">
+  <div class="form-row"><label>Armor / Helmet Name</label><input name="name" required /></div>
+  <div class="form-row">
+    <label>Slot</label>
+    <select name="slot">
+      <option value="body">Body Armor / Vest / Plate</option>
+      <option value="helmet">Helmet / Headgear</option>
+    </select>
+  </div>
+  <div class="form-row">
+    <label>Era</label>
+    <select name="era">
+      <option value="modern">Modern / Tactical</option>
+      <option value="historical">Historical / Medieval</option>
+      <option value="all">Universal</option>
+    </select>
+  </div>
+  <div class="form-row">
+    <label>Coverage Zone</label>
+    <select name="coversMode">
+      <option value="thorax">Chest Plate (Thorax)</option>
+      <option value="thorax_abd">Vest / Cuirass (Thorax + Abdomen)</option>
+      <option value="thorax_abd_arms">Hauberk / Gambeson (Thorax + Abdomen + Arms)</option>
+      <option value="full_body">Full Suit / Hide (Torso + Limbs)</option>
+      <option value="head">Head / Cranium (Helmet)</option>
+    </select>
+  </div>
+  <div class="form-row"><label>Thickness (mm)</label><input type="number" min="0.1" max="100" step="0.1" name="thicknessMm" required /></div>
+  <div class="form-row"><label>Density (kg/m³)</label><input type="number" min="100" max="20000" step="1" name="rho" required /></div>
+  <div class="form-row"><label>Yield Stress (MPa)</label><input type="number" min="1" max="20000" step="1" name="ryieldMpa" required /></div>
+  <div class="form-row"><label>AP Factor (0.1–1.2)</label><input type="number" min="0.1" max="1.2" step="0.01" name="apFactor" required /></div>
+  <div class="form-row"><label>Spitzer Cut (0.05–1)</label><input type="number" min="0.05" max="1.0" step="0.01" name="spitzerCut" required /></div>
+  <div class="form-row"><label>BFD Scale (0.01–1.5)</label><input type="number" min="0" max="1.5" step="0.01" name="bfdScale" required /></div>
+  <div class="form-row"><label>Cut Defeat (J)</label><input type="number" min="0" max="5000" step="1" name="cutDefeatJ" required /></div>
+  <div class="form-row"><label>Pierce Defeat (J)</label><input type="number" min="0" max="5000" step="1" name="pierceDefeatJ" required /></div>
+  <div class="form-row"><label>Pierce Tip Factor</label><input type="number" min="0.1" max="1.0" step="0.01" name="pierceTipFactor" required /></div>
+  <div class="form-row"><label>Blunt Damping (0–0.95)</label><input type="number" min="0" max="0.95" step="0.01" name="bluntDamping" required /></div>
+  <div class="form-row"><label>Flash Shielding (0–0.98)</label><input type="number" min="0" max="0.98" step="0.01" name="flashAtten" required /></div>
+  <div class="form-row"><label>Heat Soak Pass (0.05–1)</label><input type="number" min="0.05" max="1.0" step="0.01" name="sustainedFactor" required /></div>
+  <div class="form-row">
+    <label>Synthetic Melt Risk</label>
+    <select name="meltRisk">
+      <option value="false">No (Aramid / Metal / Ceramic)</option>
+      <option value="true">Yes (UHMWPE / Polymer Melt)</option>
+    </select>
+  </div>
+</template>
+
 <template id="tpl-form-actions">
   <div class="form-actions">
     <button type="submit" class="btn btn-primary">Save Entry</button>
@@ -451,4 +500,124 @@
     <div class="med-wnd-meta"></div>
     <div class="med-wnd-roll"></div>
   </div>
+</template>
+
+<div class="modal-backdrop hidden" id="export-modal">
+  <div class="modal-window modal-transfer">
+    <div class="modal-header">
+      <h2>Export JSON Data</h2>
+      <button type="button" class="btn btn-sm" id="btn-close-export">✕ Close</button>
+    </div>
+    <div class="transfer-modal-body">
+      <div class="transfer-toolbar">
+        <div class="form-row" style="margin:0; flex:1; grid-template-columns:100px 1fr;">
+          <label for="export-filename-prefix">File Prefix</label>
+          <input type="text" id="export-filename-prefix" class="input-sm" value="ballistica-ttrpg" placeholder="e.g., wolf-pack" />
+        </div>
+        <div style="display:flex; gap:6px;">
+          <button type="button" class="btn btn-sm" id="btn-export-select-all">Select All</button>
+          <button type="button" class="btn btn-sm" id="btn-export-select-none">Select None</button>
+        </div>
+      </div>
+      <label class="transfer-scene-toggle">
+        <input type="checkbox" id="export-include-scene" checked />
+        <span>Include Active Scene State (2D Map Walls, Smoke, Encounter Clock, Active Attacker/Target &amp; Overrides)</span>
+      </label>
+      <div class="transfer-category-list" id="export-category-list"></div>
+      <div class="transfer-footer">
+        <span class="badge" id="export-selection-summary">0 items selected</span>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn" id="btn-cancel-export">Cancel</button>
+          <button type="button" class="btn btn-primary" id="btn-export-confirm">Export Selected JSON</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop hidden" id="import-modal">
+  <div class="modal-window modal-transfer">
+    <div class="modal-header">
+      <h2>Import JSON Data</h2>
+      <button type="button" class="btn btn-sm" id="btn-close-import">✕ Close</button>
+    </div>
+    <div class="transfer-modal-body">
+      <div class="transfer-file-banner">
+        <div>
+          <strong id="import-file-name">file.json</strong>
+          <div class="transfer-file-meta" id="import-file-summary"></div>
+        </div>
+        <button type="button" class="btn btn-sm" id="btn-import-choose-other">Choose Another File</button>
+      </div>
+
+      <div class="transfer-mode-box">
+        <div class="transfer-radio-group">
+          <label class="transfer-radio">
+            <input type="radio" name="importMode" value="merge" checked />
+            <span><strong>Merge into Existing</strong> — keep current database &amp; merge checked items</span>
+          </label>
+          <label class="transfer-radio">
+            <input type="radio" name="importMode" value="replace" />
+            <span><strong>Replace Entire Database</strong> — overwrite current data with imported file</span>
+          </label>
+        </div>
+
+        <div class="transfer-merge-opts" id="import-merge-opts">
+          <div class="form-row" style="margin:0; grid-template-columns:130px 1fr;">
+            <label for="import-conflict-policy">Duplicate ID Policy</label>
+            <select id="import-conflict-policy" class="input-sm">
+              <option value="overwrite">Overwrite matching IDs (Update existing + add new)</option>
+              <option value="skip">Skip matching IDs (Add new IDs only)</option>
+              <option value="copy">Duplicate conflicts as copies (Assign new IDs)</option>
+            </select>
+          </div>
+        </div>
+        <label class="transfer-scene-toggle" id="import-scene-wrap">
+          <input type="checkbox" id="import-include-scene" />
+          <span>Apply Scene / Map / Encounter Clock from file (overwrites active map layout if checked)</span>
+        </label>
+      </div>
+
+      <div class="transfer-toolbar" style="padding:4px 0;">
+        <span style="font-size:0.8rem; color:var(--text-muted);">Select categories &amp; entries to import:</span>
+        <div style="display:flex; gap:6px;">
+          <button type="button" class="btn btn-sm" id="btn-import-select-all">Select All</button>
+          <button type="button" class="btn btn-sm" id="btn-import-select-none">Select None</button>
+        </div>
+      </div>
+
+      <div class="transfer-category-list" id="import-category-list"></div>
+
+      <div class="transfer-footer">
+        <span class="badge" id="import-selection-summary">0 items selected</span>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn" id="btn-cancel-import">Cancel</button>
+          <button type="button" class="btn btn-primary" id="btn-import-confirm">Import Selected Data</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<template id="tpl-transfer-category">
+  <div class="transfer-cat-card">
+    <div class="transfer-cat-header">
+      <label class="transfer-cat-toggle">
+        <input type="checkbox" class="transfer-cat-check" />
+        <strong class="transfer-cat-label"></strong>
+      </label>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <span class="badge transfer-cat-count"></span>
+        <button type="button" class="btn btn-sm transfer-cat-expand">Items ▸</button>
+      </div>
+    </div>
+    <div class="transfer-item-grid hidden"></div>
+  </div>
+</template>
+
+<template id="tpl-transfer-item">
+  <label class="transfer-item-chip">
+    <input type="checkbox" class="transfer-item-check" />
+    <span class="transfer-item-name"></span>
+  </label>
 </template>

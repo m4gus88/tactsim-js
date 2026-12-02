@@ -14,7 +14,7 @@ python3 -m http.server 8000
 
 Then open `http://localhost:8000/index.html` in a modern browser.
 
-All combatants, gear, presets, overrides, and encounter clock state persist automatically in `localStorage` (`ballistica_ttrpg_db_v1`). Use **Export JSON** / **Import JSON** to back up encounters, or **Reset Defaults** in the top bar to restore factory presets (`schemaVersion: 10`).
+All combatants, gear, presets, overrides, and encounter clock state persist automatically in `localStorage` (`ballistica_ttrpg_db_v1`). Use **Export JSON** to selectively export specific categories, individual entries, or scene state into separate JSON packs, **Import JSON** to **Merge into Existing** data (`Overwrite`, `Skip`, or `Duplicate as Copies`) or **Replace Entire Database**, or **Reset Defaults** in the top bar to restore factory presets (`schemaVersion: 15`).
 
 ---
 
@@ -59,7 +59,7 @@ All combatants, gear, presets, overrides, and encounter clock state persist auto
 
 ### 5. Cover, Armor Overrides & Terminal Recalculation
 Penetration is evaluated in order: **Cover → Body Armor / Helmet → Body Tissues**.
-* Each character wears equipped `bodyArmor` and `helmet` presets (`NIJ IIIA Soft Kevlar`, `NIJ III UHMWPE`, `NIJ III AR500 Steel`, `NIJ IV Ceramic`, `ACH Kevlar`, `High-Cut UHMWPE`, `SSh-68 Steel`, `Altyn Titanium`).
+* Each character wears user-editable **Body Armor** & **Helmet** presets from **Data Manager → Armors** (`NIJ IIIA Soft Kevlar`, `NIJ III UHMWPE`, `NIJ III AR500 Steel`, `NIJ IV Ceramic`, `ACH Kevlar`, `High-Cut UHMWPE`, `SSh-68 Steel`, `Altyn Titanium`, plus historical Gambeson, Chainmail, Brigandine, Steel Cuirass, Nasal/Great Helms, or custom armor/helmets you create).
 * Inside **Terminal Ballistics & Wound Profile**, **Cover Material** defaults to **`Auto (From Map)`**, which automatically injects all map cover walls intersected at the shot ray's height (including multiple consecutive walls and impact obliquity). Cover, Body Armor, and Helmet overrides are stored per combatant (`terminalOverridesByCombatant`) so you can inspect any primary or downrange victim, tweak their protection, and click **Recalculate Terminal** without re-rolling dispersion or recoil.
 
 ### 6. Explosives, Grenade Throws & Detonation Physics

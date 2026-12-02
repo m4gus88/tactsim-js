@@ -47,6 +47,7 @@ import {
   COVER_MATERIALS,
   BODY_ARMOR_PRESETS,
   HELMET_PRESETS,
+  coversArrayToMode,
   parseZRangesAttr
 } from './terminal.js';
 
@@ -2938,7 +2939,7 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   collection.forEach((item) => {
     const btn = document.createElement('button');
     btn.className = 'list-item-btn' + (item.id === selectedId ? ' selected' : '');
-    btn.textContent = item.name;
+    btn.textContent = item.name || item.label;
     btn.addEventListener('click', () => callbacks.onSelectEntry(item.id));
     listEl.appendChild(btn);
   });
@@ -2974,6 +2975,7 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
     ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, pelletCount: 1, boreDiameterMm: 0, wadMassGrains: 0, patternModifier: 1.0, ballisticCoefficient: 0.505, dragModel: 'G1', bulletType: 'FMJ', caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
     meleeWeapons: { name: '', era: 'modern', grip: '1h', massKg: 0.5, lengthM: 0.45, balancePct: 0.5, reachMinM: 0.25, reachMaxM: 1.25, parryRating: 0.65, swingDamageType: 'cut', swingContactLenCm: 8.5, thrustDamageType: 'pierce', thrustTipAreaMm2: 5.5 },
     shields: { name: '', era: 'modern', widthCm: 48, heightCm: 76, massKg: 3.2, parryBonus: 0.28, passiveCoverFrac: 0.40, cutDefeatJ: 600, pierceDefeatJ: 400, bluntDamping: 0.65 },
+    armors: { name: '', slot: 'body', era: 'modern', coversMode: 'thorax_abd', thicknessMm: 8.0, rho: 1440, ryieldMpa: 1350, apFactor: 0.45, spitzerCut: 0.25, bfdScale: 0.90, cutDefeatJ: 120, pierceDefeatJ: 40, pierceTipFactor: 0.45, bluntDamping: 0.25, flashAtten: 0.80, sustainedFactor: 0.36, meltRisk: 'false' },
     explosives: { name: '', category: 'frag', totalMassG: 400, fillerMassG: 180, tntEquiv: 1.35, caseMassG: 205, fragCount: 1150, fragMeanGrains: 2.2, gurneyConstMs: 2770, fuseSec: 4.5, diameterMm: 64, restitution: 0.35 },
     environments: { name: '', tempC: 15, pressureHpa: 1013, humidityPct: 50, windSpeedMs: 0, windDirDeg: 0, latitudeDeg: 45, visibilityM: 5000, ambientLight: 'daylight' }
   }[activeTab];
@@ -2986,11 +2988,27 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
       thrustDamageType: currentItem.thrust ? currentItem.thrust.damageType : 'none',
       thrustTipAreaMm2: currentItem.thrust ? currentItem.thrust.tipAreaMm2 : 5.5
     });
+  } else if (activeTab === 'armors' && currentItem) {
+    source = Object.assign({}, currentItem, {
+      name: currentItem.name || currentItem.label || '',
+      coversMode: coversArrayToMode(currentItem.covers, currentItem.slot),
+      meltRisk: String(Boolean(currentItem.meltRisk))
+    });
   }
   Object.entries(source).forEach(([key, val]) => {
     const field = formEl.elements.namedItem(key);
     if (field && val !== undefined) field.value = val;
   });
+
+  if (activeTab === 'armors') {
+    const slotSel = formEl.elements.namedItem('slot');
+    const covSel = formEl.elements.namedItem('coversMode');
+    slotSel?.addEventListener('change', () => {
+      if (!covSel) return;
+      if (slotSel.value === 'helmet') covSel.value = 'head';
+      else if (covSel.value === 'head') covSel.value = 'thorax_abd';
+    });
+  }
 
   if (activeTab === 'characters') {
     const syncSpeciesFormFields = (applyDefaults = false) => {
@@ -3044,6 +3062,100 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   } else {
     delBtn.addEventListener('click', () => callbacks.onDeleteEntry(activeTab, currentItem.id));
   }
+}
+
+export function renderTransferCategoryList({
+  listEl,
+  categoriesMeta,
+  itemsByCategory,
+  selectedIdsByCategory,
+  onChange
+}) {
+  if (!listEl) return;
+  const catTpl = document.getElementById('tpl-transfer-category');
+  const itemTpl = document.getElementById('tpl-transfer-item');
+  if (!catTpl || !itemTpl) return;
+
+  listEl.replaceChildren();
+  const catControls = [];
+
+  categoriesMeta.forEach(({ key, label }) => {
+    const items = Array.isArray(itemsByCategory[key]) ? itemsByCategory[key] : [];
+    if (items.length === 0) return;
+    if (!(selectedIdsByCategory[key] instanceof Set)) {
+      selectedIdsByCategory[key] = new Set();
+    }
+    const selSet = selectedIdsByCategory[key];
+
+    const frag = catTpl.content.cloneNode(true);
+    const card = frag.querySelector('.transfer-cat-card');
+    const catChk = frag.querySelector('.transfer-cat-check');
+    const lblEl = frag.querySelector('.transfer-cat-label');
+    const cntEl = frag.querySelector('.transfer-cat-count');
+    const expBtn = frag.querySelector('.transfer-cat-expand');
+    const itemGrid = frag.querySelector('.transfer-item-grid');
+
+    lblEl.textContent = label;
+    const itemChks = [];
+
+    const syncCatHeader = () => {
+      const selCount = items.reduce((acc, it) => acc + (selSet.has(it.id) ? 1 : 0), 0);
+      catChk.checked = selCount > 0 && selCount === items.length;
+      catChk.indeterminate = selCount > 0 && selCount < items.length;
+      cntEl.textContent = selCount + ' / ' + items.length;
+    };
+
+    items.forEach((item) => {
+      const iFrag = itemTpl.content.cloneNode(true);
+      const iChk = iFrag.querySelector('.transfer-item-check');
+      const iName = iFrag.querySelector('.transfer-item-name');
+      iName.textContent = item.name || item.label || item.id;
+      iChk.checked = selSet.has(item.id);
+      iChk.addEventListener('change', () => {
+        if (iChk.checked) selSet.add(item.id);
+        else selSet.delete(item.id);
+        syncCatHeader();
+        onChange?.();
+      });
+      itemChks.push(iChk);
+      itemGrid.appendChild(iFrag);
+    });
+
+    catChk.addEventListener('change', () => {
+      const checkAll = catChk.checked;
+      itemChks.forEach((chk, idx) => {
+        chk.checked = checkAll;
+        if (checkAll) selSet.add(items[idx].id);
+        else selSet.delete(items[idx].id);
+      });
+      syncCatHeader();
+      onChange?.();
+    });
+
+    expBtn.addEventListener('click', () => {
+      const opening = itemGrid.classList.contains('hidden');
+      itemGrid.classList.toggle('hidden', !opening);
+      expBtn.textContent = opening ? 'Items ▾' : 'Items ▸';
+    });
+
+    syncCatHeader();
+    catControls.push({ key, items, selSet, itemChks, syncCatHeader, card });
+    listEl.appendChild(frag);
+  });
+
+  return {
+    setAll(checked) {
+      catControls.forEach(({ items, selSet, itemChks, syncCatHeader }) => {
+        itemChks.forEach((chk, idx) => {
+          chk.checked = checked;
+          if (checked) selSet.add(items[idx].id);
+          else selSet.delete(items[idx].id);
+        });
+        syncCatHeader();
+      });
+      onChange?.();
+    }
+  };
 }
 
 export function renderActiveExplosivesList(db, callbacks) {

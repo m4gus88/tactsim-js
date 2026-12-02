@@ -218,7 +218,8 @@ Integrates downrange $x$, vertical $y$, lateral $z$ (and velocities $v_x, v_y, v
 
 Barriers are solved sequentially: **Cover(s) → Body Armor / Helmet → Body Tissues**.
 
-### 6.1 Cover & Armor Penetration (`penetrateBarrier`)
+### 6.1 Cover & Editable Armor Catalog (`penetrateBarrier`, `syncArmorCatalog`)
+* **User-Editable Armor & Helmets (`db.armors`)**: Armor entries live in `db.armors` (`schemaVersion: 15`, editable in **Data Manager → Armors** and synchronized live into `BODY_ARMOR_PRESETS` / `HELMET_PRESETS` via `syncArmorCatalog()`), storing ballistic (`thicknessMm`, `rho`, `ryieldMpa`, `spitzerCut`, `apFactor`, `bfdScale`, `covers`), melee (`cutDefeatJ`, `pierceDefeatJ`, `pierceTipFactor`, `bluntDamping`), and thermal (`flashAtten`, `sustainedFactor`, `meltRisk`) properties cleanly alongside a fixed `none` unarmored baseline.
 * **Effective Oblique Thickness**: $t_{\text{eff}} = t_{\text{nom}} / \max(0.45, \cos(\min(62^\circ, |\theta_{\text{total}}|)))$, combining vertical angle of fall and horizontal wall obliquity.
 * **Modified Yield Strength $R_y$**:
   * For armor hit by Spitzer projectiles ($L/D \ge 2.2$) at $v > 480\text{ m/s}$: $R_y \leftarrow R_y \cdot \text{spitzerCut}$ (models sharp rifle cores slicing soft Kevlar/UHMWPE fibers).

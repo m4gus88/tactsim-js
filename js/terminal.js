@@ -44,29 +44,113 @@ export const COVER_HEIGHT_TIERS = {
   high: { label: 'Standing Wall (2.40 m)', heightM: 2.40 }
 };
 
-export const BODY_ARMOR_PRESETS = {
-  none: { label: 'None (Unarmored)', era: 'all', thicknessMm: 0, rho: 0, ryieldMpa: 0, spitzerCut: 1.0, apFactor: 1.0, bfdScale: 0, cutDefeatJ: 0, pierceDefeatJ: 0, pierceTipFactor: 1.0, bluntDamping: 0.0, covers: [], color: '#3b4654' },
-  gambeson: { label: 'Padded Gambeson (Cloth)', era: 'historical', thicknessMm: 14.0, rho: 320.0, ryieldMpa: 45.0, spitzerCut: 1.0, apFactor: 0.9, bfdScale: 0.55, cutDefeatJ: 65, pierceDefeatJ: 22, pierceTipFactor: 0.45, bluntDamping: 0.35, covers: ['Thorax', 'Abdomen', 'Arms'], color: '#8c765a' },
-  stab_vest: { label: 'KR2/SP2 Anti-Stab Vest', era: 'modern', thicknessMm: 6.5, rho: 1280.0, ryieldMpa: 420.0, spitzerCut: 0.35, apFactor: 0.70, bfdScale: 0.95, cutDefeatJ: 175, pierceDefeatJ: 145, pierceTipFactor: 0.95, bluntDamping: 0.22, covers: ['Thorax', 'Abdomen'], color: '#475569' },
-  kevlar_iiia: { label: 'NIJ IIIA Soft Kevlar', era: 'modern', thicknessMm: 8.0, rho: 1440.0, ryieldMpa: 1350.0, spitzerCut: 0.18, apFactor: 0.45, bfdScale: 1.10, cutDefeatJ: 115, pierceDefeatJ: 28, pierceTipFactor: 0.32, bluntDamping: 0.15, covers: ['Thorax', 'Abdomen'], color: '#5b7083' },
-  chainmail: { label: 'Riveted Steel Chainmail', era: 'historical', thicknessMm: 3.5, rho: 4200.0, ryieldMpa: 380.0, spitzerCut: 0.75, apFactor: 0.85, bfdScale: 0.65, cutDefeatJ: 260, pierceDefeatJ: 82, pierceTipFactor: 0.52, bluntDamping: 0.12, covers: ['Thorax', 'Abdomen', 'Arms'], color: '#94a3b8' },
-  brigandine: { label: 'Brigandine Coat (Plates in Cloth)', era: 'historical', thicknessMm: 5.0, rho: 5100.0, ryieldMpa: 950.0, spitzerCut: 0.9, apFactor: 0.65, bfdScale: 0.25, cutDefeatJ: 420, pierceDefeatJ: 220, pierceTipFactor: 0.80, bluntDamping: 0.55, covers: ['Thorax', 'Abdomen'], color: '#78350f' },
-  uhmwpe_iii: { label: 'NIJ III UHMWPE Plate', era: 'modern', thicknessMm: 22.0, rho: 970.0, ryieldMpa: 3250.0, spitzerCut: 1.0, apFactor: 0.26, bfdScale: 0.55, cutDefeatJ: 450, pierceDefeatJ: 340, pierceTipFactor: 0.95, bluntDamping: 0.68, covers: ['Thorax'], color: '#4b6378' },
-  steel_iii: { label: 'NIJ III AR500 Steel', era: 'modern', thicknessMm: 7.0, rho: 7850.0, ryieldMpa: 9200.0, spitzerCut: 1.0, apFactor: 0.22, bfdScale: 0.08, cutDefeatJ: 800, pierceDefeatJ: 700, pierceTipFactor: 1.0, bluntDamping: 0.75, covers: ['Thorax'], color: '#64748b' },
-  ceramic_iv: { label: 'NIJ IV Ceramic Plate', era: 'modern', thicknessMm: 24.0, rho: 2550.0, ryieldMpa: 3600.0, spitzerCut: 1.0, apFactor: 0.85, bfdScale: 0.25, cutDefeatJ: 550, pierceDefeatJ: 420, pierceTipFactor: 0.95, bluntDamping: 0.72, covers: ['Thorax'], color: '#3f5163' },
-  plate_cuirass: { label: 'Hardened Steel Cuirass', era: 'historical', thicknessMm: 2.2, rho: 7850.0, ryieldMpa: 4800.0, spitzerCut: 1.0, apFactor: 0.60, bfdScale: 0.14, cutDefeatJ: 650, pierceDefeatJ: 480, pierceTipFactor: 0.95, bluntDamping: 0.72, covers: ['Thorax'], color: '#cbd5e1' }
+const DEFAULT_BODY_ARMORS = {
+  none: { label: 'None (Unarmored)', slot: 'body', era: 'all', thicknessMm: 0, rho: 0, ryieldMpa: 0, spitzerCut: 1.0, apFactor: 1.0, bfdScale: 0, cutDefeatJ: 0, pierceDefeatJ: 0, pierceTipFactor: 1.0, bluntDamping: 0.0, flashAtten: 0.0, sustainedFactor: 1.0, meltRisk: false, covers: [], color: '#3b4654' },
+  gambeson: { label: 'Padded Gambeson (Cloth)', slot: 'body', era: 'historical', thicknessMm: 14.0, rho: 320.0, ryieldMpa: 45.0, spitzerCut: 1.0, apFactor: 0.9, bfdScale: 0.55, cutDefeatJ: 65, pierceDefeatJ: 22, pierceTipFactor: 0.45, bluntDamping: 0.35, flashAtten: 0.55, sustainedFactor: 0.52, meltRisk: false, covers: ['Thorax', 'Abdomen', 'Arms'], color: '#8c765a' },
+  stab_vest: { label: 'KR2/SP2 Anti-Stab Vest', slot: 'body', era: 'modern', thicknessMm: 6.5, rho: 1280.0, ryieldMpa: 420.0, spitzerCut: 0.35, apFactor: 0.70, bfdScale: 0.95, cutDefeatJ: 175, pierceDefeatJ: 145, pierceTipFactor: 0.95, bluntDamping: 0.22, flashAtten: 0.74, sustainedFactor: 0.42, meltRisk: true, covers: ['Thorax', 'Abdomen'], color: '#475569' },
+  kevlar_iiia: { label: 'NIJ IIIA Soft Kevlar', slot: 'body', era: 'modern', thicknessMm: 8.0, rho: 1440.0, ryieldMpa: 1350.0, spitzerCut: 0.18, apFactor: 0.45, bfdScale: 1.10, cutDefeatJ: 115, pierceDefeatJ: 28, pierceTipFactor: 0.32, bluntDamping: 0.15, flashAtten: 0.80, sustainedFactor: 0.36, meltRisk: false, covers: ['Thorax', 'Abdomen'], color: '#5b7083' },
+  chainmail: { label: 'Riveted Steel Chainmail', slot: 'body', era: 'historical', thicknessMm: 3.5, rho: 4200.0, ryieldMpa: 380.0, spitzerCut: 0.75, apFactor: 0.85, bfdScale: 0.65, cutDefeatJ: 260, pierceDefeatJ: 82, pierceTipFactor: 0.52, bluntDamping: 0.12, flashAtten: 0.45, sustainedFactor: 0.88, meltRisk: false, covers: ['Thorax', 'Abdomen', 'Arms'], color: '#94a3b8' },
+  brigandine: { label: 'Brigandine Coat (Plates in Cloth)', slot: 'body', era: 'historical', thicknessMm: 5.0, rho: 5100.0, ryieldMpa: 950.0, spitzerCut: 0.9, apFactor: 0.65, bfdScale: 0.25, cutDefeatJ: 420, pierceDefeatJ: 220, pierceTipFactor: 0.80, bluntDamping: 0.55, flashAtten: 0.82, sustainedFactor: 0.34, meltRisk: false, covers: ['Thorax', 'Abdomen'], color: '#78350f' },
+  uhmwpe_iii: { label: 'NIJ III UHMWPE Plate', slot: 'body', era: 'modern', thicknessMm: 22.0, rho: 970.0, ryieldMpa: 3250.0, spitzerCut: 1.0, apFactor: 0.26, bfdScale: 0.55, cutDefeatJ: 450, pierceDefeatJ: 340, pierceTipFactor: 0.95, bluntDamping: 0.68, flashAtten: 0.86, sustainedFactor: 0.28, meltRisk: true, covers: ['Thorax'], color: '#4b6378' },
+  steel_iii: { label: 'NIJ III AR500 Steel', slot: 'body', era: 'modern', thicknessMm: 7.0, rho: 7850.0, ryieldMpa: 9200.0, spitzerCut: 1.0, apFactor: 0.22, bfdScale: 0.08, cutDefeatJ: 800, pierceDefeatJ: 700, pierceTipFactor: 1.0, bluntDamping: 0.75, flashAtten: 0.94, sustainedFactor: 0.22, meltRisk: false, covers: ['Thorax'], color: '#64748b' },
+  ceramic_iv: { label: 'NIJ IV Ceramic Plate', slot: 'body', era: 'modern', thicknessMm: 24.0, rho: 2550.0, ryieldMpa: 3600.0, spitzerCut: 1.0, apFactor: 0.85, bfdScale: 0.25, cutDefeatJ: 550, pierceDefeatJ: 420, pierceTipFactor: 0.95, bluntDamping: 0.72, flashAtten: 0.95, sustainedFactor: 0.20, meltRisk: false, covers: ['Thorax'], color: '#3f5163' },
+  plate_cuirass: { label: 'Hardened Steel Cuirass', slot: 'body', era: 'historical', thicknessMm: 2.2, rho: 7850.0, ryieldMpa: 4800.0, spitzerCut: 1.0, apFactor: 0.60, bfdScale: 0.14, cutDefeatJ: 650, pierceDefeatJ: 480, pierceTipFactor: 0.95, bluntDamping: 0.72, flashAtten: 0.94, sustainedFactor: 0.24, meltRisk: false, covers: ['Thorax'], color: '#cbd5e1' }
 };
 
-export const HELMET_PRESETS = {
-  none: { label: 'None (No Helmet)', era: 'all', thicknessMm: 0, rho: 0, ryieldMpa: 0, spitzerCut: 1.0, apFactor: 1.0, bfdScale: 0, cutDefeatJ: 0, pierceDefeatJ: 0, pierceTipFactor: 1.0, bluntDamping: 0.0, covers: [], color: '#3b4654' },
-  riot_helmet: { label: 'Lexan Riot Helmet + Visor', era: 'modern', thicknessMm: 4.5, rho: 1200.0, ryieldMpa: 260.0, spitzerCut: 0.85, apFactor: 0.8, bfdScale: 0.40, cutDefeatJ: 190, pierceDefeatJ: 115, pierceTipFactor: 0.85, bluntDamping: 0.58, covers: ['Head'], color: '#334155' },
-  kevlar_ach: { label: 'ACH Kevlar (IIIA)', era: 'modern', thicknessMm: 9.0, rho: 1440.0, ryieldMpa: 1250.0, spitzerCut: 0.18, apFactor: 0.45, bfdScale: 0.95, cutDefeatJ: 260, pierceDefeatJ: 185, pierceTipFactor: 0.80, bluntDamping: 0.62, covers: ['Head'], color: '#5b7083' },
-  uhmwpe_fast: { label: 'High-Cut UHMWPE (IIIA+)', era: 'modern', thicknessMm: 10.0, rho: 970.0, ryieldMpa: 1450.0, spitzerCut: 0.24, apFactor: 0.42, bfdScale: 0.85, cutDefeatJ: 280, pierceDefeatJ: 210, pierceTipFactor: 0.85, bluntDamping: 0.64, covers: ['Head'], color: '#4b6378' },
-  steel_ssh68: { label: 'Steel Helmet (SSh-68)', era: 'modern', thicknessMm: 1.5, rho: 7850.0, ryieldMpa: 2600.0, spitzerCut: 1.0, apFactor: 0.45, bfdScale: 0.35, cutDefeatJ: 420, pierceDefeatJ: 280, pierceTipFactor: 0.90, bluntDamping: 0.56, covers: ['Head'], color: '#64748b' },
-  titanium_altyn: { label: 'Titanium Assault (Altyn)', era: 'modern', thicknessMm: 4.0, rho: 4430.0, ryieldMpa: 4200.0, spitzerCut: 1.0, apFactor: 0.48, bfdScale: 0.32, cutDefeatJ: 600, pierceDefeatJ: 440, pierceTipFactor: 0.95, bluntDamping: 0.72, covers: ['Head'], color: '#6b7280' },
-  nasal_helm: { label: 'Steel Nasal / Kettle Helm', era: 'historical', thicknessMm: 2.0, rho: 7850.0, ryieldMpa: 3600.0, spitzerCut: 1.0, apFactor: 0.65, bfdScale: 0.25, cutDefeatJ: 480, pierceDefeatJ: 310, pierceTipFactor: 0.90, bluntDamping: 0.62, covers: ['Head'], color: '#94a3b8' },
-  great_helm: { label: 'Full Steel Bascinet / Great Helm', era: 'historical', thicknessMm: 2.5, rho: 7850.0, ryieldMpa: 4500.0, spitzerCut: 1.0, apFactor: 0.60, bfdScale: 0.18, cutDefeatJ: 620, pierceDefeatJ: 450, pierceTipFactor: 0.95, bluntDamping: 0.72, covers: ['Head'], color: '#cbd5e1' }
+const DEFAULT_HELMETS = {
+  none: { label: 'None (No Helmet)', slot: 'helmet', era: 'all', thicknessMm: 0, rho: 0, ryieldMpa: 0, spitzerCut: 1.0, apFactor: 1.0, bfdScale: 0, cutDefeatJ: 0, pierceDefeatJ: 0, pierceTipFactor: 1.0, bluntDamping: 0.0, flashAtten: 0.0, sustainedFactor: 1.0, meltRisk: false, covers: [], color: '#3b4654' },
+  riot_helmet: { label: 'Lexan Riot Helmet + Visor', slot: 'helmet', era: 'modern', thicknessMm: 4.5, rho: 1200.0, ryieldMpa: 260.0, spitzerCut: 0.85, apFactor: 0.8, bfdScale: 0.40, cutDefeatJ: 190, pierceDefeatJ: 115, pierceTipFactor: 0.85, bluntDamping: 0.58, flashAtten: 0.72, sustainedFactor: 0.48, meltRisk: true, covers: ['Head'], color: '#334155' },
+  kevlar_ach: { label: 'ACH Kevlar (IIIA)', slot: 'helmet', era: 'modern', thicknessMm: 9.0, rho: 1440.0, ryieldMpa: 1250.0, spitzerCut: 0.18, apFactor: 0.45, bfdScale: 0.95, cutDefeatJ: 260, pierceDefeatJ: 185, pierceTipFactor: 0.80, bluntDamping: 0.62, flashAtten: 0.86, sustainedFactor: 0.30, meltRisk: false, covers: ['Head'], color: '#5b7083' },
+  uhmwpe_fast: { label: 'High-Cut UHMWPE (IIIA+)', slot: 'helmet', era: 'modern', thicknessMm: 10.0, rho: 970.0, ryieldMpa: 1450.0, spitzerCut: 0.24, apFactor: 0.42, bfdScale: 0.85, cutDefeatJ: 280, pierceDefeatJ: 210, pierceTipFactor: 0.85, bluntDamping: 0.64, flashAtten: 0.84, sustainedFactor: 0.32, meltRisk: true, covers: ['Head'], color: '#4b6378' },
+  steel_ssh68: { label: 'Steel Helmet (SSh-68)', slot: 'helmet', era: 'modern', thicknessMm: 1.5, rho: 7850.0, ryieldMpa: 2600.0, spitzerCut: 1.0, apFactor: 0.45, bfdScale: 0.35, cutDefeatJ: 420, pierceDefeatJ: 280, pierceTipFactor: 0.90, bluntDamping: 0.56, flashAtten: 0.92, sustainedFactor: 0.26, meltRisk: false, covers: ['Head'], color: '#64748b' },
+  titanium_altyn: { label: 'Titanium Assault (Altyn)', slot: 'helmet', era: 'modern', thicknessMm: 4.0, rho: 4430.0, ryieldMpa: 4200.0, spitzerCut: 1.0, apFactor: 0.48, bfdScale: 0.32, cutDefeatJ: 600, pierceDefeatJ: 440, pierceTipFactor: 0.95, bluntDamping: 0.72, flashAtten: 0.95, sustainedFactor: 0.22, meltRisk: false, covers: ['Head'], color: '#6b7280' },
+  nasal_helm: { label: 'Steel Nasal / Kettle Helm', slot: 'helmet', era: 'historical', thicknessMm: 2.0, rho: 7850.0, ryieldMpa: 3600.0, spitzerCut: 1.0, apFactor: 0.65, bfdScale: 0.25, cutDefeatJ: 480, pierceDefeatJ: 310, pierceTipFactor: 0.90, bluntDamping: 0.62, flashAtten: 0.82, sustainedFactor: 0.38, meltRisk: false, covers: ['Head'], color: '#94a3b8' },
+  great_helm: { label: 'Full Steel Bascinet / Great Helm', slot: 'helmet', era: 'historical', thicknessMm: 2.5, rho: 7850.0, ryieldMpa: 4500.0, spitzerCut: 1.0, apFactor: 0.60, bfdScale: 0.18, cutDefeatJ: 620, pierceDefeatJ: 450, pierceTipFactor: 0.95, bluntDamping: 0.72, flashAtten: 0.94, sustainedFactor: 0.24, meltRisk: false, covers: ['Head'], color: '#cbd5e1' }
 };
+
+export const BODY_ARMOR_PRESETS = Object.fromEntries(
+  Object.entries(DEFAULT_BODY_ARMORS).map(([k, v]) => [k, Object.assign({}, v)])
+);
+
+export const HELMET_PRESETS = Object.fromEntries(
+  Object.entries(DEFAULT_HELMETS).map(([k, v]) => [k, Object.assign({}, v)])
+);
+
+export const ARMOR_COVERAGE_MODES = {
+  thorax: { label: 'Chest Plate (Thorax)', covers: ['Thorax'] },
+  thorax_abd: { label: 'Vest / Cuirass (Thorax + Abdomen)', covers: ['Thorax', 'Abdomen'] },
+  thorax_abd_arms: { label: 'Hauberk / Gambeson (Thorax + Abdomen + Arms)', covers: ['Thorax', 'Abdomen', 'Arms'] },
+  full_body: { label: 'Full Suit / Hide (Torso + Limbs)', covers: ['Thorax', 'Abdomen', 'Arms', 'Legs'] },
+  head: { label: 'Head / Cranium (Helmet)', covers: ['Head'] }
+};
+
+export function coversModeToArray(mode, slot = 'body') {
+  if (slot === 'helmet') return ['Head'];
+  return (ARMOR_COVERAGE_MODES[mode] || ARMOR_COVERAGE_MODES.thorax_abd).covers.slice();
+}
+
+export function coversArrayToMode(covers, slot = 'body') {
+  if (slot === 'helmet') return 'head';
+  const arr = Array.isArray(covers) ? covers : [];
+  if (arr.includes('Legs')) return 'full_body';
+  if (arr.includes('Arms')) return 'thorax_abd_arms';
+  if (arr.includes('Abdomen')) return 'thorax_abd';
+  return 'thorax';
+}
+
+/**
+ * Synchronize the live BODY_ARMOR_PRESETS and HELMET_PRESETS lookup maps
+ * from the user-editable `db.armors` array while preserving baseline `none`.
+ */
+export function syncArmorCatalog(armors = []) {
+  Object.keys(BODY_ARMOR_PRESETS).forEach((k) => {
+    if (k !== 'none') delete BODY_ARMOR_PRESETS[k];
+  });
+  Object.keys(HELMET_PRESETS).forEach((k) => {
+    if (k !== 'none') delete HELMET_PRESETS[k];
+  });
+  BODY_ARMOR_PRESETS.none = Object.assign({}, DEFAULT_BODY_ARMORS.none);
+  HELMET_PRESETS.none = Object.assign({}, DEFAULT_HELMETS.none);
+
+  if (!Array.isArray(armors)) return;
+  armors.forEach((a) => {
+    if (!a || !a.id || a.id === 'none') return;
+    const isHelm = a.slot === 'helmet';
+    const targetMap = isHelm ? HELMET_PRESETS : BODY_ARMOR_PRESETS;
+    targetMap[a.id] = {
+      id: a.id,
+      label: a.label || a.name || a.id,
+      slot: isHelm ? 'helmet' : 'body',
+      era: a.era || 'modern',
+      thicknessMm: Number.isFinite(a.thicknessMm) ? Math.max(0, a.thicknessMm) : 5,
+      rho: Number.isFinite(a.rho) ? Math.max(100, a.rho) : 1440,
+      ryieldMpa: Number.isFinite(a.ryieldMpa) ? Math.max(10, a.ryieldMpa) : 500,
+      spitzerCut: Number.isFinite(a.spitzerCut) ? Math.min(1, Math.max(0.05, a.spitzerCut)) : 0.85,
+      apFactor: Number.isFinite(a.apFactor) ? Math.min(1.2, Math.max(0.1, a.apFactor)) : 0.5,
+      bfdScale: Number.isFinite(a.bfdScale) ? Math.max(0, a.bfdScale) : 0.4,
+      cutDefeatJ: Number.isFinite(a.cutDefeatJ) ? Math.max(0, a.cutDefeatJ) : 150,
+      pierceDefeatJ: Number.isFinite(a.pierceDefeatJ) ? Math.max(0, a.pierceDefeatJ) : 100,
+      pierceTipFactor: Number.isFinite(a.pierceTipFactor) ? Math.min(1, Math.max(0.1, a.pierceTipFactor)) : 0.85,
+      bluntDamping: Number.isFinite(a.bluntDamping) ? Math.min(0.95, Math.max(0, a.bluntDamping)) : 0.35,
+      flashAtten: Number.isFinite(a.flashAtten) ? Math.min(0.98, Math.max(0, a.flashAtten)) : 0.75,
+      sustainedFactor: Number.isFinite(a.sustainedFactor) ? Math.min(1, Math.max(0.05, a.sustainedFactor)) : 0.35,
+      meltRisk: Boolean(a.meltRisk),
+      covers: Array.isArray(a.covers) && a.covers.length > 0 ? a.covers.slice() : (isHelm ? ['Head'] : ['Thorax']),
+      color: a.color || '#5b7083'
+    };
+  });
+}
+
+export function buildDefaultArmorArray() {
+  const list = [];
+  Object.entries(DEFAULT_BODY_ARMORS).forEach(([id, a]) => {
+    if (id !== 'none') list.push(Object.assign({ id }, a, { name: a.label }));
+  });
+  Object.entries(DEFAULT_HELMETS).forEach(([id, h]) => {
+    if (id !== 'none') list.push(Object.assign({ id }, h, { name: h.label }));
+  });
+  return list;
+}
 
 const TISSUE_PRIORITY = {
   muscle: 1,
