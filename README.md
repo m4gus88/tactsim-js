@@ -91,6 +91,11 @@ Penetration is evaluated in order: **Cover → Body Armor / Helmet → Body Tiss
   * **Thermal (LWIR)** sees clearly in pitch darkness (`450–950 m`), partially cuts through water fog, and pierces standard smoke screens (**M18**, **RDG-2B**, **GM Smoke**) cleanly—unless a smoke cloud has **`IR-Block` (Multispectral)** enabled. **Thermal Weapon Sight** improves shooting only (not close-quarters melee), while **ENVG-B Fusion** blends Gen 3 clarity with thermal smoke penetration.
 * **Smoke Grenades & Map Smoke**: Select **M18 Colored Smoke** or **RDG-2B White Smoke** under **Explosive / Grenade** to throw fuse-delayed smoke canisters, or click **Add Smoke** on the 2D Tactical Map toolbar to drop custom **Light / Tactical / Dense** smoke screens (with optional **`IR-Block`** multispectral screening) that drift downwind live on the Encounter Clock.
 
+### 10. Human Melee Stances & Animal Targets
+* **Human Melee Guard Silhouettes (`target-stance-select`)**: Human combatants automatically adopt **Melee (1H)**, **Melee (2H)**, **Melee (Shield)**, or **Crouched Melee** silhouettes in **Melee Combat** mode (or can be pinned manually from the Target Plane header or Data Manager), keeping their torso bladed cleanly without a rifle obscuring chest organs.
+* **Spawning Animals (`+ Add Animal`)**: Use the quick-spawn selector at the top of the **Combatant Tracker** (or set **Species** in **Data Manager**) to place **Canine (Wolf / Guard Dog)**, **Feline (Cougar / Panther)**, **Wild Boar**, **Bear (Brown / Grizzly)** (with quadruped **Standing**, **Reared**, and **Prone** postures), **Deer / Stag**, or **Horse (Riding / Warhorse)** onto the 2D map.
+* **Species Physics & Natural Attacks**: Animals appear on the map with proportioned quadruped silhouettes, 8-directional anatomical hitboxes and X-Ray internals, realistic species body mass/blood volume, and innate **Natural Weapons** (Bite, Claws, Tusk Gore, Bear Maul, Antlers, Hoof Kick) for **Melee Combat** and **Action Timeline** actions, while Firearm Simulation and Grenade Throwing are restricted to human combatants.
+
 ---
 
 ## Architecture Notes

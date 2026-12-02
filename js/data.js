@@ -1,9 +1,10 @@
 import { normalizeMedicalState } from './medical.js';
+import { getSpeciesSpec, normalizeSpeciesKey, normalizePostureForSpecies, HUMAN_STANCE_PRESETS } from './species.js';
 
 const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 13,
+  schemaVersion: 14,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -134,6 +135,9 @@ export const DEFAULT_DATABASE = {
     {
       id: 'char_miller',
       name: 'Sgt. Miller',
+      species: 'human',
+      stance: 'auto',
+      canShoot: true,
       weaponId: 'wpn_m110',
       ammoId: 'ammo_m118lr',
       meleeWeaponId: 'mwpn_combat_knife',
@@ -159,6 +163,9 @@ export const DEFAULT_DATABASE = {
     {
       id: 'char_rashid',
       name: 'Insurgent Rashid',
+      species: 'human',
+      stance: 'auto',
+      canShoot: true,
       weaponId: 'wpn_ak74m',
       ammoId: 'ammo_7n6',
       meleeWeaponId: 'mwpn_machete',
@@ -183,6 +190,9 @@ export const DEFAULT_DATABASE = {
     {
       id: 'char_davis',
       name: 'Cpl. Davis',
+      species: 'human',
+      stance: 'auto',
+      canShoot: true,
       weaponId: 'wpn_benelli_m4',
       ammoId: 'ammo_12ga_00buck',
       meleeWeaponId: 'mwpn_tomahawk',
@@ -1457,6 +1467,97 @@ export const DEFAULT_DATABASE = {
       parryRating: 0.96,
       swing: { damageType: 'blunt', edgeWidthMm: 24, contactLenCm: 6.5, bevelDeg: 130, effMassRatio: 0.94, extraBodyKg: 3.1 },
       thrust: { damageType: 'pierce', tipAreaMm2: 8.5, taperDeg: 22, effMassRatio: 0.94, extraBodyKg: 4.4 }
+    },
+    // --- Natural Animal Weapons ---
+    {
+      id: 'mwpn_nat_canine_bite',
+      name: 'Canine Jaws & Bite (Natural)',
+      era: 'natural',
+      category: 'natural',
+      grip: '1h',
+      massKg: 1.8,
+      lengthM: 0.25,
+      balancePct: 0.5,
+      reachMinM: 0.15,
+      reachMaxM: 1.10,
+      parryRating: 0.25,
+      swing: { damageType: 'cut', edgeWidthMm: 1.8, contactLenCm: 4.5, bevelDeg: 35, effMassRatio: 0.95, extraBodyKg: 8.5 },
+      thrust: { damageType: 'pierce', tipAreaMm2: 11.0, taperDeg: 28, effMassRatio: 0.95, extraBodyKg: 10.5 }
+    },
+    {
+      id: 'mwpn_nat_feline_claws',
+      name: 'Feline Claws & Throat Bite (Natural)',
+      era: 'natural',
+      category: 'natural',
+      grip: '1h',
+      massKg: 2.2,
+      lengthM: 0.35,
+      balancePct: 0.5,
+      reachMinM: 0.15,
+      reachMaxM: 1.30,
+      parryRating: 0.30,
+      swing: { damageType: 'cut', edgeWidthMm: 0.8, contactLenCm: 8.5, bevelDeg: 24, effMassRatio: 0.92, extraBodyKg: 11.0 },
+      thrust: { damageType: 'pierce', tipAreaMm2: 8.0, taperDeg: 22, effMassRatio: 0.96, extraBodyKg: 14.0 }
+    },
+    {
+      id: 'mwpn_nat_boar_tusks',
+      name: 'Wild Boar Tusk Gore (Natural)',
+      era: 'natural',
+      category: 'natural',
+      grip: '1h',
+      massKg: 4.5,
+      lengthM: 0.30,
+      balancePct: 0.5,
+      reachMinM: 0.15,
+      reachMaxM: 1.15,
+      parryRating: 0.20,
+      swing: { damageType: 'cut', edgeWidthMm: 1.4, contactLenCm: 7.5, bevelDeg: 28, effMassRatio: 0.95, extraBodyKg: 22.0 },
+      thrust: { damageType: 'pierce', tipAreaMm2: 9.5, taperDeg: 26, effMassRatio: 0.95, extraBodyKg: 26.0 }
+    },
+    {
+      id: 'mwpn_nat_bear_maul',
+      name: 'Bear Claw Swipe & Maul (Natural)',
+      era: 'natural',
+      category: 'natural',
+      grip: '2h',
+      massKg: 8.5,
+      lengthM: 0.55,
+      balancePct: 0.55,
+      reachMinM: 0.25,
+      reachMaxM: 1.65,
+      parryRating: 0.35,
+      swing: { damageType: 'cut', edgeWidthMm: 2.2, contactLenCm: 14.0, bevelDeg: 34, effMassRatio: 0.96, extraBodyKg: 36.0 },
+      thrust: { damageType: 'pierce', tipAreaMm2: 18.0, taperDeg: 34, effMassRatio: 0.96, extraBodyKg: 42.0 }
+    },
+    {
+      id: 'mwpn_nat_deer_antlers',
+      name: 'Stag Antlers & Forehoof (Natural)',
+      era: 'natural',
+      category: 'natural',
+      grip: '2h',
+      massKg: 3.6,
+      lengthM: 0.70,
+      balancePct: 0.55,
+      reachMinM: 0.30,
+      reachMaxM: 1.55,
+      parryRating: 0.42,
+      swing: { damageType: 'blunt', edgeWidthMm: 26, contactLenCm: 7.0, bevelDeg: 135, effMassRatio: 0.95, extraBodyKg: 14.0 },
+      thrust: { damageType: 'pierce', tipAreaMm2: 12.0, taperDeg: 26, effMassRatio: 0.95, extraBodyKg: 20.0 }
+    },
+    {
+      id: 'mwpn_nat_horse_hoof',
+      name: 'Heavy Hoof Kick (Natural)',
+      era: 'natural',
+      category: 'natural',
+      grip: '2h',
+      massKg: 10.5,
+      lengthM: 0.75,
+      balancePct: 0.65,
+      reachMinM: 0.35,
+      reachMaxM: 1.75,
+      parryRating: 0.20,
+      swing: { damageType: 'blunt', edgeWidthMm: 42, contactLenCm: 11.0, bevelDeg: 165, effMassRatio: 0.98, extraBodyKg: 48.0 },
+      thrust: { damageType: 'blunt', tipAreaMm2: 3200, taperDeg: 170, effMassRatio: 0.98, extraBodyKg: 58.0 }
     }
   ],
   shields: [
@@ -1574,18 +1675,33 @@ function normalizeDatabase(parsed) {
   merged.combatants = (merged.combatants || []).map((c, idx) => {
     const defPos = DEFAULT_DATABASE.combatants[idx]?.pos || { xM: (idx - 1) * 4, yM: -4, facingDeg: 0 };
     const p = c.pos && typeof c.pos === 'object' ? c.pos : defPos;
+    const species = normalizeSpeciesKey(c.species);
+    const spSpec = getSpeciesSpec(species);
+    const posture = normalizePostureForSpecies(species, c.posture || 'Standing');
+    const stance = spSpec.isAnimal
+      ? 'auto'
+      : (HUMAN_STANCE_PRESETS[c.stance] ? c.stance : 'auto');
+    const canShoot = spSpec.canShoot && c.canShoot !== false;
     return Object.assign({}, c, {
-      skill: Number.isFinite(c.skill) ? c.skill : 5,
-      meleeSkill: Number.isFinite(c.meleeSkill) ? c.meleeSkill : (Number.isFinite(c.skill) ? c.skill : 5),
-      strength: Number.isFinite(c.strength) ? c.strength : 5,
+      species,
+      stance,
+      canShoot,
+      posture,
+      heightCm: Number.isFinite(c.heightCm) && c.heightCm > 0 ? c.heightCm : spSpec.defaultHeightCm,
+      massKg: Number.isFinite(c.massKg) && c.massKg > 0 ? c.massKg : spSpec.defaultMassKg,
+      skill: Number.isFinite(c.skill) ? c.skill : spSpec.defaultSkill,
+      meleeSkill: Number.isFinite(c.meleeSkill) ? c.meleeSkill : (Number.isFinite(c.skill) ? c.skill : spSpec.defaultMeleeSkill),
+      strength: Number.isFinite(c.strength) ? c.strength : spSpec.defaultStrength,
       zeroRangeM: Number.isFinite(c.zeroRangeM) ? c.zeroRangeM : 50,
-      meleeWeaponId: c.meleeWeaponId || 'mwpn_combat_knife',
-      shieldId: c.shieldId || 'shd_none',
-      muzzleDevice: c.muzzleDevice || 'none',
-      choke: c.choke || 'none',
-      bodyArmor: c.bodyArmor || 'none',
-      helmet: c.helmet || 'none',
-      visionOptic: c.visionOptic || 'none',
+      weaponId: canShoot ? (c.weaponId || null) : null,
+      ammoId: canShoot ? (c.ammoId || null) : null,
+      meleeWeaponId: c.meleeWeaponId || spSpec.defaultMeleeWeaponId || 'mwpn_combat_knife',
+      shieldId: spSpec.canUseShield ? (c.shieldId || 'shd_none') : 'shd_none',
+      muzzleDevice: canShoot ? (c.muzzleDevice || 'none') : 'none',
+      choke: canShoot ? (c.choke || 'none') : 'none',
+      bodyArmor: spSpec.isAnimal ? (c.bodyArmor || 'none') : (c.bodyArmor || 'none'),
+      helmet: spSpec.isAnimal ? 'none' : (c.helmet || 'none'),
+      visionOptic: spSpec.isAnimal ? 'none' : (c.visionOptic || 'none'),
       medical: normalizeMedicalState(c.medical, c),
       meleePrep: c.meleePrep && typeof c.meleePrep === 'object' && ['seme', 'tame', 'bind', 'step'].includes(c.meleePrep.type)
         ? {
@@ -1942,6 +2058,15 @@ function normalizeDatabase(parsed) {
     if (defStar && !merged.environments.some((e) => e.id === 'env_starlight')) {
       merged.environments.push(structuredClone(defStar));
     }
+  }
+  if (prevVersion < 14) {
+    DEFAULT_DATABASE.meleeWeapons
+      .filter((mw) => mw.era === 'natural')
+      .forEach((natWpn) => {
+        if (!merged.meleeWeapons.some((w) => w.id === natWpn.id)) {
+          merged.meleeWeapons.push(structuredClone(natWpn));
+        }
+      });
   }
   merged.schemaVersion = DEFAULT_DATABASE.schemaVersion;
   return merged;

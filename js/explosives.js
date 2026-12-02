@@ -1,5 +1,6 @@
 import { COVER_HEIGHT_TIERS } from './terminal.js';
 import { evaluateBurnTerminal } from './burns.js';
+import { getCombatantPostureBoundsFromSpecies } from './species.js';
 
 const GRAVITY = 9.80665;
 const AIR_DENSITY_SEA = 1.225;
@@ -421,16 +422,7 @@ export function computeDetonationBlastRadii(explosive, detonationPos, environmen
 }
 
 export function getCombatantPostureBoundsM(combatant) {
-  const hM = (Number.isFinite(combatant?.heightCm) ? combatant.heightCm : 175) * 0.01;
-  const scale = hM / 1.75;
-  const posture = combatant?.posture || 'Standing';
-  if (posture === 'Prone') {
-    return { scale, groundYCm: -16 * scale, minHeightM: 0.05, maxHeightM: 0.42, midHeightM: 0.22, boxWidthCm: 84 };
-  }
-  if (posture === 'Crouched') {
-    return { scale, groundYCm: -60 * scale, minHeightM: 0.05, maxHeightM: 1.18 * scale, midHeightM: 0.65 * scale, boxWidthCm: 82 };
-  }
-  return { scale, groundYCm: -105 * scale, minHeightM: 0.05, maxHeightM: 1.82 * scale, midHeightM: 1.0 * scale, boxWidthCm: 82 };
+  return getCombatantPostureBoundsFromSpecies(combatant);
 }
 
 /**

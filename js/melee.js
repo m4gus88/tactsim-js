@@ -8,6 +8,7 @@ import {
   formatMedicalDuration,
   formatHealingRange
 } from './terminal.js';
+import { getSpeciesSpec } from './species.js';
 
 const DEG_TO_RAD = Math.PI / 180;
 
@@ -312,9 +313,11 @@ export function computeMeleeProbabilities({
   const concLoad = med?.concussionLoad || 0;
   const painLoad = med?.painLoad || 0;
 
+  const defSpec = getSpeciesSpec(defender);
   let activeDefMode = defenseMode || 'parry';
-  const hasShield = Boolean(defShield && defShield.id !== 'shd_none' && defWeapon?.grip !== '2h');
-  if (activeDefMode === 'shield' && !hasShield) activeDefMode = 'parry';
+  const hasShield = Boolean(defSpec.canUseShield && defShield && defShield.id !== 'shd_none' && defWeapon?.grip !== '2h');
+  if (activeDefMode === 'shield' && !hasShield) activeDefMode = defSpec.canParryWeapon ? 'parry' : 'dodge';
+  if (activeDefMode === 'parry' && !defSpec.canParryWeapon) activeDefMode = 'dodge';
 
   let feintPenaltySec = 0;
   if (kin.feintActive) {

@@ -19,9 +19,19 @@ const ASPECT_ALIASES = {
   side: 'side-right'
 };
 
-export async function loadSilhouetteSvg(posture, aspect) {
+/**
+ * Load a silhouette SVG's inner <g> markup.
+ * `specOrPosture` may be:
+ *  - a path prefix like `'human/standing'` or `'canine/standing'`
+ *  - a legacy posture string like `'Standing'`, `'Crouched'`, `'Prone'` (defaults to `human/`)
+ */
+export async function loadSilhouetteSvg(specOrPosture, aspect) {
   const normAspect = ASPECT_ALIASES[(aspect || 'front').toLowerCase()] || (aspect || 'front').toLowerCase();
-  const key = (posture || 'Standing').toLowerCase() + '-' + normAspect;
+  let prefix = (specOrPosture || 'Standing').toLowerCase();
+  if (!prefix.includes('/')) {
+    prefix = 'human/' + prefix;
+  }
+  const key = prefix + '-' + normAspect;
   if (svgCache.has(key)) {
     return svgCache.get(key);
   }

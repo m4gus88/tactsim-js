@@ -67,7 +67,7 @@ export const TREATMENT_CATALOG = [
 ];
 
 export function computeMaxBloodVolumeMl(combatant) {
-  const massKg = combatant && Number.isFinite(combatant.massKg) ? Math.max(35, combatant.massKg) : 78;
+  const massKg = combatant && Number.isFinite(combatant.massKg) ? Math.max(4, combatant.massKg) : 78;
   return Math.round(70 * massKg);
 }
 

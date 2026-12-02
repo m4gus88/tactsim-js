@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-90 -40 180 98">
+  <g fill="#3b4654" stroke="#68788c" stroke-width="1.2" opacity="0.9">
+    <path d="M 2.0 8.0 L 1.6 9.2 L 0.6 9.9 L -0.6 9.9 L -1.6 9.2 L -2.0 8.0 L -2.6 -4.0 L -2.1 -5.5 L -0.8 -6.5 L 0.8 -6.5 L 2.1 -5.5 L 2.6 -4.0 Z" fill="#35404d" stroke="#5c6b7e" stroke-width="1.0" />
+    <path data-zone="Legs" data-depth-cm="12.1" data-skin-cm="0.22" data-fill-tissue="muscle" d="M -3.7 48.0 L -4.1 49.6 L -5.3 50.9 L -7.0 51.3 L -8.6 50.9 L -9.9 49.6 L -10.3 48.0 L -13.2 8.0 L -12.4 4.9 L -10.1 2.6 L -7.0 1.8 L -3.9 2.6 L -1.6 4.9 L -0.8 8.0 Z" />
+    <path data-zone="Legs" data-depth-cm="12.1" data-skin-cm="0.22" data-fill-tissue="muscle" d="M 10.3 48.0 L 9.9 49.6 L 8.7 50.9 L 7.0 51.3 L 5.4 50.9 L 4.1 49.6 L 3.7 48.0 L 0.8 8.0 L 1.6 4.9 L 3.9 2.6 L 7.0 1.8 L 10.1 2.6 L 12.4 4.9 L 13.2 8.0 Z" />
+    <ellipse data-zone="Abdomen / Pelvis" data-depth-cm="52.0" data-skin-cm="0.35" data-fill-tissue="muscle" cx="0.0" cy="0.5" rx="11.0" ry="13.0" />
+    <ellipse data-zone="Thorax (Center Mass)" data-depth-cm="50.0" data-skin-cm="0.35" data-fill-tissue="muscle" cx="0.0" cy="0.0" rx="12.0" ry="14.5" />
+    <path data-zone="Legs" data-depth-cm="11.0" data-skin-cm="0.22" data-fill-tissue="muscle" d="M -3.7 48.0 L -4.1 49.6 L -5.3 50.9 L -7.0 51.3 L -8.6 50.9 L -9.9 49.6 L -10.3 48.0 L -12.4 9.0 L -11.7 6.3 L -9.7 4.3 L -7.0 3.6 L -4.3 4.3 L -2.3 6.3 L -1.6 9.0 Z" />
+    <path data-zone="Legs" data-depth-cm="11.0" data-skin-cm="0.22" data-fill-tissue="muscle" d="M 10.3 48.0 L 9.9 49.6 L 8.7 50.9 L 7.0 51.3 L 5.4 50.9 L 4.1 49.6 L 3.7 48.0 L 1.6 9.0 L 2.3 6.3 L 4.3 4.3 L 7.0 3.6 L 9.7 4.3 L 11.7 6.3 L 12.4 9.0 Z" />
+    <path data-zone="Neck" data-depth-cm="27.6" data-skin-cm="0.28" data-fill-tissue="muscle" d="M -6.3 -12.0 L -5.4 -15.1 L -3.1 -17.4 L 0.0 -18.3 L 3.1 -17.4 L 5.4 -15.1 L 6.3 -12.0 L 8.5 -2.0 L 7.4 2.2 L 4.3 5.4 L 0.0 6.5 L -4.2 5.4 L -7.4 2.2 L -8.5 -2.0 Z" />
+    <path d="M -7.6 -23.7 L -7.3 -24.9 L -6.3 -25.6 L -5.1 -25.3 L -4.4 -24.3 L -2.8 -19.4 L -3.2 -17.8 L -4.6 -16.8 L -6.2 -17.2 L -7.2 -18.6 Z" fill="#475569" stroke="#7f8ea3" stroke-width="0.9" />
+    <path d="M 4.4 -24.3 L 5.1 -25.3 L 6.3 -25.6 L 7.3 -24.9 L 7.6 -23.7 L 7.2 -18.6 L 6.2 -17.2 L 4.6 -16.8 L 3.2 -17.8 L 2.8 -19.4 Z" fill="#475569" stroke="#7f8ea3" stroke-width="0.9" />
+    <ellipse data-zone="Head / Cranium" data-depth-cm="17.0" data-skin-cm="0.30" data-fill-tissue="muscle" cx="0.0" cy="-14.0" rx="7.8" ry="7.2" />
+    <ellipse data-zone="Head / Cranium" data-depth-cm="13.3" data-skin-cm="0.30" data-fill-tissue="bone" cx="0.0" cy="-12.5" rx="4.5" ry="4.0" />
+    <g data-layer="anatomy" stroke="none">
+      <ellipse data-organ="Pelvic Bone" data-tissue="bone" data-z-ranges="35.4-48.9" cx="0.0" cy="-1.4" rx="7.5" ry="5.5" fill="#d8d0be" fill-opacity="0.68" />
+      <path data-organ="Femur" data-tissue="bone" data-z-ranges="4.6-7.5" d="M -5.8 48.0 L -6.4 49.0 L -7.6 49.0 L -8.2 48.0 L -9.1 8.0 L -8.1 6.2 L -5.9 6.2 L -4.9 8.0 Z" fill="#d8d0be" fill-opacity="0.65" />
+      <path data-organ="Femur" data-tissue="bone" data-z-ranges="4.6-7.5" d="M 8.2 48.0 L 7.6 49.0 L 6.4 49.0 L 5.8 48.0 L 4.9 8.0 L 5.9 6.2 L 8.1 6.2 L 9.1 8.0 Z" fill="#d8d0be" fill-opacity="0.65" />
+      <path data-organ="Femoral Artery" data-tissue="artery" data-z-ranges="3.6-4.8" d="M -6.3 30.0 L -6.7 30.6 L -7.3 30.6 L -7.7 30.0 L -7.8 8.0 L -7.4 7.4 L -6.6 7.4 L -6.2 8.0 Z" fill="#e04848" fill-opacity="0.82" />
+      <path data-organ="Femoral Artery" data-tissue="artery" data-z-ranges="3.6-4.8" d="M 7.7 30.0 L 7.3 30.6 L 6.7 30.6 L 6.3 30.0 L 6.2 8.0 L 6.6 7.4 L 7.4 7.4 L 7.8 8.0 Z" fill="#e04848" fill-opacity="0.82" />
+      <ellipse data-organ="Abdominal Viscera" data-tissue="viscera" data-z-ranges="6.2-45.8" cx="0.0" cy="1.1" rx="8.1" ry="8.8" fill="#9e6258" fill-opacity="0.55" />
+      <path data-organ="Lumbar Spine" data-tissue="bone" data-z-ranges="4.7-47.3" d="M 1.8 -7.8 L 1.3 -6.5 L 0.0 -6.0 L -1.3 -6.5 L -1.8 -7.8 L -1.9 -8.9 L -1.3 -10.2 L -0.0 -10.8 L 1.3 -10.2 L 1.9 -8.9 Z" fill="#d8d0be" fill-opacity="0.68" />
+      <ellipse data-organ="Liver" data-tissue="liver" data-z-ranges="4.2-20.8" cx="-2.0" cy="1.0" rx="5.0" ry="5.9" fill="#8c3b4a" fill-opacity="0.80" />
+      <path data-organ="Rib" data-tissue="rib_bone" data-z-ranges="31.7-33.1" d="M 0.9 9.4 L 0.5 10.2 L -0.4 10.2 L -0.9 9.4 L -0.9 -9.4 L -0.5 -10.2 L 0.4 -10.2 L 0.9 -9.4 Z" fill="#d8d0be" fill-opacity="0.52" />
+      <path data-organ="Thoracic Spine" data-tissue="bone" data-z-ranges="3.8-46.2" d="M 1.9 -10.4 L 1.3 -9.1 L 0.0 -8.5 L -1.3 -9.1 L -1.9 -10.4 L -1.9 -10.7 L -1.3 -12.1 L -0.0 -12.6 L 1.3 -12.1 L 1.9 -10.7 Z" fill="#d8d0be" fill-opacity="0.68" />
+      <path data-organ="Rib" data-tissue="rib_bone" data-z-ranges="23.5-24.9" d="M 0.9 9.4 L 0.5 10.2 L -0.4 10.2 L -0.9 9.4 L -0.9 -9.4 L -0.5 -10.2 L 0.4 -10.2 L 0.9 -9.4 Z" fill="#d8d0be" fill-opacity="0.52" />
+      <ellipse data-organ="Lung" data-tissue="lung" data-z-ranges="5.8-41.8" cx="0.0" cy="-1.2" rx="9.4" ry="9.9" fill="#a8556a" fill-opacity="0.62" />
+      <ellipse data-organ="Heart" data-tissue="heart" data-z-ranges="11.5-26.5" cx="1.9" cy="2.6" rx="5.0" ry="6.1" fill="#c93b4b" fill-opacity="0.86" />
+      <path data-organ="Rib" data-tissue="rib_bone" data-z-ranges="15.3-16.7" d="M 0.9 9.4 L 0.5 10.2 L -0.4 10.2 L -0.9 9.4 L -0.9 -9.4 L -0.5 -10.2 L 0.4 -10.2 L 0.9 -9.4 Z" fill="#d8d0be" fill-opacity="0.52" />
+      <path data-organ="Humerus / Arm Bone" data-tissue="bone" data-z-ranges="4.2-6.8" d="M -5.8 48.0 L -6.4 49.0 L -7.6 49.0 L -8.2 48.0 L -8.8 9.0 L -7.9 7.4 L -6.1 7.4 L -5.2 9.0 Z" fill="#d8d0be" fill-opacity="0.65" />
+      <path data-organ="Humerus / Arm Bone" data-tissue="bone" data-z-ranges="4.2-6.8" d="M 8.2 48.0 L 7.6 49.0 L 6.4 49.0 L 5.8 48.0 L 5.2 9.0 L 6.1 7.4 L 7.9 7.4 L 8.8 9.0 Z" fill="#d8d0be" fill-opacity="0.65" />
+      <path data-organ="Cervical Spine" data-tissue="bone" data-z-ranges="10.9-13.9" d="M -1.4 -13.3 L -1.0 -14.2 L 0.0 -14.7 L 1.0 -14.2 L 1.4 -13.3 L 1.6 -4.1 L 1.1 -3.0 L 0.0 -2.5 L -1.1 -3.0 L -1.6 -4.1 Z" fill="#d8d0be" fill-opacity="0.7" />
+      <path data-organ="Carotid Artery" data-tissue="artery" data-z-ranges="9.9-11.1" d="M -2.9 -9.8 L -2.5 -10.4 L -1.8 -10.4 L -1.5 -9.7 L -2.2 1.0 L -2.6 1.7 L -3.4 1.6 L -3.8 0.9 Z" fill="#e04848" fill-opacity="0.8" />
+      <path data-organ="Carotid Artery" data-tissue="artery" data-z-ranges="9.9-11.1" d="M 1.5 -9.7 L 1.8 -10.4 L 2.5 -10.4 L 2.9 -9.8 L 3.8 0.9 L 3.4 1.6 L 2.6 1.7 L 2.2 1.0 Z" fill="#e04848" fill-opacity="0.8" />
+      <ellipse data-organ="Brain" data-tissue="brain" data-z-ranges="3.6-15.1" cx="0.0" cy="-15.2" rx="5.3" ry="4.7" fill="#d46a8e" fill-opacity="0.75" />
+      <ellipse data-organ="Skull" data-tissue="bone" data-z-ranges="1.0-16.0" cx="0.0" cy="-14.0" rx="6.7" ry="6.2" fill="#d8d0be" fill-opacity="0.45" />
+    </g>
+  </g>
+</svg>

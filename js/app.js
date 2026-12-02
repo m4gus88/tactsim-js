@@ -12,6 +12,12 @@ import { COVER_MATERIALS, COVER_HEIGHT_TIERS } from './terminal.js';
 import { computeMeleeProbabilities, resolveMeleeExchange, MELEE_PREP_PRESETS } from './melee.js';
 import { BURN_PRESETS } from './burns.js';
 import {
+  SPECIES_CATALOG,
+  getSpeciesSpec,
+  normalizePostureForSpecies,
+  canCombatantShoot
+} from './species.js';
+import {
   SMOKE_DENSITY_PRESETS,
   evaluateSightlineVisibility,
   evaluateMeleeVisibility,
@@ -294,7 +300,8 @@ function persistAndRefresh() {
       const char = db.combatants.find((c) => c.id === charId);
       if (char) {
         const caps = computeEffectiveCapabilities(char);
-        char.posture = caps.maxPosture === 'Prone' ? 'Prone' : newPosture;
+        const normP = normalizePostureForSpecies(char.species, newPosture);
+        char.posture = caps.maxPosture === 'Prone' ? 'Prone' : normP;
         if (charId === db.shooterId || charId === db.targetId) clearSimState();
         persistAndRefresh();
         refreshBallisticsView();
@@ -312,6 +319,7 @@ function persistAndRefresh() {
       db.map.selectedCombatantId = charId;
       clearSimState();
       syncMapGeometryToSimulator();
+      syncTargetControls();
       persistAndRefresh();
       refreshBallisticsView();
     },
@@ -1007,6 +1015,14 @@ function syncFireModeControls() {
   if (!fireModeEl || !shotsEl || !simBtn) return;
 
   const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
+  if (!canCombatantShoot(shooter)) {
+    simBtn.disabled = true;
+    simBtn.textContent = 'Animal Cannot Shoot Firearms';
+    shotsEl.disabled = true;
+    if (lblEl) lblEl.textContent = 'Natural Melee Only';
+    return;
+  }
+  simBtn.disabled = false;
   const weapon = shooter ? (db.weapons.find((w) => w.id === shooter.weaponId) || db.weapons.at(0)) : db.weapons.at(0);
   const ammo = shooter ? (db.ammo.find((a) => a.id === shooter.ammoId) || db.ammo.at(0)) : db.ammo.at(0);
   const pellets = ammo && Number.isFinite(ammo.pelletCount) ? Math.max(1, Math.round(ammo.pelletCount)) : 1;
@@ -1116,9 +1132,13 @@ function syncExplosiveControls() {
   const execBtn = document.getElementById('btn-exp-execute');
   const reachEl = document.getElementById('exp-reach-note');
   if (execBtn) {
+    const animalThrowBlocked = !isPlace && !canCombatantShoot(thrower);
+    execBtn.disabled = animalThrowBlocked;
     execBtn.textContent = isPlace
       ? (isSmoke ? 'Place & Ignite Smoke' : isIncendiary ? 'Ignite Fire @ Ground' : 'Place & Detonate Now')
-      : (isSmoke ? 'Throw Smoke (Fuse ' + (explosive?.fuseSec?.toFixed(1) || '2.0') + 's)' : isIncendiary ? 'Throw Molotov (Shatters on Impact)' : 'Throw Grenade (Fuse ' + (explosive?.fuseSec?.toFixed(1) || '4.5') + 's)');
+      : animalThrowBlocked
+        ? 'Animals Cannot Throw Grenades'
+        : (isSmoke ? 'Throw Smoke (Fuse ' + (explosive?.fuseSec?.toFixed(1) || '2.0') + 's)' : isIncendiary ? 'Throw Molotov (Shatters on Impact)' : 'Throw Grenade (Fuse ' + (explosive?.fuseSec?.toFixed(1) || '4.5') + 's)');
   }
   if (reachEl && thrower && explosive) {
     if (isPlace) {
@@ -1194,6 +1214,7 @@ function syncTargetControls() {
   }
 
   syncAimControls(db.aimPoint);
+  syncFireModeControls();
   syncDirectControls(db.directShot);
   syncExplosiveControls();
   if (isMelee) {
@@ -1221,6 +1242,14 @@ function resetSimulatorInputs() {
 function runBallistics() {
   const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
   if (!shooter) return;
+  if (!canCombatantShoot(shooter)) {
+    const zoneEl = document.getElementById('res-hit-zone');
+    if (zoneEl) {
+      zoneEl.textContent = 'Animal cannot fire firearms — select a human shooter or switch to Melee Combat';
+      zoneEl.style.color = '#f0ad4e';
+    }
+    return;
+  }
 
   const weapon = db.weapons.find((w) => w.id === shooter.weaponId) || db.weapons.at(0);
   const ammo = db.ammo.find((a) => a.id === shooter.ammoId) || db.ammo.at(0);
@@ -1351,7 +1380,7 @@ function refreshDataManager() {
 
         const entry = Object.assign({ id: id }, formData);
         const strFields = new Set([
-          'id', 'name', 'weaponId', 'ammoId', 'meleeWeaponId', 'shieldId',
+          'id', 'name', 'species', 'stance', 'weaponId', 'ammoId', 'meleeWeaponId', 'shieldId',
           'posture', 'twistDirection', 'muzzleDevice', 'choke', 'dragModel',
           'propellantClass', 'bulletType', 'bodyArmor', 'helmet', 'visionOptic',
           'ambientLight', 'category', 'era', 'grip', 'material',
@@ -1393,6 +1422,20 @@ function refreshDataManager() {
 
         if (targetKey === 'combatants') {
           const prev = db.combatants.find((c) => c.id === id);
+          const spSpec = getSpeciesSpec(entry.species);
+          entry.species = spSpec.key;
+          entry.canShoot = spSpec.canShoot;
+          entry.posture = normalizePostureForSpecies(spSpec.key, entry.posture);
+          if (spSpec.isAnimal) {
+            entry.stance = 'auto';
+            entry.weaponId = null;
+            entry.ammoId = null;
+            entry.shieldId = 'shd_none';
+            entry.helmet = 'none';
+            entry.visionOptic = 'none';
+          } else {
+            entry.stance = entry.stance || 'auto';
+          }
           entry.actionQueue = prev ? prev.actionQueue : [];
           entry.pos = prev && prev.pos ? prev.pos : { xM: 0, yM: -4, facingDeg: 0 };
           entry.medical = normalizeMedicalState(prev ? prev.medical : null, entry);
@@ -1407,6 +1450,7 @@ function refreshDataManager() {
 
         dmSelectedId = id;
         lastSimResult = null;
+        syncTargetControls();
         persistAndRefresh();
         refreshDataManager();
         refreshBallisticsView();
@@ -1923,7 +1967,8 @@ function bindEvents() {
     const c = getSelectedMapCombatant();
     if (!c) return;
     const caps = computeEffectiveCapabilities(c);
-    c.posture = caps.maxPosture === 'Prone' ? 'Prone' : e.target.value;
+    const normP = normalizePostureForSpecies(c.species, e.target.value);
+    c.posture = caps.maxPosture === 'Prone' ? 'Prone' : normP;
     if (c.id === db.shooterId || c.id === db.targetId) clearSimState();
     persistAndRefresh();
     refreshBallisticsView();
@@ -1934,6 +1979,7 @@ function bindEvents() {
     db.shooterId = c.id;
     clearSimState();
     syncMapGeometryToSimulator();
+    syncTargetControls();
     persistAndRefresh();
     refreshBallisticsView();
   });
@@ -1943,6 +1989,7 @@ function bindEvents() {
     db.targetId = c.id;
     clearSimState();
     syncMapGeometryToSimulator();
+    syncTargetControls();
     persistAndRefresh();
     refreshBallisticsView();
   });
@@ -2236,7 +2283,14 @@ function bindEvents() {
       selectedBurstShotIdx = 0;
     } else {
       const thrower = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
-      if (!thrower) return;
+      if (!thrower || !canCombatantShoot(thrower)) {
+        const zoneEl = document.getElementById('res-hit-zone');
+        if (zoneEl) {
+          zoneEl.textContent = 'Animals cannot throw grenades — select a human attacker or use Place Explosion';
+          zoneEl.style.color = '#f0ad4e';
+        }
+        return;
+      }
       const rawD100 = parseFloat(document.getElementById('exp-d100')?.value);
       const clockVal = document.getElementById('exp-clock-dir')?.value || 'random';
       const parsedClock = parseInt(clockVal, 10);
@@ -2537,6 +2591,67 @@ function bindEvents() {
       refreshBallisticsView();
     });
   }
+
+  document.getElementById('target-stance-select')?.addEventListener('change', (e) => {
+    const target = db.combatants.find((c) => c.id === db.targetId);
+    if (!target || getSpeciesSpec(target).isAnimal) return;
+    target.stance = e.target.value || 'auto';
+    persistAndRefresh();
+    refreshBallisticsView();
+  });
+
+  const animalSpSelect = document.getElementById('tracker-animal-species');
+  if (animalSpSelect && animalSpSelect.options.length === 0) {
+    Object.values(SPECIES_CATALOG).filter((sp) => sp.isAnimal).forEach((sp) => {
+      animalSpSelect.add(new Option(sp.label, sp.key));
+    });
+  }
+  document.getElementById('btn-add-animal')?.addEventListener('click', () => {
+    const spKey = animalSpSelect?.value || 'canine';
+    const sp = getSpeciesSpec(spKey);
+    if (!sp.isAnimal) return;
+    const sameCount = db.combatants.filter((c) => c.species === sp.key).length;
+    const baseTitle = sp.label.split(' (')[0];
+    const newName = baseTitle + ' #' + (sameCount + 1);
+    const tPos = db.combatants.find((c) => c.id === db.targetId)?.pos || { xM: 2, yM: 0 };
+    const offsetAngle = ((db.combatants.length * 67) % 360) * (Math.PI / 180);
+    const spawnX = Math.round((tPos.xM + Math.cos(offsetAngle) * (2.5 + sameCount * 0.6)) * 10) / 10;
+    const spawnY = Math.round((tPos.yM + Math.sin(offsetAngle) * (2.5 + sameCount * 0.6)) * 10) / 10;
+    const animal = {
+      id: 'char_' + sp.key + '_' + Date.now(),
+      name: newName,
+      species: sp.key,
+      stance: 'auto',
+      canShoot: false,
+      weaponId: null,
+      ammoId: null,
+      meleeWeaponId: sp.defaultMeleeWeaponId,
+      shieldId: 'shd_none',
+      posture: 'Standing',
+      heightCm: sp.defaultHeightCm,
+      massKg: sp.defaultMassKg,
+      zeroRangeM: 50,
+      skill: sp.defaultSkill,
+      meleeSkill: sp.defaultMeleeSkill,
+      strength: sp.defaultStrength,
+      muzzleDevice: 'none',
+      choke: 'none',
+      bodyArmor: 'none',
+      helmet: 'none',
+      visionOptic: 'none',
+      pos: { xM: spawnX, yM: spawnY, facingDeg: 270 },
+      actionQueue: []
+    };
+    animal.medical = normalizeMedicalState(null, animal);
+    db.combatants.push(animal);
+    db.targetId = animal.id;
+    db.map.selectedCombatantId = animal.id;
+    clearSimState();
+    syncMapGeometryToSimulator();
+    syncTargetControls();
+    persistAndRefresh();
+    refreshBallisticsView();
+  });
 
   const xrayBtn = document.getElementById('btn-toggle-xray');
   if (xrayBtn) {

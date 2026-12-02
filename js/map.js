@@ -1,5 +1,11 @@
 import { COVER_MATERIALS, COVER_HEIGHT_TIERS } from './terminal.js';
 import {
+  getSpeciesSpec,
+  getCombatantGroundYCm,
+  getCombatantScale,
+  normalizePostureForSpecies
+} from './species.js';
+import {
   computeSmokePlumeLobes,
   computeDownwindVector,
   evaluateSightlineVisibility,
@@ -22,18 +28,26 @@ function roundTenth(n) {
 }
 
 export function getShooterWeaponHeightM(shooter) {
-  const hM = ((shooter && Number.isFinite(shooter.heightCm) ? shooter.heightCm : 175) / 100);
-  const posture = shooter && shooter.posture ? shooter.posture : 'Standing';
+  const spSpec = getSpeciesSpec(shooter);
+  const posture = normalizePostureForSpecies(spSpec.key, shooter?.posture);
+  const hM = ((shooter && Number.isFinite(shooter.heightCm) ? shooter.heightCm : spSpec.refHeightCm) / 100);
+  if (spSpec.isAnimal) {
+    if (posture === 'Prone') return roundTenth(Math.max(0.14, hM * 0.35));
+    if (posture === 'Reared') return roundTenth(hM * 1.45);
+    return roundTenth(hM * 0.92);
+  }
   if (posture === 'Prone') return 0.28;
   if (posture === 'Crouched') return roundTenth(hM * 0.54);
   return roundTenth(hM * 0.84);
 }
 
 export function getTargetImpactHeightM(target, impactYCm = 33, clampGround = true) {
-  const scale = ((target && Number.isFinite(target.heightCm) ? target.heightCm : 175) / 175);
-  const posture = target && target.posture ? target.posture : 'Standing';
-  const groundYCm = posture === 'Prone' ? -16 * scale : posture === 'Crouched' ? -60 * scale : -105 * scale;
-  const safeY = Number.isFinite(impactYCm) ? impactYCm : (posture === 'Prone' ? 4 : posture === 'Crouched' ? 12 : 33);
+  const spSpec = getSpeciesSpec(target);
+  const posture = normalizePostureForSpecies(spSpec.key, target?.posture);
+  const scale = getCombatantScale(target);
+  const groundYCm = getCombatantGroundYCm(target, posture);
+  const defY = (spSpec.defaultAimYByPosture[posture] ?? 0) * scale;
+  const safeY = Number.isFinite(impactYCm) ? impactYCm : defY;
   const raw = (safeY - groundYCm) * 0.01;
   return clampGround ? Math.max(0.05, raw) : raw;
 }
@@ -1215,8 +1229,68 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
       'pointer-events': 'none'
     }, rotG);
 
-    // Posture-specific overhead body footprint
-    if (c.posture === 'Prone') {
+    // Posture- & species-specific overhead body footprint
+    const spSpec = getSpeciesSpec(c);
+    const spScale = getCombatantScale(c);
+    let handleDist = c.posture === 'Prone' ? 1.15 : 0.95;
+    let ringR = c.posture === 'Prone' ? 0.55 : 0.44;
+    let lblBaseY = c.posture === 'Prone' ? 1.55 : 0.72;
+
+    if (spSpec.isAnimal) {
+      const ts = spSpec.tokenSpec;
+      const wM = ts.widthM * spScale;
+      const lM = (c.posture === 'Reared' ? ts.lengthM * 0.52 : ts.lengthM) * spScale;
+      const hOff = (c.posture === 'Reared' ? ts.headOffsetM * 0.45 : ts.headOffsetM) * spScale;
+      const headR = ts.headR * spScale;
+      const bodyStroke = isShooter || isTarget ? accentColor : (ts.color || accentColor);
+
+      // Elongated quadruped body capsule
+      createSvgEl('ellipse', {
+        cx: 0,
+        cy: 0.08 * lM,
+        rx: wM * 0.5,
+        ry: lM * 0.46,
+        fill: bodyFill,
+        stroke: bodyStroke,
+        'stroke-width': 0.065,
+        'stroke-dasharray': c.posture === 'Prone' ? '0.12 0.06' : 'none'
+      }, rotG);
+
+      // Head + species signature ears/antlers/tusks pointing forward (-Y)
+      createSvgEl('ellipse', {
+        cx: 0,
+        cy: -hOff,
+        rx: headR * 0.92,
+        ry: headR * 1.15,
+        fill: bodyStroke,
+        stroke: '#0e1217',
+        'stroke-width': 0.04
+      }, rotG);
+
+      if (ts.earShape === 'antlers') {
+        createSvgEl('path', {
+          d: `M ${-headR * 0.4} ${-hOff} L ${-headR * 1.9} ${-hOff - headR * 0.6} M ${headR * 0.4} ${-hOff} L ${headR * 1.9} ${-hOff - headR * 0.6}`,
+          stroke: '#cfc5b0',
+          'stroke-width': 0.06,
+          'stroke-linecap': 'round'
+        }, rotG);
+      } else if (ts.earShape === 'tusks') {
+        createSvgEl('path', {
+          d: `M ${-headR * 0.45} ${-hOff - headR * 0.9} L ${-headR * 0.95} ${-hOff - headR * 1.5} M ${headR * 0.45} ${-hOff - headR * 0.9} L ${headR * 0.95} ${-hOff - headR * 1.5}`,
+          stroke: '#d8d0be',
+          'stroke-width': 0.055,
+          'stroke-linecap': 'round'
+        }, rotG);
+      } else if (ts.earShape === 'pointed' || ts.earShape === 'bear') {
+        const er = ts.earShape === 'pointed' ? headR * 0.35 : headR * 0.3;
+        createSvgEl('circle', { cx: -headR * 0.65, cy: -hOff + headR * 0.15, r: er, fill: bodyStroke }, rotG);
+        createSvgEl('circle', { cx: headR * 0.65, cy: -hOff + headR * 0.15, r: er, fill: bodyStroke }, rotG);
+      }
+
+      handleDist = Math.max(0.85, hOff + headR + 0.38);
+      ringR = Math.max(0.45, Math.max(wM, lM) * 0.56);
+      lblBaseY = Math.max(0.75, lM * 0.58 + 0.2);
+    } else if (c.posture === 'Prone') {
       // Elongated prone soldier (~0.46m wide x 1.35m back from head/weapon)
       createSvgEl('rect', {
         x: -0.23,
@@ -1294,7 +1368,6 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
     }
 
     // Centerline facing direction stem + rotatable nose handle
-    const handleDist = c.posture === 'Prone' ? 1.15 : 0.95;
     createSvgEl('line', {
       x1: 0,
       y1: -0.15,
@@ -1309,7 +1382,7 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
       createSvgEl('circle', {
         cx: 0,
         cy: 0,
-        r: c.posture === 'Prone' ? 0.55 : 0.44,
+        r: ringR,
         fill: 'none',
         stroke: '#38bdf8',
         'stroke-width': 0.055,
@@ -1322,7 +1395,7 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
       createSvgEl('circle', {
         cx: 0,
         cy: 0,
-        r: c.posture === 'Prone' ? 0.65 : 0.52,
+        r: ringR + 0.10,
         fill: 'rgba(249, 115, 22, 0.22)',
         stroke: '#fb923c',
         'stroke-width': 0.06,
@@ -1357,9 +1430,9 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
     }, rotG);
 
     // Crisp unrotated label underneath token
-    const lblY = (c.posture === 'Prone' ? 1.55 : 0.72) * bodyScale + 6 * pxScale;
+    const lblY = lblBaseY * bodyScale + 6 * pxScale;
     const roleTag = isShooter ? ' [A]' : isTarget ? ' [T]' : '';
-    const postTag = c.posture === 'Prone' ? ' (P)' : c.posture === 'Crouched' ? ' (C)' : ' (S)';
+    const postTag = c.posture === 'Prone' ? ' (P)' : c.posture === 'Crouched' ? ' (C)' : c.posture === 'Reared' ? ' (R)' : ' (S)';
     const lbl = createSvgEl('text', {
       x: 0,
       y: lblY,
@@ -1577,7 +1650,15 @@ export function syncMapSelectionBar(db) {
   if (xEl && document.activeElement !== xEl) xEl.value = roundTenth(pos.xM).toFixed(1);
   if (yEl && document.activeElement !== yEl) yEl.value = roundTenth(pos.yM).toFixed(1);
   if (facEl && document.activeElement !== facEl) facEl.value = Math.round(pos.facingDeg);
-  if (posEl && document.activeElement !== posEl) posEl.value = c.posture;
+  if (posEl) {
+    const spSpec = getSpeciesSpec(c);
+    [...posEl.options].forEach((opt) => {
+      const ok = spSpec.postures.includes(opt.value);
+      opt.hidden = !ok;
+      opt.disabled = !ok;
+    });
+    if (document.activeElement !== posEl) posEl.value = normalizePostureForSpecies(spSpec.key, c.posture);
+  }
   if (shBtn) shBtn.classList.toggle('btn-primary', c.id === db.shooterId);
   if (tgBtn) tgBtn.classList.toggle('btn-danger', c.id === db.targetId);
 }

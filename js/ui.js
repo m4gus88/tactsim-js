@@ -2,6 +2,14 @@ import { loadSilhouetteSvg } from './loader.js';
 import { CHOKE_PRESETS } from './ballistics.js';
 import { collectRayMapEvents, intersectObstacleRay, resolveRelativeAspect } from './map.js';
 import {
+  SPECIES_CATALOG,
+  HUMAN_STANCE_PRESETS,
+  getSpeciesSpec,
+  getCombatantScale,
+  normalizePostureForSpecies,
+  resolveSilhouetteKey
+} from './species.js';
+import {
   evaluateMeleeVisibility,
   evaluateSightlineVisibility,
   VISION_OPTIC_PRESETS
@@ -50,7 +58,10 @@ export function formatClock(seconds) {
   return 'T+ ' + mm + ':' + ss + 's';
 }
 
+let cachedMeleeWeaponsRef = [];
+
 export function renderCombatantTracker(db, callbacks) {
+  cachedMeleeWeaponsRef = Array.isArray(db.meleeWeapons) ? db.meleeWeapons : [];
   const listEl = document.getElementById('combatant-list');
   const matchupBadge = document.getElementById('active-matchup-label');
   const tpl = document.getElementById('tpl-combatant-card');
@@ -62,8 +73,10 @@ export function renderCombatantTracker(db, callbacks) {
   listEl.replaceChildren();
 
   db.combatants.forEach((char) => {
-    const weapon = db.weapons.find((w) => w.id === char.weaponId);
-    const ammo = db.ammo.find((a) => a.id === char.ammoId);
+    const spSpec = getSpeciesSpec(char);
+    const weapon = spSpec.canShoot ? db.weapons.find((w) => w.id === char.weaponId) : null;
+    const ammo = spSpec.canShoot ? db.ammo.find((a) => a.id === char.ammoId) : null;
+    const meleeWpn = cachedMeleeWeaponsRef.find((m) => m.id === char.meleeWeaponId);
     const isShooter = char.id === db.shooterId;
     const isTarget = char.id === db.targetId;
 
@@ -82,17 +95,31 @@ export function renderCombatantTracker(db, callbacks) {
     else if (med.consciousness === 'unconscious') card.classList.add('is-unconscious');
 
     card.querySelector('.card-name').textContent = char.name;
-    const opticShort = char.visionOptic && char.visionOptic !== 'none'
-      ? (VISION_OPTIC_PRESETS[char.visionOptic]?.shortLabel || char.visionOptic)
-      : '';
-    card.querySelector('.card-gear').textContent =
-      (weapon ? weapon.name : 'Unarmed') +
-      ' • ' +
-      (ammo ? ammo.name : 'No Ammo') +
-      (opticShort ? ' • ' + opticShort : '');
+    if (spSpec.isAnimal) {
+      const natLabel = meleeWpn ? meleeWpn.name.replace(' (Natural)', '') : 'Natural Attacks';
+      card.querySelector('.card-gear').textContent = `${spSpec.label} • ${natLabel} (${Math.round(char.massKg || spSpec.defaultMassKg)} kg)`;
+    } else {
+      const opticShort = char.visionOptic && char.visionOptic !== 'none'
+        ? (VISION_OPTIC_PRESETS[char.visionOptic]?.shortLabel || char.visionOptic)
+        : '';
+      const stanceTag = char.stance && char.stance !== 'auto'
+        ? (HUMAN_STANCE_PRESETS[char.stance]?.label.split(' (')[0] || char.stance)
+        : '';
+      card.querySelector('.card-gear').textContent =
+        (weapon ? weapon.name : 'Unarmed') +
+        ' • ' +
+        (ammo ? ammo.name : 'No Ammo') +
+        (stanceTag ? ' • ' + stanceTag : '') +
+        (opticShort ? ' • ' + opticShort : '');
+    }
 
     const postureSel = card.querySelector('.posture-select');
-    postureSel.value = char.posture;
+    [...postureSel.options].forEach((opt) => {
+      const allowed = spSpec.postures.includes(opt.value);
+      opt.hidden = !allowed;
+      opt.disabled = !allowed;
+    });
+    postureSel.value = normalizePostureForSpecies(spSpec.key, char.posture);
     postureSel.disabled = caps.maxPosture === 'Prone' && med.consciousness !== 'dead';
     postureSel.addEventListener('change', (e) => callbacks.onPostureChange(char.id, e.target.value));
 
@@ -132,8 +159,9 @@ export function renderCombatantTracker(db, callbacks) {
         capsLine.classList.remove('hidden');
       } else if (caps.isImpaired && (caps.drivers.length > 0 || caps.effectiveSkill < caps.baseSkill || caps.effectiveMeleeSkill < caps.baseMeleeSkill || caps.effectiveStrength < caps.baseStrength)) {
         const extraTag = med.paralyzed || med.legsDisabled ? ' • Prone' : (med.armsDisabled ? ' • Arm Dis.' : '');
+        const shootPart = spSpec.canShoot ? `Shoot ${caps.baseSkill}→${caps.effectiveSkill} • ` : '';
         capsLine.textContent =
-          `Shoot ${caps.baseSkill}→${caps.effectiveSkill} • Melee ${caps.baseMeleeSkill}→${caps.effectiveMeleeSkill} • Str ${caps.baseStrength}→${caps.effectiveStrength} • Spd ${Math.round(caps.actionSpeedMult * 100)}%${extraTag}`;
+          `${shootPart}Melee ${caps.baseMeleeSkill}→${caps.effectiveMeleeSkill} • Str ${caps.baseStrength}→${caps.effectiveStrength} • Spd ${Math.round(caps.actionSpeedMult * 100)}%${extraTag}`;
         capsLine.title = caps.deltaSummary;
         capsLine.classList.remove('hidden');
       } else {
@@ -600,17 +628,36 @@ export async function renderTargetSVG(
   selectedShotIdx = 0,
   onSelectShot = null,
   patternPois = null,
-  meleeOverlay = null
+  meleeOverlay = null,
+  targetOptions = null
 ) {
   const seq = ++targetViewState.renderSeq;
   const container = document.getElementById('target-svg-container');
   const postureBadge = document.getElementById('target-posture-badge');
-  const posture = targetCombatant ? targetCombatant.posture : 'Standing';
-  const heightCm = targetCombatant ? targetCombatant.heightCm : 175;
-  const scale = heightCm / 175;
+  const stanceSelect = document.getElementById('target-stance-select');
+  const simMode = targetOptions?.simMode || (meleeOverlay && !directMode ? 'melee' : 'full');
+  const spSpec = getSpeciesSpec(targetCombatant);
+  const silKey = resolveSilhouetteKey({
+    combatant: targetCombatant,
+    simMode,
+    meleeWeapons: targetOptions?.meleeWeapons || cachedMeleeWeaponsRef
+  });
+  const heightCm = targetCombatant && Number.isFinite(targetCombatant.heightCm) ? targetCombatant.heightCm : spSpec.refHeightCm;
+  const scale = getCombatantScale(targetCombatant);
   const viewAspect = aspect || 'front';
 
-  postureBadge.textContent = posture + ' (' + heightCm + 'cm)';
+  if (postureBadge) {
+    postureBadge.textContent = silKey.stanceLabel + ' (' + Math.round(heightCm) + 'cm)';
+  }
+  if (stanceSelect) {
+    if (stanceSelect.options.length === 0) {
+      Object.entries(HUMAN_STANCE_PRESETS).forEach(([k, s]) => stanceSelect.add(new Option(s.label, k)));
+    }
+    stanceSelect.classList.toggle('hidden', spSpec.isAnimal);
+    if (!spSpec.isAnimal && targetCombatant && document.activeElement !== stanceSelect) {
+      stanceSelect.value = targetCombatant.stance || 'auto';
+    }
+  }
 
   const svgEl = document.createElementNS(SVG_NS, 'svg');
   svgEl.classList.toggle('show-anatomy', Boolean(showAnatomy));
@@ -622,7 +669,7 @@ export async function renderTargetSVG(
   );
   const overlayLayer = createSvgEl('g', {}, svgEl);
 
-  const innerSvg = await loadSilhouetteSvg(posture, viewAspect);
+  const innerSvg = await loadSilhouetteSvg(silKey.pathPrefix, viewAspect);
   if (seq !== targetViewState.renderSeq) return null;
   silhouetteLayer.innerHTML = innerSvg;
   container.replaceChildren(svgEl);
@@ -647,8 +694,9 @@ export async function renderTargetSVG(
     return { relX: c.xCm, relY: c.yCm, impactXCm: ix, impactYCm: iy };
   });
 
+  const minSpan = (spSpec.key === 'horse' || (spSpec.key === 'bear' && silKey.posture === 'Reared')) ? 140 : 110;
   const maxOffset = Math.max(
-    110,
+    minSpan,
     Math.abs(resolvedAim.xCm) + 35,
     Math.abs(resolvedAim.yCm) + 35,
     maxImpactSpan
@@ -1771,15 +1819,16 @@ function ensureHitScratchContainer() {
   return box;
 }
 
-async function getCachedSilhouetteEvaluator(posture, aspect) {
-  const key = (posture || 'Standing') + '|' + (aspect || 'front');
+async function getCachedSilhouetteEvaluator(pathPrefix, aspect) {
+  const normPrefix = (pathPrefix || 'human/standing').toLowerCase();
+  const key = normPrefix + '|' + (aspect || 'front');
   if (silhouetteEvalCache.has(key)) {
     return silhouetteEvalCache.get(key);
   }
 
-  const innerSvg = await loadSilhouetteSvg(posture || 'Standing', aspect || 'front');
+  const innerSvg = await loadSilhouetteSvg(normPrefix, aspect || 'front');
   const svgEl = document.createElementNS(SVG_NS, 'svg');
-  svgEl.setAttribute('viewBox', '-120 -120 240 240');
+  svgEl.setAttribute('viewBox', '-150 -150 300 300');
   const g = createSvgEl('g', {}, svgEl);
   g.innerHTML = innerSvg;
   ensureHitScratchContainer().appendChild(svgEl);
@@ -1826,9 +1875,9 @@ async function getCachedSilhouetteEvaluator(posture, aspect) {
   return entry;
 }
 
-function evaluateCachedSilhouetteHit(evaluator, heightCm, impactXCm, impactYCm) {
+function evaluateCachedSilhouetteHit(evaluator, combatant, impactXCm, impactYCm) {
   if (!evaluator) return { hitZone: 'Miss', zoneProfile: null, anatomyHits: [], impactXCm, impactYCm };
-  const scale = (Number.isFinite(heightCm) ? heightCm : 175) / 175;
+  const scale = getCombatantScale(combatant);
   const pt = new DOMPoint(impactXCm / scale, -impactYCm / scale);
 
   let hitZone = 'Miss';
@@ -1892,10 +1941,11 @@ async function propagateMapShots({
     if (!ray) continue;
     for (const ev of ray.events) {
       if (ev.kind === 'combatant' && !ev.isPrimaryTarget) {
-        const k = (ev.combatant.posture || 'Standing') + '|' + ev.aspect;
+        const sil = resolveSilhouetteKey({ combatant: ev.combatant, simMode: 'full', meleeWeapons: cachedMeleeWeaponsRef });
+        const k = sil.pathPrefix + '|' + ev.aspect;
         if (!neededKeys.has(k) && !silhouetteEvalCache.has(k)) {
           neededKeys.add(k);
-          evalTasks.push(getCachedSilhouetteEvaluator(ev.combatant.posture || 'Standing', ev.aspect));
+          evalTasks.push(getCachedSilhouetteEvaluator(sil.pathPrefix, ev.aspect));
         }
       }
     }
@@ -2056,11 +2106,12 @@ async function propagateMapShots({
       }
 
       if (ev.kind === 'combatant') {
+        const cSil = resolveSilhouetteKey({ combatant: ev.combatant, simMode: 'full', meleeWeapons: cachedMeleeWeaponsRef });
         const cHit = ev.isPrimaryTarget
           ? { hitZone: info.hitZone, zoneProfile: info.zoneProfile, anatomyHits: info.anatomyHits }
           : evaluateCachedSilhouetteHit(
-              silhouetteEvalCache.get((ev.combatant.posture || 'Standing') + '|' + ev.aspect),
-              ev.combatant.heightCm,
+              silhouetteEvalCache.get(cSil.pathPrefix + '|' + ev.aspect),
+              ev.combatant,
               ev.localXCm,
               ev.localYCm
             );
@@ -2897,6 +2948,8 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   formEl.replaceChildren(formTpl.content.cloneNode(true), actionsTpl.content.cloneNode(true));
 
   if (activeTab === 'characters') {
+    const spSel = formEl.querySelector('[name="species"]');
+    const stanceSel = formEl.querySelector('[name="stance"]');
     const wpnSel = formEl.querySelector('[name="weaponId"]');
     const ammoSel = formEl.querySelector('[name="ammoId"]');
     const meleeSel = formEl.querySelector('[name="meleeWeaponId"]');
@@ -2904,6 +2957,8 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
     const armorSel = formEl.querySelector('[name="bodyArmor"]');
     const helmSel = formEl.querySelector('[name="helmet"]');
     const opticSel = formEl.querySelector('[name="visionOptic"]');
+    if (spSel) Object.entries(SPECIES_CATALOG).forEach(([k, s]) => spSel.add(new Option(s.label, k)));
+    if (stanceSel) Object.entries(HUMAN_STANCE_PRESETS).forEach(([k, st]) => stanceSel.add(new Option(st.label, k)));
     db.weapons.forEach((w) => wpnSel.add(new Option(w.name, w.id)));
     db.ammo.forEach((a) => ammoSel.add(new Option(a.name, a.id)));
     if (meleeSel) (db.meleeWeapons || []).forEach((mw) => meleeSel.add(new Option(mw.name, mw.id)));
@@ -2914,7 +2969,7 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   }
 
   const defaults = {
-    characters: { name: '', weaponId: db.weapons.at(0)?.id, ammoId: db.ammo.at(0)?.id, meleeWeaponId: db.meleeWeapons?.at(1)?.id || db.meleeWeapons?.at(0)?.id, shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, meleeSkill: 5, strength: 5, muzzleDevice: 'none', choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none' },
+    characters: { name: '', species: 'human', stance: 'auto', weaponId: db.weapons.at(0)?.id, ammoId: db.ammo.at(0)?.id, meleeWeaponId: db.meleeWeapons?.at(1)?.id || db.meleeWeapons?.at(0)?.id, shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, meleeSkill: 5, strength: 5, muzzleDevice: 'none', choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none' },
     weapons: { name: '', sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0, massKg: 3.8, cyclicRpm: 600 },
     ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, pelletCount: 1, boreDiameterMm: 0, wadMassGrains: 0, patternModifier: 1.0, ballisticCoefficient: 0.505, dragModel: 'G1', bulletType: 'FMJ', caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
     meleeWeapons: { name: '', era: 'modern', grip: '1h', massKg: 0.5, lengthM: 0.45, balancePct: 0.5, reachMinM: 0.25, reachMaxM: 1.25, parryRating: 0.65, swingDamageType: 'cut', swingContactLenCm: 8.5, thrustDamageType: 'pierce', thrustTipAreaMm2: 5.5 },
@@ -2936,6 +2991,46 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
     const field = formEl.elements.namedItem(key);
     if (field && val !== undefined) field.value = val;
   });
+
+  if (activeTab === 'characters') {
+    const syncSpeciesFormFields = (applyDefaults = false) => {
+      const spKey = formEl.elements.namedItem('species')?.value || 'human';
+      const spSpec = getSpeciesSpec(spKey);
+      formEl.querySelectorAll('[data-human-only="true"]').forEach((row) => {
+        row.classList.toggle('hidden', spSpec.isAnimal);
+      });
+      const posSel = formEl.elements.namedItem('posture');
+      if (posSel) {
+        [...posSel.options].forEach((opt) => {
+          const ok = spSpec.postures.includes(opt.value);
+          opt.hidden = !ok;
+          opt.disabled = !ok;
+        });
+        posSel.value = normalizePostureForSpecies(spSpec.key, posSel.value);
+      }
+      if (applyDefaults) {
+        const setF = (name, v) => {
+          const f = formEl.elements.namedItem(name);
+          if (f && v !== undefined) f.value = v;
+        };
+        setF('heightCm', spSpec.defaultHeightCm);
+        setF('massKg', spSpec.defaultMassKg);
+        setF('strength', spSpec.defaultStrength);
+        setF('meleeSkill', spSpec.defaultMeleeSkill);
+        setF('skill', spSpec.defaultSkill);
+        setF('meleeWeaponId', spSpec.defaultMeleeWeaponId);
+        if (spSpec.isAnimal) {
+          setF('shieldId', 'shd_none');
+          setF('helmet', 'none');
+          setF('visionOptic', 'none');
+        }
+      }
+    };
+    syncSpeciesFormFields(false);
+    formEl.elements.namedItem('species')?.addEventListener('change', () => {
+      syncSpeciesFormFields(!currentItem);
+    });
+  }
 
   formEl.onsubmit = (e) => {
     e.preventDefault();
@@ -3210,13 +3305,14 @@ export async function renderExplosiveDetonationResults({
   const evalTasks = [];
   const neededKeys = new Set();
   for (const item of perCombatantSamples) {
+    const cSil = resolveSilhouetteKey({ combatant: item.combatant, simMode: 'explosive', meleeWeapons: cachedMeleeWeaponsRef });
     for (const ray of item.rawRays) {
       const asp = resolveRelativeAspect(item.combatant.pos?.facingDeg || 0, ray.incomingFromAz);
       ray.aspect = asp;
-      const k = (item.combatant.posture || 'Standing') + '|' + asp;
+      const k = cSil.pathPrefix + '|' + asp;
       if (!neededKeys.has(k) && !silhouetteEvalCache.has(k)) {
         neededKeys.add(k);
-        evalTasks.push(getCachedSilhouetteEvaluator(item.combatant.posture || 'Standing', asp));
+        evalTasks.push(getCachedSilhouetteEvaluator(cSil.pathPrefix, asp));
       }
     }
   }
@@ -3228,14 +3324,15 @@ export async function renderExplosiveDetonationResults({
 
   for (const item of perCombatantSamples) {
     const c = item.combatant;
+    const cSil = resolveSilhouetteKey({ combatant: c, simMode: 'explosive', meleeWeapons: cachedMeleeWeaponsRef });
     const cOv = mapContext?.overridesByCombatant ? mapContext.overridesByCombatant[c.id] : null;
     const prot = resolveTerminalProtection(c, cOv, []);
     const hasManualCov = Boolean(cOv?.coverMaterial && cOv.coverMaterial !== 'auto');
     const hits = [];
 
     for (const ray of item.rawRays) {
-      const ev = silhouetteEvalCache.get((c.posture || 'Standing') + '|' + ray.aspect);
-      const cHit = evaluateCachedSilhouetteHit(ev, c.heightCm, ray.localXCm, ray.localYCm);
+      const ev = silhouetteEvalCache.get(cSil.pathPrefix + '|' + ray.aspect);
+      const cHit = evaluateCachedSilhouetteHit(ev, c, ray.localXCm, ray.localYCm);
       if (!cHit.hitZone || cHit.hitZone === 'Miss') continue;
 
       const rdx = ray.targetPt.xM - gx;
@@ -3946,11 +4043,20 @@ export function syncMeleeControls(meleeStrike, {
     swingClockEl.disabled = (meleeStrike.attackMode || 'thrust') !== 'swing';
   }
   if (defModeEl) {
-    const hasShield = Boolean(defShield && defShield.id !== 'shd_none' && defWeapon?.grip !== '2h');
-    const shOpt = [...defModeEl.options].find((o) => o.value === 'shield');
-    if (shOpt) shOpt.disabled = !hasShield;
-    if (meleeStrike.defenseMode === 'shield' && !hasShield) meleeStrike.defenseMode = 'parry';
-    defModeEl.value = meleeStrike.defenseMode || 'parry';
+    const defSpec = getSpeciesSpec(defender);
+    const hasParryWpn = Boolean(defSpec.canParryWeapon);
+    const hasShield = Boolean(defSpec.canUseShield && defShield && defShield.id !== 'shd_none' && defWeapon?.grip !== '2h');
+    [...defModeEl.options].forEach((opt) => {
+      if (opt.value === 'parry') opt.disabled = !hasParryWpn;
+      if (opt.value === 'shield') opt.disabled = !hasShield;
+    });
+    if (meleeStrike.defenseMode === 'shield' && !hasShield) {
+      meleeStrike.defenseMode = hasParryWpn ? 'parry' : 'dodge';
+    }
+    if (meleeStrike.defenseMode === 'parry' && !hasParryWpn) {
+      meleeStrike.defenseMode = 'dodge';
+    }
+    defModeEl.value = meleeStrike.defenseMode || (hasParryWpn ? 'parry' : 'dodge');
   }
   if (xEl && document.activeElement !== xEl) xEl.value = meleeStrike.xCm ?? 0;
   if (yEl && document.activeElement !== yEl) yEl.value = meleeStrike.yCm ?? 33;
@@ -4173,7 +4279,8 @@ export async function renderMeleeStrikeResults({
     0,
     null,
     null,
-    meleeOverlay
+    meleeOverlay,
+    { simMode: 'melee' }
   );
   if (!renderInfo) return null;
 
@@ -4219,7 +4326,7 @@ export async function renderMeleeStrikeResults({
   const selInfo = renderInfo.shotInfos[0] || renderInfo;
 
   // Determine the originally aimed zone so deflections/redirections report Aimed -> Redirected cleanly
-  const scale = (defender && Number.isFinite(defender.heightCm) ? defender.heightCm : 175) / 175;
+  const scale = getCombatantScale(defender);
   const aimZone = targetViewState.svgEl
     ? detectHitZoneFromSvg(targetViewState.svgEl, aimPt.xCm / scale, -aimPt.yCm / scale).zone
     : 'Target';

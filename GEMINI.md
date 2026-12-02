@@ -26,11 +26,12 @@ tactsim-js/
 │   ├── timeline.html             # Collapsible Action Timeline drawer + swimlane/chip templates
 │   └── modals.html               # Data Manager & Queue Action modals + form <template>s
 ├── assets/
-│   └── silhouettes/              # 24 standalone .svg files: {standing,crouched,prone}-{front,front-right,side-right,back-right,back,back-left,side-left,front-left}.svg
+│   └── silhouettes/              # Subdirectories by species (human/, canine/, feline/, boar/, bear/, deer/, horse/) with 8 directional SVGs per pose (shooter, melee-1h/2h/shield, crouched-melee, standing, prone, reared)
 ├── css/
 │   └── styles.css                # Dark tactical theme (#12161b bg, #1b2128 panels, #d99b38 amber, #d9534f danger)
 └── js/
-    ├── loader.js                 # Async loader for HTML partials + cached SVG silhouette loader
+    ├── loader.js                 # Async loader for HTML partials + cached subdirectory SVG silhouette loader
+    ├── species.js                # Species catalog (human + 6 animals), melee stance resolution & posture bounds
     ├── data.js                   # Default presets, schemaVersion migration, localStorage & JSON I/O
     ├── map.js                    # 2D overhead SVG map, posture/facing tokens, pan/zoom & geo sync
     ├── internal-ballistics.js    # Nobel–Abel + Vieille + Lagrange RK4 chamber/barrel solver (zero DOM)
@@ -47,7 +48,7 @@ tactsim-js/
 
 ## SVG Hit-Zone & Anatomy Contract (`assets/silhouettes/*.svg`)
 * External silhouette shapes carry `data-zone` plus `data-depth-cm`, `data-skin-cm`, and `data-fill-tissue` (default tissue depth and surface/fill layer when no deep organ intersects the ray).
-* Internal anatomy shapes live inside `<g data-layer="anatomy">` and carry `data-organ`, `data-tissue`, and `data-z-ranges` (normalized `0.0–1.0` depth intervals along the shot ray, scaled by zone depth and `target.heightCm / 175`).
+* Internal anatomy shapes live inside `<g data-layer="anatomy">` and carry `data-organ`, `data-tissue`, and `data-z-ranges` (normalized `0.0–1.0` depth intervals along the shot ray, scaled by zone depth and `getCombatantScale(target)` = `target.heightCm / species.refHeightCm`).
 * `js/ui.js` queries hits via `shape.isPointInFill(new DOMPoint(unscaledX, unscaledY))` and passes the resolved `zoneProfile` and `anatomyHits` to `js/terminal.js` (`buildTissueStack()`). Keep `const SVG_NS = 'http://www.w3.org/2000/svg'` as a plain string literal in `js/ui.js`.
 
 ## Domain & Physics Conventions

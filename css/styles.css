@@ -1864,3 +1864,16 @@ input:focus, select:focus {
   background: rgba(240, 173, 78, 0.14);
   border-color: rgba(240, 173, 78, 0.45);
 }
+
+.tracker-animal-bar {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-color);
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.tracker-animal-bar select {
+  flex: 1;
+}

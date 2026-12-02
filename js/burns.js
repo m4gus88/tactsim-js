@@ -78,8 +78,8 @@ export function computeZoneBurnTbsa(hitZone, coverageMode = 'region', customTbsa
 
 export function computeBurnAreaStats(tbsaPct, target = null) {
   const pct = Math.max(0, Number(tbsaPct) || 0);
-  const h = target && Number.isFinite(target.heightCm) ? Math.max(120, target.heightCm) : 175;
-  const m = target && Number.isFinite(target.massKg) ? Math.max(35, target.massKg) : 78;
+  const h = target && Number.isFinite(target.heightCm) ? Math.max(40, target.heightCm) : 175;
+  const m = target && Number.isFinite(target.massKg) ? Math.max(4, target.massKg) : 78;
   // Mosteller BSA (m^2 -> cm^2), default 175cm/78kg ~ 19450 cm^2
   const bsaCm2 = Math.sqrt((h * m) / 3600) * 10000;
   const burnAreaCm2 = Math.round(bsaCm2 * (pct / 100));

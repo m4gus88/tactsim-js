@@ -60,25 +60,28 @@
 
 <template id="tpl-form-characters">
   <div class="form-row"><label>Character Name</label><input name="name" required /></div>
-  <div class="form-row"><label>Equipped Firearm</label><select name="weaponId"></select></div>
-  <div class="form-row"><label>Loaded Ammo</label><select name="ammoId"></select></div>
-  <div class="form-row"><label>Melee Weapon</label><select name="meleeWeaponId"></select></div>
-  <div class="form-row"><label>Held Shield</label><select name="shieldId"></select></div>
+  <div class="form-row"><label>Species / Silhouette</label><select name="species"></select></div>
+  <div class="form-row" data-human-only="true"><label>Combat Stance</label><select name="stance"></select></div>
+  <div class="form-row" data-human-only="true"><label>Equipped Firearm</label><select name="weaponId"></select></div>
+  <div class="form-row" data-human-only="true"><label>Loaded Ammo</label><select name="ammoId"></select></div>
+  <div class="form-row"><label>Melee / Natural Weapon</label><select name="meleeWeaponId"></select></div>
+  <div class="form-row" data-human-only="true"><label>Held Shield</label><select name="shieldId"></select></div>
   <div class="form-row">
     <label>Default Posture</label>
     <select name="posture">
       <option value="Standing">Standing</option>
       <option value="Crouched">Crouched</option>
+      <option value="Reared">Reared</option>
       <option value="Prone">Prone</option>
     </select>
   </div>
-  <div class="form-row"><label>Height (cm)</label><input type="number" name="heightCm" required /></div>
+  <div class="form-row"><label>Height / Shoulder (cm)</label><input type="number" name="heightCm" required /></div>
   <div class="form-row"><label>Body Mass (kg)</label><input type="number" name="massKg" required /></div>
-  <div class="form-row"><label>Zero Range (m)</label><input type="number" step="5" name="zeroRangeM" required /></div>
-  <div class="form-row"><label>Shooting Skill (1-10)</label><input type="number" min="1" max="10" step="0.5" name="skill" required /></div>
+  <div class="form-row" data-human-only="true"><label>Zero Range (m)</label><input type="number" step="5" name="zeroRangeM" required /></div>
+  <div class="form-row" data-human-only="true"><label>Shooting Skill (1-10)</label><input type="number" min="1" max="10" step="0.5" name="skill" required /></div>
   <div class="form-row"><label>Melee Skill (1-10)</label><input type="number" min="1" max="10" step="0.5" name="meleeSkill" required /></div>
   <div class="form-row"><label>Strength (1-10)</label><input type="number" min="1" max="10" step="0.5" name="strength" required /></div>
-  <div class="form-row">
+  <div class="form-row" data-human-only="true">
     <label>Muzzle Device</label>
     <select name="muzzleDevice">
       <option value="none">Bare Muzzle</option>
@@ -87,7 +90,7 @@
       <option value="suppressor">Suppressor</option>
     </select>
   </div>
-  <div class="form-row">
+  <div class="form-row" data-human-only="true">
     <label>Shotgun Choke</label>
     <select name="choke">
       <option value="none">None / Rifle Bore</option>
@@ -97,9 +100,9 @@
       <option value="full">Full Choke</option>
     </select>
   </div>
-  <div class="form-row"><label>Body Armor</label><select name="bodyArmor"></select></div>
-  <div class="form-row"><label>Helmet</label><select name="helmet"></select></div>
-  <div class="form-row"><label>Vision Optic</label><select name="visionOptic"></select></div>
+  <div class="form-row"><label>Body Armor / Hide</label><select name="bodyArmor"></select></div>
+  <div class="form-row" data-human-only="true"><label>Helmet</label><select name="helmet"></select></div>
+  <div class="form-row" data-human-only="true"><label>Vision Optic</label><select name="visionOptic"></select></div>
 </template>
 
 <template id="tpl-form-weapons">
