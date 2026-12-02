@@ -6,7 +6,7 @@ function clamp(val, min, max) {
   return Math.min(max, Math.max(min, val));
 }
 
-export const ACTION_DOMAINS = ['shooting', 'throwing', 'melee', 'movement', 'medical', 'general'];
+export const ACTION_DOMAINS = ['shooting', 'archery', 'throwing', 'melee', 'movement', 'medical', 'general'];
 
 /**
  * Normalize an array of carried inventory items ({ id, name, qty, weightKg }).
@@ -212,19 +212,21 @@ export function classifyActionDomain(action) {
   const lbl = String(action.label || '').toLowerCase();
   if (/\b(move|sprint|walk|run|jog|crawl|dash|posture|prone|crouch|stand|turn)\b/.test(lbl)) return 'movement';
   if (/\b(melee|slash|cut|thrust|stab|swing|parry|feint|bind|seme|tame|guard|strike|recover)\b/.test(lbl)) return 'melee';
+  if (/\b(archery|bow|crossbow|arrow|bolt|nock|loose|span)\b/.test(lbl)) return 'archery';
   if (/\b(throw|grenade|molotov|smoke|flashbang|toss|lob)\b/.test(lbl)) return 'throwing';
-  if (/\b(aim|fire|shot|shoot|reload|burst|draw|chamber)\b/.test(lbl)) return 'shooting';
+  if (/\b(aim|fire|shot|shoot|reload|burst|chamber)\b/.test(lbl)) return 'shooting';
   if (/\b(tourniquet|pack|seal|oxygen|iv|treat|heal|extinguish|drop & roll)\b/.test(lbl)) return 'medical';
   return 'general';
 }
 
 /**
  * Compute continuous action execution speed multiplier from agility, domain-relevant
- * skill (shooting, throwing, or melee), strength-vs-load encumbrance, and physiological impairment.
+ * skill (shooting, archery, throwing, or melee), strength-vs-load encumbrance, and physiological impairment.
  */
 export function computeDomainActionSpeed({
   agility = 5,
   shootSkill = 5,
+  archerySkill = 5,
   throwSkill = 5,
   meleeSkill = 5,
   encumbrance = null,
@@ -239,6 +241,9 @@ export function computeDomainActionSpeed({
   if (domain === 'shooting') {
     const sk = clamp(Number.isFinite(shootSkill) ? shootSkill : 5, 1, 10);
     skillFactor = 0.85 + 0.03 * sk;
+  } else if (domain === 'archery') {
+    const ak = clamp(Number.isFinite(archerySkill) ? archerySkill : 5, 1, 10);
+    skillFactor = 0.85 + 0.03 * ak;
   } else if (domain === 'throwing') {
     const tk = clamp(Number.isFinite(throwSkill) ? throwSkill : 5, 1, 10);
     skillFactor = 0.85 + 0.03 * tk;

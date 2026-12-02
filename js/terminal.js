@@ -21,8 +21,16 @@ export const BULLET_TERMINAL_TYPES = {
   AP: { label: 'AP (Armor-Piercing)', cdPoint: 0.22, cdYaw: 0.98, maxExpand: 1.00, neckFactor: 1.45, fragThresholdMs: 1250.0 },
   Pellet: { label: 'Buckshot / Birdshot Pellet', cdPoint: 0.48, cdYaw: 0.52, maxExpand: 1.08, neckFactor: 2.00, fragThresholdMs: 2000.0 },
   Slug: { label: 'Shotgun Lead Slug', cdPoint: 0.36, cdYaw: 0.65, maxExpand: 1.28, neckFactor: 0.60, fragThresholdMs: 650.0 },
-  Fragment: { label: 'Explosive Fragment / Shrapnel', cdPoint: 0.72, cdYaw: 0.85, maxExpand: 1.00, neckFactor: 0.90, fragThresholdMs: 2500.0 }
+  Fragment: { label: 'Explosive Fragment / Shrapnel', cdPoint: 0.72, cdYaw: 0.85, maxExpand: 1.00, neckFactor: 0.90, fragThresholdMs: 2500.0 },
+  Broadhead: { label: 'Broadhead Arrow / Bolt', cdPoint: 0.28, cdYaw: 0.90, maxExpand: 1.00, neckFactor: 2.00, fragThresholdMs: 2500.0, isArrow: true, defaultTipMm2: 14.0, defaultCutWidthMm: 26.0 },
+  Bodkin: { label: 'Bodkin AP Arrow / Quarrel', cdPoint: 0.22, cdYaw: 0.85, maxExpand: 1.00, neckFactor: 2.50, fragThresholdMs: 2500.0, isArrow: true, defaultTipMm2: 2.2, defaultCutWidthMm: 5.5 },
+  FieldPoint: { label: 'Field / Target Arrow', cdPoint: 0.30, cdYaw: 0.85, maxExpand: 1.00, neckFactor: 2.00, fragThresholdMs: 2500.0, isArrow: true, defaultTipMm2: 7.5, defaultCutWidthMm: 9.0 }
 };
+
+export function isArrowProjectile(ammoOrType) {
+  const key = typeof ammoOrType === 'string' ? ammoOrType : ammoOrType?.bulletType;
+  return Boolean(key && BULLET_TERMINAL_TYPES[key]?.isArrow);
+}
 
 export const COVER_MATERIALS = {
   none: { label: 'None (No Cover)', defaultMm: 0, rho: 0, ryieldMpa: 0, apFactor: 1.0, hard: false, color: '#3b4654' },
@@ -278,18 +286,19 @@ function classifyLayerDamage(layerType, energyDepositedJ, crushVolCm3, tempCavit
   return 'Minor Laceration';
 }
 
-export function summarizeTrauma(layerResults, totalEnergyJ, totalCrushCm3, hitZone, exited = true, isMelee = false) {
+export function summarizeTrauma(layerResults, totalEnergyJ, totalCrushCm3, hitZone, exited = true, isMelee = false, isArrow = false) {
   const flags = [];
   let bleedRate = 'Minimal';
   let incapacitation = 'Light / Pain';
 
-  const brokenBone = layerResults.some((l) => (l.type === 'bone' || l.type === 'rib_bone') && l.status.includes('Fractured'));
-  const hitBrain = layerResults.some((l) => l.type === 'brain' && l.energyDepositedJ > 10);
-  const hitHeart = layerResults.some((l) => l.type === 'heart' && l.energyDepositedJ > 15);
-  const hitLiver = layerResults.some((l) => l.type === 'liver' && l.energyDepositedJ > 20);
-  const hitLung = layerResults.some((l) => l.type === 'lung' && l.energyDepositedJ > 15);
+  const brokenBone = layerResults.some((l) => (l.type === 'bone' || l.type === 'rib_bone') && (l.status.includes('Fractured') || l.status.includes('Cleft')));
+  const orgMin = isArrow ? 3.5 : null;
+  const hitBrain = layerResults.some((l) => l.type === 'brain' && l.energyDepositedJ > (orgMin ?? 10));
+  const hitHeart = layerResults.some((l) => l.type === 'heart' && l.energyDepositedJ > (orgMin ?? 15));
+  const hitLiver = layerResults.some((l) => l.type === 'liver' && l.energyDepositedJ > (orgMin ?? 20));
+  const hitLung = layerResults.some((l) => l.type === 'lung' && l.energyDepositedJ > (orgMin ?? 15));
   const hitArtery = layerResults.some((l) => l.type === 'artery' && l.status.includes('Severed'));
-  const hitSpine = layerResults.some((l) => l.label.includes('Spine') && l.status.includes('Fractured'));
+  const hitSpine = layerResults.some((l) => l.label.includes('Spine') && (l.status.includes('Fractured') || l.status.includes('Cleft')));
 
   if (hitBrain) {
     flags.push('CNS Destruction');
@@ -340,7 +349,7 @@ export function summarizeTrauma(layerResults, totalEnergyJ, totalCrushCm3, hitZo
   }
 
   if (!exited && !isMelee) {
-    flags.push('Bullet Retained / Lodged');
+    flags.push(isArrow ? 'Arrow / Bolt Lodged' : 'Bullet Retained / Lodged');
   }
 
   return { flags, bleedRate, incapacitation };
@@ -374,7 +383,8 @@ export function computeMedicalPrognosis({
   totalCrushCm3,
   maxTempCavityCm = 0,
   trauma,
-  target = null
+  target = null,
+  isArrow = false
 }) {
   // Survival probability multipliers across [Untreated, First Aid, Aid Station, Hospital/Surgery]
   const surv = [0.99, 0.995, 0.998, 0.999];
@@ -430,18 +440,19 @@ export function computeMedicalPrognosis({
 
   const sumEnergy = (pred) => layerResults.filter(pred).reduce((acc, l) => acc + l.energyDepositedJ, 0);
   const hasLayer = (pred) => layerResults.some(pred);
+  const orgThresh = (def) => (isArrow ? 3.5 : def);
 
   // 1. Brain / CNS
   const brainE = sumEnergy((l) => l.type === 'brain');
-  if (brainE > 10) {
-    const sev = clamp(brainE / 150, 0.35, 1.0);
+  if (brainE > orgThresh(10)) {
+    const sev = clamp(brainE / (isArrow ? 40 : 150), 0.35, 1.0);
     applyHazard([
       0.03 * (1 - 0.85 * sev),
       0.04 * (1 - 0.80 * sev),
       0.08 * (1 - 0.70 * sev),
       0.28 * (1 - 0.72 * sev)
     ]);
-    const isRupture = hasLayer((l) => l.type === 'brain' && l.status === 'Cavitation Rupture');
+    const isRupture = hasLayer((l) => l.type === 'brain' && (l.status === 'Cavitation Rupture' || l.status === 'Severe Laceration'));
     noteCritical(isRupture || brainE > 60 ? 2 : 180, 'Immediate neurosurgery required');
     raiseHealing(120, 270);
     addIncap(0.94 + 0.05 * sev, 'CNS Neural Disruption');
@@ -449,15 +460,15 @@ export function computeMedicalPrognosis({
 
   // 2. Heart / Great Vessels
   const heartE = sumEnergy((l) => l.type === 'heart');
-  if (heartE > 15) {
-    const sev = clamp(heartE / 200, 0.35, 1.0);
+  if (heartE > orgThresh(15)) {
+    const sev = clamp(heartE / (isArrow ? 45 : 200), 0.35, 1.0);
     applyHazard([
       0.02 * (1 - 0.80 * sev),
       0.04 * (1 - 0.70 * sev),
       0.14 * (1 - 0.60 * sev),
       0.48 * (1 - 0.65 * sev)
     ]);
-    const isRupture = hasLayer((l) => l.type === 'heart' && l.status === 'Cavitation Rupture');
+    const isRupture = hasLayer((l) => l.type === 'heart' && (l.status === 'Cavitation Rupture' || l.status === 'Severe Laceration'));
     const sec = isRupture || heartE > 80 ? clamp(45 - heartE / 15, 10, 40) : 150;
     noteCritical(sec, 'Emergent thoracotomy required');
     raiseHealing(60, 112);
@@ -483,8 +494,8 @@ export function computeMedicalPrognosis({
 
   // 4. Liver / Spleen
   const liverE = sumEnergy((l) => l.type === 'liver');
-  if (liverE > 20) {
-    const sev = clamp(liverE / 350, 0.35, 1.0);
+  if (liverE > orgThresh(20)) {
+    const sev = clamp(liverE / (isArrow ? 55 : 350), 0.35, 1.0);
     applyHazard([
       0.22 * (1 - 0.60 * sev),
       0.28 * (1 - 0.55 * sev),
@@ -498,8 +509,8 @@ export function computeMedicalPrognosis({
 
   // 5. Lungs (Pneumothorax)
   const lungE = sumEnergy((l) => l.type === 'lung');
-  if (lungE > 15) {
-    const sev = clamp(lungE / 400, 0.3, 1.0);
+  if (lungE > orgThresh(15)) {
+    const sev = clamp(lungE / (isArrow ? 45 : 400), 0.3, 1.0);
     applyHazard([
       0.55 * (1 - 0.45 * sev),
       0.74 * (1 - 0.30 * sev),
@@ -513,7 +524,7 @@ export function computeMedicalPrognosis({
 
   // 6. Abdominal Viscera (GI perforation / sepsis risk)
   const visceraE = sumEnergy((l) => l.type === 'viscera');
-  if (visceraE > 20) {
+  if (visceraE > orgThresh(20)) {
     const sev = clamp(visceraE / 400, 0.3, 1.0);
     applyHazard([
       0.28 * (1 - 0.45 * sev),
@@ -600,14 +611,14 @@ function penetrateBarrier({
   if (isArmor && isSpitzer && velocityMs > 480) {
     rMpa *= material.spitzerCut ?? 1.0;
   }
-  if (bulletType === 'AP') {
+  if (bulletType === 'AP' || bulletType === 'Bodkin') {
     rMpa *= material.apFactor ?? 0.55;
-  } else if (bulletType === 'JHP') {
+  } else if (bulletType === 'JHP' || bulletType === 'Broadhead') {
     rMpa *= 1.15;
   }
 
   const rPa = rMpa * 1.0e6;
-  const cd = bulletType === 'JHP' ? 0.85 : (bulletType === 'AP' ? 0.55 : 0.72);
+  const cd = bulletType === 'JHP' ? 0.85 : ((bulletType === 'AP' || bulletType === 'Bodkin') ? 0.55 : 0.72);
   const ds = 0.00025;
   const steps = Math.max(1, Math.round((effThicknessMm * 0.001) / ds));
   const eIn = 0.5 * mKg * velocityMs * velocityMs;
@@ -805,6 +816,217 @@ export function buildCoverStopResult({
   };
 }
 
+function evaluateArrowTerminal({
+  ammo,
+  btypeKey,
+  bt,
+  mKg,
+  currentVel,
+  angleOfFallDeg,
+  activeArmor,
+  hitZone,
+  anatomyHits,
+  layers,
+  totalDepthCm,
+  coverResult,
+  coverResults,
+  target
+}) {
+  let v = currentVel;
+  let armorResult = null;
+  const tipMm2 = Math.max(1.5, Number.isFinite(ammo?.tipAreaMm2) ? ammo.tipAreaMm2 : (bt.defaultTipMm2 || 7.5));
+  const cutWidthMm = Math.max(4.0, Number.isFinite(ammo?.bladeWidthMm) ? ammo.bladeWidthMm : (bt.defaultCutWidthMm || 8.0));
+  const isBroadhead = btypeKey === 'Broadhead';
+  const isBodkin = btypeKey === 'Bodkin';
+
+  if (activeArmor) {
+    const eIn = 0.5 * mKg * v * v;
+    const obliq = 1.0 / Math.max(0.45, Math.cos(Math.min(62, Math.abs(angleOfFallDeg || 0)) * DEG_TO_RAD));
+    const isSoftFiber = (activeArmor.pierceTipFactor ?? 1.0) <= 0.46
+      && (activeArmor.ryieldMpa || 0) < 2000
+      && (activeArmor.rho || 0) < 3000;
+
+    let tipFactor;
+    if (isSoftFiber) {
+      tipFactor = clamp(tipMm2 / 7.5, 0.35, 1.5) * (activeArmor.pierceTipFactor ?? 1.0);
+    } else if (isBroadhead) {
+      tipFactor = Math.max(1.85, clamp(tipMm2 / 7.5, 0.35, 2.6)) * (activeArmor.pierceTipFactor ?? 1.0) * 1.45;
+    } else if (isBodkin) {
+      tipFactor = Math.max(0.62, clamp(tipMm2 / 7.5, 0.35, 1.45) * (activeArmor.pierceTipFactor ?? 1.0));
+    } else {
+      tipFactor = Math.max(0.95, clamp(tipMm2 / 7.5, 0.35, 1.8) * (activeArmor.pierceTipFactor ?? 1.0));
+    }
+
+    const pierceThreshold = (activeArmor.pierceDefeatJ ?? 50) * tipFactor * obliq;
+    if (eIn <= pierceThreshold) {
+      armorResult = {
+        label: activeArmor.label,
+        nominalThicknessMm: activeArmor.thicknessMm,
+        effectiveThicknessMm: Math.round(activeArmor.thicknessMm * obliq * 10) / 10,
+        penetratedMm: 0,
+        entryVelMs: v,
+        exitVelMs: 0,
+        energyAbsorbedJ: eIn,
+        penetrated: false,
+        destabilized: false
+      };
+      return buildBluntTraumaResult({
+        btypeKey,
+        hitZone,
+        armorResult,
+        armorPreset: activeArmor,
+        coverResult,
+        coverResults,
+        layers
+      });
+    }
+
+    const eLoss = pierceThreshold * 0.60;
+    const vExitArmor = Math.sqrt(Math.max(0, (2.0 * (eIn - eLoss)) / mKg));
+    armorResult = {
+      label: activeArmor.label,
+      nominalThicknessMm: activeArmor.thicknessMm,
+      effectiveThicknessMm: Math.round(activeArmor.thicknessMm * obliq * 10) / 10,
+      penetratedMm: Math.round(activeArmor.thicknessMm * obliq * 10) / 10,
+      entryVelMs: v,
+      exitVelMs: vExitArmor,
+      energyAbsorbedJ: eLoss,
+      penetrated: true,
+      destabilized: false
+    };
+    v = vExitArmor;
+  }
+
+  // Sharp-edge slicing / narrow bodkin tissue penetration (no ballistic temporary cavitation)
+  const vImpact = v;
+  let eAvail = 0.5 * mKg * v * v;
+  let sCm = 0;
+  const shaftDiamMm = Number.isFinite(ammo?.diameterMm) && ammo.diameterMm > 0 ? ammo.diameterMm : 8.5;
+  const channelRadCm = clamp(
+    isBroadhead ? cutWidthMm * 0.045 : Math.max(shaftDiamMm * 0.05, Math.sqrt(tipMm2 / Math.PI) * 0.12),
+    0.22,
+    1.5
+  );
+  const profile = [{ depthCm: 0, permRadiusCm: channelRadCm, tempRadiusCm: 0 }];
+  const layerResults = [];
+
+  for (const layer of layers) {
+    if (eAvail <= 0.6) {
+      v = 0;
+      break;
+    }
+    const startDepthCm = Math.round(sCm * 10) / 10;
+    const tInfo = TISSUE_PROPERTIES[layer.type] || TISSUE_PROPERTIES.muscle;
+    const isBone = layer.type === 'bone' || layer.type === 'rib_bone';
+
+    let resistJPerCm = 2.6;
+    if (layer.type === 'skin') resistJPerCm = isBroadhead ? (8.5 + cutWidthMm * 0.14) : (6.0 + tipMm2 * 0.45);
+    else if (layer.type === 'muscle' || layer.type === 'viscera') resistJPerCm = isBroadhead ? (3.2 + cutWidthMm * 0.06) : (2.1 + tipMm2 * 0.12);
+    else if (layer.type === 'lung') resistJPerCm = isBroadhead ? 2.0 : 1.5;
+    else if (layer.type === 'heart' || layer.type === 'liver' || layer.type === 'brain' || layer.type === 'artery') resistJPerCm = isBroadhead ? 2.8 : 2.0;
+    else if (layer.type === 'rib_bone') resistJPerCm = isBroadhead ? 16.0 : 11.0;
+    else if (layer.type === 'bone') resistJPerCm = isBroadhead ? 44.0 : 32.0;
+
+    const fullCostJ = resistJPerCm * layer.thicknessCm;
+    const penFrac = clamp(eAvail / Math.max(0.4, fullCostJ), 0, 1);
+    const penCm = Math.round(layer.thicknessCm * penFrac * 10) / 10;
+    const depJ = Math.round(Math.min(eAvail, fullCostJ) * 10) / 10;
+    eAvail = Math.max(0, eAvail - depJ);
+    v = eAvail > 0.6 ? Math.sqrt((2.0 * eAvail) / mKg) : 0;
+    sCm = Math.round((startDepthCm + penCm) * 10) / 10;
+
+    const crushVolCm3 = Math.round(
+      penCm * (isBroadhead ? cutWidthMm * 0.042 : Math.PI * channelRadCm * channelRadCm) * 10
+    ) / 10;
+
+    let status = isBroadhead ? 'Broadhead Laceration' : 'Sharp Channel';
+    if (isBone) {
+      const shatterThresh = layer.type === 'rib_bone' ? 16 : 38;
+      if (depJ >= shatterThresh || penFrac >= 0.85) status = 'Fractured / Shattered';
+      else if (depJ >= 8) status = 'Chipped / Cracked';
+      else status = 'Intact';
+    } else if (layer.type === 'artery') {
+      status = penCm >= layer.thicknessCm * 0.25 ? 'Severed (Massive Bleed)' : 'Grazed';
+    } else if (layer.type === 'brain' || layer.type === 'heart' || layer.type === 'liver') {
+      status = (isBroadhead && penFrac >= 0.5) || depJ >= 18 ? 'Severe Laceration' : 'Penetrated';
+    } else if (layer.type === 'skin') {
+      status = isBroadhead ? `Broadhead Cut (${cutWidthMm.toFixed(0)} mm)` : 'Entry / Exit Puncture';
+    } else if (!isBroadhead && depJ < 12) {
+      status = 'Penetrated';
+    }
+
+    layerResults.push({
+      type: layer.type,
+      label: layer.label,
+      color: tInfo.color,
+      startDepthCm,
+      endDepthCm: sCm,
+      thicknessCm: layer.thicknessCm,
+      energyDepositedJ: depJ,
+      crushVolCm3,
+      tempCavityPeakCm: 0,
+      exitVelMs: v,
+      status
+    });
+
+    profile.push({
+      depthCm: sCm,
+      permRadiusCm: Math.max(0.18, channelRadCm * (1 - 0.15 * (sCm / Math.max(1, totalDepthCm)))),
+      tempRadiusCm: 0
+    });
+
+    if (isBone && !status.includes('Fractured')) {
+      v = 0;
+      eAvail = 0;
+      break;
+    }
+  }
+
+  const impactEnergyJ = 0.5 * mKg * vImpact * vImpact;
+  const exitEnergyJ = 0.5 * mKg * v * v;
+  const totalEnergyDepositedJ = Math.max(0, impactEnergyJ - exitEnergyJ);
+  const totalCrushCm3 = Math.round(layerResults.reduce((acc, l) => acc + l.crushVolCm3, 0) * 10) / 10;
+  const penetrationCm = Math.round(sCm * 10) / 10;
+  const exited = v > 0 && penetrationCm >= totalDepthCm - 0.15;
+  const trauma = summarizeTrauma(layerResults, totalEnergyDepositedJ, totalCrushCm3, hitZone, exited, false, true);
+  if (isBroadhead && totalCrushCm3 >= 5.0 && !trauma.flags.includes('Broadhead Laceration')) {
+    trauma.flags.push('Broadhead Laceration');
+    if (trauma.bleedRate === 'Minimal' || trauma.bleedRate === 'Low-Moderate') trauma.bleedRate = 'Moderate Internal';
+  }
+  const prognosis = computeMedicalPrognosis({
+    layerResults,
+    totalEnergyDepositedJ,
+    totalCrushCm3,
+    maxTempCavityCm: 0,
+    trauma,
+    target,
+    isArrow: true
+  });
+
+  return {
+    bulletType: btypeKey,
+    hitZone,
+    organs: anatomyHits.map((h) => h.organ),
+    stoppedBy: null,
+    coverResult,
+    coverResults,
+    armorResult,
+    totalDepthCm: Math.round(totalDepthCm * 10) / 10,
+    penetrationCm,
+    exited,
+    exitVelocityMs: v,
+    exitEnergyJ,
+    totalEnergyDepositedJ,
+    totalCrushCm3,
+    maxTempCavityCm: 0,
+    layers,
+    layerResults,
+    profile,
+    trauma,
+    prognosis
+  };
+}
+
 export function simulateTerminalBallistics({
   ammo,
   impactVelocityMs,
@@ -859,6 +1081,35 @@ export function simulateTerminalBallistics({
     }
   }
   const coverResult = coverResults.at(0) || null;
+
+  if (isArrowProjectile(btypeKey)) {
+    let activeArrowArmor = null;
+    if (hitZone === 'Head / Cranium') {
+      const hPreset = HELMET_PRESETS[helmetId];
+      if (hPreset && hPreset.thicknessMm > 0) activeArrowArmor = hPreset;
+    } else {
+      const bPreset = BODY_ARMOR_PRESETS[bodyArmorId];
+      if (bPreset && bPreset.thicknessMm > 0 && bPreset.covers.some((prefix) => hitZone.includes(prefix))) {
+        activeArrowArmor = bPreset;
+      }
+    }
+    return evaluateArrowTerminal({
+      ammo,
+      btypeKey,
+      bt,
+      mKg,
+      currentVel,
+      angleOfFallDeg,
+      activeArmor: activeArrowArmor,
+      hitZone,
+      anatomyHits,
+      layers,
+      totalDepthCm: layers.reduce((acc, l) => acc + l.thicknessCm, 0),
+      coverResult,
+      coverResults,
+      target
+    });
+  }
 
   // Step 2: Armor Penetration (Helmet or Body Armor based on hitZone)
   let armorResult = null;

@@ -57,17 +57,24 @@ export function clearAiKey() {
 function buildWeaponSchema() {
   return {
     type: 'OBJECT',
-    required: ['name', 'sightHeightMm', 'barrelLengthMm', 'barrelTwistInches', 'twistDirection', 'accuracyMoa', 'massKg', 'cyclicRpm', 'magCapacity'],
+    required: ['name', 'weaponCategory', 'sightHeightMm', 'barrelLengthMm', 'barrelTwistInches', 'twistDirection', 'accuracyMoa', 'massKg', 'cyclicRpm', 'magCapacity'],
     properties: {
-      name: { type: 'STRING', description: 'Concise weapon name including caliber/action, e.g. M1918A2 BAR (US .30-06 LMG)' },
-      sightHeightMm: { type: 'NUMBER', description: 'Height of sights above bore centerline in mm (iron sights 12-30mm, AR/optic 45-70mm)' },
-      barrelLengthMm: { type: 'NUMBER', description: 'Barrel length in millimeters (40 to 1500)' },
-      barrelTwistInches: { type: 'NUMBER', description: 'Rifling twist rate in inches per turn; 0 for smoothbore shotguns/muskets' },
+      name: { type: 'STRING', description: 'Concise weapon name including caliber/draw/action, e.g. M1918A2 BAR or English Longbow (120 lb)' },
+      weaponCategory: { type: 'STRING', enum: ['firearm', 'bow', 'crossbow'] },
+      bowProfile: { type: 'STRING', enum: ['longbow', 'recurve', 'compound', 'crossbow'], description: 'Required for bow/crossbow' },
+      drawWeightLbs: { type: 'NUMBER', description: 'Peak draw weight in pounds for bow/crossbow (e.g. 45-160 bow, 150-1000 crossbow)' },
+      drawLengthIn: { type: 'NUMBER', description: 'Draw length in inches for bow/crossbow (28-32 bow, 10-19 crossbow)' },
+      braceHeightIn: { type: 'NUMBER', description: 'Brace height in inches for bow/crossbow (5-8 bow, 3.5-5.5 crossbow)' },
+      bowEfficiency: { type: 'NUMBER', description: 'Limb stored-energy conversion efficiency 0.65-0.88' },
+      virtualMassGrains: { type: 'NUMBER', description: 'Virtual limb/string mass in grains (150-280 bow, 240-900 crossbow)' },
+      sightHeightMm: { type: 'NUMBER', description: 'Height of sights above bore/arrow centerline in mm (iron sights 12-30mm, AR/optic 45-70mm, bow sight 35-95mm)' },
+      barrelLengthMm: { type: 'NUMBER', description: 'Barrel length in millimeters (40 to 2500)' },
+      barrelTwistInches: { type: 'NUMBER', description: 'Rifling twist rate in inches per turn; 0 for smoothbore shotguns/muskets/bows' },
       twistDirection: { type: 'STRING', enum: ['right', 'left'] },
-      accuracyMoa: { type: 'NUMBER', description: 'Mechanical dispersion in MOA (0.5 match rifle, 1.5-3.5 service rifle, 4-8 pistol, 15-20 smoothbore musket)' },
+      accuracyMoa: { type: 'NUMBER', description: 'Mechanical dispersion in MOA (0.5 match rifle, 1.5-3.5 service rifle, 3-9 bow/crossbow, 15-20 musket)' },
       massKg: { type: 'NUMBER', description: 'Loaded/fighting weapon mass in kilograms (0.4 to 50)' },
-      cyclicRpm: { type: 'NUMBER', description: 'Cyclic rate in RPM (30-60 bolt/single-shot/musket, 180-240 semi-auto, 450-1200 full-auto)' },
-      magCapacity: { type: 'INTEGER', description: 'Standard magazine, tube, cylinder, or breech capacity in rounds (1 for single-shot/musket, 6 revolver, 20-30 box mag, 100-200 belt)' }
+      cyclicRpm: { type: 'NUMBER', description: 'Cyclic rate in RPM (2-26 bow/crossbow, 30-60 bolt/musket, 180-240 semi-auto, 450-1200 full-auto)' },
+      magCapacity: { type: 'INTEGER', description: 'Standard magazine/cylinder capacity in rounds (1 for single-shot/musket/bow/crossbow)' }
     }
   };
 }
@@ -81,19 +88,21 @@ function buildAmmoSchema() {
       'dragModel', 'bulletType', 'caseCapacityGrH2O', 'propellantMassGrains', 'propellantClass'
     ],
     properties: {
-      name: { type: 'STRING', description: 'Distinct real cartridge/load name with weight and bullet type, e.g. .30-06 M2 AP (163gr Mil AP)' },
-      massGrains: { type: 'NUMBER', description: 'Projectile mass in grains (for multi-pellet shotshells, mass of ONE pellet)' },
-      diameterMm: { type: 'NUMBER', description: 'Projectile diameter in mm (for multi-pellet shotshells, diameter of ONE pellet)' },
-      lengthMm: { type: 'NUMBER', description: 'Projectile length in mm (equals diameterMm for spherical balls/pellets)' },
-      pelletCount: { type: 'INTEGER', description: '1 for single bullet/ball/slug; N for shotshells or buck-and-ball' },
-      boreDiameterMm: { type: 'NUMBER', description: 'Bore diameter in mm when different from projectile diameter (shotgun/sabot/patched ball), else 0' },
-      wadMassGrains: { type: 'NUMBER', description: 'Wad/patch mass in grains (15-40 for shotshells/patched balls, 0 otherwise)' },
-      patternModifier: { type: 'NUMBER', description: 'Choke/pattern multiplier (1.0 default, 0.7 tight wad, 1.25 loose cylinder)' },
-      ballisticCoefficient: { type: 'NUMBER', description: 'G1 or G7 BC (use ~0.04-0.10 if dragModel is SPHERE)' },
-      dragModel: { type: 'STRING', enum: ['G1', 'G7', 'SPHERE'] },
-      bulletType: { type: 'STRING', enum: ['FMJ', 'OTM', 'JHP', 'AP', 'Pellet', 'Slug'] },
-      caseCapacityGrH2O: { type: 'NUMBER', description: 'Internal case/chamber volume in grains of water H2O (e.g. 13 for 9mm, 54 for .308, 68 for .30-06, 120 for 12ga/musket)' },
-      propellantMassGrains: { type: 'NUMBER', description: 'Propellant charge mass in grains (e.g. 5 for 9mm, 44 for .308, 22-110 for black powder)' },
+      name: { type: 'STRING', description: 'Distinct real cartridge/arrow/bolt name with grain weight and point type' },
+      massGrains: { type: 'NUMBER', description: 'Total projectile/arrow/bolt mass in grains (or one pellet mass for shotshells)' },
+      diameterMm: { type: 'NUMBER', description: 'Projectile/shaft diameter in mm' },
+      lengthMm: { type: 'NUMBER', description: 'Projectile/arrow length in mm' },
+      pelletCount: { type: 'INTEGER', description: '1 for single bullet/arrow/bolt; N for shotshells' },
+      boreDiameterMm: { type: 'NUMBER', description: 'Bore diameter in mm when different from projectile diameter, else 0' },
+      wadMassGrains: { type: 'NUMBER', description: 'Wad/patch mass in grains (0 for modern metallic or arrows/bolts)' },
+      patternModifier: { type: 'NUMBER', description: 'Choke/pattern multiplier (1.0 default)' },
+      ballisticCoefficient: { type: 'NUMBER', description: 'G1/G7 BC, ~0.04-0.10 if SPHERE, or ~0.85-1.30 aero factor if ARROW' },
+      dragModel: { type: 'STRING', enum: ['G1', 'G7', 'SPHERE', 'ARROW'] },
+      bulletType: { type: 'STRING', enum: ['FMJ', 'OTM', 'JHP', 'AP', 'Pellet', 'Slug', 'Broadhead', 'Bodkin', 'FieldPoint'] },
+      tipAreaMm2: { type: 'NUMBER', description: 'Point contact area in mm2 for Broadhead/Bodkin/FieldPoint (e.g. 2.2 bodkin, 14 broadhead)' },
+      bladeWidthMm: { type: 'NUMBER', description: 'Broadhead cutting blade width in mm (e.g. 26-30 broadhead, 6 bodkin)' },
+      caseCapacityGrH2O: { type: 'NUMBER', description: 'Case volume in gr H2O (use 54 if ARROW)' },
+      propellantMassGrains: { type: 'NUMBER', description: 'Propellant charge mass in grains (use 0 if ARROW)' },
       propellantClass: { type: 'STRING', enum: PROPELLANT_KEYS }
     }
   };
@@ -340,7 +349,7 @@ export function buildAiTabSchemaSpec(tab, { includeAmmo = true, ammoCount = 3, d
       properties: {
         entry: {
           type: 'OBJECT',
-          required: ['name', 'species', 'posture', 'heightCm', 'massKg', 'zeroRangeM', 'skill', 'meleeSkill', 'throwSkill', 'strength', 'agility', 'muzzleDevice', 'choke', 'weaponId', 'ammoId', 'meleeWeaponId', 'shieldId', 'bodyArmor', 'helmet', 'visionOptic'],
+          required: ['name', 'species', 'posture', 'heightCm', 'massKg', 'zeroRangeM', 'skill', 'archerySkill', 'meleeSkill', 'throwSkill', 'strength', 'agility', 'muzzleDevice', 'choke', 'weaponId', 'ammoId', 'meleeWeaponId', 'shieldId', 'bodyArmor', 'helmet', 'visionOptic'],
           properties: {
             name: { type: 'STRING' },
             species: { type: 'STRING', enum: ['human', 'canine', 'feline', 'boar', 'bear', 'deer', 'horse'] },
@@ -349,7 +358,8 @@ export function buildAiTabSchemaSpec(tab, { includeAmmo = true, ammoCount = 3, d
             heightCm: { type: 'NUMBER' },
             massKg: { type: 'NUMBER' },
             zeroRangeM: { type: 'NUMBER' },
-            skill: { type: 'NUMBER', description: 'Shooting skill 1-10 (1=untrained, 4=militia/conscript, 6=regular soldier, 8=marksman/SOF)' },
+            skill: { type: 'NUMBER', description: 'Firearm shooting skill 1-10 (1=untrained, 4=militia/conscript, 6=regular soldier, 8=marksman/SOF)' },
+            archerySkill: { type: 'NUMBER', description: 'Bow/crossbow archery skill 1-10' },
             meleeSkill: { type: 'NUMBER', description: 'Melee combat skill 1-10' },
             throwSkill: { type: 'NUMBER', description: 'Grenade/object throwing skill 1-10' },
             strength: { type: 'NUMBER', description: 'Physical strength 1-10' },
@@ -375,36 +385,54 @@ export function buildAiTabSchemaSpec(tab, { includeAmmo = true, ammoCount = 3, d
 export function sanitizeAiEntry(tab, raw) {
   if (!raw || typeof raw !== 'object') return {};
   if (tab === 'weapons') {
-    return {
-      name: String(raw.name || 'Custom Firearm').trim(),
-      sightHeightMm: cleanNum(raw.sightHeightMm, 5, 160, 40, 1),
-      barrelLengthMm: cleanNum(raw.barrelLengthMm, 40, 1500, 508, 0),
-      barrelTwistInches: cleanNum(raw.barrelTwistInches, 0, 120, 10, 2),
+    const weaponCategory = cleanEnum(raw.weaponCategory, ['firearm', 'bow', 'crossbow'], 'firearm');
+    const isArch = weaponCategory === 'bow' || weaponCategory === 'crossbow';
+    const out = {
+      name: String(raw.name || (isArch ? 'Custom Bow' : 'Custom Firearm')).trim(),
+      weaponCategory,
+      sightHeightMm: cleanNum(raw.sightHeightMm, 5, 160, isArch ? 40 : 40, 1),
+      barrelLengthMm: cleanNum(raw.barrelLengthMm, 40, 2500, isArch ? 800 : 508, 0),
+      barrelTwistInches: isArch ? 0 : cleanNum(raw.barrelTwistInches, 0, 120, 10, 2),
       twistDirection: cleanEnum(raw.twistDirection, ['right', 'left'], 'right'),
-      accuracyMoa: cleanNum(raw.accuracyMoa, 0.1, 30, 2.0, 2),
-      massKg: cleanNum(raw.massKg, 0.4, 50, 3.5, 2),
-      cyclicRpm: cleanNum(raw.cyclicRpm, 30, 2000, 600, 0),
-      magCapacity: cleanNum(raw.magCapacity, 0, 1000, 30, 0)
+      accuracyMoa: cleanNum(raw.accuracyMoa, 0.1, 30, isArch ? 5.0 : 2.0, 2),
+      massKg: cleanNum(raw.massKg, 0.3, 50, isArch ? 1.8 : 3.5, 2),
+      cyclicRpm: cleanNum(raw.cyclicRpm, 1, 2000, isArch ? 16 : 600, 0),
+      magCapacity: cleanNum(raw.magCapacity, 0, 1000, isArch ? 1 : 30, 0)
     };
+    if (isArch) {
+      out.bowProfile = cleanEnum(raw.bowProfile, ['longbow', 'recurve', 'compound', 'crossbow'], weaponCategory === 'crossbow' ? 'crossbow' : 'recurve');
+      out.drawWeightLbs = cleanNum(raw.drawWeightLbs, 10, 1600, weaponCategory === 'crossbow' ? 185 : 70, 0);
+      out.drawLengthIn = cleanNum(raw.drawLengthIn, 6, 42, weaponCategory === 'crossbow' ? 15 : 29, 1);
+      out.braceHeightIn = cleanNum(raw.braceHeightIn, 1.5, 12, weaponCategory === 'crossbow' ? 4.5 : 6.5, 1);
+      out.bowEfficiency = cleanNum(raw.bowEfficiency, 0.45, 0.94, 0.78, 2);
+      out.virtualMassGrains = cleanNum(raw.virtualMassGrains, 30, 2500, weaponCategory === 'crossbow' ? 360 : 220, 0);
+    }
+    return out;
   }
   if (tab === 'ammo') {
-    const dragModel = cleanEnum(raw.dragModel, ['G1', 'G7', 'SPHERE'], 'G1');
-    return {
-      name: String(raw.name || 'Custom Cartridge').trim(),
-      massGrains: cleanNum(raw.massGrains, 0.1, 2000, 150, 2),
-      diameterMm: cleanNum(raw.diameterMm, 0.5, 50, 7.82, 2),
-      lengthMm: cleanNum(raw.lengthMm, 0.5, 120, 28, 1),
+    const dragModel = cleanEnum(raw.dragModel, ['G1', 'G7', 'SPHERE', 'ARROW'], 'G1');
+    const isArrow = dragModel === 'ARROW' || ['Broadhead', 'Bodkin', 'FieldPoint'].includes(raw.bulletType);
+    const out = {
+      name: String(raw.name || (isArrow ? 'Custom Arrow / Bolt' : 'Custom Cartridge')).trim(),
+      massGrains: cleanNum(raw.massGrains, 0.1, 3000, isArrow ? 480 : 150, 2),
+      diameterMm: cleanNum(raw.diameterMm, 0.5, 50, isArrow ? 8.5 : 7.82, 2),
+      lengthMm: cleanNum(raw.lengthMm, 0.5, 1200, isArrow ? 760 : 28, 1),
       pelletCount: cleanNum(raw.pelletCount, 1, 600, 1, 0),
-      boreDiameterMm: cleanNum(raw.boreDiameterMm, 0, 50, 0, 2),
-      wadMassGrains: cleanNum(raw.wadMassGrains, 0, 200, 0, 1),
+      boreDiameterMm: isArrow ? 0 : cleanNum(raw.boreDiameterMm, 0, 50, 0, 2),
+      wadMassGrains: isArrow ? 0 : cleanNum(raw.wadMassGrains, 0, 200, 0, 1),
       patternModifier: cleanNum(raw.patternModifier, 0.2, 3, 1.0, 2),
-      ballisticCoefficient: cleanNum(raw.ballisticCoefficient, 0.01, 1.5, dragModel === 'SPHERE' ? 0.06 : 0.35, 3),
+      ballisticCoefficient: cleanNum(raw.ballisticCoefficient, 0.01, 2.5, dragModel === 'SPHERE' ? 0.06 : dragModel === 'ARROW' ? 1.0 : 0.35, 3),
       dragModel,
-      bulletType: cleanEnum(raw.bulletType, ['FMJ', 'OTM', 'JHP', 'AP', 'Pellet', 'Slug'], 'FMJ'),
-      caseCapacityGrH2O: cleanNum(raw.caseCapacityGrH2O, 2, 400, 54, 1),
-      propellantMassGrains: cleanNum(raw.propellantMassGrains, 0.5, 250, 44, 1),
+      bulletType: cleanEnum(raw.bulletType, ['FMJ', 'OTM', 'JHP', 'AP', 'Pellet', 'Slug', 'Broadhead', 'Bodkin', 'FieldPoint'], isArrow ? 'Broadhead' : 'FMJ'),
+      caseCapacityGrH2O: isArrow ? 54 : cleanNum(raw.caseCapacityGrH2O, 2, 400, 54, 1),
+      propellantMassGrains: isArrow ? 0 : cleanNum(raw.propellantMassGrains, 0, 250, 44, 1),
       propellantClass: cleanEnum(raw.propellantClass, PROPELLANT_KEYS, 'medium_rifle')
     };
+    if (isArrow) {
+      out.tipAreaMm2 = cleanNum(raw.tipAreaMm2, 1, 60, out.bulletType === 'Bodkin' ? 2.4 : out.bulletType === 'FieldPoint' ? 7.5 : 14.0, 1);
+      out.bladeWidthMm = cleanNum(raw.bladeWidthMm, 2, 60, out.bulletType === 'Broadhead' ? 26.0 : 7.5, 1);
+    }
+    return out;
   }
   if (tab === 'armors') {
     const slot = cleanEnum(raw.slot, ['body', 'helmet'], 'body');

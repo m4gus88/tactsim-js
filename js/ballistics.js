@@ -1,4 +1,5 @@
 import { simulateInternalBallistics, getTotalPayloadGrains } from './internal-ballistics.js';
+import { isArcheryWeapon, simulateBowLaunch } from './archery.js';
 
 const G1_TABLE = [
   [0.0, 0.2629], [0.5, 0.2558], [0.7, 0.2487], [0.8, 0.2497],
@@ -25,6 +26,12 @@ const SPHERE_TABLE = [
   [0.95, 0.740], [1.0, 0.840], [1.1, 0.940], [1.2, 0.980],
   [1.4, 1.010], [1.6, 0.990], [2.0, 0.950], [3.0, 0.910],
   [4.0, 0.890], [5.0, 0.880]
+];
+
+// Effective Cd referenced to arrow/bolt shaft cross-section (skin friction + fletching drag)
+const ARROW_TABLE = [
+  [0.0, 2.10], [0.25, 2.15], [0.5, 2.25], [0.8, 2.40],
+  [1.0, 2.85], [1.5, 3.10]
 ];
 
 export const CHOKE_PRESETS = {
@@ -80,10 +87,10 @@ export function computeAtmosphere(tempC, pressureHpa, humidityPct) {
 }
 
 function computeSpinDriftMeters(ammo, weapon, muzzleVelMs, timeOfFlight) {
-  if (!weapon || !Number.isFinite(weapon.barrelTwistInches) || weapon.barrelTwistInches <= 0) {
+  if (isArcheryWeapon(weapon) || !weapon || !Number.isFinite(weapon.barrelTwistInches) || weapon.barrelTwistInches <= 0) {
     return 0;
   }
-  if (ammo && ammo.dragModel === 'SPHERE') {
+  if (ammo && (ammo.dragModel === 'SPHERE' || ammo.dragModel === 'ARROW')) {
     return 0;
   }
   const dInches = ammo.diameterMm / 25.4;
@@ -131,8 +138,13 @@ function sampleWeaponDispersionMoa(accuracyMoa, rng) {
   };
 }
 
-function computeShooterDispersionParams(shooter, aimTimeSec, visibility = null, motion = null) {
-  const rawSkill = shooter && Number.isFinite(shooter.skill) ? shooter.skill : 5;
+function computeShooterDispersionParams(shooter, aimTimeSec, visibility = null, motion = null, weapon = null) {
+  const archeryMode = isArcheryWeapon(weapon);
+  const rawSkill = shooter
+    ? (archeryMode && Number.isFinite(shooter.archerySkill)
+        ? shooter.archerySkill
+        : (Number.isFinite(shooter.skill) ? shooter.skill : 5))
+    : 5;
   const skill = Math.min(10, Math.max(1, rawSkill));
   const s = (skill - 1) / 9;
   const rawAgi = shooter && Number.isFinite(shooter.agility) ? shooter.agility : 5;
@@ -272,11 +284,12 @@ function angleRadToClockLabel(thetaRad) {
   return hour + ':' + String(mins).padStart(2, '0');
 }
 
-function sampleShooterDispersionMoa(shooter, shot, rng) {
+function sampleShooterDispersionMoa(shooter, shot, rng, weapon = null) {
   const aimTimeSec = shot && Number.isFinite(shot.aimTimeSec) ? shot.aimTimeSec : 1.2;
-  const params = computeShooterDispersionParams(shooter, aimTimeSec, shot?.visibility || null, shot?.motion || null);
+  const params = computeShooterDispersionParams(shooter, aimTimeSec, shot?.visibility || null, shot?.motion || null, weapon);
   const extraSigma = shot && Number.isFinite(shot.extraSigmaMoa) ? Math.max(0, shot.extraSigmaMoa) : 0;
-  const effectiveSigmaMoa = Math.hypot(params.totalSigmaMoa, extraSigma);
+  const bowSway = shot && Number.isFinite(shot.extraBowSwayMoa) ? Math.max(0, shot.extraBowSwayMoa) : 0;
+  const effectiveSigmaMoa = Math.hypot(params.totalSigmaMoa, extraSigma, bowSway);
 
   const hasCustomRoll = shot && Number.isFinite(shot.d100Roll);
   const d100Roll = hasCustomRoll
@@ -398,9 +411,9 @@ function integrateTrajectory(opts) {
 
 function solveZeroAngle(params, zeroRangeM) {
   let low = -0.05;
-  let high = 0.15;
+  let high = 0.72;
 
-  for (let i = 0; i < 24; i++) {
+  for (let i = 0; i < 28; i++) {
     const mid = 0.5 * (low + high);
     const res = integrateTrajectory(Object.assign({}, params, {
       boreAngleRad: mid,
@@ -423,17 +436,30 @@ function resolveExternalAerodynamics(ammo) {
     const areaM2 = Math.max(1e-8, Math.PI * rM * rM);
     return { massKg, bcMetric: massKg / areaM2, dragTable: SPHERE_TABLE };
   }
+  if (dragModel === 'ARROW') {
+    const rM = (Number(ammo?.diameterMm) || 8.5) * 0.0005;
+    const areaM2 = Math.max(1e-8, Math.PI * rM * rM);
+    const aeroScale = Number.isFinite(ammo?.ballisticCoefficient) && ammo.ballisticCoefficient > 0
+      ? Math.min(2.5, Math.max(0.35, ammo.ballisticCoefficient))
+      : 1.0;
+    return { massKg, bcMetric: (massKg / areaM2) * aeroScale, dragTable: ARROW_TABLE };
+  }
   const bcMetric = (Number(ammo?.ballisticCoefficient) || 0.35) * LB_IN2_TO_KG_M2;
   const dragTable = dragModel === 'G7' ? G7_TABLE : G1_TABLE;
   return { massKg, bcMetric, dragTable };
 }
 
 function prepareExternalShotContext({ shooter, weapon, ammo, geometry, environment }) {
-  const actualInternal = simulateInternalBallistics({ weapon, ammo, tempC: environment.tempC });
+  const archeryMode = isArcheryWeapon(weapon);
+  const actualInternal = archeryMode
+    ? simulateBowLaunch({ shooter, weapon, ammo, tempC: environment.tempC })
+    : simulateInternalBallistics({ weapon, ammo, tempC: environment.tempC });
   const zeroInternal =
     Math.abs((environment.tempC ?? 15) - 15) < 0.05
       ? actualInternal
-      : simulateInternalBallistics({ weapon, ammo, tempC: 15.0 });
+      : (archeryMode
+          ? simulateBowLaunch({ shooter, weapon, ammo, tempC: 15.0 })
+          : simulateInternalBallistics({ weapon, ammo, tempC: 15.0 }));
 
   const muzzleVel = actualInternal.muzzleVelocityMs;
   const zeroMuzzleVel = zeroInternal.muzzleVelocityMs;
@@ -514,7 +540,10 @@ function prepareExternalShotContext({ shooter, weapon, ammo, geometry, environme
 
 function simulateExternalFromContext(ctx, { weapon, ammo, geometry, shot, rng = Math.random }) {
   const weaponDisp = shot && shot.sharedWeaponDisp ? shot.sharedWeaponDisp : sampleWeaponDispersionMoa(weapon.accuracyMoa, rng);
-  const shooterDisp = shot && shot.sharedShooterDisp ? shot.sharedShooterDisp : sampleShooterDispersionMoa(shot?.shooter, shot, rng);
+  const bowSwayShot = ctx.actualInternal?.overbowedSwayMoa > 0 && !(shot && shot.extraBowSwayMoa > 0)
+    ? Object.assign({}, shot, { extraBowSwayMoa: ctx.actualInternal.overbowedSwayMoa })
+    : shot;
+  const shooterDisp = shot && shot.sharedShooterDisp ? shot.sharedShooterDisp : sampleShooterDispersionMoa(shot?.shooter, bowSwayShot, rng, weapon);
 
   const recoilYawMoa =
     shot && shot.recoilOffsetMoa && Number.isFinite(shot.recoilOffsetMoa.yawMoa)
@@ -653,6 +682,18 @@ export function computeBurstShotCount(weapon, fireMode = 'single', customShotCou
 
 /** Compute weapon recoil impulse, uncompensated angular climb per shot, and shooter recovery rate. */
 export function computeRecoilDynamics({ shooter, weapon, ammo, muzzleVelMs }) {
+  if (isArcheryWeapon(weapon)) {
+    const ejectaMassKg = getTotalPayloadGrains(ammo) * 0.00006479891;
+    const rawSkill = shooter && Number.isFinite(shooter.archerySkill) ? shooter.archerySkill : (shooter?.skill ?? 5);
+    const skill = Math.min(10, Math.max(1, rawSkill));
+    const s = (skill - 1) / 9;
+    return {
+      impulseNs: ejectaMassKg * muzzleVelMs,
+      rawPitchKickMoa: 0.25,
+      recoveryRatePerSec: 4.5 + 4.0 * s,
+      skillFactor: s
+    };
+  }
   const devKey = (shooter && shooter.muzzleDevice) || (weapon && weapon.muzzleDevice) || 'none';
   const dev = MUZZLE_DEVICE_MODIFIERS[devKey] || MUZZLE_DEVICE_MODIFIERS.none;
   const ejectaMassKg = getTotalPayloadGrains(ammo) * 0.00006479891;
@@ -775,7 +816,10 @@ export function simulateBurstBallistics({
           };
 
     const sharedWeaponDisp = sampleWeaponDispersionMoa(weapon.accuracyMoa, rng);
-    const sharedShooterDisp = sampleShooterDispersionMoa(shooter, baseShotInput, rng);
+    const shotWithBowSway = ctx.actualInternal?.overbowedSwayMoa > 0
+      ? Object.assign({}, baseShotInput, { extraBowSwayMoa: ctx.actualInternal.overbowedSwayMoa })
+      : baseShotInput;
+    const sharedShooterDisp = sampleShooterDispersionMoa(shooter, shotWithBowSway, rng, weapon);
     const shellTimeSec = Math.round(i * dt * 1000) / 1000;
 
     if (isMultiPellet) {

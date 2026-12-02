@@ -1,4 +1,5 @@
 import { loadSilhouetteSvg } from './loader.js';
+import { isArcheryWeapon } from './archery.js';
 import { isProtectedDataEntry } from './data.js';
 import { computeCombatantInventorySummary } from './inventory.js';
 import { CHOKE_PRESETS } from './ballistics.js';
@@ -70,9 +71,11 @@ export function formatClock(seconds) {
 }
 
 let cachedMeleeWeaponsRef = [];
+let cachedShieldsRef = [];
 
 export function renderCombatantTracker(db, callbacks) {
   cachedMeleeWeaponsRef = Array.isArray(db.meleeWeapons) ? db.meleeWeapons : [];
+  cachedShieldsRef = Array.isArray(db.shields) ? db.shields : [];
   const listEl = document.getElementById('combatant-list');
   const matchupBadge = document.getElementById('active-matchup-label');
   const tpl = document.getElementById('tpl-combatant-card');
@@ -168,9 +171,9 @@ export function renderCombatantTracker(db, callbacks) {
         capsLine.textContent = caps.deltaSummary;
         capsLine.title = caps.deltaSummary;
         capsLine.classList.remove('hidden');
-      } else if (caps.isImpaired && (caps.drivers.length > 0 || caps.effectiveSkill < caps.baseSkill || caps.effectiveThrowSkill < caps.baseThrowSkill || caps.effectiveMeleeSkill < caps.baseMeleeSkill || caps.effectiveStrength < caps.baseStrength)) {
+      } else if (caps.isImpaired && (caps.drivers.length > 0 || caps.effectiveSkill < caps.baseSkill || caps.effectiveArcherySkill < caps.baseArcherySkill || caps.effectiveThrowSkill < caps.baseThrowSkill || caps.effectiveMeleeSkill < caps.baseMeleeSkill || caps.effectiveStrength < caps.baseStrength)) {
         const extraTag = med.paralyzed || med.legsDisabled ? ' • Prone' : (med.armsDisabled ? ' • Arm Dis.' : '');
-        const shootPart = spSpec.canShoot ? `Shoot ${caps.baseSkill}→${caps.effectiveSkill} • Throw ${caps.baseThrowSkill}→${caps.effectiveThrowSkill} • ` : '';
+        const shootPart = spSpec.canShoot ? `Shoot ${caps.baseSkill}→${caps.effectiveSkill} • Arch ${caps.baseArcherySkill}→${caps.effectiveArcherySkill} • Throw ${caps.baseThrowSkill}→${caps.effectiveThrowSkill} • ` : '';
         capsLine.textContent =
           `${shootPart}Melee ${caps.baseMeleeSkill}→${caps.effectiveMeleeSkill} • Str ${caps.baseStrength}→${caps.effectiveStrength} • Agi ${caps.baseAgility}→${caps.effectiveAgility} • Spd ${Math.round(caps.actionSpeedMult * 100)}%${extraTag}`;
         capsLine.title = caps.deltaSummary;
@@ -219,15 +222,19 @@ export function renderCombatantTracker(db, callbacks) {
           ? Math.max(0, Math.round(char.ammoInMag))
           : magCap;
         const badge = ammoBar.querySelector('.card-ammo-badge');
+        const isArch = isArcheryWeapon(weapon);
+        const isCrossbow = weapon.weaponCategory === 'crossbow';
         if (badge) {
           badge.classList.remove('is-full', 'is-low', 'is-empty');
           if (magRem <= 0) badge.classList.add('is-empty');
           else if (magCap > 0 && magRem <= Math.max(1, Math.floor(magCap * 0.25))) badge.classList.add('is-low');
           else badge.classList.add('is-full');
-          badge.textContent = `MAG ${magRem} / ${magCap}`;
+          badge.textContent = isCrossbow
+            ? `BOLT ${magRem} / ${magCap}`
+            : (isArch ? `ARROW ${magRem} / ${magCap}` : `MAG ${magRem} / ${magCap}`);
         }
         const txt = ammoBar.querySelector('.card-ammo-text');
-        if (txt) txt.textContent = magRem <= 0 ? 'EMPTY' : 'rds';
+        if (txt) txt.textContent = magRem <= 0 ? 'EMPTY' : (isArch ? (isCrossbow ? 'ready' : 'nocked') : 'rds');
         const input = ammoBar.querySelector('.card-ammo-input');
         if (input) {
           if (document.activeElement !== input) input.value = String(magRem);
@@ -1799,6 +1806,39 @@ const CLEARABLE_READOUT_IDS = [
   'res-angle'
 ];
 
+function renderInternalLaunchStats(ib) {
+  const lblVel0 = document.getElementById('lbl-res-vel0');
+  const lblInt2 = document.getElementById('lbl-res-int2');
+  const lblInt3 = document.getElementById('lbl-res-int3');
+  if (!ib) {
+    if (lblVel0) lblVel0.textContent = 'Muzzle Velocity';
+    if (lblInt2) lblInt2.textContent = 'Peak Pressure / Burn';
+    if (lblInt3) lblInt3.textContent = 'Muzzle Pressure';
+    document.getElementById('res-muzzle-vel').textContent = '—';
+    document.getElementById('res-chamber-pressure').textContent = '—';
+    document.getElementById('res-muzzle-pressure').textContent = '—';
+    return;
+  }
+  if (ib.isArchery) {
+    if (lblVel0) lblVel0.textContent = 'Launch Velocity';
+    if (lblInt2) lblInt2.textContent = 'Draw Energy / Eff';
+    if (lblInt3) lblInt3.textContent = 'Power Stroke';
+    document.getElementById('res-muzzle-vel').textContent = ib.muzzleVelocityMs.toFixed(1) + ' m/s';
+    document.getElementById('res-chamber-pressure').textContent =
+      ib.storedEnergyJ.toFixed(1) + ' J (' + ib.transferEfficiencyPct.toFixed(1) + '% eff)';
+    document.getElementById('res-muzzle-pressure').textContent =
+      ib.powerStrokeCm.toFixed(1) + ' cm (' + ib.drawForceUsedLbs.toFixed(0) + '/' + ib.drawWeightLbs + ' lb)';
+  } else {
+    if (lblVel0) lblVel0.textContent = 'Muzzle Velocity';
+    if (lblInt2) lblInt2.textContent = 'Peak Pressure / Burn';
+    if (lblInt3) lblInt3.textContent = 'Muzzle Pressure';
+    document.getElementById('res-muzzle-vel').textContent = ib.muzzleVelocityMs.toFixed(1) + ' m/s';
+    document.getElementById('res-chamber-pressure').textContent =
+      ib.peakPressureMpa.toFixed(1) + ' MPa (' + ib.propellantBurnPct.toFixed(1) + '%)';
+    document.getElementById('res-muzzle-pressure').textContent = ib.muzzlePressureMpa.toFixed(1) + ' MPa';
+  }
+}
+
 function clearReadoutFields() {
   CLEARABLE_READOUT_IDS.forEach((id) => {
     document.getElementById(id).textContent = '—';
@@ -1845,6 +1885,28 @@ function resolveTerminalProtection(targetCombatant, overrides, mapCovers = null)
     ? ov.helmet
     : (targetCombatant && targetCombatant.helmet ? targetCombatant.helmet : 'none');
   return { covers, bodyArmorId, helmetId };
+}
+
+function resolveHeldShieldCover(combatant, aspect, impactXCm, impactYCm) {
+  if (!combatant || !combatant.shieldId || combatant.shieldId === 'shd_none') return null;
+  if (!['front', 'front-left', 'front-right'].includes(aspect || 'front')) return null;
+  const shd = cachedShieldsRef.find((s) => s.id === combatant.shieldId);
+  if (!shd || !shd.material || shd.material === 'none' || !(Number(shd.thicknessMm) > 0)) return null;
+  const halfW = Math.max(10, (shd.widthCm || 45) * 0.5);
+  const halfH = Math.max(10, (shd.heightCm || 65) * 0.5);
+  const offsetX = aspect === 'front-right' ? 6 : -6;
+  const centerY = combatant.posture === 'Crouched' ? 8 : combatant.posture === 'Prone' ? -2 : 24;
+  const dx = Math.abs((impactXCm || 0) - offsetX);
+  const dy = Math.abs((impactYCm || 0) - centerY);
+  if (dx <= halfW && dy <= halfH) {
+    return {
+      material: shd.material,
+      thicknessMm: Number(shd.thicknessMm),
+      label: shd.name || 'Held Shield',
+      obliquityDeg: aspect === 'front' ? 10 : 28
+    };
+  }
+  return null;
 }
 
 export function populateTerminalOverrideOptions(targetCombatant, overrides, isSecondaryInspect = false) {
@@ -2347,6 +2409,10 @@ async function propagateMapShots({
         const cOv = getOvFor(ev.combatant.id);
         const prot = resolveTerminalProtection(ev.combatant, cOv, []);
         const hasManualCovForC = Boolean(cOv?.coverMaterial && cOv.coverMaterial !== 'auto');
+        const hitX = ev.isPrimaryTarget ? info.impactXCm : ev.localXCm;
+        const hitY = ev.isPrimaryTarget ? info.impactYCm : ev.localYCm;
+        const shieldCov = !hasManualCovForC ? resolveHeldShieldCover(ev.combatant, ev.aspect, hitX, hitY) : null;
+        const localCovers = shieldCov ? [shieldCov] : (hasManualCovForC ? prot.covers : []);
 
         const term = simulateTerminalBallistics({
           ammo: s.ammo,
@@ -2356,7 +2422,7 @@ async function propagateMapShots({
           anatomyHits: cHit.anatomyHits,
           angleOfFallDeg: s.angleOfFallDeg,
           target: ev.combatant,
-          covers: hasManualCovForC ? prot.covers : [],
+          covers: localCovers,
           preCoverResults: ev.isPrimaryTarget && manualCoverMode ? [] : pendingCovers,
           preDestabilized: preDestab,
           bodyArmorId: prot.bodyArmorId,
@@ -2970,9 +3036,7 @@ export async function renderSimulationResults(
       zoneEl.textContent = 'In Flight (T-' + rem.toFixed(2) + 's)';
       zoneEl.style.color = '#38bdf8';
       document.getElementById('res-tof').textContent = (leadShot?.timeOfFlight || activeB.impactTimeSec).toFixed(3) + ' s (Flight)';
-      if (leadShot?.internal) {
-        document.getElementById('res-muzzle-vel').textContent = leadShot.internal.muzzleVelocityMs.toFixed(1) + ' m/s';
-      }
+      if (leadShot?.internal) renderInternalLaunchStats(leadShot.internal);
       renderTerminalPanel(null, null);
       syncTermApplyBar({ combatant: null });
     } else {
@@ -3092,17 +3156,7 @@ export async function renderSimulationResults(
     if (visCell) visCell.textContent = '—';
   }
 
-  if (result.internal) {
-    const ib = result.internal;
-    document.getElementById('res-muzzle-vel').textContent = ib.muzzleVelocityMs.toFixed(1) + ' m/s';
-    document.getElementById('res-chamber-pressure').textContent =
-      ib.peakPressureMpa.toFixed(1) + ' MPa (' + ib.propellantBurnPct.toFixed(1) + '%)';
-    document.getElementById('res-muzzle-pressure').textContent = ib.muzzlePressureMpa.toFixed(1) + ' MPa';
-  } else {
-    document.getElementById('res-muzzle-vel').textContent = '—';
-    document.getElementById('res-chamber-pressure').textContent = '—';
-    document.getElementById('res-muzzle-pressure').textContent = '—';
-  }
+  renderInternalLaunchStats(result.internal || null);
 
   document.getElementById('res-tof').textContent = result.timeOfFlight.toFixed(3) + ' s';
   document.getElementById('res-vel').textContent = result.impactVelocity.toFixed(1) + ' m/s';
@@ -3238,9 +3292,9 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
 
   const firstWeapon = db.weapons.at(0) || null;
   const defaults = {
-    characters: { name: '', species: 'human', stance: 'auto', weaponId: firstWeapon?.id ?? '', ammoId: db.ammo.at(0)?.id ?? '', ammoInMag: firstWeapon ? (Number.isFinite(firstWeapon.magCapacity) ? firstWeapon.magCapacity : 30) : '', meleeWeaponId: db.meleeWeapons?.find((m) => m.id !== 'mwpn_unarmed' && m.era !== 'natural')?.id || 'mwpn_unarmed', shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, meleeSkill: 5, throwSkill: 5, strength: 5, agility: 5, muzzleDevice: 'none', choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none' },
-    weapons: { name: '', sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0, massKg: 3.8, cyclicRpm: 600, magCapacity: 30 },
-    ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, pelletCount: 1, boreDiameterMm: 0, wadMassGrains: 0, patternModifier: 1.0, ballisticCoefficient: 0.505, dragModel: 'G1', bulletType: 'FMJ', caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
+    characters: { name: '', species: 'human', stance: 'auto', weaponId: firstWeapon?.id ?? '', ammoId: db.ammo.at(0)?.id ?? '', ammoInMag: firstWeapon ? (Number.isFinite(firstWeapon.magCapacity) ? firstWeapon.magCapacity : 30) : '', meleeWeaponId: db.meleeWeapons?.find((m) => m.id !== 'mwpn_unarmed' && m.era !== 'natural')?.id || 'mwpn_unarmed', shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, archerySkill: 5, meleeSkill: 5, throwSkill: 5, strength: 5, agility: 5, muzzleDevice: 'none', choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none' },
+    weapons: { name: '', weaponCategory: 'firearm', bowProfile: 'recurve', drawWeightLbs: 70, drawLengthIn: 29, braceHeightIn: 6.5, bowEfficiency: 0.78, virtualMassGrains: 220, sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0, massKg: 3.8, cyclicRpm: 600, magCapacity: 30 },
+    ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, pelletCount: 1, boreDiameterMm: 0, wadMassGrains: 0, patternModifier: 1.0, ballisticCoefficient: 0.505, dragModel: 'G1', bulletType: 'FMJ', tipAreaMm2: 14.0, bladeWidthMm: 26.0, caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
     meleeWeapons: { name: '', era: 'modern', grip: '1h', massKg: 0.5, lengthM: 0.45, balancePct: 0.5, reachMinM: 0.25, reachMaxM: 1.25, parryRating: 0.65, swingDamageType: 'cut', swingContactLenCm: 8.5, thrustDamageType: 'pierce', thrustTipAreaMm2: 5.5 },
     shields: { name: '', era: 'modern', widthCm: 48, heightCm: 76, massKg: 3.2, parryBonus: 0.28, passiveCoverFrac: 0.40, cutDefeatJ: 600, pierceDefeatJ: 400, bluntDamping: 0.65 },
     armors: { name: '', slot: 'body', era: 'modern', coversMode: 'thorax_abd', massKg: 4.5, thicknessMm: 8.0, rho: 1440, ryieldMpa: 1350, apFactor: 0.45, spitzerCut: 0.25, bfdScale: 0.90, cutDefeatJ: 120, pierceDefeatJ: 40, pierceTipFactor: 0.45, bluntDamping: 0.25, flashAtten: 0.80, sustainedFactor: 0.36, meltRisk: 'false' },
@@ -3302,6 +3356,7 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
         setF('agility', spSpec.defaultAgility ?? 5);
         setF('meleeSkill', spSpec.defaultMeleeSkill);
         setF('throwSkill', spSpec.defaultThrowSkill ?? 5);
+        setF('archerySkill', spSpec.defaultArcherySkill ?? 5);
         setF('skill', spSpec.defaultSkill);
         setF('meleeWeaponId', spSpec.defaultMeleeWeaponId);
         if (spSpec.isAnimal) {
@@ -3315,6 +3370,62 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
     formEl.elements.namedItem('species')?.addEventListener('change', () => {
       syncSpeciesFormFields(!currentItem);
     });
+  }
+
+  if (activeTab === 'weapons') {
+    const syncWeaponCatFields = () => {
+      const cat = formEl.elements.namedItem('weaponCategory')?.value || 'firearm';
+      const isArch = cat === 'bow' || cat === 'crossbow';
+      formEl.querySelectorAll('[data-archery-only="true"]').forEach((row) => row.classList.toggle('hidden', !isArch));
+      formEl.querySelectorAll('[data-firearm-only="true"]').forEach((row) => row.classList.toggle('hidden', isArch));
+    };
+    syncWeaponCatFields();
+    formEl.elements.namedItem('weaponCategory')?.addEventListener('change', () => {
+      const cat = formEl.elements.namedItem('weaponCategory')?.value || 'firearm';
+      if (!currentItem) {
+        const setW = (n, v) => {
+          const el = formEl.elements.namedItem(n);
+          if (el) el.value = v;
+        };
+        if (cat === 'bow' || cat === 'crossbow') {
+          setW('bowProfile', cat === 'crossbow' ? 'crossbow' : 'recurve');
+          setW('drawWeightLbs', cat === 'crossbow' ? 185 : 70);
+          setW('drawLengthIn', cat === 'crossbow' ? 15 : 29);
+          setW('braceHeightIn', cat === 'crossbow' ? 4.5 : 6.5);
+          setW('bowEfficiency', cat === 'crossbow' ? 0.76 : 0.79);
+          setW('virtualMassGrains', cat === 'crossbow' ? 380 : 220);
+          setW('magCapacity', 1);
+          setW('cyclicRpm', cat === 'crossbow' ? 10 : 20);
+          setW('accuracyMoa', cat === 'crossbow' ? 4.0 : 7.0);
+        } else {
+          setW('magCapacity', 30);
+          setW('cyclicRpm', 600);
+          setW('accuracyMoa', 2.0);
+        }
+      }
+      syncWeaponCatFields();
+    });
+  }
+
+  if (activeTab === 'ammo') {
+    const syncAmmoKindFields = () => {
+      const dm = formEl.elements.namedItem('dragModel')?.value || 'G1';
+      const bt = formEl.elements.namedItem('bulletType')?.value || 'FMJ';
+      const isArr = dm === 'ARROW' || ['Broadhead', 'Bodkin', 'FieldPoint'].includes(bt);
+      formEl.querySelectorAll('[data-arrow-only="true"]').forEach((row) => row.classList.toggle('hidden', !isArr));
+      formEl.querySelectorAll('[data-firearm-ammo-only="true"]').forEach((row) => row.classList.toggle('hidden', isArr));
+    };
+    syncAmmoKindFields();
+    formEl.elements.namedItem('dragModel')?.addEventListener('change', () => {
+      if (formEl.elements.namedItem('dragModel')?.value === 'ARROW') {
+        const btEl = formEl.elements.namedItem('bulletType');
+        if (btEl && !['Broadhead', 'Bodkin', 'FieldPoint'].includes(btEl.value)) {
+          btEl.value = 'Broadhead';
+        }
+      }
+      syncAmmoKindFields();
+    });
+    formEl.elements.namedItem('bulletType')?.addEventListener('change', syncAmmoKindFields);
   }
 
   formEl.onsubmit = (e) => {
@@ -4266,6 +4377,7 @@ export function renderMedicalModal(db, combatantId, callbacks) {
     } else {
       const notes = [];
       notes.push('Shoot ' + caps.baseSkill + ' → ' + caps.effectiveSkill);
+      notes.push('Arch ' + caps.baseArcherySkill + ' → ' + caps.effectiveArcherySkill);
       notes.push('Melee ' + caps.baseMeleeSkill + ' → ' + caps.effectiveMeleeSkill);
       notes.push('Throw ' + caps.baseThrowSkill + ' → ' + caps.effectiveThrowSkill);
       notes.push('Str ' + caps.baseStrength + ' → ' + caps.effectiveStrength);
@@ -4289,6 +4401,7 @@ export function renderMedicalModal(db, combatantId, callbacks) {
         el.style.color = !caps.canAct ? '#ff807c' : penalized ? '#fde047' : '#9be9a8';
       };
       setMod('med-mod-shoot', `${caps.baseSkill} → ${caps.effectiveSkill}`, caps.effectiveSkill < caps.baseSkill);
+      setMod('med-mod-archery', `${caps.baseArcherySkill} → ${caps.effectiveArcherySkill}`, caps.effectiveArcherySkill < caps.baseArcherySkill);
       setMod('med-mod-melee', `${caps.baseMeleeSkill} → ${caps.effectiveMeleeSkill}`, caps.effectiveMeleeSkill < caps.baseMeleeSkill);
       setMod('med-mod-throw', `${caps.baseThrowSkill} → ${caps.effectiveThrowSkill}`, caps.effectiveThrowSkill < caps.baseThrowSkill);
       setMod('med-mod-str', `${caps.baseStrength} → ${caps.effectiveStrength}`, caps.effectiveStrength < caps.baseStrength);
@@ -4298,7 +4411,7 @@ export function renderMedicalModal(db, combatantId, callbacks) {
       setMod('med-mod-speed', `${Math.round(caps.actionSpeedMult * 100)}%`, caps.actionSpeedMult < 0.98);
       const speedEl = document.getElementById('med-mod-speed');
       if (speedEl && caps.speedByDomain) {
-        speedEl.title = `Shoot ${Math.round(caps.speedByDomain.shooting * 100)}% • Throw ${Math.round(caps.speedByDomain.throwing * 100)}% • Melee ${Math.round(caps.speedByDomain.melee * 100)}% • Move ${Math.round(caps.speedByDomain.movement * 100)}%`;
+        speedEl.title = `Shoot ${Math.round(caps.speedByDomain.shooting * 100)}% • Arch ${Math.round((caps.speedByDomain.archery ?? caps.speedByDomain.shooting) * 100)}% • Throw ${Math.round(caps.speedByDomain.throwing * 100)}% • Melee ${Math.round(caps.speedByDomain.melee * 100)}% • Move ${Math.round(caps.speedByDomain.movement * 100)}%`;
       }
       setMod('med-mod-react', caps.reactDelayAddSec > 0 ? `+${caps.reactDelayAddSec.toFixed(2)}s` : '+0.00s', caps.reactDelayAddSec >= 0.01);
       setMod('med-mod-posture', caps.maxPosture + (caps.canMove ? '' : ' (Locked)'), caps.maxPosture !== 'Standing' || !caps.canMove);

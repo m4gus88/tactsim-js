@@ -11,6 +11,7 @@ import {
   isProtectedDataEntry
 } from './data.js';
 import { simulateBurstBallistics, computeBurstShotCount } from './ballistics.js';
+import { isArcheryWeapon } from './archery.js';
 import { simulateGrenadeThrow, computeMaxThrowSpeedMs, evaluateIncendiaryOnCombatant } from './explosives.js';
 import {
   COVER_MATERIALS,
@@ -1077,7 +1078,7 @@ function advanceToNextEvent() {
   });
 
   if (minRemaining !== Infinity) {
-    advanceClock(Math.round(minRemaining * 1000) / 1000);
+    advanceClock(Math.ceil(Math.max(0, minRemaining - 1e-6) * 1000) / 1000);
   }
 }
 
@@ -1251,14 +1252,28 @@ function syncFireModeControls() {
     return;
   }
   const magRem = getCombatantMagAmmo(shooter);
+  const isArch = isArcheryWeapon(weapon);
   if (magRem <= 0) {
     simBtn.disabled = true;
     shotsEl.disabled = true;
-    if (lblEl) lblEl.textContent = 'Magazine Empty (0 rds)';
-    simBtn.textContent = 'Magazine Empty — Reload Required';
+    fireModeEl.disabled = true;
+    if (lblEl) lblEl.textContent = isArch ? 'Unloaded (0 ready)' : 'Magazine Empty (0 rds)';
+    simBtn.textContent = isArch
+      ? (weapon.weaponCategory === 'crossbow' ? 'Bolt Empty — Span & Reload' : 'No Arrow Nocked — Reload')
+      : 'Magazine Empty — Reload Required';
     return;
   }
   simBtn.disabled = false;
+  if (isArch) {
+    fireModeEl.value = 'single';
+    fireModeEl.disabled = true;
+    shotsEl.disabled = true;
+    shotsEl.value = 1;
+    if (lblEl) lblEl.textContent = weapon.weaponCategory === 'crossbow' ? 'Bolt Ready (1)' : 'Arrow Nocked (1)';
+    simBtn.textContent = weapon.weaponCategory === 'crossbow' ? 'Simulate Bolt' : 'Simulate Arrow';
+    return;
+  }
+  fireModeEl.disabled = false;
   const pellets = ammo && Number.isFinite(ammo.pelletCount) ? Math.max(1, Math.round(ammo.pelletCount)) : 1;
   const pelletTag = pellets > 1 ? ' (' + pellets + ' pellets)' : '';
   const rpm = Math.min(2000, Math.max(30, Number(weapon && weapon.cyclicRpm) || 600));
@@ -1724,6 +1739,15 @@ function queueMoveWaypointForCombatant(charId, xM, yM, opts = {}) {
   }
 }
 
+function resolveCharActionDomain(char, item) {
+  const dom = classifyActionDomain(item);
+  if (dom === 'shooting' && char?.weaponId) {
+    const eqWpn = db.weapons.find((w) => w.id === char.weaponId);
+    if (isArcheryWeapon(eqWpn)) return 'archery';
+  }
+  return dom;
+}
+
 function syncActionModalFields() {
   const charId = document.getElementById('action-combatant-id')?.value;
   const char = db.combatants.find((c) => c.id === charId) || null;
@@ -1772,7 +1796,7 @@ function syncActionModalFields() {
     const prepType = formEl?.dataset?.prepType && lbl.toLowerCase().includes('melee prep') ? formEl.dataset.prepType : null;
     const item = { label: lbl, duration: parseFloat(document.getElementById('action-duration')?.value) || 1.0 };
     if (prepType) item.meleePrepType = prepType;
-    item.domain = (domVal && domVal !== 'auto') ? domVal : classifyActionDomain(item);
+    item.domain = (domVal && domVal !== 'auto') ? domVal : resolveCharActionDomain(char, item);
     previewActions.push(item);
   }
 
@@ -1845,7 +1869,8 @@ const DM_STRING_FIELDS = new Set([
   'posture', 'twistDirection', 'muzzleDevice', 'choke', 'dragModel',
   'propellantClass', 'bulletType', 'bodyArmor', 'helmet', 'visionOptic',
   'ambientLight', 'category', 'era', 'grip', 'material',
-  'swingDamageType', 'thrustDamageType', 'slot', 'coversMode', 'meltRisk'
+  'swingDamageType', 'thrustDamageType', 'slot', 'coversMode', 'meltRisk',
+  'weaponCategory', 'bowProfile'
 ]);
 
 function parseDataManagerFormEntry(targetKey, id, formData, prev = null, cloneFrom = null) {
@@ -1855,6 +1880,40 @@ function parseDataManagerFormEntry(targetKey, id, formData, prev = null, cloneFr
       entry[k] = parseFloat(formData[k]);
     }
   });
+
+    if (targetKey === 'weapons') {
+      const cat = ['firearm', 'bow', 'crossbow'].includes(entry.weaponCategory) ? entry.weaponCategory : 'firearm';
+      entry.weaponCategory = cat;
+      if (cat === 'bow' || cat === 'crossbow') {
+        entry.barrelTwistInches = 0;
+        entry.barrelLengthMm = Number.isFinite(entry.barrelLengthMm) ? entry.barrelLengthMm : 800;
+        entry.drawWeightLbs = Number.isFinite(entry.drawWeightLbs) && entry.drawWeightLbs > 0 ? entry.drawWeightLbs : (cat === 'crossbow' ? 185 : 70);
+        entry.drawLengthIn = Number.isFinite(entry.drawLengthIn) && entry.drawLengthIn > 0 ? entry.drawLengthIn : (cat === 'crossbow' ? 15 : 29);
+        entry.braceHeightIn = Number.isFinite(entry.braceHeightIn) && entry.braceHeightIn > 0 ? entry.braceHeightIn : (cat === 'crossbow' ? 4.5 : 6.5);
+        entry.bowEfficiency = Number.isFinite(entry.bowEfficiency) ? Math.min(0.94, Math.max(0.45, entry.bowEfficiency)) : 0.78;
+        entry.virtualMassGrains = Number.isFinite(entry.virtualMassGrains) && entry.virtualMassGrains >= 20 ? entry.virtualMassGrains : (cat === 'crossbow' ? 360 : 220);
+      } else {
+        delete entry.bowProfile;
+        delete entry.drawWeightLbs;
+        delete entry.drawLengthIn;
+        delete entry.braceHeightIn;
+        delete entry.bowEfficiency;
+        delete entry.virtualMassGrains;
+      }
+    }
+    if (targetKey === 'ammo') {
+      if (entry.dragModel === 'ARROW' || ['Broadhead', 'Bodkin', 'FieldPoint'].includes(entry.bulletType)) {
+        entry.propellantMassGrains = 0;
+        entry.pelletCount = 1;
+        entry.boreDiameterMm = 0;
+        entry.wadMassGrains = 0;
+        entry.tipAreaMm2 = Number.isFinite(entry.tipAreaMm2) ? Math.max(1, entry.tipAreaMm2) : (entry.bulletType === 'Bodkin' ? 2.4 : entry.bulletType === 'FieldPoint' ? 7.5 : 14.0);
+        entry.bladeWidthMm = Number.isFinite(entry.bladeWidthMm) ? Math.max(2, entry.bladeWidthMm) : (entry.bulletType === 'Broadhead' ? 26.0 : 7.5);
+      } else {
+        delete entry.tipAreaMm2;
+        delete entry.bladeWidthMm;
+      }
+    }
 
   if (targetKey === 'meleeWeapons') {
     const swType = entry.swingDamageType || 'none';
@@ -3430,6 +3489,7 @@ function bindEvents() {
       massKg: sp.defaultMassKg,
       zeroRangeM: 50,
       skill: sp.defaultSkill,
+      archerySkill: sp.defaultArcherySkill ?? 1,
       meleeSkill: sp.defaultMeleeSkill,
       throwSkill: sp.defaultThrowSkill ?? 1,
       strength: sp.defaultStrength,
@@ -3800,7 +3860,9 @@ function bindEvents() {
     if (formEl) formEl.dataset.prepType = parts.at(2) || '';
     const domSel = document.getElementById('action-domain');
     if (domSel) {
-      domSel.value = classifyActionDomain({ label: parts.at(0), meleePrepType: parts.at(2) || null });
+      const charId = document.getElementById('action-combatant-id').value;
+      const char = db.combatants.find((c) => c.id === charId);
+      domSel.value = resolveCharActionDomain(char, { label: parts.at(0), meleePrepType: parts.at(2) || null });
     }
     syncActionModalFields();
   });
@@ -3878,7 +3940,7 @@ function bindEvents() {
       } else if (prepType) {
         item.domain = 'melee';
       } else {
-        item.domain = classifyActionDomain(item);
+        item.domain = resolveCharActionDomain(char, item);
       }
       if (prepType) {
         item.meleePrepType = prepType;

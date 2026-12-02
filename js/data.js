@@ -14,7 +14,7 @@ export { normalizeInventoryList, computeCombatantInventorySummary, normalizeMove
 const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 23,
+  schemaVersion: 24,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -161,6 +161,7 @@ export const DEFAULT_DATABASE = {
       massKg: 82,
       zeroRangeM: 50,
       skill: 8,
+      archerySkill: 6,
       meleeSkill: 7,
       throwSkill: 6,
       strength: 6,
@@ -200,6 +201,7 @@ export const DEFAULT_DATABASE = {
       massKg: 74,
       zeroRangeM: 50,
       skill: 4,
+      archerySkill: 5,
       meleeSkill: 5,
       throwSkill: 5,
       strength: 5,
@@ -237,6 +239,7 @@ export const DEFAULT_DATABASE = {
       massKg: 80,
       zeroRangeM: 50,
       skill: 6,
+      archerySkill: 5,
       meleeSkill: 7,
       throwSkill: 7,
       strength: 7,
@@ -453,6 +456,45 @@ export const DEFAULT_DATABASE = {
       massKg: 3.4,
       cyclicRpm: 120,
       magCapacity: 4
+    },
+    // --- Modern Bows & Crossbows ---
+    {
+      id: 'wpn_compound_bow',
+      name: 'Modern Compound Bow (70 lb, Cam)',
+      weaponCategory: 'bow',
+      bowProfile: 'compound',
+      drawWeightLbs: 70,
+      drawLengthIn: 29.0,
+      braceHeightIn: 7.0,
+      bowEfficiency: 0.85,
+      virtualMassGrains: 165,
+      sightHeightMm: 95,
+      barrelLengthMm: 800,
+      barrelTwistInches: 0,
+      twistDirection: 'right',
+      accuracyMoa: 3.5,
+      massKg: 1.9,
+      cyclicRpm: 20,
+      magCapacity: 1
+    },
+    {
+      id: 'wpn_tactical_crossbow',
+      name: 'Tactical Compound Crossbow (185 lb)',
+      weaponCategory: 'crossbow',
+      bowProfile: 'compound',
+      drawWeightLbs: 185,
+      drawLengthIn: 18.5,
+      braceHeightIn: 4.0,
+      bowEfficiency: 0.86,
+      virtualMassGrains: 240,
+      sightHeightMm: 52,
+      barrelLengthMm: 420,
+      barrelTwistInches: 0,
+      twistDirection: 'right',
+      accuracyMoa: 2.2,
+      massKg: 3.4,
+      cyclicRpm: 12,
+      magCapacity: 1
     }
   ],
   ammo: [
@@ -1079,6 +1121,64 @@ export const DEFAULT_DATABASE = {
       boreDiameterMm: 18.53,
       wadMassGrains: 25.0,
       patternModifier: 1.0
+    },
+    // --- Modern Arrows & Crossbow Bolts ---
+    {
+      id: 'ammo_arrow_carbon_bh',
+      name: 'Carbon Arrow — 125gr Broadhead (430gr)',
+      massGrains: 430,
+      diameterMm: 6.8,
+      lengthMm: 760,
+      ballisticCoefficient: 1.15,
+      dragModel: 'ARROW',
+      bulletType: 'Broadhead',
+      tipAreaMm2: 14.0,
+      bladeWidthMm: 28.0,
+      caseCapacityGrH2O: 54.0,
+      propellantMassGrains: 0,
+      propellantClass: 'medium_rifle',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    {
+      id: 'ammo_arrow_carbon_fp',
+      name: 'Carbon Arrow — 100gr Field Point (405gr)',
+      massGrains: 405,
+      diameterMm: 6.5,
+      lengthMm: 760,
+      ballisticCoefficient: 1.30,
+      dragModel: 'ARROW',
+      bulletType: 'FieldPoint',
+      tipAreaMm2: 7.5,
+      bladeWidthMm: 8.5,
+      caseCapacityGrH2O: 54.0,
+      propellantMassGrains: 0,
+      propellantClass: 'medium_rifle',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
+    },
+    {
+      id: 'ammo_bolt_carbon_bh',
+      name: 'Carbon Crossbow Bolt — 125gr Broadhead (425gr)',
+      massGrains: 425,
+      diameterMm: 8.8,
+      lengthMm: 508,
+      ballisticCoefficient: 1.20,
+      dragModel: 'ARROW',
+      bulletType: 'Broadhead',
+      tipAreaMm2: 15.0,
+      bladeWidthMm: 27.0,
+      caseCapacityGrH2O: 54.0,
+      propellantMassGrains: 0,
+      propellantClass: 'medium_rifle',
+      pelletCount: 1,
+      boreDiameterMm: 0,
+      wadMassGrains: 0,
+      patternModifier: 1.0
     }
   ],
   environments: [
@@ -1587,6 +1687,7 @@ function normalizeDatabase(parsed) {
       heightCm: Number.isFinite(c.heightCm) && c.heightCm > 0 ? c.heightCm : spSpec.defaultHeightCm,
       massKg: Number.isFinite(c.massKg) && c.massKg > 0 ? c.massKg : spSpec.defaultMassKg,
       skill: Number.isFinite(c.skill) ? c.skill : spSpec.defaultSkill,
+      archerySkill: Number.isFinite(c.archerySkill) ? c.archerySkill : (DEFAULT_DATABASE.combatants.find((dc) => dc.id === c.id)?.archerySkill ?? (spSpec.isAnimal ? (spSpec.defaultArcherySkill ?? 1) : (Number.isFinite(c.skill) ? c.skill : (spSpec.defaultArcherySkill ?? 5)))),
       meleeSkill: Number.isFinite(c.meleeSkill) ? c.meleeSkill : (Number.isFinite(c.skill) ? c.skill : spSpec.defaultMeleeSkill),
       throwSkill: Number.isFinite(c.throwSkill) ? c.throwSkill : (DEFAULT_DATABASE.combatants.find((dc) => dc.id === c.id)?.throwSkill ?? (spSpec.isAnimal ? (spSpec.defaultThrowSkill ?? 1) : (Number.isFinite(c.skill) ? c.skill : (spSpec.defaultThrowSkill ?? 5)))),
       strength: Number.isFinite(c.strength) ? c.strength : spSpec.defaultStrength,
@@ -1722,13 +1823,26 @@ function normalizeDatabase(parsed) {
     obstacles: normObstacles
   };
   merged.weapons = (merged.weapons || []).map((w) => {
+    const cat = ['firearm', 'bow', 'crossbow'].includes(w.weaponCategory) ? w.weaponCategory : 'firearm';
+    const isArch = cat === 'bow' || cat === 'crossbow';
     const clean = Object.assign({}, w, {
-      accuracyMoa: Number.isFinite(w.accuracyMoa) ? w.accuracyMoa : 2.0,
-      barrelLengthMm: Number.isFinite(w.barrelLengthMm) ? w.barrelLengthMm : 508,
-      massKg: Number.isFinite(w.massKg) ? w.massKg : 3.8,
-      cyclicRpm: Number.isFinite(w.cyclicRpm) ? w.cyclicRpm : 600,
-      magCapacity: Number.isFinite(w.magCapacity) && w.magCapacity >= 0 ? Math.round(w.magCapacity) : 30
+      weaponCategory: cat,
+      accuracyMoa: Number.isFinite(w.accuracyMoa) ? w.accuracyMoa : (isArch ? 4.5 : 2.0),
+      barrelLengthMm: Number.isFinite(w.barrelLengthMm) ? w.barrelLengthMm : (isArch ? 800 : 508),
+      massKg: Number.isFinite(w.massKg) ? w.massKg : (isArch ? 1.8 : 3.8),
+      cyclicRpm: Number.isFinite(w.cyclicRpm) ? w.cyclicRpm : (isArch ? 20 : 600),
+      magCapacity: Number.isFinite(w.magCapacity) && w.magCapacity >= 0 ? Math.round(w.magCapacity) : (isArch ? 1 : 30)
     });
+    if (isArch) {
+      clean.bowProfile = ['longbow', 'recurve', 'compound', 'crossbow'].includes(w.bowProfile)
+        ? w.bowProfile
+        : (cat === 'crossbow' ? 'crossbow' : 'recurve');
+      clean.drawWeightLbs = Number.isFinite(w.drawWeightLbs) && w.drawWeightLbs > 0 ? w.drawWeightLbs : (cat === 'crossbow' ? 185 : 70);
+      clean.drawLengthIn = Number.isFinite(w.drawLengthIn) && w.drawLengthIn > 0 ? w.drawLengthIn : (cat === 'crossbow' ? 15.0 : 29.0);
+      clean.braceHeightIn = Number.isFinite(w.braceHeightIn) && w.braceHeightIn > 0 ? w.braceHeightIn : (cat === 'crossbow' ? 4.5 : 6.5);
+      clean.bowEfficiency = Number.isFinite(w.bowEfficiency) ? Math.min(0.94, Math.max(0.45, w.bowEfficiency)) : 0.78;
+      clean.virtualMassGrains = Number.isFinite(w.virtualMassGrains) && w.virtualMassGrains >= 20 ? w.virtualMassGrains : (cat === 'crossbow' ? 380 : 220);
+    }
     delete clean.muzzleDevice;
     delete clean.choke;
     return clean;
@@ -1742,7 +1856,9 @@ function normalizeDatabase(parsed) {
       pelletCount: Number.isFinite(a.pelletCount) ? Math.max(1, Math.round(a.pelletCount)) : 1,
       boreDiameterMm: Number.isFinite(a.boreDiameterMm) ? Math.max(0, a.boreDiameterMm) : 0,
       wadMassGrains: Number.isFinite(a.wadMassGrains) ? Math.max(0, a.wadMassGrains) : 0,
-      patternModifier: Number.isFinite(a.patternModifier) ? Math.max(0.1, a.patternModifier) : 1.0
+      patternModifier: Number.isFinite(a.patternModifier) ? Math.max(0.1, a.patternModifier) : 1.0,
+      tipAreaMm2: Number.isFinite(a.tipAreaMm2) ? Math.max(1.0, a.tipAreaMm2) : undefined,
+      bladeWidthMm: Number.isFinite(a.bladeWidthMm) ? Math.max(2.0, a.bladeWidthMm) : undefined
     })
   );
   merged.explosives = (Array.isArray(parsed?.explosives)
