@@ -1,11 +1,19 @@
 import { normalizeMedicalState } from './medical.js';
 import { getSpeciesSpec, normalizeSpeciesKey, normalizePostureForSpecies, HUMAN_STANCE_PRESETS } from './species.js';
-import { buildDefaultArmorArray, syncArmorCatalog } from './terminal.js';
+import {
+  buildDefaultArmorArray,
+  syncArmorCatalog,
+  resolveDefaultArmorMassKg
+} from './terminal.js';
+import { normalizeInventoryList, computeCombatantInventorySummary } from './inventory.js';
+import { normalizeMoveQueue } from './movement.js';
+
+export { normalizeInventoryList, computeCombatantInventorySummary, normalizeMoveQueue };
 
 const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 15,
+  schemaVersion: 19,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -36,6 +44,8 @@ export const DEFAULT_DATABASE = {
     selectedObstacleId: null,
     selectedSmokeId: null,
     tool: 'select',
+    movePace: 'tactical',
+    moveAutoFace: true,
     drawDefaults: {
       material: 'concrete',
       thicknessMm: 100,
@@ -150,16 +160,25 @@ export const DEFAULT_DATABASE = {
       skill: 8,
       meleeSkill: 7,
       strength: 6,
+      agility: 6,
       muzzleDevice: 'flash_hider',
       choke: 'none',
       bodyArmor: 'ceramic_iv',
       helmet: 'uhmwpe_fast',
       pos: { xM: -10.0, yM: 0.0, facingDeg: 90 },
+      inventory: [
+        { id: 'inv_m1', name: '20rd 7.62x51mm Magazine', qty: 4, weightKg: 0.65 },
+        { id: 'inv_m2', name: 'M67 Frag Grenade', qty: 2, weightKg: 0.40 },
+        { id: 'inv_m3', name: 'M18 Smoke Grenade', qty: 1, weightKg: 0.54 },
+        { id: 'inv_m4', name: 'IFAK Trauma Kit', qty: 1, weightKg: 0.85 },
+        { id: 'inv_m5', name: 'Field Radio & 1L Canteen', qty: 1, weightKg: 1.60 }
+      ],
       actionQueue: [
         { id: 'act_1', label: 'Aim', duration: 1.2, elapsed: 0.0 },
         { id: 'act_2', label: 'Fire Shot', duration: 0.2, elapsed: 0.0 },
         { id: 'act_3', label: 'Reload', duration: 2.5, elapsed: 0.0 }
-      ]
+      ],
+      moveQueue: []
     },
     {
       id: 'char_rashid',
@@ -178,15 +197,23 @@ export const DEFAULT_DATABASE = {
       skill: 4,
       meleeSkill: 5,
       strength: 5,
+      agility: 5,
       muzzleDevice: 'brake',
       choke: 'none',
       bodyArmor: 'none',
       helmet: 'none',
       pos: { xM: 10.0, yM: 0.0, facingDeg: 270 },
+      inventory: [
+        { id: 'inv_r1', name: '30rd 5.45x39mm Bakelite Mag', qty: 4, weightKg: 0.48 },
+        { id: 'inv_r2', name: 'F-1 Hand Grenade', qty: 2, weightKg: 0.60 },
+        { id: 'inv_r3', name: 'RDG-2B Smoke Grenade', qty: 1, weightKg: 0.50 },
+        { id: 'inv_r4', name: 'Chest Rig & Bandage Roll', qty: 1, weightKg: 0.90 }
+      ],
       actionQueue: [
         { id: 'act_4', label: 'Reload', duration: 0.8, elapsed: 0.0 },
         { id: 'act_5', label: 'Move to Cover', duration: 1.5, elapsed: 0.0 }
-      ]
+      ],
+      moveQueue: []
     },
     {
       id: 'char_davis',
@@ -205,12 +232,20 @@ export const DEFAULT_DATABASE = {
       skill: 6,
       meleeSkill: 7,
       strength: 7,
+      agility: 6.5,
       muzzleDevice: 'none',
       choke: 'improved_cylinder',
       bodyArmor: 'kevlar_iiia',
       helmet: 'kevlar_ach',
       pos: { xM: -4.0, yM: -6.0, facingDeg: 35 },
-      actionQueue: []
+      inventory: [
+        { id: 'inv_d1', name: '12ga 00 Buck Pouch (12 shells)', qty: 2, weightKg: 0.58 },
+        { id: 'inv_d2', name: 'M67 Frag Grenade', qty: 2, weightKg: 0.40 },
+        { id: 'inv_d3', name: 'M18 Smoke Grenade', qty: 1, weightKg: 0.54 },
+        { id: 'inv_d4', name: 'Breacher Assault Pack', qty: 1, weightKg: 4.50 }
+      ],
+      actionQueue: [],
+      moveQueue: []
     }
   ],
   weapons: [
@@ -1694,6 +1729,7 @@ function normalizeDatabase(parsed) {
       skill: Number.isFinite(c.skill) ? c.skill : spSpec.defaultSkill,
       meleeSkill: Number.isFinite(c.meleeSkill) ? c.meleeSkill : (Number.isFinite(c.skill) ? c.skill : spSpec.defaultMeleeSkill),
       strength: Number.isFinite(c.strength) ? c.strength : spSpec.defaultStrength,
+      agility: Number.isFinite(c.agility) ? c.agility : (DEFAULT_DATABASE.combatants.find((dc) => dc.id === c.id)?.agility ?? spSpec.defaultAgility ?? 5),
       zeroRangeM: Number.isFinite(c.zeroRangeM) ? c.zeroRangeM : 50,
       weaponId: canShoot ? (c.weaponId || null) : null,
       ammoId: canShoot ? (c.ammoId || null) : null,
@@ -1704,7 +1740,9 @@ function normalizeDatabase(parsed) {
       bodyArmor: spSpec.isAnimal ? (c.bodyArmor || 'none') : (c.bodyArmor || 'none'),
       helmet: spSpec.isAnimal ? 'none' : (c.helmet || 'none'),
       visionOptic: spSpec.isAnimal ? 'none' : (c.visionOptic || 'none'),
+      inventory: normalizeInventoryList(c.inventory),
       actionQueue: Array.isArray(c.actionQueue) ? c.actionQueue : [],
+      moveQueue: normalizeMoveQueue(c.moveQueue),
       medical: normalizeMedicalState(c.medical, c),
       meleePrep: c.meleePrep && typeof c.meleePrep === 'object' && ['seme', 'tame', 'bind', 'step'].includes(c.meleePrep.type)
         ? {
@@ -1791,7 +1829,9 @@ function normalizeDatabase(parsed) {
     selectedCombatantId: mp.selectedCombatantId !== undefined ? mp.selectedCombatantId : (merged.combatants.at(0)?.id || null),
     selectedObstacleId: mp.selectedObstacleId || null,
     selectedSmokeId: mp.selectedSmokeId || null,
-    tool: ['wall', 'smoke', 'grenade_aim'].includes(mp.tool) ? mp.tool : 'select',
+    tool: ['wall', 'smoke', 'grenade_aim', 'move'].includes(mp.tool) ? mp.tool : 'select',
+    movePace: ['walk', 'tactical', 'sprint'].includes(mp.movePace) ? mp.movePace : 'tactical',
+    moveAutoFace: mp.moveAutoFace !== undefined ? Boolean(mp.moveAutoFace) : true,
     drawDefaults: {
       material: drawDef.material || defMap.drawDefaults.material,
       thicknessMm: Number.isFinite(drawDef.thicknessMm) ? drawDef.thicknessMm : defMap.drawDefaults.thicknessMm,
@@ -2071,6 +2111,16 @@ function normalizeDatabase(parsed) {
         }
       });
   }
+  if (prevVersion < 17) {
+    merged.combatants.forEach((c) => {
+      if (!Array.isArray(c.inventory) || c.inventory.length === 0) {
+        const defChar = DEFAULT_DATABASE.combatants.find((dc) => dc.id === c.id);
+        if (defChar && Array.isArray(defChar.inventory) && defChar.inventory.length > 0) {
+          c.inventory = structuredClone(defChar.inventory);
+        }
+      }
+    });
+  }
   merged.armors = (Array.isArray(merged.armors) && merged.armors.length > 0
     ? merged.armors
     : buildDefaultArmorArray()
@@ -2079,6 +2129,7 @@ function normalizeDatabase(parsed) {
     name: a.name || a.label || a.id,
     slot: a.slot === 'helmet' ? 'helmet' : 'body',
     era: a.era || 'modern',
+    massKg: Number.isFinite(a.massKg) ? Math.max(0, a.massKg) : resolveDefaultArmorMassKg(a.id, a.slot === 'helmet' ? 'helmet' : 'body'),
     thicknessMm: Number.isFinite(a.thicknessMm) ? Math.max(0, a.thicknessMm) : 5,
     rho: Number.isFinite(a.rho) ? Math.max(100, a.rho) : 1440,
     ryieldMpa: Number.isFinite(a.ryieldMpa) ? Math.max(10, a.ryieldMpa) : 500,

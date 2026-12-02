@@ -13,6 +13,7 @@ import {
   AMBIENT_LIGHT_PRESETS,
   VISION_OPTIC_PRESETS
 } from './visibility.js';
+import { computeCombatantMoveSpeedMs } from './movement.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -1181,6 +1182,57 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
     }
   });
 
+  // Render Queued Movement Waypoints for all combatants
+  (db.combatants || []).forEach((c) => {
+    const waypoints = Array.isArray(c.moveQueue) ? c.moveQueue.filter((m) => m && m.type === 'waypoint') : [];
+    if (waypoints.length === 0) return;
+    const isSelComb = c.id === mapState.selectedCombatantId;
+    let curX = c.pos?.xM || 0;
+    let curY = c.pos?.yM || 0;
+    waypoints.forEach((wp, idx) => {
+      const tx = wp.targetX ?? curX;
+      const ty = wp.targetY ?? curY;
+      const col = wp.pace === 'sprint' ? '#f59e0b' : wp.pace === 'walk' ? '#60a5fa' : '#2dd4bf';
+      createSvgEl('line', {
+        x1: curX,
+        y1: -curY,
+        x2: tx,
+        y2: -ty,
+        stroke: col,
+        'stroke-opacity': isSelComb ? '0.88' : '0.48',
+        'stroke-width': (isSelComb ? 1.8 : 1.2) * pxScale,
+        'stroke-dasharray': (5 * pxScale) + ' ' + (3.5 * pxScale),
+        'pointer-events': 'none'
+      }, rayLayer);
+      createSvgEl('circle', {
+        cx: tx,
+        cy: -ty,
+        r: Math.max(0.22, 4.2 * pxScale),
+        fill: '#0e1217',
+        stroke: col,
+        'stroke-opacity': isSelComb ? '0.95' : '0.6',
+        'stroke-width': 1.4 * pxScale,
+        'pointer-events': 'none'
+      }, rayLayer);
+      const distSeg = Math.hypot(tx - curX, ty - curY);
+      const spdMs = computeCombatantMoveSpeedMs(c, wp.pace, db);
+      const etaTxt = spdMs > 0.05 ? (distSeg / spdMs).toFixed(1) + 's' : 'Blocked';
+      const wpLbl = createSvgEl('text', {
+        x: tx,
+        y: -ty - Math.max(0.32, 6.5 * pxScale),
+        fill: col,
+        'font-size': 8 * pxScale,
+        'font-weight': '700',
+        'font-family': 'monospace',
+        'text-anchor': 'middle',
+        'pointer-events': 'none'
+      }, rayLayer);
+      wpLbl.textContent = `#${idx + 1} (${etaTxt})`;
+      curX = tx;
+      curY = ty;
+    });
+  });
+
   // Render Combatant Tokens (Posture Footprint + Facing Cone + Rotate Handle)
   const selectedId = mapState.selectedCombatantId;
   const minTokenScale = Math.max(1, viewW / 55);
@@ -1567,14 +1619,32 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
   const syncBtn = document.getElementById('btn-map-sync');
   if (syncBtn) syncBtn.classList.toggle('active', Boolean(mapState.syncGeometry));
 
-  container.classList.toggle('is-drawing', mapState.tool === 'wall' || mapState.tool === 'smoke' || mapState.tool === 'grenade_aim');
+  container.classList.toggle('is-drawing', mapState.tool === 'wall' || mapState.tool === 'smoke' || mapState.tool === 'grenade_aim' || mapState.tool === 'move');
   document.getElementById('btn-map-tool-select')?.classList.toggle('active', mapState.tool === 'select');
+  document.getElementById('btn-map-tool-move')?.classList.toggle('active', mapState.tool === 'move');
   document.getElementById('btn-map-tool-wall')?.classList.toggle('active', mapState.tool === 'wall');
   document.getElementById('btn-map-tool-smoke')?.classList.toggle('active', mapState.tool === 'smoke');
+  document.getElementById('map-move-opts')?.classList.toggle('hidden', mapState.tool !== 'move');
   document.getElementById('map-wall-draw-opts')?.classList.toggle('hidden', mapState.tool !== 'wall');
   document.getElementById('map-smoke-draw-opts')?.classList.toggle('hidden', mapState.tool !== 'smoke');
   document.getElementById('btn-map-clear-smoke')?.classList.toggle('hidden', smokeClouds.length === 0);
   document.getElementById('btn-exp-pick-point')?.classList.toggle('active', mapState.tool === 'grenade_aim');
+
+  const mvComb = db.combatants.find((c) => c.id === mapState.selectedCombatantId) || db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0) || null;
+  const mvHintEl = document.getElementById('map-move-target-hint');
+  const mvSpdEl = document.getElementById('map-move-speed-info');
+  const mvPaceEl = document.getElementById('map-move-pace');
+  const mvAutoEl = document.getElementById('map-move-auto-face');
+  const mvClrEl = document.getElementById('btn-map-clear-moves');
+  const activePace = mapState.movePace || 'tactical';
+  if (mvPaceEl && document.activeElement !== mvPaceEl) mvPaceEl.value = activePace;
+  if (mvAutoEl && document.activeElement !== mvAutoEl) mvAutoEl.checked = mapState.moveAutoFace !== false;
+  if (mvComb) {
+    if (mvHintEl) mvHintEl.textContent = `Route ${mvComb.name} (${mvComb.posture}):`;
+    const spdMs = computeCombatantMoveSpeedMs(mvComb, activePace, db);
+    if (mvSpdEl) mvSpdEl.textContent = spdMs > 0 ? `Speed: ${spdMs.toFixed(2)} m/s` : 'Immobilized (0.0 m/s)';
+    if (mvClrEl) mvClrEl.disabled = !Array.isArray(mvComb.moveQueue) || mvComb.moveQueue.length === 0;
+  }
 
   syncMapSelectionBar(db);
 }
@@ -1698,6 +1768,20 @@ export function bindMapInteractions(callbacks) {
       const step = e.shiftKey ? 0.5 : 0.1;
       const snap = (v) => roundTenth(Math.round(v / step) * step);
       callbacks.onAddSmoke?.({ xM: snap(worldPt.xM), yM: snap(worldPt.yM) });
+      return;
+    }
+
+    if (mapViewState.dbRef.map?.tool === 'move') {
+      e.preventDefault();
+      const hitTok = e.target.closest('.map-token');
+      if (hitTok) {
+        const cid = hitTok.getAttribute('data-combatant-id');
+        if (cid) callbacks.onSelectCombatant?.(cid);
+        return;
+      }
+      const step = e.shiftKey ? 0.5 : 0.1;
+      const snap = (v) => roundTenth(Math.round(v / step) * step);
+      callbacks.onAddMoveWaypoint?.(snap(worldPt.xM), snap(worldPt.yM));
       return;
     }
 

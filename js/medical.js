@@ -1,4 +1,11 @@
 import { evaluateBurnTerminal } from './burns.js';
+import { getSpeciesSpec } from './species.js';
+import {
+  computeCombatantInventorySummary,
+  computeEncumbranceProfile,
+  classifyActionDomain,
+  computeDomainActionSpeed
+} from './inventory.js';
 
 function clamp(val, min, max) {
   return Math.min(max, Math.max(min, val));
@@ -1492,6 +1499,7 @@ export function resolveSurvivalRoll(combatant, careTier = 'currentPct', rawRoll 
     med.stunRemainingSec = 0;
     combatant.posture = 'Prone';
     combatant.actionQueue = [];
+    combatant.moveQueue = [];
     recomputeVitalsSnapshot(med);
   }
   const tierLabels = {
@@ -1514,14 +1522,25 @@ export function resolveSurvivalRoll(combatant, careTier = 'currentPct', rawRoll 
 }
 
 /**
- * Compute live combat capability modifiers for a conscious combatant based on vitals & structural wounds.
+ * Resolve the effective action speed multiplier for a specific queued action.
  */
-export function computeEffectiveCapabilities(combatant) {
+export function getActionSpeedForItem(caps, action = null) {
+  if (!caps || !caps.canAct) return 0;
+  const domain = classifyActionDomain(action);
+  return caps.speedByDomain?.[domain] ?? caps.actionSpeedMult ?? 1.0;
+}
+
+/**
+ * Compute live combat capability modifiers for a conscious combatant based on vitals, wounds, agility & encumbrance.
+ */
+export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   const med = normalizeMedicalState(combatant?.medical, combatant);
   const v = med.vitals;
-  const baseSkill = clamp(Number.isFinite(combatant?.skill) ? combatant.skill : 5, 1, 10);
+  const spSpec = getSpeciesSpec(combatant);
+  const baseSkill = clamp(Number.isFinite(combatant?.skill) ? combatant.skill : (spSpec.defaultSkill ?? 5), 1, 10);
   const baseMeleeSkill = clamp(Number.isFinite(combatant?.meleeSkill) ? combatant.meleeSkill : baseSkill, 1, 10);
-  const baseStrength = clamp(Number.isFinite(combatant?.strength) ? combatant.strength : 5, 1, 10);
+  const baseStrength = clamp(Number.isFinite(combatant?.strength) ? combatant.strength : (spSpec.defaultStrength ?? 5), 1, 10);
+  const baseAgility = clamp(Number.isFinite(combatant?.agility) ? combatant.agility : (spSpec.defaultAgility ?? 5), 1, 10);
 
   const isDead = med.consciousness === 'dead';
   const isUnconscious = med.consciousness === 'unconscious';
@@ -1553,6 +1572,32 @@ export function computeEffectiveCapabilities(combatant) {
   );
   const effectiveStrength = Math.round(clamp(baseStrength * strMult, 1, 10) * 10) / 10;
 
+  const agiMult = clamp(
+    (1 - lossFrac * 0.70) *
+      (1 - (med.painLoad / 100) * 0.25) *
+      (1 - (med.concussionLoad / 100) * 0.30) *
+      (v.spO2Pct < 92 ? 0.85 : 1.0) *
+      (med.paralyzed ? 0.15 : med.legsDisabled ? 0.45 : 1.0),
+    0.15,
+    1.0
+  );
+  const effectiveAgility = Math.round(clamp(baseAgility * agiMult, 1, 10) * 10) / 10;
+
+  let carriedKg = 0;
+  if (Number.isFinite(dbOrCarried)) {
+    carriedKg = dbOrCarried;
+  } else if (dbOrCarried && Number.isFinite(dbOrCarried.totalCarriedKg)) {
+    carriedKg = dbOrCarried.totalCarriedKg;
+  } else if (combatant) {
+    carriedKg = computeCombatantInventorySummary(combatant, dbOrCarried).totalCarriedKg;
+  }
+  const encumbrance = computeEncumbranceProfile({
+    strength: effectiveStrength,
+    massKg: combatant?.massKg ?? spSpec.defaultMassKg,
+    carriedKg,
+    isAnimal: spSpec.isAnimal
+  });
+
   const extraSwayMult = Math.round(
     clamp(
       1 + (med.painLoad / 100) * 0.65 + (med.concussionLoad / 100) * 0.6 + (v.hrBpm > 115 ? (v.hrBpm - 115) / 80 : 0) + (med.armsDisabled ? 0.8 : 0),
@@ -1565,9 +1610,26 @@ export function computeEffectiveCapabilities(combatant) {
     clamp(1 - totalSkillPen * 0.09 - (med.armsDisabled ? 0.35 : 0), 0.30, 1.0) * 100
   ) / 100;
 
-  const actionSpeedMult = !canAct
+  const medActionSpeedMult = !canAct
     ? 0
     : Math.round(clamp(1 - lossFrac * 0.6 - (med.painLoad / 100) * 0.25 - (med.concussionLoad / 100) * 0.3 - (med.legsDisabled ? 0.25 : 0), 0.35, 1.0) * 100) / 100;
+
+  const speedCtx = {
+    agility: effectiveAgility,
+    shootSkill: effectiveSkill,
+    meleeSkill: effectiveMeleeSkill,
+    encumbrance,
+    medSpeedMult: medActionSpeedMult,
+    canAct
+  };
+  const speedByDomain = {
+    shooting: computeDomainActionSpeed(speedCtx, 'shooting'),
+    melee: computeDomainActionSpeed(speedCtx, 'melee'),
+    movement: computeDomainActionSpeed(speedCtx, 'movement'),
+    medical: computeDomainActionSpeed(speedCtx, 'medical'),
+    general: computeDomainActionSpeed(speedCtx, 'general')
+  };
+  const actionSpeedMult = speedByDomain.general;
 
   const reactDelayAddSec = Math.round(((med.concussionLoad / 100) * 0.16 + (med.painLoad / 100) * 0.08) * 100) / 100;
 
@@ -1576,7 +1638,7 @@ export function computeEffectiveCapabilities(combatant) {
   if (med.painLoad >= 1) {
     const pParts = [];
     if (painPen >= 0.05) pParts.push('-' + painPen.toFixed(1) + ' Shoot/Melee');
-    if (med.painLoad >= 4) pParts.push('-' + Math.round((med.painLoad / 100) * 25) + '% Str/Spd');
+    if (med.painLoad >= 4) pParts.push('-' + Math.round((med.painLoad / 100) * 25) + '% Str/Agi/Spd');
     if (med.painLoad >= 5) pParts.push('+' + ((med.painLoad / 100) * 0.65).toFixed(2) + 'x Sway');
     const rPain = (med.painLoad / 100) * 0.08;
     if (rPain >= 0.01) pParts.push('+' + rPain.toFixed(2) + 's React');
@@ -1585,7 +1647,7 @@ export function computeEffectiveCapabilities(combatant) {
   if (med.concussionLoad >= 1) {
     const cParts = [];
     if (concPen >= 0.05) cParts.push('-' + concPen.toFixed(1) + ' Shoot/Melee');
-    if (med.concussionLoad >= 4) cParts.push('+' + ((med.concussionLoad / 100) * 0.6).toFixed(2) + 'x Sway, -' + Math.round((med.concussionLoad / 100) * 30) + '% Spd');
+    if (med.concussionLoad >= 4) cParts.push('+' + ((med.concussionLoad / 100) * 0.6).toFixed(2) + 'x Sway, -' + Math.round((med.concussionLoad / 100) * 30) + '% Agi/Spd');
     const rConc = (med.concussionLoad / 100) * 0.16;
     if (rConc >= 0.01) cParts.push('+' + rConc.toFixed(2) + 's React');
     drivers.push({ label: 'Concussion', valueText: Math.round(med.concussionLoad) + '%', detail: cParts.join(', ') || 'Mild dizziness' });
@@ -1593,6 +1655,7 @@ export function computeEffectiveCapabilities(combatant) {
   if (lossFrac >= 0.02) {
     const bParts = [
       '-' + Math.round(lossFrac * 95) + '% Str',
+      '-' + Math.round(lossFrac * 70) + '% Agi',
       '-' + Math.round(lossFrac * 60) + '% Spd'
     ];
     drivers.push({ label: 'Fluid / Blood Loss', valueText: '-' + Math.round(lossFrac * 100) + '%', detail: bParts.join(', ') });
@@ -1623,7 +1686,7 @@ export function computeEffectiveCapabilities(combatant) {
   if (hypoxiaPen >= 0.05 || v.spO2Pct < 92) {
     const hParts = [];
     if (hypoxiaPen >= 0.05) hParts.push('-' + hypoxiaPen.toFixed(1) + ' Shoot/Melee');
-    if (v.spO2Pct < 92) hParts.push('-18% Str');
+    if (v.spO2Pct < 92) hParts.push('-18% Str, -15% Agi');
     drivers.push({ label: 'Hypoxia (SpO2)', valueText: v.spO2Pct + '%', detail: hParts.join(', ') });
   }
   if (hypoMapPen >= 0.05) {
@@ -1640,17 +1703,26 @@ export function computeEffectiveCapabilities(combatant) {
     drivers.push({
       label: med.paralyzed ? 'Spinal Paralysis' : 'Lower Limb Fracture',
       valueText: 'Forced Prone',
-      detail: med.legsDisabled ? '-1.5 Melee, -25% Spd, Dodge & Posture Locked' : 'Mobility & Posture Locked Prone'
+      detail: med.legsDisabled ? '-1.5 Melee, -55% Agi, -25% Spd, Dodge & Posture Locked' : 'Mobility & Posture Locked Prone'
+    });
+  }
+  if (encumbrance.loadRatio > 1.2) {
+    drivers.push({
+      label: 'Encumbrance (' + encumbrance.band + ')',
+      valueText: `${encumbrance.carriedKg.toFixed(1)} kg (${encumbrance.loadRatio.toFixed(2)}× BL)`,
+      detail: `Move ${Math.round(encumbrance.moveEncMult * 100)}%, Actions ${Math.round(encumbrance.actionEncMult * 100)}%, -${encumbrance.dodgeEncPenPct}% Dodge`
     });
   }
 
   const dShoot = Math.round((effectiveSkill - baseSkill) * 10) / 10;
   const dMelee = Math.round((effectiveMeleeSkill - baseMeleeSkill) * 10) / 10;
   const dStr = Math.round((effectiveStrength - baseStrength) * 10) / 10;
+  const dAgi = Math.round((effectiveAgility - baseAgility) * 10) / 10;
   const deltaParts = [];
   if (dShoot < 0) deltaParts.push(dShoot.toFixed(1) + ' Shoot');
   if (dMelee < 0) deltaParts.push(dMelee.toFixed(1) + ' Melee');
   if (dStr < 0) deltaParts.push(dStr.toFixed(1) + ' Str');
+  if (dAgi < 0) deltaParts.push(dAgi.toFixed(1) + ' Agi');
   if (extraSwayMult > 1.02) deltaParts.push(extraSwayMult.toFixed(2) + 'x Sway');
   if (recoilRecoveryMult < 0.98) deltaParts.push(Math.round(recoilRecoveryMult * 100) + '% Recoil');
   if (canAct && actionSpeedMult < 0.98) deltaParts.push(Math.round(actionSpeedMult * 100) + '% Spd');
@@ -1659,7 +1731,7 @@ export function computeEffectiveCapabilities(combatant) {
   const deltaSummary = !canAct
     ? (isDead ? 'Dead (KIA) — 0% Capabilities' : isUnconscious ? 'Unconscious — Dropped Prone, 0% Capabilities' : 'Stunned (' + (med.stunRemainingSec || 0).toFixed(1) + 's) — Incapacitated')
     : (deltaParts.length > 0
-        ? 'Penalties: ' + deltaParts.join(', ') + (driverNames.length > 0 ? ' (' + driverNames.join(' + ') + ')' : '')
+        ? 'Modifiers: ' + deltaParts.join(', ') + (driverNames.length > 0 ? ' (' + driverNames.join(' + ') + ')' : '')
         : 'No active capability penalties');
 
   return {
@@ -1673,24 +1745,31 @@ export function computeEffectiveCapabilities(combatant) {
     effectiveMeleeSkill,
     baseStrength,
     effectiveStrength,
+    baseAgility,
+    effectiveAgility,
     extraSwayMult,
     recoilRecoveryMult,
+    medActionSpeedMult,
     actionSpeedMult,
+    speedByDomain,
+    encumbrance,
     reactDelayAddSec,
     drivers,
     deltaSummary,
     isBurning: (med.activeBurns || []).length > 0,
-    isImpaired: totalSkillPen >= 0.4 || strMult < 0.95 || med.paralyzed || med.legsDisabled || med.armsDisabled || med.wounds.length > 0 || (med.activeBurns || []).length > 0
+    isEncumbered: encumbrance.loadRatio > 1.2,
+    isImpaired: totalSkillPen >= 0.4 || strMult < 0.95 || agiMult < 0.92 || med.paralyzed || med.legsDisabled || med.armsDisabled || med.wounds.length > 0 || (med.activeBurns || []).length > 0
   };
 }
 
-export function buildEffectiveCombatant(combatant) {
+export function buildEffectiveCombatant(combatant, dbOrCarried = null) {
   if (!combatant) return combatant;
-  const caps = computeEffectiveCapabilities(combatant);
+  const caps = computeEffectiveCapabilities(combatant, dbOrCarried);
   return Object.assign({}, combatant, {
     skill: caps.effectiveSkill,
     meleeSkill: caps.effectiveMeleeSkill,
     strength: caps.effectiveStrength,
+    agility: caps.effectiveAgility,
     _medCaps: caps
   });
 }

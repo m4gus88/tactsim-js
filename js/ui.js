@@ -1,4 +1,5 @@
 import { loadSilhouetteSvg } from './loader.js';
+import { computeCombatantInventorySummary } from './inventory.js';
 import { CHOKE_PRESETS } from './ballistics.js';
 import { collectRayMapEvents, intersectObstacleRay, resolveRelativeAspect } from './map.js';
 import {
@@ -19,10 +20,18 @@ import {
   normalizeMedicalState,
   computeEffectiveCapabilities,
   buildEffectiveCombatant,
+  getActionSpeedForItem,
   buildCombinedWoundSpec,
   computeAggregateWoundPrognosis,
   formatMedDuration
 } from './medical.js';
+import {
+  MOVE_PACE_PRESETS,
+  computeCombatantMoveSpeedMs,
+  getCombatantMoveRemainingSec,
+  isActionPausedByMovement,
+  isMovementPausedByAction
+} from './movement.js';
 import {
   createSeededRng,
   computeDetonationBlastRadii,
@@ -91,7 +100,7 @@ export function renderCombatantTracker(db, callbacks) {
     if (isTarget) card.classList.add('is-target');
 
     const med = normalizeMedicalState(char.medical, char);
-    const caps = computeEffectiveCapabilities(char);
+    const caps = computeEffectiveCapabilities(char, db);
     if (med.consciousness === 'dead') card.classList.add('is-dead');
     else if (med.consciousness === 'unconscious') card.classList.add('is-unconscious');
 
@@ -162,7 +171,7 @@ export function renderCombatantTracker(db, callbacks) {
         const extraTag = med.paralyzed || med.legsDisabled ? ' • Prone' : (med.armsDisabled ? ' • Arm Dis.' : '');
         const shootPart = spSpec.canShoot ? `Shoot ${caps.baseSkill}→${caps.effectiveSkill} • ` : '';
         capsLine.textContent =
-          `${shootPart}Melee ${caps.baseMeleeSkill}→${caps.effectiveMeleeSkill} • Str ${caps.baseStrength}→${caps.effectiveStrength} • Spd ${Math.round(caps.actionSpeedMult * 100)}%${extraTag}`;
+          `${shootPart}Melee ${caps.baseMeleeSkill}→${caps.effectiveMeleeSkill} • Str ${caps.baseStrength}→${caps.effectiveStrength} • Agi ${caps.baseAgility}→${caps.effectiveAgility} • Spd ${Math.round(caps.actionSpeedMult * 100)}%${extraTag}`;
         capsLine.title = caps.deltaSummary;
         capsLine.classList.remove('hidden');
       } else {
@@ -172,6 +181,31 @@ export function renderCombatantTracker(db, callbacks) {
       }
     }
     card.querySelector('.btn-open-med')?.addEventListener('click', () => callbacks.onOpenMedicalModal?.(char.id));
+
+    const invSummary = computeCombatantInventorySummary(char, db);
+    const enc = caps.encumbrance;
+    const invBadge = card.querySelector('.inv-load-badge');
+    const invText = card.querySelector('.inv-breakdown-text');
+    if (invBadge) {
+      invBadge.classList.remove('is-minimal', 'is-light', 'is-medium', 'is-heavy', 'is-overloaded');
+      if (enc?.badgeClass) invBadge.classList.add(enc.badgeClass);
+      invBadge.textContent = enc
+        ? `Load: ${invSummary.totalCarriedKg.toFixed(1)} kg • ${enc.band} (${enc.loadRatio.toFixed(2)}× BL)`
+        : `Load: ${invSummary.totalCarriedKg.toFixed(1)} kg`;
+      invBadge.title = enc
+        ? `Base Load ${enc.baseLoadKg.toFixed(1)} kg • Shoot Spd ${Math.round(caps.speedByDomain.shooting * 100)}% • Melee Spd ${Math.round(caps.speedByDomain.melee * 100)}% • Move Spd ${Math.round(caps.speedByDomain.movement * 100)}%`
+        : '';
+    }
+    if (invText) {
+      const itemCount = invSummary.carriedItems.reduce((sum, it) => sum + (it.qty || 1), 0);
+      const itemCountLabel = Number.isInteger(itemCount) ? itemCount : itemCount.toFixed(1);
+      const mvPct = Math.round((caps.speedByDomain?.movement ?? caps.actionSpeedMult ?? 1) * 100);
+      const shPct = Math.round((caps.speedByDomain?.shooting ?? caps.actionSpeedMult ?? 1) * 100);
+      const mlPct = Math.round((caps.speedByDomain?.melee ?? caps.actionSpeedMult ?? 1) * 100);
+      const spdPart = spSpec.canShoot ? `S:${shPct}% M:${mlPct}% Mv:${mvPct}%` : `M:${mlPct}% Mv:${mvPct}%`;
+      invText.textContent = `Gear ${invSummary.equippedMassKg.toFixed(1)} + ${itemCountLabel} item${itemCount === 1 ? '' : 's'} (${invSummary.carriedMassKg.toFixed(1)} kg) • ${spdPart}`;
+    }
+    card.querySelector('.btn-open-inv')?.addEventListener('click', () => callbacks.onOpenInventoryModal?.(char.id));
 
     const burnBar = card.querySelector('.card-burn-bar');
     if (burnBar) {
@@ -209,11 +243,51 @@ export function renderCombatantTracker(db, callbacks) {
       }
     }
 
-    card.querySelector('.status-text').textContent = currentAct ? currentAct.label + ': ' + remaining.toFixed(1) + 's remaining' : 'Ready / Idle';
+    const firstMove = Array.isArray(char.moveQueue) ? (char.moveQueue.at(0) || null) : null;
+    const actPaused = Boolean(currentAct && firstMove && isActionPausedByMovement(currentAct, firstMove));
+    card.querySelector('.status-text').textContent = currentAct
+      ? currentAct.label + ': ' + remaining.toFixed(1) + 's remaining' + (actPaused ? ' [Paused: Sprint]' : '')
+      : 'Ready / Idle';
     card.querySelector('.queued-count').textContent = char.actionQueue.length > 1 ? '+' + (char.actionQueue.length - 1) + ' queued' : '';
     card.querySelector('.progress-fill').style.width = pct + '%';
 
+    const mvBar = card.querySelector('.card-move-status');
+    const mvText = card.querySelector('.move-status-text');
+    const mvQ = card.querySelector('.move-queued-count');
+    const mvFill = card.querySelector('.move-progress-fill');
+    const moveQueue = Array.isArray(char.moveQueue) ? char.moveQueue : [];
+    const curMove = moveQueue.at(0) || null;
+    if (mvBar && mvText && mvQ && mvFill) {
+      mvBar.classList.toggle('is-moving', Boolean(curMove));
+      if (!curMove) {
+        mvText.textContent = 'Move: Idle';
+        mvQ.textContent = '';
+        mvFill.style.width = '0%';
+      } else {
+        const mvPaused = isMovementPausedByAction(curMove, currentAct) || (curMove.type === 'waypoint' && !caps.canMove);
+        const remSec = getCombatantMoveRemainingSec(char, caps, curMove);
+        let mvPct = 0;
+        if (curMove.type === 'waypoint') {
+          const paceLbl = MOVE_PACE_PRESETS[curMove.pace]?.shortLabel || 'Move';
+          const spdMs = computeCombatantMoveSpeedMs(char, curMove.pace, caps);
+          const pos = char.pos || { xM: 0, yM: 0 };
+          const remDist = Math.hypot((curMove.targetX ?? pos.xM) - pos.xM, (curMove.targetY ?? pos.yM) - pos.yM);
+          const totalD = Math.max(0.05, curMove.totalDistM || ((curMove.coveredM || 0) + remDist));
+          mvPct = Math.min(100, Math.max(0, (1 - remDist / totalD) * 100));
+          const etaPart = Number.isFinite(remSec) ? `${remSec.toFixed(1)}s` : `${remDist.toFixed(1)}m`;
+          mvText.textContent = `${paceLbl} → (${curMove.targetX.toFixed(1)}, ${curMove.targetY.toFixed(1)}): ${etaPart} @ ${spdMs.toFixed(1)}m/s` + (mvPaused ? ' [Paused]' : '');
+        } else {
+          const mvRem = Math.max(0, (curMove.duration || 0.5) - (curMove.elapsed || 0));
+          mvPct = Math.min(100, ((curMove.elapsed || 0) / Math.max(0.1, curMove.duration || 0.5)) * 100);
+          mvText.textContent = `${curMove.label}: ${mvRem.toFixed(1)}s` + (mvPaused ? ' [Paused]' : '');
+        }
+        mvQ.textContent = moveQueue.length > 1 ? '+' + (moveQueue.length - 1) + ' queued' : '';
+        mvFill.style.width = mvPct + '%';
+      }
+    }
+
     card.querySelector('.btn-add-act').addEventListener('click', () => callbacks.onOpenActionModal(char.id));
+    card.querySelector('.btn-add-move')?.addEventListener('click', () => callbacks.onOpenMoveModal?.(char.id));
 
     const shooterBtn = card.querySelector('[data-role="shooter"]');
     const targetBtn = card.querySelector('[data-role="target"]');
@@ -235,12 +309,14 @@ export function renderTimeline(db, callbacks) {
   const flyingExplosives = (db.map?.activeExplosives || []).filter((e) => e.status !== 'detonated');
   const flyingBullets = (db.map?.activeBullets || []).filter((b) => b.status === 'flying');
   const inFlightCount = flyingExplosives.length + flyingBullets.length;
-  const totalQueued = db.combatants.reduce((acc, c) => acc + c.actionQueue.length, 0);
+  const totalActions = db.combatants.reduce((acc, c) => acc + c.actionQueue.length, 0);
+  const totalMoves = db.combatants.reduce((acc, c) => acc + (Array.isArray(c.moveQueue) ? c.moveQueue.length : 0), 0);
+  const totalQueued = totalActions + totalMoves;
 
   if (totalQueued > 0 && inFlightCount > 0) {
-    summary.textContent = '(' + totalQueued + ' active/queued actions, ' + inFlightCount + ' in flight)';
+    summary.textContent = `(${totalActions} act, ${totalMoves} move queued, ${inFlightCount} in flight)`;
   } else if (totalQueued > 0) {
-    summary.textContent = '(' + totalQueued + ' active/queued actions)';
+    summary.textContent = `(${totalActions} action${totalActions === 1 ? '' : 's'}, ${totalMoves} move${totalMoves === 1 ? '' : 's'} queued)`;
   } else if (inFlightCount > 0) {
     summary.textContent = '(' + inFlightCount + ' projectile' + (inFlightCount > 1 ? 's' : '') + ' in flight)';
   } else {
@@ -250,26 +326,78 @@ export function renderTimeline(db, callbacks) {
   container.replaceChildren();
 
   db.combatants.forEach((char) => {
+    const caps = computeEffectiveCapabilities(char, db);
+    const moveQueue = Array.isArray(char.moveQueue) ? char.moveQueue : [];
+    const firstMove = moveQueue.at(0) || null;
+    const firstAct = char.actionQueue.at(0) || null;
+
     const rowFrag = rowTpl.content.cloneNode(true);
     rowFrag.querySelector('.lane-name').textContent = char.name;
     rowFrag.querySelector('.btn-lane-add').addEventListener('click', () => callbacks.onOpenActionModal(char.id));
+    rowFrag.querySelector('.btn-lane-add-move')?.addEventListener('click', () => callbacks.onOpenMoveModal?.(char.id));
 
-    const trackDiv = rowFrag.querySelector('.swimlane-track');
+    const actTrackDiv = rowFrag.querySelector('.swimlane-track-actions');
     if (char.actionQueue.length === 0) {
       const emptyMsg = document.createElement('span');
       emptyMsg.className = 'muted-text';
-      emptyMsg.textContent = 'Idle — click + Add to queue an action';
-      trackDiv.appendChild(emptyMsg);
+      emptyMsg.textContent = 'Idle';
+      actTrackDiv.appendChild(emptyMsg);
     } else {
       char.actionQueue.forEach((act, idx) => {
-        const rem = Math.max(0, act.duration - act.elapsed).toFixed(1);
+        const rem = Math.max(0, act.duration - act.elapsed);
+        const spd = getActionSpeedForItem(caps, act);
+        const paused = idx === 0 && isActionPausedByMovement(act, firstMove);
         const chipFrag = chipTpl.content.cloneNode(true);
         const chip = chipFrag.querySelector('.action-chip');
         if (idx === 0) chip.classList.add('active-first');
-        chip.querySelector('.chip-label').textContent = act.label + ' (' + rem + 's)';
+        if (paused) chip.classList.add('is-paused');
+        chip.querySelector('.chip-label').textContent = act.label + ' (' + rem.toFixed(1) + 's)' + (paused ? ' [Paused]' : '');
+        if (spd > 0) {
+          const effSec = (rem / spd).toFixed(2);
+          chip.title = `Click to remove • Effective rate ${Math.round(spd * 100)}% (~${effSec}s clock)`;
+        }
         chip.addEventListener('click', () => callbacks.onRemoveAction(char.id, act.id));
-        trackDiv.appendChild(chipFrag);
+        actTrackDiv.appendChild(chipFrag);
       });
+    }
+
+    const mvTrackDiv = rowFrag.querySelector('.swimlane-track-move');
+    if (mvTrackDiv) {
+      if (moveQueue.length === 0) {
+        const emptyMsg = document.createElement('span');
+        emptyMsg.className = 'muted-text';
+        emptyMsg.textContent = 'Stationary — use Queue Move tool or + Move';
+        mvTrackDiv.appendChild(emptyMsg);
+      } else {
+        let prevX = char.pos?.xM || 0;
+        let prevY = char.pos?.yM || 0;
+        moveQueue.forEach((mv, idx) => {
+          const paused = idx === 0 && (isMovementPausedByAction(mv, firstAct) || (mv.type === 'waypoint' && !caps.canMove));
+          const chipFrag = chipTpl.content.cloneNode(true);
+          const chip = chipFrag.querySelector('.action-chip');
+          chip.classList.add('is-move-chip');
+          if (idx === 0) chip.classList.add('active-first');
+          if (paused) chip.classList.add('is-paused');
+
+          let labelTxt = mv.label || 'Move';
+          if (mv.type === 'waypoint') {
+            const paceLbl = MOVE_PACE_PRESETS[mv.pace]?.shortLabel || 'Move';
+            const spdMs = computeCombatantMoveSpeedMs(char, mv.pace, caps);
+            const distM = Math.hypot((mv.targetX ?? prevX) - prevX, (mv.targetY ?? prevY) - prevY);
+            const eta = spdMs > 0.05 ? (distM / spdMs).toFixed(1) + 's' : 'Blocked';
+            labelTxt = `${paceLbl} → (${mv.targetX.toFixed(1)}, ${mv.targetY.toFixed(1)}) [${distM.toFixed(1)}m / ${eta}]`;
+            prevX = mv.targetX;
+            prevY = mv.targetY;
+          } else {
+            const rem = Math.max(0, (mv.duration || 0.5) - (mv.elapsed || 0)).toFixed(1);
+            labelTxt = `${mv.label} (${rem}s)`;
+          }
+          if (paused) labelTxt += ' [Paused]';
+          chip.querySelector('.chip-label').textContent = labelTxt;
+          chip.addEventListener('click', () => callbacks.onRemoveMoveAction?.(char.id, mv.id));
+          mvTrackDiv.appendChild(chipFrag);
+        });
+      }
     }
 
     container.appendChild(rowFrag);
@@ -278,10 +406,13 @@ export function renderTimeline(db, callbacks) {
   if (inFlightCount > 0) {
     const rowFrag = rowTpl.content.cloneNode(true);
     rowFrag.querySelector('.lane-name').textContent = 'In-Flight Projectiles';
-    const addBtn = rowFrag.querySelector('.btn-lane-add');
-    if (addBtn) addBtn.classList.add('hidden');
+    rowFrag.querySelector('.btn-lane-add')?.classList.add('hidden');
+    rowFrag.querySelector('.btn-lane-add-move')?.classList.add('hidden');
+    rowFrag.querySelector('.swimlane-subrow-move')?.classList.add('hidden');
+    const actTag = rowFrag.querySelector('.swimlane-tag');
+    if (actTag) actTag.textContent = 'Flight';
 
-    const trackDiv = rowFrag.querySelector('.swimlane-track');
+    const trackDiv = rowFrag.querySelector('.swimlane-track-actions');
     flyingExplosives.forEach((exp) => {
       const rem = Math.max(0, (exp.fuseSec || 0) - (exp.elapsedSec || 0)).toFixed(1);
       const chipFrag = chipTpl.content.cloneNode(true);
@@ -1600,7 +1731,7 @@ export function renderWorkbenchImpairmentCallout(combatantsWithRoles = []) {
   const lines = [];
   combatantsWithRoles.forEach(({ role, combatant }) => {
     if (!combatant) return;
-    const caps = computeEffectiveCapabilities(combatant);
+    const caps = combatant._medCaps || computeEffectiveCapabilities(combatant);
     if (!caps.canAct || (caps.isImpaired && caps.drivers.length > 0)) {
       lines.push(`${role} (${combatant.name}): ${caps.deltaSummary}`);
     }
@@ -2839,11 +2970,19 @@ export async function renderSimulationResults(
     const s = d.shooter;
     document.getElementById('res-dispersion').textContent =
       d.totalMoa.radialMoa.toFixed(2) + ' MOA (' + d.linearCm.radialCm.toFixed(1) + ' cm)';
-    const visExtraTxt = Number.isFinite(s.visSigmaMoa) && s.visSigmaMoa > 0.05
-      ? ' • Vis +' + s.visSigmaMoa.toFixed(1) + 'σ'
-      : '';
+    const extraTags = [];
+    if (Number.isFinite(s.visSigmaMoa) && s.visSigmaMoa > 0.05) {
+      extraTags.push('Vis +' + s.visSigmaMoa.toFixed(1) + 'σ');
+    }
+    if (Number.isFinite(s.moveSigmaMoa) && s.moveSigmaMoa > 0.05) {
+      extraTags.push('Move +' + s.moveSigmaMoa.toFixed(1) + 'σ');
+    }
+    if (Number.isFinite(s.targetLeadSigmaMoa) && s.targetLeadSigmaMoa > 0.05) {
+      extraTags.push('Lead +' + s.targetLeadSigmaMoa.toFixed(1) + 'σ');
+    }
+    const extraSuffix = extraTags.length > 0 ? ' • ' + extraTags.join(' • ') : '';
     document.getElementById('res-dispersion-detail').textContent =
-      d.weapon.radialMoa.toFixed(2) + ' / ' + s.radialMoa.toFixed(2) + ' MOA' + visExtraTxt;
+      d.weapon.radialMoa.toFixed(2) + ' / ' + s.radialMoa.toFixed(2) + ' MOA' + extraSuffix;
     const rollTag = (s.isAutoRoll ? 'Auto ' : '') + s.d100Roll;
     const clkTag = (s.isAutoClock ? 'Auto ' : '') + s.clockLabel;
     document.getElementById('res-shooter-roll').textContent =
@@ -2960,7 +3099,10 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
     const opticSel = formEl.querySelector('[name="visionOptic"]');
     if (spSel) Object.entries(SPECIES_CATALOG).forEach(([k, s]) => spSel.add(new Option(s.label, k)));
     if (stanceSel) Object.entries(HUMAN_STANCE_PRESETS).forEach(([k, st]) => stanceSel.add(new Option(st.label, k)));
-    db.weapons.forEach((w) => wpnSel.add(new Option(w.name, w.id)));
+    if (wpnSel) {
+      wpnSel.add(new Option('None (No Firearm)', ''));
+      db.weapons.forEach((w) => wpnSel.add(new Option(w.name, w.id)));
+    }
     db.ammo.forEach((a) => ammoSel.add(new Option(a.name, a.id)));
     if (meleeSel) (db.meleeWeapons || []).forEach((mw) => meleeSel.add(new Option(mw.name, mw.id)));
     if (shieldSel) (db.shields || []).forEach((sh) => shieldSel.add(new Option(sh.name, sh.id)));
@@ -2970,12 +3112,12 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   }
 
   const defaults = {
-    characters: { name: '', species: 'human', stance: 'auto', weaponId: db.weapons.at(0)?.id, ammoId: db.ammo.at(0)?.id, meleeWeaponId: db.meleeWeapons?.at(1)?.id || db.meleeWeapons?.at(0)?.id, shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, meleeSkill: 5, strength: 5, muzzleDevice: 'none', choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none' },
+    characters: { name: '', species: 'human', stance: 'auto', weaponId: db.weapons.at(0)?.id, ammoId: db.ammo.at(0)?.id, meleeWeaponId: db.meleeWeapons?.at(1)?.id || db.meleeWeapons?.at(0)?.id, shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, meleeSkill: 5, strength: 5, agility: 5, muzzleDevice: 'none', choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none' },
     weapons: { name: '', sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0, massKg: 3.8, cyclicRpm: 600 },
     ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, pelletCount: 1, boreDiameterMm: 0, wadMassGrains: 0, patternModifier: 1.0, ballisticCoefficient: 0.505, dragModel: 'G1', bulletType: 'FMJ', caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
     meleeWeapons: { name: '', era: 'modern', grip: '1h', massKg: 0.5, lengthM: 0.45, balancePct: 0.5, reachMinM: 0.25, reachMaxM: 1.25, parryRating: 0.65, swingDamageType: 'cut', swingContactLenCm: 8.5, thrustDamageType: 'pierce', thrustTipAreaMm2: 5.5 },
     shields: { name: '', era: 'modern', widthCm: 48, heightCm: 76, massKg: 3.2, parryBonus: 0.28, passiveCoverFrac: 0.40, cutDefeatJ: 600, pierceDefeatJ: 400, bluntDamping: 0.65 },
-    armors: { name: '', slot: 'body', era: 'modern', coversMode: 'thorax_abd', thicknessMm: 8.0, rho: 1440, ryieldMpa: 1350, apFactor: 0.45, spitzerCut: 0.25, bfdScale: 0.90, cutDefeatJ: 120, pierceDefeatJ: 40, pierceTipFactor: 0.45, bluntDamping: 0.25, flashAtten: 0.80, sustainedFactor: 0.36, meltRisk: 'false' },
+    armors: { name: '', slot: 'body', era: 'modern', coversMode: 'thorax_abd', massKg: 4.5, thicknessMm: 8.0, rho: 1440, ryieldMpa: 1350, apFactor: 0.45, spitzerCut: 0.25, bfdScale: 0.90, cutDefeatJ: 120, pierceDefeatJ: 40, pierceTipFactor: 0.45, bluntDamping: 0.25, flashAtten: 0.80, sustainedFactor: 0.36, meltRisk: 'false' },
     explosives: { name: '', category: 'frag', totalMassG: 400, fillerMassG: 180, tntEquiv: 1.35, caseMassG: 205, fragCount: 1150, fragMeanGrains: 2.2, gurneyConstMs: 2770, fuseSec: 4.5, diameterMm: 64, restitution: 0.35 },
     environments: { name: '', tempC: 15, pressureHpa: 1013, humidityPct: 50, windSpeedMs: 0, windDirDeg: 0, latitudeDeg: 45, visibilityM: 5000, ambientLight: 'daylight' }
   }[activeTab];
@@ -2997,7 +3139,7 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   }
   Object.entries(source).forEach(([key, val]) => {
     const field = formEl.elements.namedItem(key);
-    if (field && val !== undefined) field.value = val;
+    if (field && val !== undefined) field.value = val === null ? '' : val;
   });
 
   if (activeTab === 'armors') {
@@ -3034,6 +3176,7 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
         setF('heightCm', spSpec.defaultHeightCm);
         setF('massKg', spSpec.defaultMassKg);
         setF('strength', spSpec.defaultStrength);
+        setF('agility', spSpec.defaultAgility ?? 5);
         setF('meleeSkill', spSpec.defaultMeleeSkill);
         setF('skill', spSpec.defaultSkill);
         setF('meleeWeaponId', spSpec.defaultMeleeWeaponId);
@@ -3793,7 +3936,7 @@ export function renderMedicalModal(db, combatantId, callbacks) {
   if (!modal || !char) return;
 
   const med = normalizeMedicalState(char.medical, char);
-  const caps = computeEffectiveCapabilities(char);
+  const caps = computeEffectiveCapabilities(char, db);
   const v = med.vitals;
 
   document.getElementById('med-modal-title').textContent = 'Medical Status — ' + char.name;
@@ -3898,9 +4041,14 @@ export function renderMedicalModal(db, combatantId, callbacks) {
       setMod('med-mod-shoot', `${caps.baseSkill} → ${caps.effectiveSkill}`, caps.effectiveSkill < caps.baseSkill);
       setMod('med-mod-melee', `${caps.baseMeleeSkill} → ${caps.effectiveMeleeSkill}`, caps.effectiveMeleeSkill < caps.baseMeleeSkill);
       setMod('med-mod-str', `${caps.baseStrength} → ${caps.effectiveStrength}`, caps.effectiveStrength < caps.baseStrength);
+      setMod('med-mod-agi', `${caps.baseAgility} → ${caps.effectiveAgility}`, caps.effectiveAgility < caps.baseAgility);
       setMod('med-mod-sway', `${caps.extraSwayMult.toFixed(2)}x`, caps.extraSwayMult > 1.02);
       setMod('med-mod-recoil', `${Math.round(caps.recoilRecoveryMult * 100)}%`, caps.recoilRecoveryMult < 0.98);
       setMod('med-mod-speed', `${Math.round(caps.actionSpeedMult * 100)}%`, caps.actionSpeedMult < 0.98);
+      const speedEl = document.getElementById('med-mod-speed');
+      if (speedEl && caps.speedByDomain) {
+        speedEl.title = `Shoot ${Math.round(caps.speedByDomain.shooting * 100)}% • Melee ${Math.round(caps.speedByDomain.melee * 100)}% • Move ${Math.round(caps.speedByDomain.movement * 100)}%`;
+      }
       setMod('med-mod-react', caps.reactDelayAddSec > 0 ? `+${caps.reactDelayAddSec.toFixed(2)}s` : '+0.00s', caps.reactDelayAddSec >= 0.01);
       setMod('med-mod-posture', caps.maxPosture + (caps.canMove ? '' : ' (Locked)'), caps.maxPosture !== 'Standing' || !caps.canMove);
 
@@ -3944,7 +4092,7 @@ export function renderMedicalModal(db, combatantId, callbacks) {
     const prevVal = provSel.value;
     provSel.replaceChildren();
     db.combatants.forEach((c) => {
-      const cCaps = computeEffectiveCapabilities(c);
+      const cCaps = computeEffectiveCapabilities(c, db);
       if (cCaps.canAct || c.id === char.id) {
         const lbl = c.id === char.id ? c.name + ' (Self)' : c.name;
         provSel.add(new Option(lbl, c.id));
@@ -3953,7 +4101,7 @@ export function renderMedicalModal(db, combatantId, callbacks) {
     if (prevVal && [...provSel.options].some((o) => o.value === prevVal)) {
       provSel.value = prevVal;
     } else {
-      const firstAbleOther = db.combatants.find((c) => c.id !== char.id && computeEffectiveCapabilities(c).canAct);
+      const firstAbleOther = db.combatants.find((c) => c.id !== char.id && computeEffectiveCapabilities(c, db).canAct);
       provSel.value = firstAbleOther ? firstAbleOther.id : char.id;
     }
   }
@@ -4086,6 +4234,7 @@ export function renderMedicalModal(db, combatantId, callbacks) {
 }
 
 export function syncMeleeControls(meleeStrike, {
+  db = null,
   atkWeapon = null,
   defWeapon = null,
   defShield = null,
@@ -4096,7 +4245,8 @@ export function syncMeleeControls(meleeStrike, {
   environment = null,
   smokeClouds = [],
   obstacles = [],
-  visibility = null
+  visibility = null,
+  motion = null
 } = {}) {
   if (!meleeStrike) return;
   const atkModeEl = document.getElementById('melee-attack-mode');
@@ -4178,8 +4328,8 @@ export function syncMeleeControls(meleeStrike, {
   if (telEl && document.activeElement !== telEl) telEl.value = telPct;
   if (telValEl) telValEl.textContent = telPct + '%';
 
-  const effAtk = buildEffectiveCombatant(attacker);
-  const effDef = buildEffectiveCombatant(defender);
+  const effAtk = buildEffectiveCombatant(attacker, db);
+  const effDef = buildEffectiveCombatant(defender, db);
   const atkSkill = effAtk ? (effAtk.meleeSkill ?? effAtk.skill ?? 5) : 5;
   if (feintEl) {
     feintEl.disabled = atkSkill < 3;
@@ -4245,7 +4395,8 @@ export function syncMeleeControls(meleeStrike, {
         defCaps: effDef?._medCaps,
         atkPrep: activeAtkPrep,
         defRecovery: defRecInfo,
-        visibility: visInfo
+        visibility: visInfo,
+        motion
       })
     : null;
 
@@ -4320,6 +4471,7 @@ export function syncMeleeControls(meleeStrike, {
 }
 
 export async function renderMeleeStrikeResults({
+  db = null,
   meleeStrike,
   attacker,
   defender,
@@ -4330,6 +4482,7 @@ export async function renderMeleeStrikeResults({
   showAnatomy = false,
   terminalOverrides = null,
   distanceM = null,
+  motion = null,
   lastMeleeOutcome = null,
   clockSec = null,
   environment = null,
@@ -4341,12 +4494,14 @@ export async function renderMeleeStrikeResults({
   await applySecondaryTargetPlaneView({ inspectView: null, primaryTarget: defender, primaryAspect: targetAspect });
 
   const probs = syncMeleeControls(meleeStrike, {
+    db,
     atkWeapon,
     defWeapon,
     defShield,
     attacker,
     defender,
     distanceM,
+    motion,
     clockSec,
     environment,
     smokeClouds,
@@ -4591,4 +4746,131 @@ export async function renderMeleeStrikeResults({
     terminal,
     hitZone: selInfo.hitZone
   };
+}
+
+/**
+ * Render the Combatant Inventory & Equipment Weight modal.
+ */
+export function renderInventoryModal(db, combatantId, callbacks) {
+  const char = db.combatants.find((c) => c.id === combatantId);
+  if (!char) return;
+
+  const summary = computeCombatantInventorySummary(char, db);
+  const caps = computeEffectiveCapabilities(char, summary.totalCarriedKg);
+  const enc = caps.encumbrance;
+  const bodyMass = Number.isFinite(char.massKg) && char.massKg > 0 ? char.massKg : 78;
+  const bwPct = Math.round((summary.totalCarriedKg / bodyMass) * 1000) / 10;
+
+  const titleEl = document.getElementById('inv-modal-title');
+  const bwBadge = document.getElementById('inv-modal-bw-badge');
+  const eqTotalEl = document.getElementById('inv-equipped-total');
+  const carTotalEl = document.getElementById('inv-carried-total');
+  const grandTotalEl = document.getElementById('inv-grand-total');
+  if (titleEl) titleEl.textContent = 'Inventory & Load — ' + char.name;
+  if (bwBadge) {
+    const mvPct = Math.round((caps.speedByDomain?.movement ?? 1) * 100);
+    const shPct = Math.round((caps.speedByDomain?.shooting ?? 1) * 100);
+    const mlPct = Math.round((caps.speedByDomain?.melee ?? 1) * 100);
+    bwBadge.className = 'badge inv-load-badge ' + (enc?.badgeClass || '');
+    bwBadge.textContent = `${bodyMass.toFixed(0)}kg BW (${bwPct.toFixed(1)}%) • ${enc.band} (${enc.loadRatio.toFixed(2)}× BL) • Move ${mvPct}% • Shoot ${shPct}% • Melee ${mlPct}%`;
+  }
+  if (eqTotalEl) eqTotalEl.textContent = summary.equippedMassKg.toFixed(2) + ' kg';
+  if (carTotalEl) carTotalEl.textContent = summary.carriedMassKg.toFixed(2) + ' kg';
+  if (grandTotalEl) grandTotalEl.textContent = summary.totalCarriedKg.toFixed(2) + ' kg';
+
+  const eqListEl = document.getElementById('inv-equipped-list');
+  const eqTpl = document.getElementById('tpl-inv-equipped-row');
+  if (eqListEl && eqTpl) {
+    eqListEl.replaceChildren();
+    summary.equippedSlots.forEach((eq) => {
+      const frag = eqTpl.content.cloneNode(true);
+      frag.querySelector('.inv-eq-slot').textContent = eq.slot;
+      const sel = frag.querySelector('.inv-eq-select');
+      if (sel) {
+        if (eq.field === 'weaponId') {
+          sel.add(new Option('None (No Firearm)', ''));
+          (db.weapons || []).forEach((w) => {
+            const m = Number.isFinite(w.massKg) ? w.massKg : 0;
+            sel.add(new Option(`${w.name} (${m.toFixed(1)} kg)`, w.id));
+          });
+        } else if (eq.field === 'meleeWeaponId') {
+          (db.meleeWeapons || []).forEach((mw) => {
+            const isNat = mw.category === 'natural' || mw.era === 'natural' || mw.id === 'mwpn_unarmed';
+            const m = !isNat && Number.isFinite(mw.massKg) ? mw.massKg : 0;
+            sel.add(new Option(m > 0 ? `${mw.name} (${m.toFixed(1)} kg)` : mw.name, mw.id));
+          });
+        } else if (eq.field === 'shieldId') {
+          (db.shields || []).forEach((sh) => {
+            const m = Number.isFinite(sh.massKg) ? sh.massKg : 0;
+            sel.add(new Option(m > 0 ? `${sh.name} (${m.toFixed(1)} kg)` : sh.name, sh.id));
+          });
+        } else if (eq.field === 'bodyArmor') {
+          Object.entries(BODY_ARMOR_PRESETS).forEach(([k, a]) => {
+            const m = Number.isFinite(a.massKg) ? a.massKg : 0;
+            sel.add(new Option(m > 0 ? `${a.label} (${m.toFixed(1)} kg)` : a.label, k));
+          });
+        } else if (eq.field === 'helmet') {
+          Object.entries(HELMET_PRESETS).forEach(([k, h]) => {
+            const m = Number.isFinite(h.massKg) ? h.massKg : 0;
+            sel.add(new Option(m > 0 ? `${h.label} (${m.toFixed(1)} kg)` : h.label, k));
+          });
+        } else if (eq.field === 'visionOptic') {
+          Object.values(VISION_OPTIC_PRESETS).forEach((o) => {
+            const m = Number.isFinite(o.massKg) ? o.massKg : 0;
+            sel.add(new Option(m > 0 ? `${o.label} (${m.toFixed(2)} kg)` : o.label, o.key));
+          });
+        }
+        sel.value = eq.itemId ?? '';
+        sel.addEventListener('change', () => {
+          callbacks?.onChangeEquipped?.(char.id, eq.field, sel.value);
+        });
+      }
+      frag.querySelector('.inv-eq-mass').textContent = eq.massKg.toFixed(2) + ' kg';
+      eqListEl.appendChild(frag);
+    });
+  }
+
+  const carListEl = document.getElementById('inv-carried-list');
+  const carTpl = document.getElementById('tpl-inv-carried-row');
+  if (carListEl && carTpl) {
+    carListEl.replaceChildren();
+    if (summary.carriedItems.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'muted-text';
+      empty.style.fontSize = '0.78rem';
+      empty.textContent = 'No carried items added yet. Use the form above to add magazines, packs, tools, or rations.';
+      carListEl.appendChild(empty);
+    } else {
+      summary.carriedItems.forEach((item) => {
+        const frag = carTpl.content.cloneNode(true);
+        const nameIn = frag.querySelector('.inv-row-name');
+        const qtyIn = frag.querySelector('.inv-row-qty');
+        const wtIn = frag.querySelector('.inv-row-weight');
+        const subEl = frag.querySelector('.inv-row-subtotal');
+        const rmBtn = frag.querySelector('.inv-row-remove');
+
+        nameIn.value = item.name;
+        qtyIn.value = item.qty;
+        wtIn.value = item.unitWeightKg.toFixed(2);
+        subEl.textContent = item.totalWeightKg.toFixed(2) + ' kg';
+
+        const commitEdit = () => {
+          const nextName = nameIn.value.trim();
+          const nextQty = parseFloat(qtyIn.value);
+          const nextWt = parseFloat(wtIn.value);
+          callbacks?.onUpdateItem?.(char.id, item.id, {
+            name: nextName || item.name,
+            qty: Number.isFinite(nextQty) && nextQty > 0 ? nextQty : item.qty,
+            weightKg: Number.isFinite(nextWt) && nextWt >= 0 ? nextWt : item.unitWeightKg
+          });
+        };
+
+        nameIn.addEventListener('change', commitEdit);
+        qtyIn.addEventListener('change', commitEdit);
+        wtIn.addEventListener('change', commitEdit);
+        rmBtn.addEventListener('click', () => callbacks?.onRemoveItem?.(char.id, item.id));
+        carListEl.appendChild(frag);
+      });
+    }
+  }
 }

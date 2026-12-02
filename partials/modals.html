@@ -30,27 +30,102 @@
     <form id="action-form" class="modal-form-single">
       <input type="hidden" id="action-combatant-id" />
       <div class="form-row">
-        <label for="action-preset">Preset</label>
-        <select id="action-preset">
-          <option value="">— Custom Action —</option>
-          <option value="Aim|1.2">Aim (1.2s)</option>
-          <option value="Fire Shot|0.2">Fire Shot (0.2s)</option>
-          <option value="Reload|2.5">Reload (2.5s)</option>
-          <option value="Change Posture|1.0">Change Posture (1.0s)</option>
-          <option value="Move to Cover|1.5">Move to Cover (1.5s)</option>
-          <option value="Melee Prep: Seek Opening (Seme)|1.5|seme">Melee Prep: Seme (1.5s)</option>
-          <option value="Melee Prep: Coiled Set (Tame)|2.0|tame">Melee Prep: Tame (2.0s)</option>
-          <option value="Melee Prep: Blade Beat / Bind|0.9|bind">Melee Prep: Blade Bind (0.9s)</option>
-          <option value="Melee Prep: Offline Step|1.2|step">Melee Prep: Offline Step (1.2s)</option>
+        <label for="action-track-select">Queue Track</label>
+        <select id="action-track-select">
+          <option value="action">Primary Track (Combat / Reload / Medical)</option>
+          <option value="move">Movement Track (Waypoint / Posture / Turn)</option>
         </select>
       </div>
-      <div class="form-row">
-        <label for="action-label">Action Name</label>
-        <input type="text" id="action-label" required placeholder="e.g., Aim, Fire, Reload" />
+      <div id="action-track-fields">
+        <div class="form-row">
+          <label for="action-preset">Preset</label>
+          <select id="action-preset">
+            <option value="">— Custom Action —</option>
+            <option value="Aim|1.2">Aim (1.2s)</option>
+            <option value="Fire Shot|0.2">Fire Shot (0.2s)</option>
+            <option value="Reload|2.5">Reload (2.5s)</option>
+            <option value="Melee Prep: Seek Opening (Seme)|1.5|seme">Melee Prep: Seme (1.5s)</option>
+            <option value="Melee Prep: Coiled Set (Tame)|2.0|tame">Melee Prep: Tame (2.0s)</option>
+            <option value="Melee Prep: Blade Beat / Bind|0.9|bind">Melee Prep: Blade Bind (0.9s)</option>
+            <option value="Melee Prep: Offline Step|1.2|step">Melee Prep: Offline Step (1.2s)</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="action-label">Action Name</label>
+          <input type="text" id="action-label" placeholder="e.g., Aim, Fire, Reload" />
+        </div>
+        <div class="form-row">
+          <label for="action-domain">Speed Domain</label>
+          <select id="action-domain">
+            <option value="auto">Auto-detect (Recommended)</option>
+            <option value="shooting">Shooting (Agility + Shoot Skill + Load)</option>
+            <option value="melee">Melee (Agility + Melee Skill + Load)</option>
+            <option value="movement">Movement (Agility + Heavy Load Penalty)</option>
+            <option value="medical">Medical (Agility + Load)</option>
+            <option value="general">General (Agility + Load)</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="action-duration">Time Cost (s)</label>
+          <input type="number" id="action-duration" min="0.1" max="60" step="0.1" value="1.0" />
+        </div>
       </div>
-      <div class="form-row">
-        <label for="action-duration">Time Cost (s)</label>
-        <input type="number" id="action-duration" required min="0.1" max="60" step="0.1" value="1.0" />
+      <div id="move-track-fields" class="hidden">
+        <div class="form-row">
+          <label for="move-kind-select">Move Action</label>
+          <select id="move-kind-select">
+            <option value="waypoint">Move to Waypoint (Map Coords)</option>
+            <option value="posture">Change Posture</option>
+            <option value="turn">Turn Facing</option>
+          </select>
+        </div>
+        <div id="move-waypoint-fields">
+          <div class="form-row">
+            <label for="move-target-x">Target X / Y (m)</label>
+            <div class="split-input">
+              <input type="number" id="move-target-x" step="0.5" value="0" />
+              <input type="number" id="move-target-y" step="0.5" value="0" />
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="move-pace-select">Pace</label>
+            <select id="move-pace-select">
+              <option value="walk">Walk (Steady Aim)</option>
+              <option value="tactical" selected>Tactical Jog</option>
+              <option value="sprint">Sprint (Max Speed — pauses Aim/Med)</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="move-auto-face-chk">Auto-Face Path</label>
+            <input type="checkbox" id="move-auto-face-chk" checked style="justify-self:start; width:auto;" />
+          </div>
+        </div>
+        <div id="move-posture-fields" class="hidden">
+          <div class="form-row">
+            <label for="move-posture-target">Target Posture</label>
+            <select id="move-posture-target">
+              <option value="Standing">Standing</option>
+              <option value="Crouched">Crouched</option>
+              <option value="Reared">Reared</option>
+              <option value="Prone">Prone</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="move-posture-duration">Time Cost (s)</label>
+            <input type="number" id="move-posture-duration" min="0.2" max="10" step="0.1" value="0.9" />
+          </div>
+        </div>
+        <div id="move-turn-fields" class="hidden">
+          <div class="form-row">
+            <label for="move-turn-facing">Target Facing (°)</label>
+            <input type="number" id="move-turn-facing" min="0" max="359" step="5" value="0" />
+          </div>
+          <div class="form-row">
+            <label for="move-turn-duration">Time Cost (s)</label>
+            <input type="number" id="move-turn-duration" min="0.1" max="5" step="0.1" value="0.4" />
+          </div>
+        </div>
+        <div class="muted-text" id="move-eta-preview" style="font-size:0.76rem; padding-top:2px;"></div>
       </div>
       <div class="form-actions">
         <button type="submit" class="btn btn-primary">Add to Queue</button>
@@ -82,6 +157,7 @@
   <div class="form-row" data-human-only="true"><label>Shooting Skill (1-10)</label><input type="number" min="1" max="10" step="0.5" name="skill" required /></div>
   <div class="form-row"><label>Melee Skill (1-10)</label><input type="number" min="1" max="10" step="0.5" name="meleeSkill" required /></div>
   <div class="form-row"><label>Strength (1-10)</label><input type="number" min="1" max="10" step="0.5" name="strength" required /></div>
+  <div class="form-row"><label>Agility (1-10)</label><input type="number" min="1" max="10" step="0.5" name="agility" required /></div>
   <div class="form-row" data-human-only="true">
     <label>Muzzle Device</label>
     <select name="muzzleDevice">
@@ -301,6 +377,7 @@
       <option value="head">Head / Cranium (Helmet)</option>
     </select>
   </div>
+  <div class="form-row"><label>Weight (kg)</label><input type="number" min="0" max="80" step="0.1" name="massKg" required /></div>
   <div class="form-row"><label>Thickness (mm)</label><input type="number" min="0.1" max="100" step="0.1" name="thicknessMm" required /></div>
   <div class="form-row"><label>Density (kg/m³)</label><input type="number" min="100" max="20000" step="1" name="rho" required /></div>
   <div class="form-row"><label>Yield Stress (MPa)</label><input type="number" min="1" max="20000" step="1" name="ryieldMpa" required /></div>
@@ -358,6 +435,7 @@
           <div class="term-stat"><span class="term-label">Shoot Skill</span><span class="term-val" id="med-mod-shoot">—</span></div>
           <div class="term-stat"><span class="term-label">Melee Skill</span><span class="term-val" id="med-mod-melee">—</span></div>
           <div class="term-stat"><span class="term-label">Strength</span><span class="term-val" id="med-mod-str">—</span></div>
+          <div class="term-stat"><span class="term-label">Agility</span><span class="term-val" id="med-mod-agi">—</span></div>
           <div class="term-stat"><span class="term-label">Aim Sway</span><span class="term-val" id="med-mod-sway">—</span></div>
           <div class="term-stat"><span class="term-label">Recoil Recov.</span><span class="term-val" id="med-mod-recoil">—</span></div>
           <div class="term-stat"><span class="term-label">Action Speed</span><span class="term-val" id="med-mod-speed">—</span></div>
@@ -620,4 +698,70 @@
     <input type="checkbox" class="transfer-item-check" />
     <span class="transfer-item-name"></span>
   </label>
+</template>
+
+<div class="modal-backdrop hidden" id="inventory-modal">
+  <div class="modal-window modal-inventory">
+    <div class="modal-header">
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <h2 id="inv-modal-title">Inventory &amp; Load</h2>
+        <span class="badge" id="inv-modal-bw-badge">Body 78 kg</span>
+      </div>
+      <button type="button" class="btn btn-sm" id="btn-close-inventory">✕ Close</button>
+    </div>
+    <div class="inventory-modal-body">
+      <div class="inv-summary-grid">
+        <div class="term-stat"><span class="term-label">Equipped Gear</span><span class="term-val" id="inv-equipped-total">0.00 kg</span></div>
+        <div class="term-stat"><span class="term-label">Carried Items</span><span class="term-val" id="inv-carried-total">0.00 kg</span></div>
+        <div class="term-stat inv-stat-total"><span class="term-label">Total Weight Carried</span><span class="term-val" id="inv-grand-total">0.00 kg</span></div>
+      </div>
+
+      <div class="input-group-box">
+        <div class="target-header" style="margin-bottom:6px;">
+          <h3>Equipped Gear (Weapons, Armor &amp; Optics)</h3>
+          <span class="muted-text" style="font-size:0.75rem;">Change gear here or in Character Profile</span>
+        </div>
+        <div class="inv-list" id="inv-equipped-list"></div>
+      </div>
+
+      <div class="input-group-box">
+        <div class="target-header" style="margin-bottom:8px;">
+          <h3>Carried Items</h3>
+          <span class="muted-text" style="font-size:0.75rem;">Ammunition, packs, rations, tools, etc.</span>
+        </div>
+        <form id="inv-add-form" class="inv-add-form">
+          <input type="text" id="inv-item-name" class="input-sm" placeholder="Item name (e.g., 30rd 5.56 Mag, Backpack)" required />
+          <input type="number" id="inv-item-qty" class="input-sm" min="1" max="999" step="1" value="1" title="Quantity" required />
+          <input type="number" id="inv-item-weight" class="input-sm" min="0" max="500" step="0.01" value="0.50" title="Unit weight (kg)" required />
+          <button type="submit" class="btn btn-sm btn-primary">+ Add Item</button>
+        </form>
+        <div class="inv-carried-header">
+          <span>Item Name</span>
+          <span>Qty</span>
+          <span>Unit (kg)</span>
+          <span>Subtotal</span>
+          <span></span>
+        </div>
+        <div class="inv-list" id="inv-carried-list"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<template id="tpl-inv-equipped-row">
+  <div class="inv-eq-row">
+    <span class="badge inv-eq-slot"></span>
+    <select class="input-sm inv-eq-select"></select>
+    <span class="inv-eq-mass"></span>
+  </div>
+</template>
+
+<template id="tpl-inv-carried-row">
+  <div class="inv-carried-row">
+    <input type="text" class="input-sm inv-row-name" title="Item name" />
+    <input type="number" class="input-sm inv-row-qty" min="1" max="999" step="1" title="Quantity" />
+    <input type="number" class="input-sm inv-row-weight" min="0" max="500" step="0.01" title="Unit weight (kg)" />
+    <span class="inv-row-subtotal"></span>
+    <button type="button" class="btn btn-sm btn-danger inv-row-remove" title="Remove item">×</button>
+  </div>
 </template>

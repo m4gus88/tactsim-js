@@ -34,12 +34,26 @@
     <div class="progress-track">
       <div class="progress-fill"></div>
     </div>
+    <div class="card-move-status">
+      <span class="move-status-text">Move: Idle</span>
+      <span class="move-queued-count"></span>
+    </div>
+    <div class="progress-track move-progress-track">
+      <div class="progress-fill move-progress-fill"></div>
+    </div>
     <div class="card-medical-bar">
       <div class="med-status-wrap">
         <span class="badge med-cond-badge">Healthy</span>
         <span class="med-vitals-text">HR 72 • 120/80 • SpO2 98%</span>
       </div>
       <button type="button" class="btn btn-sm btn-open-med" title="Inspect medical status, wounds, and treatments">Medical</button>
+    </div>
+    <div class="card-inv-bar">
+      <div class="inv-summary-wrap">
+        <span class="badge inv-load-badge">Load: 0.0 kg</span>
+        <span class="inv-breakdown-text">Gear 0.0 + Items 0.0 kg</span>
+      </div>
+      <button type="button" class="btn btn-sm btn-open-inv" title="Inspect equipped gear weight and manage carried inventory items">Inventory</button>
     </div>
     <div class="card-caps-line hidden"></div>
     <div class="card-burn-bar hidden">
@@ -48,7 +62,10 @@
     </div>
     <div class="card-prep-line hidden"></div>
     <div class="card-controls">
-      <button class="btn btn-sm btn-add-act">+ Action</button>
+      <div style="display:flex; gap:4px;">
+        <button class="btn btn-sm btn-add-act">+ Action</button>
+        <button class="btn btn-sm btn-add-move" title="Queue waypoint movement or posture change">+ Move</button>
+      </div>
       <div class="role-buttons">
         <button class="btn btn-sm btn-role" data-role="shooter">Set Attacker</button>
         <button class="btn btn-sm btn-role" data-role="target">Set Target</button>

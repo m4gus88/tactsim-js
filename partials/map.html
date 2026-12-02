@@ -7,7 +7,8 @@
     </div>
     <div class="map-toolbar">
       <div class="mode-switch">
-        <button type="button" class="toggle-btn active" id="btn-map-tool-select" title="Select &amp; drag combatants, walls, or smoke">Select / Move</button>
+        <button type="button" class="toggle-btn active" id="btn-map-tool-select" title="Select &amp; drag combatants, walls, or smoke">Select / Drag</button>
+        <button type="button" class="toggle-btn" id="btn-map-tool-move" title="Click on map to queue movement waypoints for selected combatant">Queue Move</button>
         <button type="button" class="toggle-btn" id="btn-map-tool-wall" title="Click and drag on map to place cover or walls">Add Wall / Cover</button>
         <button type="button" class="toggle-btn" id="btn-map-tool-smoke" title="Click on map to drop GM smoke screen">Add Smoke</button>
       </div>
@@ -70,6 +71,24 @@
       <input type="checkbox" id="map-smoke-draw-ir" />
       <span>IR-Block</span>
     </label>
+  </div>
+
+  <div class="map-draw-opts hidden" id="map-move-opts">
+    <span class="map-draw-hint" id="map-move-target-hint">Click map to queue waypoint:</span>
+    <div class="map-field-inline">
+      <label for="map-move-pace">Pace</label>
+      <select id="map-move-pace">
+        <option value="walk">Walk (Steady Aim)</option>
+        <option value="tactical" selected>Tactical Jog</option>
+        <option value="sprint">Sprint (Max Speed)</option>
+      </select>
+    </div>
+    <label class="map-field-inline" style="cursor:pointer;" title="Automatically rotate combatant facing toward each movement waypoint">
+      <input type="checkbox" id="map-move-auto-face" checked />
+      <span>Auto-Face</span>
+    </label>
+    <span class="badge" id="map-move-speed-info">Speed: 2.85 m/s</span>
+    <button type="button" class="btn btn-sm btn-danger" id="btn-map-clear-moves">Clear Moves</button>
   </div>
 
   <div class="map-svg-wrapper" id="tactical-map-container" title="Drag combatant to move • Drag forward nose handle to rotate • Scroll to zoom • Drag background to pan"></div>

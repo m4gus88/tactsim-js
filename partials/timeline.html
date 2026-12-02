@@ -18,9 +18,21 @@
   <div class="swimlane-row">
     <div class="swimlane-label">
       <span class="lane-name"></span>
-      <button class="btn btn-sm btn-lane-add">+ Add</button>
+      <div class="lane-btn-row">
+        <button class="btn btn-sm btn-lane-add" title="Queue combat/hands action">+ Act</button>
+        <button class="btn btn-sm btn-lane-add-move" title="Queue movement or posture change">+ Move</button>
+      </div>
     </div>
-    <div class="swimlane-track"></div>
+    <div class="swimlane-tracks-stack">
+      <div class="swimlane-subrow">
+        <span class="swimlane-tag">Actions</span>
+        <div class="swimlane-track swimlane-track-actions"></div>
+      </div>
+      <div class="swimlane-subrow swimlane-subrow-move">
+        <span class="swimlane-tag is-move">Move</span>
+        <div class="swimlane-track swimlane-track-move"></div>
+      </div>
+    </div>
   </div>
 </template>
 

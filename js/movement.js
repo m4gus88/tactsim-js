@@ -1,0 +1,315 @@
+import { getSpeciesSpec, normalizePostureForSpecies } from './species.js';
+import { computeEffectiveCapabilities } from './medical.js';
+
+export const MOVE_PACE_PRESETS = {
+  walk: { key: 'walk', label: 'Walk (Steady)', shortLabel: 'Walk' },
+  tactical: { key: 'tactical', label: 'Tactical Jog', shortLabel: 'Tact' },
+  sprint: { key: 'sprint', label: 'Sprint (Max Speed)', shortLabel: 'Sprint' }
+};
+
+function clamp(val, min, max) {
+  return Math.min(max, Math.max(min, val));
+}
+
+function segmentCrossesObstacle(x1, y1, x2, y2, obs) {
+  const rdx = x2 - x1;
+  const rdy = y2 - y1;
+  const wdx = obs.x2M - obs.x1M;
+  const wdy = obs.y2M - obs.y1M;
+  const denom = rdx * wdy - rdy * wdx;
+  if (Math.abs(denom) < 1e-8) return null;
+  const qpx = obs.x1M - x1;
+  const qpy = obs.y1M - y1;
+  const u = (qpx * wdy - qpy * wdx) / denom;
+  const v = (qpx * rdy - qpy * rdx) / denom;
+  if (u >= 0 && u <= 1 && v >= 0 && v <= 1) {
+    return u;
+  }
+  return null;
+}
+
+/**
+ * Normalize a combatant's locomotion/posture queue entries.
+ */
+export function normalizeMoveQueue(rawQueue) {
+  if (!Array.isArray(rawQueue)) return [];
+  return rawQueue
+    .filter((item) => item && typeof item === 'object')
+    .map((item, idx) => {
+      const type = ['waypoint', 'posture', 'turn'].includes(item.type) ? item.type : 'waypoint';
+      const base = {
+        id: item.id || ('mov_' + (idx + 1) + '_' + Math.random().toString(36).slice(2, 6)),
+        type,
+        label: String(item.label || (type === 'posture' ? 'Change Posture' : type === 'turn' ? 'Turn' : 'Move'))
+      };
+      if (type === 'waypoint') {
+        const pace = MOVE_PACE_PRESETS[item.pace] ? item.pace : 'tactical';
+        const tx = Number.isFinite(item.targetX) ? item.targetX : 0;
+        const ty = Number.isFinite(item.targetY) ? item.targetY : 0;
+        return Object.assign(base, {
+          pace,
+          targetX: tx,
+          targetY: ty,
+          totalDistM: Number.isFinite(item.totalDistM) && item.totalDistM >= 0 ? item.totalDistM : null,
+          coveredM: Number.isFinite(item.coveredM) && item.coveredM >= 0 ? item.coveredM : 0,
+          autoFace: item.autoFace !== false
+        });
+      }
+      if (type === 'posture') {
+        return Object.assign(base, {
+          targetPosture: item.targetPosture || 'Crouched',
+          duration: Number.isFinite(item.duration) && item.duration > 0 ? item.duration : 0.9,
+          elapsed: Number.isFinite(item.elapsed) && item.elapsed >= 0 ? item.elapsed : 0
+        });
+      }
+      return Object.assign(base, {
+        targetFacingDeg: Number.isFinite(item.targetFacingDeg) ? ((item.targetFacingDeg % 360) + 360) % 360 : 0,
+        duration: Number.isFinite(item.duration) && item.duration > 0 ? item.duration : 0.4,
+        elapsed: Number.isFinite(item.elapsed) && item.elapsed >= 0 ? item.elapsed : 0
+      });
+    });
+}
+
+/**
+ * Compute live translational speed (m/s) for a combatant given species, posture,
+ * pace, agility, strength-vs-encumbrance, and medical mobility capabilities.
+ */
+export function computeCombatantMoveSpeedMs(combatant, pace = 'tactical', capsOrDb = null) {
+  if (!combatant) return 0;
+  const caps = capsOrDb && capsOrDb.speedByDomain
+    ? capsOrDb
+    : computeEffectiveCapabilities(combatant, capsOrDb);
+  if (!caps.canAct || !caps.canMove) return 0;
+
+  const spSpec = getSpeciesSpec(combatant);
+  const posture = normalizePostureForSpecies(spSpec.key, combatant.posture);
+  const paceMap = spSpec.moveSpeedsMs || { walk: 1.45, tactical: 2.85, sprint: 5.80 };
+  const basePaceMs = paceMap[pace] ?? paceMap.tactical ?? 2.85;
+  const postureMult = spSpec.postureSpeedMult?.[posture] ?? 1.0;
+  const moveDomainMult = caps.speedByDomain?.movement ?? caps.actionSpeedMult ?? 1.0;
+
+  return Math.round(clamp(basePaceMs * postureMult * moveDomainMult, 0, 22) * 100) / 100;
+}
+
+/**
+ * Determine if the primary combat action queue is paused by current sprint movement.
+ */
+export function isActionPausedByMovement(action, moveItem) {
+  if (!action || !moveItem) return false;
+  if (moveItem.type !== 'waypoint' || moveItem.pace !== 'sprint') return false;
+  if (action.treatmentKey || action.extinguishTargetId) return true;
+  const lbl = String(action.label || '').toLowerCase();
+  if (/^aim\b/.test(lbl)) return true;
+  return false;
+}
+
+/**
+ * Determine if movement is paused while executing stationary medical/extinguish care.
+ */
+export function isMovementPausedByAction(moveItem, action) {
+  if (!moveItem || !action) return false;
+  if (moveItem.type !== 'waypoint') return false;
+  return Boolean(action.treatmentKey || action.extinguishTargetId);
+}
+
+/**
+ * Estimate live remaining wall-clock time (s) for the front item in `moveQueue`.
+ */
+export function getCombatantMoveRemainingSec(combatant, caps, moveItem = null) {
+  const item = moveItem || combatant?.moveQueue?.at(0) || null;
+  if (!item || !caps || !caps.canAct) return null;
+  const firstAct = combatant?.actionQueue?.at(0) || null;
+  if (isMovementPausedByAction(item, firstAct)) return null;
+
+  if (item.type === 'waypoint') {
+    if (!caps.canMove) return null;
+    const speedMs = computeCombatantMoveSpeedMs(combatant, item.pace, caps);
+    if (speedMs <= 0.01) return null;
+    const pos = combatant.pos || { xM: 0, yM: 0 };
+    const remDist = Math.hypot((item.targetX ?? pos.xM) - pos.xM, (item.targetY ?? pos.yM) - pos.yM);
+    return remDist / speedMs;
+  }
+
+  const domSpd = Math.max(0.2, caps.speedByDomain?.movement ?? caps.actionSpeedMult ?? 1.0);
+  return Math.max(0, (item.duration || 0.5) - (item.elapsed || 0)) / domSpd;
+}
+
+/**
+ * Resolve active world-space motion vector & pace for firearms dispersion, lead uncertainty, and melee.
+ */
+export function getCombatantMotionState(combatant, db = null) {
+  const caps = computeEffectiveCapabilities(combatant, db);
+  const posture = combatant?.posture || 'Standing';
+  const moveItem = combatant?.moveQueue?.at(0) || null;
+  const firstAct = combatant?.actionQueue?.at(0) || null;
+
+  if (
+    !combatant ||
+    !moveItem ||
+    moveItem.type !== 'waypoint' ||
+    !caps.canMove ||
+    isMovementPausedByAction(moveItem, firstAct)
+  ) {
+    return {
+      active: false,
+      pace: 'none',
+      speedMs: 0,
+      vx: 0,
+      vy: 0,
+      posture,
+      agility: caps.effectiveAgility
+    };
+  }
+
+  const pos = combatant.pos || { xM: 0, yM: 0 };
+  const dx = (moveItem.targetX ?? pos.xM) - pos.xM;
+  const dy = (moveItem.targetY ?? pos.yM) - pos.yM;
+  const dist = Math.hypot(dx, dy);
+  const speedMs = computeCombatantMoveSpeedMs(combatant, moveItem.pace, caps);
+  if (dist < 0.01 || speedMs <= 0.01) {
+    return {
+      active: false,
+      pace: 'none',
+      speedMs: 0,
+      vx: 0,
+      vy: 0,
+      posture,
+      agility: caps.effectiveAgility
+    };
+  }
+
+  return {
+    active: true,
+    pace: moveItem.pace || 'tactical',
+    speedMs,
+    vx: (dx / dist) * speedMs,
+    vy: (dy / dist) * speedMs,
+    targetX: moveItem.targetX,
+    targetY: moveItem.targetY,
+    posture,
+    agility: caps.effectiveAgility
+  };
+}
+
+/**
+ * Advance a combatant's `moveQueue` concurrently on the Encounter Clock.
+ * Stops cleanly at high-height walls (`heightTier === 'high'`).
+ */
+export function stepCombatantMovement(combatant, deltaSeconds, db = null) {
+  if (!combatant || deltaSeconds <= 0) return { moved: false, postureChanged: false };
+  if (!Array.isArray(combatant.moveQueue) || combatant.moveQueue.length === 0) {
+    return { moved: false, postureChanged: false };
+  }
+  const caps = computeEffectiveCapabilities(combatant, db);
+  if (!caps.canAct) return { moved: false, postureChanged: false };
+
+  const obstacles = Array.isArray(db?.map?.obstacles) ? db.map.obstacles : [];
+  let moved = false;
+  let postureChanged = false;
+  let timeLeft = deltaSeconds;
+
+  while (timeLeft > 0.0001 && combatant.moveQueue.length > 0) {
+    const item = combatant.moveQueue.at(0);
+    const firstAct = combatant.actionQueue?.at(0) || null;
+    if (isMovementPausedByAction(item, firstAct)) break;
+
+    if (item.type === 'waypoint') {
+      if (!caps.canMove) break;
+      const speedMs = computeCombatantMoveSpeedMs(combatant, item.pace, caps);
+      if (speedMs <= 0.01) break;
+
+      if (!combatant.pos) combatant.pos = { xM: 0, yM: 0, facingDeg: 0 };
+      const dx = item.targetX - combatant.pos.xM;
+      const dy = item.targetY - combatant.pos.yM;
+      const remDist = Math.hypot(dx, dy);
+      if (!Number.isFinite(item.totalDistM) || item.totalDistM <= 0) {
+        item.totalDistM = Math.max(0.01, remDist);
+      }
+
+      if (remDist <= 0.025) {
+        combatant.pos.xM = Math.round(item.targetX * 100) / 100;
+        combatant.pos.yM = Math.round(item.targetY * 100) / 100;
+        combatant.moveQueue.shift();
+        moved = true;
+        continue;
+      }
+
+      const maxStep = speedMs * timeLeft;
+      const stepDist = Math.min(remDist, maxStep);
+      const ux = dx / remDist;
+      const uy = dy / remDist;
+      let nx = combatant.pos.xM + ux * stepDist;
+      let ny = combatant.pos.yM + uy * stepDist;
+
+      // High walls block translational movement; low/medium cover can be traversed
+      let earliestU = null;
+      obstacles.forEach((obs) => {
+        if (obs.heightTier !== 'high') return;
+        const u = segmentCrossesObstacle(combatant.pos.xM, combatant.pos.yM, nx, ny, obs);
+        if (u !== null && (earliestU === null || u < earliestU)) {
+          earliestU = u;
+        }
+      });
+
+      if (earliestU !== null) {
+        const safeU = Math.max(0, earliestU - 0.05);
+        combatant.pos.xM = Math.round((combatant.pos.xM + (nx - combatant.pos.xM) * safeU) * 100) / 100;
+        combatant.pos.yM = Math.round((combatant.pos.yM + (ny - combatant.pos.yM) * safeU) * 100) / 100;
+        if (item.autoFace !== false) {
+          combatant.pos.facingDeg = Math.round(((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360);
+        }
+        combatant.moveQueue.shift();
+        moved = true;
+        break;
+      }
+
+      combatant.pos.xM = Math.round(nx * 1000) / 1000;
+      combatant.pos.yM = Math.round(ny * 1000) / 1000;
+      item.coveredM = Math.round(((item.coveredM || 0) + stepDist) * 100) / 100;
+      if (item.autoFace !== false) {
+        combatant.pos.facingDeg = Math.round(((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360);
+      }
+      moved = true;
+
+      const timeUsed = stepDist / speedMs;
+      if (stepDist >= remDist - 0.005) {
+        combatant.pos.xM = Math.round(item.targetX * 100) / 100;
+        combatant.pos.yM = Math.round(item.targetY * 100) / 100;
+        combatant.moveQueue.shift();
+        timeLeft = Math.max(0, timeLeft - timeUsed);
+      } else {
+        timeLeft = 0;
+      }
+    } else if (item.type === 'posture') {
+      const domSpd = Math.max(0.25, caps.speedByDomain?.movement ?? 1.0);
+      const remReal = Math.max(0, item.duration - item.elapsed) / domSpd;
+      if (timeLeft >= remReal - 0.0001) {
+        timeLeft -= remReal;
+        combatant.moveQueue.shift();
+        const normP = normalizePostureForSpecies(combatant.species, item.targetPosture);
+        combatant.posture = caps.maxPosture === 'Prone' ? 'Prone' : normP;
+        postureChanged = true;
+      } else {
+        item.elapsed = Math.round((item.elapsed + timeLeft * domSpd) * 1000) / 1000;
+        timeLeft = 0;
+      }
+    } else if (item.type === 'turn') {
+      const domSpd = Math.max(0.25, caps.speedByDomain?.movement ?? 1.0);
+      const remReal = Math.max(0, item.duration - item.elapsed) / domSpd;
+      if (timeLeft >= remReal - 0.0001) {
+        timeLeft -= remReal;
+        combatant.moveQueue.shift();
+        if (!combatant.pos) combatant.pos = { xM: 0, yM: 0, facingDeg: 0 };
+        combatant.pos.facingDeg = Math.round(((item.targetFacingDeg % 360) + 360) % 360);
+        moved = true;
+      } else {
+        item.elapsed = Math.round((item.elapsed + timeLeft * domSpd) * 1000) / 1000;
+        timeLeft = 0;
+      }
+    } else {
+      combatant.moveQueue.shift();
+    }
+  }
+
+  return { moved, postureChanged };
+}
