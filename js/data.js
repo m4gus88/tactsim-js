@@ -14,7 +14,7 @@ export { normalizeInventoryList, computeCombatantInventorySummary, normalizeMove
 const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 21,
+  schemaVersion: 22,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -1373,142 +1373,6 @@ export const DEFAULT_DATABASE = {
       swing: { damageType: 'blunt', edgeWidthMm: 52, contactLenCm: 7.5, bevelDeg: 180, effMassRatio: 0.96, extraBodyKg: 3.4 },
       thrust: null
     },
-    // --- Historical / Medieval ---
-    {
-      id: 'mwpn_rondel',
-      name: 'Rondel Stiletto Dagger (Historical)',
-      era: 'historical',
-      category: 'blade_short',
-      grip: '1h',
-      massKg: 0.36,
-      lengthM: 0.42,
-      balancePct: 0.34,
-      reachMinM: 0.2,
-      reachMaxM: 1.18,
-      parryRating: 0.55,
-      swing: null,
-      thrust: { damageType: 'pierce', tipAreaMm2: 2.4, taperDeg: 12, effMassRatio: 0.96, extraBodyKg: 3.2 }
-    },
-    {
-      id: 'mwpn_arming_sword',
-      name: 'Medieval Arming Sword (1H)',
-      era: 'historical',
-      category: 'blade_long',
-      grip: '1h',
-      massKg: 1.12,
-      lengthM: 0.95,
-      balancePct: 0.46,
-      reachMinM: 0.45,
-      reachMaxM: 1.72,
-      parryRating: 1.05,
-      swing: { damageType: 'cut', edgeWidthMm: 0.45, contactLenCm: 11.5, bevelDeg: 24, effMassRatio: 0.80, extraBodyKg: 1.4 },
-      thrust: { damageType: 'pierce', tipAreaMm2: 7.0, taperDeg: 24, effMassRatio: 0.92, extraBodyKg: 3.1 }
-    },
-    {
-      id: 'mwpn_longsword',
-      name: 'Two-Handed Longsword (Historical)',
-      era: 'historical',
-      category: 'blade_long',
-      grip: '2h',
-      massKg: 1.55,
-      lengthM: 1.24,
-      balancePct: 0.42,
-      reachMinM: 0.60,
-      reachMaxM: 2.02,
-      parryRating: 1.24,
-      swing: { damageType: 'cut', edgeWidthMm: 0.45, contactLenCm: 12.5, bevelDeg: 24, effMassRatio: 0.84, extraBodyKg: 2.4 },
-      thrust: { damageType: 'pierce', tipAreaMm2: 6.2, taperDeg: 20, effMassRatio: 0.95, extraBodyKg: 4.3 }
-    },
-    {
-      id: 'mwpn_rapier',
-      name: 'Swept-Hilt Rapier (Historical)',
-      era: 'historical',
-      category: 'blade_long',
-      grip: '1h',
-      massKg: 1.05,
-      lengthM: 1.16,
-      balancePct: 0.35,
-      reachMinM: 0.55,
-      reachMaxM: 1.95,
-      parryRating: 1.18,
-      swing: { damageType: 'cut', edgeWidthMm: 0.50, contactLenCm: 7.0, bevelDeg: 28, effMassRatio: 0.58, extraBodyKg: 0.9 },
-      thrust: { damageType: 'pierce', tipAreaMm2: 3.2, taperDeg: 14, effMassRatio: 0.94, extraBodyKg: 3.2 }
-    },
-    {
-      id: 'mwpn_battle_axe',
-      name: 'Bearded Battle Axe (1H, Historical)',
-      era: 'historical',
-      category: 'axe_chopper',
-      grip: '1h',
-      massKg: 1.25,
-      lengthM: 0.78,
-      balancePct: 0.72,
-      reachMinM: 0.45,
-      reachMaxM: 1.55,
-      parryRating: 0.76,
-      swing: { damageType: 'cut', edgeWidthMm: 0.75, contactLenCm: 9.5, bevelDeg: 28, effMassRatio: 0.92, extraBodyKg: 1.55 },
-      thrust: null
-    },
-    {
-      id: 'mwpn_halberd',
-      name: 'Poleaxe / Halberd (2H, Historical)',
-      era: 'historical',
-      category: 'spear_polearm',
-      grip: '2h',
-      massKg: 2.55,
-      lengthM: 2.05,
-      balancePct: 0.68,
-      reachMinM: 1.05,
-      reachMaxM: 2.75,
-      parryRating: 1.12,
-      swing: { damageType: 'cut', edgeWidthMm: 0.85, contactLenCm: 10.0, bevelDeg: 30, effMassRatio: 0.92, extraBodyKg: 2.9 },
-      thrust: { damageType: 'pierce', tipAreaMm2: 6.8, taperDeg: 20, effMassRatio: 0.96, extraBodyKg: 4.8 }
-    },
-    {
-      id: 'mwpn_spear',
-      name: 'Winged Ash Spear (2H, Historical)',
-      era: 'historical',
-      category: 'spear_polearm',
-      grip: '2h',
-      massKg: 1.65,
-      lengthM: 2.15,
-      balancePct: 0.54,
-      reachMinM: 0.95,
-      reachMaxM: 2.85,
-      parryRating: 1.04,
-      swing: null,
-      thrust: { damageType: 'pierce', tipAreaMm2: 7.5, taperDeg: 22, effMassRatio: 0.95, extraBodyKg: 4.6 }
-    },
-    {
-      id: 'mwpn_mace',
-      name: 'Flanged Steel Mace (1H, Historical)',
-      era: 'historical',
-      category: 'blunt_1h',
-      grip: '1h',
-      massKg: 1.35,
-      lengthM: 0.66,
-      balancePct: 0.76,
-      reachMinM: 0.40,
-      reachMaxM: 1.42,
-      parryRating: 0.74,
-      swing: { damageType: 'blunt', edgeWidthMm: 16, contactLenCm: 6.0, bevelDeg: 95, effMassRatio: 0.92, extraBodyKg: 1.6 },
-      thrust: null
-    },
-    {
-      id: 'mwpn_warhammer',
-      name: 'Bec de Corbin / Maul (2H, Historical)',
-      era: 'historical',
-      category: 'blunt_2h',
-      grip: '2h',
-      massKg: 2.40,
-      lengthM: 1.55,
-      balancePct: 0.74,
-      reachMinM: 0.85,
-      reachMaxM: 2.30,
-      parryRating: 0.96,
-      swing: { damageType: 'blunt', edgeWidthMm: 24, contactLenCm: 6.5, bevelDeg: 130, effMassRatio: 0.94, extraBodyKg: 3.1 },
-      thrust: { damageType: 'pierce', tipAreaMm2: 8.5, taperDeg: 22, effMassRatio: 0.94, extraBodyKg: 4.4 }
-    },
     // --- Natural Animal Weapons ---
     {
       id: 'mwpn_nat_canine_bite',
@@ -1646,55 +1510,27 @@ export const DEFAULT_DATABASE = {
       cutDefeatJ: 1200,
       pierceDefeatJ: 900,
       bluntDamping: 0.82
-    },
-    {
-      id: 'shd_buckler',
-      name: 'Steel Fencing Buckler (Historical)',
-      era: 'historical',
-      widthCm: 32,
-      heightCm: 32,
-      massKg: 1.15,
-      thicknessMm: 2.0,
-      material: 'rha_steel',
-      parryBonus: 0.26,
-      passiveCoverFrac: 0.14,
-      cutDefeatJ: 950,
-      pierceDefeatJ: 800,
-      bluntDamping: 0.55
-    },
-    {
-      id: 'shd_heater',
-      name: 'Steel-Rimmed Heater Shield (Historical)',
-      era: 'historical',
-      widthCm: 48,
-      heightCm: 68,
-      massKg: 3.1,
-      thicknessMm: 12,
-      material: 'hardwood',
-      parryBonus: 0.34,
-      passiveCoverFrac: 0.36,
-      cutDefeatJ: 700,
-      pierceDefeatJ: 520,
-      bluntDamping: 0.68
-    },
-    {
-      id: 'shd_kite',
-      name: 'Norman Kite Shield (Historical)',
-      era: 'historical',
-      widthCm: 54,
-      heightCm: 105,
-      massKg: 4.4,
-      thicknessMm: 13,
-      material: 'hardwood',
-      parryBonus: 0.36,
-      passiveCoverFrac: 0.54,
-      cutDefeatJ: 750,
-      pierceDefeatJ: 560,
-      bluntDamping: 0.72
     }
   ],
   armors: buildDefaultArmorArray()
 };
+
+export function isProtectedDataEntry(targetKey, item) {
+  if (!item) return false;
+  if (targetKey === 'meleeWeapons') {
+    return (
+      item.id === 'mwpn_unarmed' ||
+      item.category === 'unarmed' ||
+      item.category === 'natural' ||
+      item.era === 'natural' ||
+      String(item.id || '').startsWith('mwpn_nat_')
+    );
+  }
+  if (targetKey === 'shields') {
+    return item.id === 'shd_none';
+  }
+  return false;
+}
 
 function normalizeDatabase(parsed) {
   const merged = Object.assign(structuredClone(DEFAULT_DATABASE), parsed);
@@ -1880,7 +1716,7 @@ function normalizeDatabase(parsed) {
       patternModifier: Number.isFinite(a.patternModifier) ? Math.max(0.1, a.patternModifier) : 1.0
     })
   );
-  merged.explosives = (Array.isArray(merged.explosives) && merged.explosives.length > 0
+  merged.explosives = (Array.isArray(parsed?.explosives)
     ? merged.explosives
     : structuredClone(DEFAULT_DATABASE.explosives)
   ).map((ex) => Object.assign({}, ex, {
@@ -2129,7 +1965,7 @@ function normalizeDatabase(parsed) {
       }
     });
   }
-  merged.armors = (Array.isArray(merged.armors) && merged.armors.length > 0
+  merged.armors = (Array.isArray(parsed?.armors)
     ? merged.armors
     : buildDefaultArmorArray()
   ).filter((a) => a && a.id && a.id !== 'none').map((a) => Object.assign({}, a, {

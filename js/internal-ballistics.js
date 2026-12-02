@@ -9,6 +9,24 @@ const ATM_PRESSURE_PA = 101325.0;
 const THERMAL_EFFICIENCY = 0.85;
 
 export const PROPELLANT_CLASSES = {
+  black_powder_coarse: {
+    label: 'Black Powder FFg (Musket / Rifle)',
+    impetusJkg: 280000.0,
+    burnRate100Mpa: 720.0,
+    pressureExp: 0.34,
+    shotStartMpa: 4.0,
+    lambda: 0.32,
+    theta: 0.00
+  },
+  black_powder_fine: {
+    label: 'Black Powder FFFg (Pistol / Lever BP)',
+    impetusJkg: 290000.0,
+    burnRate100Mpa: 1250.0,
+    pressureExp: 0.35,
+    shotStartMpa: 4.5,
+    lambda: 0.32,
+    theta: 0.00
+  },
   shotgun_flake: {
     label: 'Shotgun Flake (12ga Low-P)',
     impetusJkg: 1020000.0,

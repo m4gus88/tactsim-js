@@ -1563,6 +1563,19 @@ input:focus, select:focus {
   padding-right: 12px;
 }
 
+.modal-list-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border-color);
+  margin-bottom: 2px;
+}
+
+.list-item-btn.is-protected {
+  border-left: 3px solid var(--accent);
+}
+
 .list-item-btn {
   text-align: left;
   background: var(--bg-card);

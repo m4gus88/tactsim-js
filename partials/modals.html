@@ -246,6 +246,8 @@
   <div class="form-row">
     <label>Propellant Class</label>
     <select name="propellantClass">
+      <option value="black_powder_coarse">Black Powder FFg (Musket / Rifle)</option>
+      <option value="black_powder_fine">Black Powder FFFg (Pistol / Lever BP)</option>
       <option value="shotgun_flake">Shotgun Flake (12ga Low-P)</option>
       <option value="fast_pistol">Fast Pistol / SMG</option>
       <option value="intermediate_rifle">Intermediate Rifle (5.45 / 5.56)</option>
@@ -307,7 +309,10 @@
     <label>Era</label>
     <select name="era">
       <option value="modern">Modern / Tactical</option>
+      <option value="ww2">World War II</option>
+      <option value="1800s">1800s / Frontier</option>
       <option value="historical">Historical / Medieval</option>
+      <option value="natural">Natural / Biological</option>
     </select>
   </div>
   <div class="form-row">
@@ -349,6 +354,8 @@
     <label>Era</label>
     <select name="era">
       <option value="modern">Modern / Tactical</option>
+      <option value="ww2">World War II</option>
+      <option value="1800s">1800s / Frontier</option>
       <option value="historical">Historical / Medieval</option>
       <option value="all">Universal</option>
     </select>
@@ -376,6 +383,8 @@
     <label>Era</label>
     <select name="era">
       <option value="modern">Modern / Tactical</option>
+      <option value="ww2">World War II</option>
+      <option value="1800s">1800s / Frontier</option>
       <option value="historical">Historical / Medieval</option>
       <option value="all">Universal</option>
     </select>
@@ -415,6 +424,7 @@
 <template id="tpl-form-actions">
   <div class="form-actions">
     <button type="submit" class="btn btn-primary">Save Entry</button>
+    <button type="button" class="btn" id="btn-dm-copy" title="Create an editable copy of this item">Copy Entry</button>
     <button type="button" class="btn btn-danger" id="btn-dm-delete">Delete</button>
   </div>
 </template>

@@ -7,7 +7,8 @@ import {
   exportFilteredDatabaseToJson,
   parseJsonImportFile,
   mergeImportedDatabase,
-  normalizeInventoryList
+  normalizeInventoryList,
+  isProtectedDataEntry
 } from './data.js';
 import { simulateBurstBallistics, computeBurstShotCount } from './ballistics.js';
 import { simulateGrenadeThrow, computeMaxThrowSpeedMs, evaluateIncendiaryOnCombatant } from './explosives.js';
@@ -126,8 +127,9 @@ function getMeleeMatchup(attackerId = db.shooterId, defenderId = db.targetId) {
   const defender = db.combatants.find((c) => c.id === defenderId) || null;
   const weapons = db.meleeWeapons || [];
   const shields = db.shields || [];
-  const atkWeapon = weapons.find((w) => w.id === attacker?.meleeWeaponId) || weapons.at(1) || weapons.at(0) || null;
-  const defWeapon = weapons.find((w) => w.id === defender?.meleeWeaponId) || weapons.at(0) || null;
+  const atkUnarmed = weapons.find((w) => w.id === 'mwpn_unarmed') || weapons.at(0) || null;
+  const atkWeapon = weapons.find((w) => w.id === attacker?.meleeWeaponId) || atkUnarmed;
+  const defWeapon = weapons.find((w) => w.id === defender?.meleeWeaponId) || atkUnarmed;
   const defShield = shields.find((s) => s.id === defender?.shieldId) || null;
   const distanceM = (db.map?.syncGeometry && attacker && defender && attacker.id !== defender.id)
     ? computeShooterTargetGeometry(attacker, defender).exactRangeM
@@ -546,10 +548,21 @@ function persistAndRefresh() {
 function populateExplosiveDropdown() {
   const select = document.getElementById('exp-preset-select');
   if (!select) return;
-  const cur = db.explosiveShot?.explosiveId || db.explosives?.at(0)?.id || '';
+  const list = db.explosives || [];
+  const cur = db.explosiveShot?.explosiveId || list.at(0)?.id || '';
   select.replaceChildren();
-  (db.explosives || []).forEach((ex) => select.add(new Option(ex.name, ex.id)));
-  if (cur) select.value = cur;
+  if (list.length === 0) {
+    select.add(new Option('None (No Explosives)', ''));
+    select.value = '';
+    return;
+  }
+  list.forEach((ex) => select.add(new Option(ex.name, ex.id)));
+  if (cur && list.some((ex) => ex.id === cur)) {
+    select.value = cur;
+  } else {
+    select.value = list.at(0).id;
+    if (db.explosiveShot) db.explosiveShot.explosiveId = select.value;
+  }
 }
 
 function populateEnvironmentDropdown() {
@@ -1132,7 +1145,7 @@ async function runRefreshBallisticsView() {
       mapContext
     });
   } else {
-    const ammo = shooter ? (db.ammo.find((a) => a.id === shooter.ammoId) || db.ammo.at(0)) : db.ammo.at(0);
+    const ammo = shooter?.ammoId ? (db.ammo.find((a) => a.id === shooter.ammoId) || null) : null;
     lastMapEngagement = await renderSimulationResults(
       lastSimResult,
       db.sightMode,
@@ -1180,9 +1193,18 @@ function syncFireModeControls() {
     if (lblEl) lblEl.textContent = 'Natural Melee Only';
     return;
   }
+  const weapon = shooter?.weaponId ? (db.weapons.find((w) => w.id === shooter.weaponId) || null) : null;
+  const ammo = shooter?.ammoId ? (db.ammo.find((a) => a.id === shooter.ammoId) || null) : null;
+  if (!weapon || !ammo) {
+    simBtn.disabled = true;
+    shotsEl.disabled = true;
+    simBtn.textContent = !weapon
+      ? (db.weapons.length === 0 ? 'No Firearms Available' : 'No Firearm Equipped')
+      : (db.ammo.length === 0 ? 'No Ammunition Available' : 'No Ammunition Equipped');
+    if (lblEl) lblEl.textContent = 'Equip Gear to Simulate';
+    return;
+  }
   simBtn.disabled = false;
-  const weapon = shooter ? (db.weapons.find((w) => w.id === shooter.weaponId) || db.weapons.at(0)) : db.weapons.at(0);
-  const ammo = shooter ? (db.ammo.find((a) => a.id === shooter.ammoId) || db.ammo.at(0)) : db.ammo.at(0);
   const pellets = ammo && Number.isFinite(ammo.pelletCount) ? Math.max(1, Math.round(ammo.pelletCount)) : 1;
   const pelletTag = pellets > 1 ? ' (' + pellets + ' pellets)' : '';
   const rpm = Math.min(2000, Math.max(30, Number(weapon && weapon.cyclicRpm) || 600));
@@ -1290,15 +1312,22 @@ function syncExplosiveControls() {
   const execBtn = document.getElementById('btn-exp-execute');
   const reachEl = document.getElementById('exp-reach-note');
   if (execBtn) {
+    const noExp = !explosive;
     const animalThrowBlocked = !isPlace && !canCombatantShoot(thrower);
-    execBtn.disabled = animalThrowBlocked;
-    execBtn.textContent = isPlace
-      ? (isSmoke ? 'Place & Ignite Smoke' : isIncendiary ? 'Ignite Fire @ Ground' : 'Place & Detonate Now')
-      : animalThrowBlocked
-        ? 'Animals Cannot Throw Grenades'
-        : (isSmoke ? 'Throw Smoke (Fuse ' + (explosive?.fuseSec?.toFixed(1) || '2.0') + 's)' : isIncendiary ? 'Throw Molotov (Shatters on Impact)' : 'Throw Grenade (Fuse ' + (explosive?.fuseSec?.toFixed(1) || '4.5') + 's)');
+    execBtn.disabled = noExp || animalThrowBlocked;
+    execBtn.textContent = noExp
+      ? 'No Explosives Available'
+      : isPlace
+        ? (isSmoke ? 'Place & Ignite Smoke' : isIncendiary ? 'Ignite Fire @ Ground' : 'Place & Detonate Now')
+        : animalThrowBlocked
+          ? 'Animals Cannot Throw Grenades'
+          : (isSmoke ? 'Throw Smoke (Fuse ' + (explosive?.fuseSec?.toFixed(1) || '2.0') + 's)' : isIncendiary ? 'Throw Molotov (Shatters on Impact)' : 'Throw Grenade (Fuse ' + (explosive?.fuseSec?.toFixed(1) || '4.5') + 's)');
   }
-  if (reachEl && thrower && explosive) {
+  if (reachEl) {
+    if (!explosive) {
+      reachEl.textContent = 'Add or import explosives in Manage Data';
+      reachEl.style.color = '#8b949e';
+    } else if (thrower) {
     if (isPlace) {
       reachEl.textContent = 'Direct Blast @ (' + Number(es.targetX || 0).toFixed(1) + ', ' + Number(es.targetY || 0).toFixed(1) + ', z=' + Number(es.placeZ || 0).toFixed(1) + ') m';
       reachEl.style.color = '';
@@ -1318,6 +1347,7 @@ function syncExplosiveControls() {
         strLbl + ' • ' + thrLbl + ' (' + thrower.posture + ') • Dist ' + dist.toFixed(1) + ' / Max ' + maxRangeM.toFixed(1) + ' m';
       reachEl.title = throwerCaps.deltaSummary || '';
       reachEl.style.color = overMax ? '#f0ad4e' : '';
+    }
     }
   }
 }
@@ -1412,9 +1442,16 @@ function runBallistics() {
     return;
   }
 
-  const weapon = db.weapons.find((w) => w.id === shooter.weaponId) || db.weapons.at(0);
-  const ammo = db.ammo.find((a) => a.id === shooter.ammoId) || db.ammo.at(0);
-  if (!weapon || !ammo) return;
+  const weapon = shooter?.weaponId ? (db.weapons.find((w) => w.id === shooter.weaponId) || null) : null;
+  const ammo = shooter?.ammoId ? (db.ammo.find((a) => a.id === shooter.ammoId) || null) : null;
+  if (!weapon || !ammo) {
+    const zoneEl = document.getElementById('res-hit-zone');
+    if (zoneEl) {
+      zoneEl.textContent = !weapon ? 'No firearm equipped on shooter' : 'No ammunition equipped on shooter';
+      zoneEl.style.color = '#f0ad4e';
+    }
+    return;
+  }
 
   const geometry = {
     rangeM: parseFloat(document.getElementById('sim-range').value) || 100,
@@ -1732,6 +1769,168 @@ function openActionModal(charId, initialTrack = 'action') {
   document.getElementById('action-modal').classList.remove('hidden');
 }
 
+const DM_STRING_FIELDS = new Set([
+  'id', 'name', 'species', 'stance', 'weaponId', 'ammoId', 'meleeWeaponId', 'shieldId',
+  'posture', 'twistDirection', 'muzzleDevice', 'choke', 'dragModel',
+  'propellantClass', 'bulletType', 'bodyArmor', 'helmet', 'visionOptic',
+  'ambientLight', 'category', 'era', 'grip', 'material',
+  'swingDamageType', 'thrustDamageType', 'slot', 'coversMode', 'meltRisk'
+]);
+
+function parseDataManagerFormEntry(targetKey, id, formData, prev = null, cloneFrom = null) {
+  const entry = Object.assign({}, cloneFrom ? structuredClone(cloneFrom) : {}, formData, { id });
+  Object.keys(formData).forEach((k) => {
+    if (!DM_STRING_FIELDS.has(k)) {
+      entry[k] = parseFloat(formData[k]);
+    }
+  });
+
+  if (targetKey === 'meleeWeapons') {
+    const swType = entry.swingDamageType || 'none';
+    const thType = entry.thrustDamageType || 'none';
+    entry.swing = swType === 'none'
+      ? null
+      : {
+          damageType: swType,
+          edgeWidthMm: swType === 'blunt' ? 24 : 0.5,
+          contactLenCm: Number.isFinite(entry.swingContactLenCm) ? entry.swingContactLenCm : 8.5,
+          bevelDeg: swType === 'blunt' ? 140 : 25,
+          effMassRatio: cloneFrom?.swing?.effMassRatio ?? 0.88,
+          extraBodyKg: cloneFrom?.swing?.extraBodyKg ?? (entry.grip === '2h' ? 2.4 : 1.3)
+        };
+    entry.thrust = thType === 'none'
+      ? null
+      : {
+          damageType: thType,
+          tipAreaMm2: Number.isFinite(entry.thrustTipAreaMm2) ? entry.thrustTipAreaMm2 : (thType === 'blunt' ? 300 : 5.5),
+          taperDeg: thType === 'blunt' ? 180 : 20,
+          effMassRatio: cloneFrom?.thrust?.effMassRatio ?? 0.94,
+          extraBodyKg: cloneFrom?.thrust?.extraBodyKg ?? (entry.grip === '2h' ? 4.2 : 2.8)
+        };
+    delete entry.swingDamageType;
+    delete entry.swingContactLenCm;
+    delete entry.thrustDamageType;
+    delete entry.thrustTipAreaMm2;
+    if (cloneFrom && isProtectedDataEntry('meleeWeapons', cloneFrom)) {
+      entry.category = cloneFrom.category === 'natural' ? 'custom_natural' : 'blade_short';
+      if (entry.era === 'natural') entry.era = 'modern';
+    }
+  }
+
+  if (targetKey === 'armors') {
+    entry.label = entry.name || id;
+    entry.slot = entry.slot === 'helmet' ? 'helmet' : 'body';
+    entry.covers = coversModeToArray(entry.coversMode, entry.slot);
+    entry.meltRisk = entry.meltRisk === 'true' || entry.meltRisk === true;
+    delete entry.coversMode;
+  }
+
+  if (targetKey === 'combatants') {
+    const spSpec = getSpeciesSpec(entry.species);
+    entry.species = spSpec.key;
+    entry.canShoot = spSpec.canShoot;
+    entry.posture = normalizePostureForSpecies(spSpec.key, entry.posture);
+    if (spSpec.isAnimal) {
+      entry.stance = 'auto';
+      entry.weaponId = null;
+      entry.ammoId = null;
+      entry.shieldId = 'shd_none';
+      entry.helmet = 'none';
+      entry.visionOptic = 'none';
+    } else {
+      entry.stance = entry.stance || 'auto';
+      entry.weaponId = entry.weaponId || null;
+      entry.ammoId = entry.ammoId || null;
+    }
+    if (prev) {
+      entry.actionQueue = prev.actionQueue;
+      entry.moveQueue = normalizeMoveQueue(prev.moveQueue);
+      entry.decision = normalizeDecisionState(prev.decision);
+      entry.inventory = normalizeInventoryList(prev.inventory);
+      entry.pos = prev.pos || { xM: 0, yM: -4, facingDeg: 0 };
+      entry.medical = normalizeMedicalState(prev.medical, entry);
+    } else if (cloneFrom) {
+      entry.actionQueue = [];
+      entry.moveQueue = [];
+      entry.decision = null;
+      entry.meleePrep = null;
+      entry.inventory = normalizeInventoryList(cloneFrom.inventory || []);
+      const basePos = cloneFrom.pos || { xM: 0, yM: -4, facingDeg: 0 };
+      entry.pos = {
+        xM: Math.round(((basePos.xM || 0) + 1.0) * 10) / 10,
+        yM: basePos.yM || 0,
+        facingDeg: basePos.facingDeg || 0
+      };
+      entry.medical = normalizeMedicalState(null, entry);
+    } else {
+      entry.actionQueue = [];
+      entry.moveQueue = [];
+      entry.decision = null;
+      entry.inventory = [];
+      entry.pos = { xM: 0, yM: -4, facingDeg: 0 };
+      entry.medical = normalizeMedicalState(null, entry);
+    }
+  }
+
+  return entry;
+}
+
+function cleanupDeletedDataReferences(targetKey, deletedIds) {
+  if (!deletedIds || deletedIds.size === 0) return;
+  if (targetKey === 'weapons') {
+    db.combatants.forEach((c) => {
+      if (deletedIds.has(c.weaponId)) c.weaponId = null;
+    });
+  } else if (targetKey === 'ammo') {
+    db.combatants.forEach((c) => {
+      if (deletedIds.has(c.ammoId)) c.ammoId = null;
+    });
+    if (db.directShot && deletedIds.has(db.directShot.ammoId)) {
+      db.directShot.ammoId = null;
+    }
+  } else if (targetKey === 'meleeWeapons') {
+    const unarmedExists = db.meleeWeapons.some((mw) => mw.id === 'mwpn_unarmed');
+    const humanFallback = unarmedExists ? 'mwpn_unarmed' : (db.meleeWeapons.at(0)?.id || null);
+    db.combatants.forEach((c) => {
+      if (deletedIds.has(c.meleeWeaponId)) {
+        const spSpec = getSpeciesSpec(c);
+        c.meleeWeaponId = spSpec.isAnimal ? spSpec.defaultMeleeWeaponId : humanFallback;
+      }
+    });
+    if (db.directShot && deletedIds.has(db.directShot.meleePresetId)) {
+      db.directShot.meleePresetId = '';
+    }
+  } else if (targetKey === 'shields') {
+    db.combatants.forEach((c) => {
+      if (deletedIds.has(c.shieldId)) c.shieldId = 'shd_none';
+    });
+  } else if (targetKey === 'armors') {
+    db.combatants.forEach((c) => {
+      if (deletedIds.has(c.bodyArmor)) c.bodyArmor = 'none';
+      if (deletedIds.has(c.helmet)) c.helmet = 'none';
+    });
+    Object.values(db.terminalOverridesByCombatant || {}).forEach((ov) => {
+      if (deletedIds.has(ov.bodyArmor)) ov.bodyArmor = 'character';
+      if (deletedIds.has(ov.helmet)) ov.helmet = 'character';
+    });
+    if (db.terminalOverrides) {
+      if (deletedIds.has(db.terminalOverrides.bodyArmor)) db.terminalOverrides.bodyArmor = 'character';
+      if (deletedIds.has(db.terminalOverrides.helmet)) db.terminalOverrides.helmet = 'character';
+    }
+    syncArmorCatalog(db.armors);
+  } else if (targetKey === 'explosives') {
+    if (db.explosiveShot && deletedIds.has(db.explosiveShot.explosiveId)) {
+      db.explosiveShot.explosiveId = db.explosives.at(0)?.id || '';
+    }
+  } else if (targetKey === 'combatants') {
+    if (!db.combatants.some((c) => c.id === db.shooterId)) db.shooterId = db.combatants.at(0)?.id || null;
+    if (!db.combatants.some((c) => c.id === db.targetId)) db.targetId = db.combatants.at(0)?.id || null;
+    if (db.map && !db.combatants.some((c) => c.id === db.map.selectedCombatantId)) {
+      db.map.selectedCombatantId = db.combatants.at(0)?.id || null;
+    }
+  }
+}
+
 function refreshDataManager() {
   renderDataManager(
     Object.assign({}, db, { characters: db.combatants }),
@@ -1745,81 +1944,8 @@ function refreshDataManager() {
       onSaveEntry(tab, existingId, formData) {
         const targetKey = tab === 'characters' ? 'combatants' : tab;
         const id = existingId || (tab + '_' + Date.now());
-
-        const entry = Object.assign({ id: id }, formData);
-        const strFields = new Set([
-          'id', 'name', 'species', 'stance', 'weaponId', 'ammoId', 'meleeWeaponId', 'shieldId',
-          'posture', 'twistDirection', 'muzzleDevice', 'choke', 'dragModel',
-          'propellantClass', 'bulletType', 'bodyArmor', 'helmet', 'visionOptic',
-          'ambientLight', 'category', 'era', 'grip', 'material',
-          'swingDamageType', 'thrustDamageType', 'slot', 'coversMode', 'meltRisk'
-        ]);
-        Object.keys(entry).forEach((k) => {
-          if (!strFields.has(k)) {
-            entry[k] = parseFloat(entry[k]);
-          }
-        });
-
-        if (targetKey === 'meleeWeapons') {
-          const swType = entry.swingDamageType || 'none';
-          const thType = entry.thrustDamageType || 'none';
-          entry.swing = swType === 'none'
-            ? null
-            : {
-                damageType: swType,
-                edgeWidthMm: swType === 'blunt' ? 24 : 0.5,
-                contactLenCm: Number.isFinite(entry.swingContactLenCm) ? entry.swingContactLenCm : 8.5,
-                bevelDeg: swType === 'blunt' ? 140 : 25,
-                effMassRatio: 0.88,
-                extraBodyKg: entry.grip === '2h' ? 2.4 : 1.3
-              };
-          entry.thrust = thType === 'none'
-            ? null
-            : {
-                damageType: thType,
-                tipAreaMm2: Number.isFinite(entry.thrustTipAreaMm2) ? entry.thrustTipAreaMm2 : (thType === 'blunt' ? 300 : 5.5),
-                taperDeg: thType === 'blunt' ? 180 : 20,
-                effMassRatio: 0.94,
-                extraBodyKg: entry.grip === '2h' ? 4.2 : 2.8
-              };
-          delete entry.swingDamageType;
-          delete entry.swingContactLenCm;
-          delete entry.thrustDamageType;
-          delete entry.thrustTipAreaMm2;
-        }
-
-        if (targetKey === 'armors') {
-          entry.label = entry.name || id;
-          entry.slot = entry.slot === 'helmet' ? 'helmet' : 'body';
-          entry.covers = coversModeToArray(entry.coversMode, entry.slot);
-          entry.meltRisk = entry.meltRisk === 'true' || entry.meltRisk === true;
-          delete entry.coversMode;
-        }
-
-        if (targetKey === 'combatants') {
-          const prev = db.combatants.find((c) => c.id === id);
-          const spSpec = getSpeciesSpec(entry.species);
-          entry.species = spSpec.key;
-          entry.canShoot = spSpec.canShoot;
-          entry.posture = normalizePostureForSpecies(spSpec.key, entry.posture);
-          if (spSpec.isAnimal) {
-            entry.stance = 'auto';
-            entry.weaponId = null;
-            entry.ammoId = null;
-            entry.shieldId = 'shd_none';
-            entry.helmet = 'none';
-            entry.visionOptic = 'none';
-          } else {
-            entry.stance = entry.stance || 'auto';
-            entry.weaponId = entry.weaponId || null;
-          }
-          entry.actionQueue = prev ? prev.actionQueue : [];
-          entry.moveQueue = prev ? normalizeMoveQueue(prev.moveQueue) : [];
-          entry.decision = prev ? normalizeDecisionState(prev.decision) : null;
-          entry.inventory = prev ? normalizeInventoryList(prev.inventory) : [];
-          entry.pos = prev && prev.pos ? prev.pos : { xM: 0, yM: -4, facingDeg: 0 };
-          entry.medical = normalizeMedicalState(prev ? prev.medical : null, entry);
-        }
+        const prev = existingId ? db[targetKey].find((item) => item.id === existingId) : null;
+        const entry = parseDataManagerFormEntry(targetKey, id, formData, prev, null);
 
         if (existingId) {
           const idx = db[targetKey].findIndex((item) => item.id === existingId);
@@ -1836,29 +1962,81 @@ function refreshDataManager() {
         refreshDataManager();
         refreshBallisticsView();
       },
+      onCopyEntry(tab, sourceId, formData) {
+        const targetKey = tab === 'characters' ? 'combatants' : tab;
+        const src = (db[targetKey] || []).find((item) => item.id === sourceId);
+        if (!src) return;
+        const newId = tab + '_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+        const entry = parseDataManagerFormEntry(targetKey, newId, formData, null, src);
+        const baseName = String(entry.name || src.name || src.label || 'Entry').trim();
+        entry.name = baseName.endsWith(' (Copy)') ? baseName + ' 2' : baseName + ' (Copy)';
+        if (targetKey === 'armors') entry.label = entry.name;
+
+        const srcIdx = db[targetKey].findIndex((item) => item.id === sourceId);
+        if (srcIdx !== -1) {
+          db[targetKey].splice(srcIdx + 1, 0, entry);
+        } else {
+          db[targetKey].push(entry);
+        }
+        if (targetKey === 'armors') syncArmorCatalog(db.armors);
+
+        dmSelectedId = newId;
+        lastSimResult = null;
+        syncTargetControls();
+        persistAndRefresh();
+        refreshDataManager();
+        refreshBallisticsView();
+      },
       onDeleteEntry(tab, id) {
         const targetKey = tab === 'characters' ? 'combatants' : tab;
-        if (db[targetKey].length <= 1) {
+        const item = (db[targetKey] || []).find((x) => x.id === id);
+        if (!item) return;
+        if (isProtectedDataEntry(targetKey, item)) {
+          alert('This protected core item cannot be deleted.');
+          return;
+        }
+        if (targetKey === 'combatants' && db[targetKey].length <= 1) {
           alert('At least one entry must remain in this category.');
           return;
         }
-        db[targetKey] = db[targetKey].filter((item) => item.id !== id);
-        if (targetKey === 'armors') {
-          db.combatants.forEach((c) => {
-            if (c.bodyArmor === id) c.bodyArmor = 'none';
-            if (c.helmet === id) c.helmet = 'none';
-          });
-          Object.values(db.terminalOverridesByCombatant || {}).forEach((ov) => {
-            if (ov.bodyArmor === id) ov.bodyArmor = 'character';
-            if (ov.helmet === id) ov.helmet = 'character';
-          });
-          syncArmorCatalog(db.armors);
-        }
-        if (db.shooterId === id) db.shooterId = db.combatants.at(0).id;
-        if (db.targetId === id) db.targetId = db.combatants.at(0).id;
+        db[targetKey] = db[targetKey].filter((it) => it.id !== id);
+        cleanupDeletedDataReferences(targetKey, new Set([id]));
         dmSelectedId = db[targetKey].at(0) ? db[targetKey].at(0).id : null;
 
         lastSimResult = null;
+        syncTargetControls();
+        persistAndRefresh();
+        refreshDataManager();
+        refreshBallisticsView();
+      },
+      onDeleteAllCategory(tab) {
+        const targetKey = tab === 'characters' ? 'combatants' : tab;
+        const list = db[targetKey] || [];
+        let toKeep = [];
+        let toDelete = [];
+        if (targetKey === 'combatants') {
+          if (list.length <= 1) return;
+          const keepItem = list.find((c) => c.id === db.shooterId) || list[0];
+          toKeep = [keepItem];
+          toDelete = list.filter((c) => c.id !== keepItem.id);
+        } else {
+          toKeep = list.filter((item) => isProtectedDataEntry(targetKey, item));
+          toDelete = list.filter((item) => !isProtectedDataEntry(targetKey, item));
+        }
+        if (toDelete.length === 0) return;
+        const keepNote = toKeep.length > 0
+          ? `\n\n(${toKeep.length} protected core item${toKeep.length === 1 ? '' : 's'} will remain so animals / "Nothing" options stay intact.)`
+          : '';
+        if (!window.confirm(`Delete ${toDelete.length} item${toDelete.length === 1 ? '' : 's'} from this category? Any combatants using them will switch to None / Unarmed.${keepNote}`)) {
+          return;
+        }
+        const deletedIds = new Set(toDelete.map((x) => x.id));
+        db[targetKey] = toKeep;
+        cleanupDeletedDataReferences(targetKey, deletedIds);
+        dmSelectedId = db[targetKey].at(0) ? db[targetKey].at(0).id : null;
+
+        lastSimResult = null;
+        syncTargetControls();
         persistAndRefresh();
         refreshDataManager();
         refreshBallisticsView();

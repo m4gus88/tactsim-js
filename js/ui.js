@@ -1,4 +1,5 @@
 import { loadSilhouetteSvg } from './loader.js';
+import { isProtectedDataEntry } from './data.js';
 import { computeCombatantInventorySummary } from './inventory.js';
 import { CHOKE_PRESETS } from './ballistics.js';
 import { collectRayMapEvents, intersectObstacleRay, resolveRelativeAspect } from './map.js';
@@ -3109,23 +3110,60 @@ export function populateVisionOpticSelect(selectEl) {
   Object.entries(VISION_OPTIC_PRESETS).forEach(([k, o]) => selectEl.add(new Option(o.label, k)));
 }
 
+const DM_TAB_LABELS = {
+  characters: 'Characters',
+  weapons: 'Firearms',
+  ammo: 'Ammunition',
+  meleeWeapons: 'Melee',
+  shields: 'Shields',
+  armors: 'Armors',
+  explosives: 'Explosives',
+  environments: 'Environments'
+};
+
 export function renderDataManager(db, activeTab, selectedId, callbacks) {
   const listEl = document.getElementById('modal-entry-list');
   const formEl = document.getElementById('modal-entry-form');
 
-  const collection = db[activeTab];
+  const collection = db[activeTab] || [];
+  const targetKey = activeTab === 'characters' ? 'combatants' : activeTab;
   const currentItem = collection.find((item) => item.id === selectedId) || null;
 
+  const listActions = document.createElement('div');
+  listActions.className = 'modal-list-actions';
+
   const newBtn = document.createElement('button');
+  newBtn.type = 'button';
   newBtn.className = 'btn btn-primary btn-sm';
+  newBtn.id = 'btn-dm-new';
   newBtn.textContent = '+ New Entry';
   newBtn.addEventListener('click', () => callbacks.onSelectEntry(null));
-  listEl.replaceChildren(newBtn);
+  listActions.appendChild(newBtn);
+
+  const deletableCount = activeTab === 'characters'
+    ? Math.max(0, collection.length - 1)
+    : collection.filter((it) => !isProtectedDataEntry(targetKey, it)).length;
+  const delAllBtn = document.createElement('button');
+  delAllBtn.type = 'button';
+  delAllBtn.className = 'btn btn-danger btn-sm';
+  delAllBtn.id = 'btn-dm-delete-all';
+  delAllBtn.textContent = 'Delete All ' + (DM_TAB_LABELS[activeTab] || activeTab);
+  delAllBtn.disabled = deletableCount === 0;
+  delAllBtn.title = deletableCount === 0
+    ? 'No deletable entries in this category'
+    : `Delete ${deletableCount} item${deletableCount === 1 ? '' : 's'} (protected core defaults stay safe)`;
+  delAllBtn.addEventListener('click', () => callbacks.onDeleteAllCategory?.(activeTab));
+  listActions.appendChild(delAllBtn);
+
+  listEl.replaceChildren(listActions);
 
   collection.forEach((item) => {
+    const isProt = isProtectedDataEntry(targetKey, item) || (activeTab === 'characters' && collection.length <= 1);
     const btn = document.createElement('button');
-    btn.className = 'list-item-btn' + (item.id === selectedId ? ' selected' : '');
-    btn.textContent = item.name || item.label;
+    btn.type = 'button';
+    btn.className = 'list-item-btn' + (item.id === selectedId ? ' selected' : '') + (isProt ? ' is-protected' : '');
+    btn.textContent = (item.name || item.label) + (isProt && targetKey !== 'combatants' ? ' (Core)' : '');
+    if (isProt) btn.title = 'Protected core item (cannot be deleted)';
     btn.addEventListener('click', () => callbacks.onSelectEntry(item.id));
     listEl.appendChild(btn);
   });
@@ -3150,7 +3188,10 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
       wpnSel.add(new Option('None (No Firearm)', ''));
       db.weapons.forEach((w) => wpnSel.add(new Option(w.name, w.id)));
     }
-    db.ammo.forEach((a) => ammoSel.add(new Option(a.name, a.id)));
+    if (ammoSel) {
+      ammoSel.add(new Option('None (No Ammunition)', ''));
+      db.ammo.forEach((a) => ammoSel.add(new Option(a.name, a.id)));
+    }
     if (meleeSel) (db.meleeWeapons || []).forEach((mw) => meleeSel.add(new Option(mw.name, mw.id)));
     if (shieldSel) (db.shields || []).forEach((sh) => shieldSel.add(new Option(sh.name, sh.id)));
     if (armorSel) Object.entries(BODY_ARMOR_PRESETS).forEach(([k, a]) => armorSel.add(new Option(a.label, k)));
@@ -3159,7 +3200,7 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   }
 
   const defaults = {
-    characters: { name: '', species: 'human', stance: 'auto', weaponId: db.weapons.at(0)?.id, ammoId: db.ammo.at(0)?.id, meleeWeaponId: db.meleeWeapons?.at(1)?.id || db.meleeWeapons?.at(0)?.id, shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, meleeSkill: 5, strength: 5, agility: 5, muzzleDevice: 'none', choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none' },
+    characters: { name: '', species: 'human', stance: 'auto', weaponId: db.weapons.at(0)?.id ?? '', ammoId: db.ammo.at(0)?.id ?? '', meleeWeaponId: db.meleeWeapons?.find((m) => m.id !== 'mwpn_unarmed' && m.era !== 'natural')?.id || 'mwpn_unarmed', shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, meleeSkill: 5, throwSkill: 5, strength: 5, agility: 5, muzzleDevice: 'none', choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none' },
     weapons: { name: '', sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0, massKg: 3.8, cyclicRpm: 600 },
     ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, pelletCount: 1, boreDiameterMm: 0, wadMassGrains: 0, patternModifier: 1.0, ballisticCoefficient: 0.505, dragModel: 'G1', bulletType: 'FMJ', caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
     meleeWeapons: { name: '', era: 'modern', grip: '1h', massKg: 0.5, lengthM: 0.45, balancePct: 0.5, reachMinM: 0.25, reachMaxM: 1.25, parryRating: 0.65, swingDamageType: 'cut', swingContactLenCm: 8.5, thrustDamageType: 'pierce', thrustTipAreaMm2: 5.5 },
@@ -3247,11 +3288,25 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
     callbacks.onSaveEntry(activeTab, currentItem ? currentItem.id : null, data);
   };
 
+  const copyBtn = formEl.querySelector('#btn-dm-copy');
   const delBtn = formEl.querySelector('#btn-dm-delete');
   if (!currentItem) {
+    copyBtn?.remove();
     delBtn.remove();
   } else {
-    delBtn.addEventListener('click', () => callbacks.onDeleteEntry(activeTab, currentItem.id));
+    copyBtn?.addEventListener('click', () => {
+      const data = Object.fromEntries(new FormData(formEl).entries());
+      callbacks.onCopyEntry?.(activeTab, currentItem.id, data);
+    });
+    const isProtected = isProtectedDataEntry(targetKey, currentItem) || (activeTab === 'characters' && collection.length <= 1);
+    if (isProtected) {
+      delBtn.disabled = true;
+      delBtn.title = activeTab === 'characters'
+        ? 'At least one combatant must remain'
+        : 'Protected core item (required so Nothing / Animal attacks never break)';
+    } else {
+      delBtn.addEventListener('click', () => callbacks.onDeleteEntry(activeTab, currentItem.id));
+    }
   }
 }
 
@@ -3528,7 +3583,8 @@ export async function renderExplosiveDetonationResults({
     [...activeExplosives].reverse().find((x) => x.status === 'detonated') ||
     null;
 
-  if (!det) {
+  const explosive = det ? (explosives.find((ex) => ex.id === det.explosiveId) || explosives[0]) : null;
+  if (!det || !explosive) {
     document.getElementById('burst-results-bar')?.classList.add('hidden');
     document.getElementById('multi-target-panel')?.classList.add('hidden');
     await applySecondaryTargetPlaneView({ inspectView: null, primaryTarget: targetCombatant, primaryAspect: targetAspect });
@@ -3536,13 +3592,11 @@ export async function renderExplosiveDetonationResults({
     clearReadoutFields();
     document.getElementById('res-aim').textContent = 'Explosive Mode';
     const zoneEl = document.getElementById('res-hit-zone');
-    zoneEl.textContent = 'Throw or Place Explosion';
+    zoneEl.textContent = explosives.length === 0 ? 'No Explosives in Database' : 'Throw or Place Explosion';
     zoneEl.style.color = '#8b949e';
     renderTerminalPanel(null, null, null, mapContext?.onInspectVictim);
     return null;
   }
-
-  const explosive = explosives.find((ex) => ex.id === det.explosiveId) || explosives[0];
   const detPos = det.detonationPos || { xM: 0, yM: 0, zM: 0 };
   const gx = Number(detPos.xM) || 0;
   const gy = Number(detPos.yM) || 0;
