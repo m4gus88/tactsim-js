@@ -72,6 +72,8 @@ import {
   renderExplosiveDetonationResults,
   renderMeleeStrikeResults,
   renderDataManager,
+  applyDataManagerFormValues,
+  renderDataManagerAiState,
   renderTransferCategoryList,
   renderMedicalModal,
   renderInventoryModal,
@@ -84,6 +86,12 @@ import {
   populateTerminalOverrideOptions,
   populateVisionOpticSelect
 } from './ui.js';
+import {
+  loadAiConfig,
+  saveAiConfig,
+  clearAiKey,
+  queryGeminiForTab
+} from './ai-fill.js';
 import {
   renderTacticalMap,
   bindMapInteractions,
@@ -101,6 +109,9 @@ let selectedBurstShotIdx = 0;
 let customBurstShots = 3;
 let dmActiveTab = 'characters';
 let dmSelectedId = db.combatants.at(0) ? db.combatants.at(0).id : null;
+let dmStagedAmmo = [];
+let dmAiStatus = { msg: '', kind: '' };
+let dmAiBusy = false;
 let medModalCharId = null;
 let invModalCharId = null;
 let exportSelectionIds = {};
@@ -1931,6 +1942,36 @@ function cleanupDeletedDataReferences(targetKey, deletedIds) {
   }
 }
 
+function syncDataManagerAiUi() {
+  renderDataManagerAiState({
+    activeTab: dmActiveTab,
+    apiConfig: loadAiConfig(),
+    busy: dmAiBusy,
+    statusMsg: dmAiStatus.msg,
+    statusKind: dmAiStatus.kind,
+    stagedAmmo: dmStagedAmmo,
+    onToggleAmmoChecked(idx, checked) {
+      if (dmStagedAmmo[idx]) dmStagedAmmo[idx]._checked = checked;
+      syncDataManagerAiUi();
+    }
+  });
+}
+
+function commitStagedAiAmmo() {
+  const chosen = dmStagedAmmo.filter((a) => a && a._checked !== false);
+  if (chosen.length === 0) return 0;
+  const stamp = Date.now();
+  chosen.forEach((raw, idx) => {
+    const clean = Object.assign({}, raw, {
+      id: `ammo_ai_${stamp}_${idx}_${Math.floor(Math.random() * 1000)}`
+    });
+    delete clean._checked;
+    db.ammo.push(clean);
+  });
+  dmStagedAmmo = [];
+  return chosen.length;
+}
+
 function refreshDataManager() {
   renderDataManager(
     Object.assign({}, db, { characters: db.combatants }),
@@ -1939,6 +1980,8 @@ function refreshDataManager() {
     {
       onSelectEntry(id) {
         dmSelectedId = id;
+        dmStagedAmmo = [];
+        dmAiStatus = { msg: '', kind: '' };
         refreshDataManager();
       },
       onSaveEntry(tab, existingId, formData) {
@@ -1955,6 +1998,11 @@ function refreshDataManager() {
         }
         if (targetKey === 'armors') syncArmorCatalog(db.armors);
 
+        const extraAmmoCount = commitStagedAiAmmo();
+        dmAiStatus = extraAmmoCount > 0
+          ? { msg: `Saved "${entry.name || entry.label || id}" + ${extraAmmoCount} matching ammunition load${extraAmmoCount === 1 ? '' : 's'}.`, kind: 'ok' }
+          : { msg: '', kind: '' };
+
         dmSelectedId = id;
         lastSimResult = null;
         syncTargetControls();
@@ -1966,6 +2014,8 @@ function refreshDataManager() {
         const targetKey = tab === 'characters' ? 'combatants' : tab;
         const src = (db[targetKey] || []).find((item) => item.id === sourceId);
         if (!src) return;
+        dmStagedAmmo = [];
+        dmAiStatus = { msg: '', kind: '' };
         const newId = tab + '_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
         const entry = parseDataManagerFormEntry(targetKey, newId, formData, null, src);
         const baseName = String(entry.name || src.name || src.label || 'Entry').trim();
@@ -1999,6 +2049,8 @@ function refreshDataManager() {
           alert('At least one entry must remain in this category.');
           return;
         }
+        dmStagedAmmo = [];
+        dmAiStatus = { msg: '', kind: '' };
         db[targetKey] = db[targetKey].filter((it) => it.id !== id);
         cleanupDeletedDataReferences(targetKey, new Set([id]));
         dmSelectedId = db[targetKey].at(0) ? db[targetKey].at(0).id : null;
@@ -2030,6 +2082,8 @@ function refreshDataManager() {
         if (!window.confirm(`Delete ${toDelete.length} item${toDelete.length === 1 ? '' : 's'} from this category? Any combatants using them will switch to None / Unarmed.${keepNote}`)) {
           return;
         }
+        dmStagedAmmo = [];
+        dmAiStatus = { msg: '', kind: '' };
         const deletedIds = new Set(toDelete.map((x) => x.id));
         db[targetKey] = toKeep;
         cleanupDeletedDataReferences(targetKey, deletedIds);
@@ -2043,6 +2097,7 @@ function refreshDataManager() {
       }
     }
   );
+  syncDataManagerAiUi();
 }
 
 function refreshMedicalModalView() {
@@ -3404,12 +3459,16 @@ function bindEvents() {
   document.getElementById('btn-open-data').addEventListener('click', () => {
     dmActiveTab = 'characters';
     dmSelectedId = db.combatants.at(0) ? db.combatants.at(0).id : null;
+    dmStagedAmmo = [];
+    dmAiStatus = { msg: '', kind: '' };
     document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === dmActiveTab));
     refreshDataManager();
     document.getElementById('data-modal').classList.remove('hidden');
   });
 
   document.getElementById('btn-close-data').addEventListener('click', () => {
+    dmStagedAmmo = [];
+    dmAiStatus = { msg: '', kind: '' };
     document.getElementById('data-modal').classList.add('hidden');
   });
 
@@ -3418,9 +3477,116 @@ function bindEvents() {
       dmActiveTab = btn.dataset.tab;
       const targetKey = dmActiveTab === 'characters' ? 'combatants' : dmActiveTab;
       dmSelectedId = db[targetKey].at(0) ? db[targetKey].at(0).id : null;
+      dmStagedAmmo = [];
+      dmAiStatus = { msg: '', kind: '' };
       document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
       refreshDataManager();
     });
+  });
+
+  const toggleAiSettingsDrawer = (forceOpen = null) => {
+    const panel = document.getElementById('dm-ai-settings');
+    if (!panel) return;
+    const open = forceOpen !== null ? forceOpen : panel.classList.contains('hidden');
+    panel.classList.toggle('hidden', !open);
+    if (open) {
+      const cfg = loadAiConfig();
+      const kEl = document.getElementById('dm-ai-key-input');
+      const mEl = document.getElementById('dm-ai-model-input');
+      if (kEl) kEl.value = cfg.apiKey || '';
+      if (mEl) mEl.value = cfg.model || 'gemini-2.5-flash';
+    }
+  };
+  document.getElementById('btn-dm-ai-settings')?.addEventListener('click', () => toggleAiSettingsDrawer());
+  document.getElementById('dm-ai-key-status')?.addEventListener('click', () => toggleAiSettingsDrawer());
+
+  document.getElementById('btn-dm-ai-save-cfg')?.addEventListener('click', () => {
+    const apiKey = document.getElementById('dm-ai-key-input')?.value || '';
+    const model = document.getElementById('dm-ai-model-input')?.value || '';
+    saveAiConfig({ apiKey, model });
+    toggleAiSettingsDrawer(false);
+    dmAiStatus = { msg: 'Gemini API settings saved locally in this browser.', kind: 'ok' };
+    syncDataManagerAiUi();
+  });
+
+  document.getElementById('btn-dm-ai-clear-cfg')?.addEventListener('click', () => {
+    clearAiKey();
+    const kEl = document.getElementById('dm-ai-key-input');
+    if (kEl) kEl.value = '';
+    dmAiStatus = { msg: 'Gemini API key cleared from this browser.', kind: '' };
+    syncDataManagerAiUi();
+  });
+
+  document.getElementById('btn-dm-ai-add-ammo-now')?.addEventListener('click', () => {
+    const count = commitStagedAiAmmo();
+    if (count > 0) {
+      syncTargetControls();
+      persistAndRefresh();
+      refreshDataManager();
+      refreshBallisticsView();
+      dmAiStatus = { msg: `Added ${count} matching ammunition load${count === 1 ? '' : 's'} to Ammunition.`, kind: 'ok' };
+      syncDataManagerAiUi();
+    }
+  });
+
+  document.getElementById('dm-ai-query')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      document.getElementById('btn-dm-ai-fill')?.click();
+    }
+  });
+
+  document.getElementById('btn-dm-ai-fill')?.addEventListener('click', async () => {
+    if (dmAiBusy) return;
+    const cfg = loadAiConfig();
+    if (!cfg.apiKey) {
+      toggleAiSettingsDrawer(true);
+      document.getElementById('dm-ai-key-input')?.focus();
+      dmAiStatus = { msg: 'Enter your Gemini API key and click Save Settings first.', kind: 'err' };
+      syncDataManagerAiUi();
+      return;
+    }
+    const query = document.getElementById('dm-ai-query')?.value.trim() || '';
+    if (!query) {
+      dmAiStatus = { msg: 'Enter an item description first.', kind: 'err' };
+      syncDataManagerAiUi();
+      return;
+    }
+
+    const includeAmmo = Boolean(document.getElementById('dm-ai-include-ammo')?.checked);
+    const ammoCount = parseInt(document.getElementById('dm-ai-ammo-count')?.value, 10) || 3;
+
+    // Always force "+ New Entry" mode so AI autofill never overwrites existing items
+    dmSelectedId = null;
+    dmStagedAmmo = [];
+    dmAiBusy = true;
+    dmAiStatus = { msg: 'Querying Gemini...', kind: '' };
+    refreshDataManager();
+
+    try {
+      const res = await queryGeminiForTab({
+        apiKey: cfg.apiKey,
+        model: cfg.model,
+        tab: dmActiveTab,
+        query,
+        includeAmmo,
+        ammoCount,
+        db
+      });
+      const formEl = document.getElementById('modal-entry-form');
+      applyDataManagerFormValues(formEl, dmActiveTab, res.entry);
+      dmStagedAmmo = res.matchingAmmo || [];
+      const ammoNote = dmStagedAmmo.length > 0 ? ` (${dmStagedAmmo.length} matching ammo loads staged)` : '';
+      dmAiStatus = {
+        msg: (res.notes || 'Filled new entry form. Review fields and click Save Entry.') + ammoNote,
+        kind: 'ok'
+      };
+    } catch (err) {
+      dmAiStatus = { msg: err?.message || 'Gemini request failed.', kind: 'err' };
+    } finally {
+      dmAiBusy = false;
+      syncDataManagerAiUi();
+    }
   });
 
   document.getElementById('btn-close-action').addEventListener('click', () => {

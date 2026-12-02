@@ -3225,10 +3225,7 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
       meltRisk: String(Boolean(currentItem.meltRisk))
     });
   }
-  Object.entries(source).forEach(([key, val]) => {
-    const field = formEl.elements.namedItem(key);
-    if (field && val !== undefined) field.value = val === null ? '' : val;
-  });
+  applyDataManagerFormValues(formEl, activeTab, source);
 
   if (activeTab === 'armors') {
     const slotSel = formEl.elements.namedItem('slot');
@@ -3307,6 +3304,118 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
     } else {
       delBtn.addEventListener('click', () => callbacks.onDeleteEntry(activeTab, currentItem.id));
     }
+  }
+}
+
+const DM_AI_PLACEHOLDERS = {
+  weapons: 'Describe a firearm (e.g. "M1918A2 BAR .30-06", "1874 Sharps Buffalo Rifle")...',
+  ammo: 'Describe 1 or more cartridges (e.g. ".30-06 M2 Ball and M2 AP", "12ga 00 Buckshot")...',
+  meleeWeapons: 'Describe a melee weapon (e.g. "WW2 Soviet NR-40 Combat Knife", "Viking Broadaxe")...',
+  shields: 'Describe a shield (e.g. "Roman Scutum", "NIJ III Ballistic Breacher Shield")...',
+  armors: 'Describe body armor or helmet (e.g. "Soviet 6B2 Titanium Vest", "Steel Kettle Helm")...',
+  explosives: 'Describe a grenade or explosive (e.g. "WW2 Japanese Type 97 Grenade", "Claymore")...',
+  environments: 'Describe weather/visibility (e.g. "Stalingrad Winter Blizzard -18C", "Desert Sandstorm")...',
+  characters: 'Describe a combatant (e.g. "Veteran WW2 US Paratrooper with M1 Garand", "Grizzly Bear")...'
+};
+
+export function applyDataManagerFormValues(formEl, activeTab, source) {
+  if (!formEl || !source) return;
+  Object.entries(source).forEach(([key, val]) => {
+    const field = formEl.elements.namedItem(key);
+    if (field && val !== undefined) field.value = val === null ? '' : val;
+  });
+  if (activeTab === 'characters') {
+    const spKey = formEl.elements.namedItem('species')?.value || 'human';
+    const spSpec = getSpeciesSpec(spKey);
+    formEl.querySelectorAll('[data-human-only="true"]').forEach((row) => {
+      row.classList.toggle('hidden', spSpec.isAnimal);
+    });
+    const posSel = formEl.elements.namedItem('posture');
+    if (posSel) {
+      [...posSel.options].forEach((opt) => {
+        const ok = spSpec.postures.includes(opt.value);
+        opt.hidden = !ok;
+        opt.disabled = !ok;
+      });
+      posSel.value = normalizePostureForSpecies(spSpec.key, posSel.value);
+    }
+  }
+}
+
+export function renderDataManagerAiState({
+  activeTab = 'weapons',
+  apiConfig = { apiKey: '', model: 'gemini-2.5-flash' },
+  busy = false,
+  statusMsg = '',
+  statusKind = '',
+  stagedAmmo = [],
+  onToggleAmmoChecked = null
+} = {}) {
+  const keyBadge = document.getElementById('dm-ai-key-status');
+  const queryEl = document.getElementById('dm-ai-query');
+  const fillBtn = document.getElementById('btn-dm-ai-fill');
+  const ammoOpts = document.getElementById('dm-ai-ammo-opts');
+  const statusEl = document.getElementById('dm-ai-status');
+  const previewBox = document.getElementById('dm-ai-ammo-preview');
+  const ammoListEl = document.getElementById('dm-ai-ammo-list');
+  const ammoSumEl = document.getElementById('dm-ai-ammo-summary');
+  const addNowBtn = document.getElementById('btn-dm-ai-add-ammo-now');
+  const tpl = document.getElementById('tpl-dm-ai-ammo-item');
+
+  if (keyBadge) {
+    const hasKey = Boolean(apiConfig?.apiKey);
+    keyBadge.textContent = hasKey ? `Key Set • ${apiConfig.model || 'gemini-2.5-flash'}` : 'API Key Needed';
+    keyBadge.classList.toggle('is-ready', hasKey);
+  }
+  if (queryEl) {
+    queryEl.placeholder = DM_AI_PLACEHOLDERS[activeTab] || 'Describe item to generate...';
+    queryEl.disabled = busy;
+  }
+  if (fillBtn) {
+    fillBtn.disabled = busy;
+    fillBtn.textContent = busy ? 'Generating...' : 'Fill New Entry';
+  }
+  if (ammoOpts) {
+    ammoOpts.classList.toggle('hidden', activeTab !== 'weapons');
+  }
+  if (statusEl) {
+    statusEl.classList.remove('is-ok', 'is-err');
+    if (statusMsg) {
+      statusEl.textContent = statusMsg;
+      statusEl.classList.remove('hidden');
+      if (statusKind === 'ok') statusEl.classList.add('is-ok');
+      if (statusKind === 'err') statusEl.classList.add('is-err');
+    } else {
+      statusEl.classList.add('hidden');
+      statusEl.textContent = '';
+    }
+  }
+
+  if (previewBox && ammoListEl && tpl) {
+    const list = Array.isArray(stagedAmmo) ? stagedAmmo : [];
+    previewBox.classList.toggle('hidden', list.length === 0);
+    ammoListEl.replaceChildren();
+    const checkedCount = list.filter((a) => a._checked !== false).length;
+    if (ammoSumEl) {
+      ammoSumEl.textContent = `Generated Ammunition (${checkedCount}/${list.length} selected — auto-saves with Save Entry)`;
+    }
+    if (addNowBtn) addNowBtn.disabled = checkedCount === 0 || busy;
+
+    list.forEach((a, idx) => {
+      const frag = tpl.content.cloneNode(true);
+      const chk = frag.querySelector('.dm-ai-ammo-chk');
+      const nameEl = frag.querySelector('.dm-ai-ammo-name');
+      const metaEl = frag.querySelector('.dm-ai-ammo-meta');
+      if (chk) {
+        chk.checked = a._checked !== false;
+        chk.addEventListener('change', () => onToggleAmmoChecked?.(idx, chk.checked));
+      }
+      if (nameEl) nameEl.textContent = a.name || 'Generated Load #' + (idx + 1);
+      if (metaEl) {
+        metaEl.textContent = `${a.massGrains} gr • ${a.diameterMm} mm • ${a.bulletType} • ${a.propellantClass} • BC ${a.ballisticCoefficient} (${a.dragModel}) • Chg ${a.propellantMassGrains} gr`;
+      }
+      ammoListEl.appendChild(frag);
+    });
   }
 }
 

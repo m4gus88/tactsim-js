@@ -1576,6 +1576,164 @@ input:focus, select:focus {
   border-left: 3px solid var(--accent);
 }
 
+.modal-form-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.dm-ai-box {
+  background: rgba(217, 155, 56, 0.06);
+  border: 1px solid rgba(217, 155, 56, 0.35);
+  border-radius: 6px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dm-ai-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dm-ai-title {
+  font-size: 0.80rem;
+  font-weight: 700;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.dm-ai-key-badge.is-ready {
+  background: rgba(46, 160, 67, 0.22);
+  border-color: rgba(46, 160, 67, 0.6);
+  color: #9be9a8;
+}
+
+.dm-ai-query-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.dm-ai-query-row input {
+  width: 100%;
+  min-width: 0;
+}
+
+.dm-ai-ammo-opts {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.78rem;
+}
+
+.dm-ai-chk-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.dm-ai-chk-label input[type="checkbox"] {
+  width: auto;
+}
+
+.dm-ai-settings {
+  border-top: 1px solid var(--border-color);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dm-ai-settings-grid {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 8px;
+}
+
+.dm-ai-settings-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dm-ai-status {
+  font-size: 0.78rem;
+  padding: 5px 8px;
+  border-radius: 4px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+}
+
+.dm-ai-status.is-ok {
+  border-color: rgba(46, 160, 67, 0.5);
+  color: #9be9a8;
+}
+
+.dm-ai-status.is-err {
+  border-color: rgba(217, 83, 79, 0.6);
+  color: #ffb4b2;
+}
+
+.dm-ai-ammo-preview {
+  border-top: 1px solid var(--border-color);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dm-ai-ammo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.dm-ai-ammo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.dm-ai-ammo-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.dm-ai-ammo-item input[type="checkbox"] {
+  width: auto;
+  margin-top: 3px;
+}
+
+.dm-ai-ammo-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.76rem;
+}
+
 .list-item-btn {
   text-align: left;
   background: var(--bg-card);
