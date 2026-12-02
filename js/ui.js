@@ -31,6 +31,7 @@ import {
   MOVE_PACE_PRESETS,
   computeCombatantMoveSpeedMs,
   getCombatantMoveRemainingSec,
+  getCombatantTerrainProfile,
   isActionPausedByMovement,
   isMovementPausedByAction
 } from './movement.js';
@@ -333,12 +334,13 @@ export function renderCombatantTracker(db, callbacks) {
         mvQ.textContent = '';
         mvFill.style.width = '0%';
       } else {
+        const terrainFeatures = db.map?.terrainFeatures || [];
         const mvPaused = isMovementPausedByAction(curMove, currentAct) || (curMove.type === 'waypoint' && !caps.canMove);
-        const remSec = getCombatantMoveRemainingSec(char, caps, curMove);
+        const remSec = getCombatantMoveRemainingSec(char, caps, curMove, terrainFeatures);
         let mvPct = 0;
         if (curMove.type === 'waypoint') {
           const paceLbl = MOVE_PACE_PRESETS[curMove.pace]?.shortLabel || 'Move';
-          const spdMs = computeCombatantMoveSpeedMs(char, curMove.pace, caps);
+          const spdMs = computeCombatantMoveSpeedMs(char, curMove.pace, caps, terrainFeatures);
           const pos = char.pos || { xM: 0, yM: 0 };
           const remDist = Math.hypot((curMove.targetX ?? pos.xM) - pos.xM, (curMove.targetY ?? pos.yM) - pos.yM);
           const totalD = Math.max(0.05, curMove.totalDistM || ((curMove.coveredM || 0) + remDist));
@@ -473,7 +475,7 @@ export function renderTimeline(db, callbacks) {
           let labelTxt = mv.label || 'Move';
           if (mv.type === 'waypoint') {
             const paceLbl = MOVE_PACE_PRESETS[mv.pace]?.shortLabel || 'Move';
-            const spdMs = computeCombatantMoveSpeedMs(char, mv.pace, caps);
+            const spdMs = computeCombatantMoveSpeedMs(char, mv.pace, caps, db.map?.terrainFeatures || []);
             const distM = Math.hypot((mv.targetX ?? prevX) - prevX, (mv.targetY ?? prevY) - prevY);
             const eta = spdMs > 0.05 ? (distM / spdMs).toFixed(1) + 's' : 'Blocked';
             labelTxt = `${paceLbl} → (${mv.targetX.toFixed(1)}, ${mv.targetY.toFixed(1)}) [${distM.toFixed(1)}m / ${eta}]`;
@@ -3887,6 +3889,7 @@ export async function renderExplosiveDetonationResults({
         environment,
         smokeClouds,
         obstacles,
+        terrainFeatures: mapContext?.terrainFeatures || [],
         useMapEndpoints: true
       });
       visCell.textContent = losVis.contrastPct + '% LOS Contrast (' + losVis.label + ')';
@@ -4609,8 +4612,10 @@ export function syncMeleeControls(meleeStrike, {
   environment = null,
   smokeClouds = [],
   obstacles = [],
+  terrainFeatures = [],
   visibility = null,
-  motion = null
+  motion = null,
+  terrain = null
 } = {}) {
   if (!meleeStrike) return;
   const atkModeEl = document.getElementById('melee-attack-mode');
@@ -4711,13 +4716,24 @@ export function syncMeleeControls(meleeStrike, {
     matchupEl.textContent = atkTxt + '  vs  ' + defTxt;
   }
 
+  const resolvedTerrainFeatures = Array.isArray(terrainFeatures) && terrainFeatures.length > 0
+    ? terrainFeatures
+    : (db?.map?.terrainFeatures || []);
+  const resolvedTerrain = terrain || (resolvedTerrainFeatures.length > 0
+    ? {
+        atkTerrain: getCombatantTerrainProfile(attacker, resolvedTerrainFeatures),
+        defTerrain: getCombatantTerrainProfile(defender, resolvedTerrainFeatures)
+      }
+    : null);
+
   const visInfo = visibility || evaluateMeleeVisibility({
     attacker,
     defender,
     distanceM: Number.isFinite(distanceM) ? distanceM : 1.0,
     environment,
     smokeClouds,
-    obstacles
+    obstacles,
+    terrainFeatures: resolvedTerrainFeatures
   });
   const ambEl = document.getElementById('melee-ambient-light');
   if (ambEl && document.activeElement !== ambEl && environment) {
@@ -4736,12 +4752,15 @@ export function syncMeleeControls(meleeStrike, {
   }
   const visBadgeEl = document.getElementById('melee-vis-badge');
   if (visBadgeEl) {
-    const smkTag = visInfo.inSmoke ? ' (Smoke)' : '';
+    const obsTags = [];
+    if (visInfo.inSmoke) obsTags.push('Smoke');
+    if (visInfo.inFoliage) obsTags.push('Foliage');
+    const smkTag = obsTags.length > 0 ? ' (' + obsTags.join('+') + ')' : '';
     const asym = visInfo.atkOpticShort !== visInfo.defOpticShort || visInfo.contrastPct !== visInfo.defContrastPct;
     visBadgeEl.textContent = asym
       ? `${visInfo.label}${smkTag} • Atk ${visInfo.contrastPct}% [${visInfo.atkOpticShort}] vs Def ${visInfo.defContrastPct}% [${visInfo.defOpticShort}]`
       : `${visInfo.label}${smkTag} • ${visInfo.contrastPct}% [${visInfo.atkOpticShort}]`;
-    visBadgeEl.classList.toggle('is-obscured', visInfo.contrastPct < 90 || visInfo.defContrastPct < 90 || visInfo.inSmoke);
+    visBadgeEl.classList.toggle('is-obscured', visInfo.contrastPct < 90 || visInfo.defContrastPct < 90 || visInfo.inSmoke || visInfo.inFoliage);
   }
 
   const probs = atkWeapon && attacker
@@ -4760,7 +4779,8 @@ export function syncMeleeControls(meleeStrike, {
         atkPrep: activeAtkPrep,
         defRecovery: defRecInfo,
         visibility: visInfo,
-        motion
+        motion,
+        terrain: resolvedTerrain
       })
     : null;
 
@@ -4776,14 +4796,30 @@ export function syncMeleeControls(meleeStrike, {
       const rKind = probs.defRecovery.kind === 'whiff' ? 'Whiff Overshoot' : probs.defRecovery.kind === 'parried' ? 'Parry Rebound' : 'Strike Recovery';
       statusParts.push(`Defender Exposed (${rKind}, ${defRecInfo.remainingSec.toFixed(2)}s left): -${probs.defRecovery.defensePenPct}% Def, +${probs.defRecovery.reactAddSec.toFixed(2)}s React`);
     }
+    if (probs?.terrain) {
+      const t = probs.terrain;
+      const terParts = [];
+      if (t.atkLabel) terParts.push(`Atk ${t.atkLabel}`);
+      if (t.defLabel) terParts.push(`Def ${t.defLabel}`);
+      const effs = [];
+      if (t.atkHitModPct !== 0) effs.push(`${t.atkHitModPct > 0 ? '+' : ''}${t.atkHitModPct}% Hit`);
+      if (t.defModPct !== 0) effs.push(`${t.defModPct > 0 ? '+' : ''}${t.defModPct}% Def`);
+      if (Math.abs((t.atkPowerMult ?? 1) - 1) > 0.02) effs.push(`${t.atkPowerMult.toFixed(2)}x Pwr`);
+      if ((t.defReactAddSec ?? 0) > 0.005) effs.push(`+${t.defReactAddSec.toFixed(2)}s React`);
+      statusParts.push(`Footing (${terParts.join(' / ')}${effs.length ? ': ' + effs.join(', ') : ''})`);
+    }
     if (probs?.visibility) {
       const v = probs.visibility;
-      statusParts.push(`Visibility (Atk ${v.contrastPct}% [${v.atkOpticShort}] / Def ${v.defContrastPct}% [${v.defOpticShort}]${v.inSmoke ? ', Smoke' : ''}): -${v.hitPenPct}% Hit, -${v.defPenPct}% Def, +${v.reactAddSec.toFixed(2)}s React`);
+      const obsList = [];
+      if (v.inSmoke) obsList.push('Smoke');
+      if (v.inFoliage) obsList.push('Foliage');
+      const obsNote = obsList.length > 0 ? ', ' + obsList.join('+') : '';
+      statusParts.push(`Visibility (Atk ${v.contrastPct}% [${v.atkOpticShort}] / Def ${v.defContrastPct}% [${v.defOpticShort}]${obsNote}): -${v.hitPenPct}% Hit, -${v.defPenPct}% Def, +${v.reactAddSec.toFixed(2)}s React`);
     }
     if (statusParts.length > 0) {
       prepStatusEl.textContent = statusParts.join('  |  ');
       prepStatusEl.classList.remove('hidden');
-      prepStatusEl.classList.toggle('is-recovering', Boolean(probs?.defRecovery || probs?.visibility));
+      prepStatusEl.classList.toggle('is-recovering', Boolean(probs?.defRecovery || probs?.visibility || (probs?.terrain && (probs.terrain.atkHitModPct < 0 || probs.terrain.defModPct < 0))));
     } else {
       prepStatusEl.classList.add('hidden');
       prepStatusEl.classList.remove('is-recovering');
@@ -4851,7 +4887,9 @@ export async function renderMeleeStrikeResults({
   clockSec = null,
   environment = null,
   smokeClouds = [],
-  obstacles = []
+  obstacles = [],
+  terrainFeatures = [],
+  terrain = null
 }) {
   document.getElementById('burst-results-bar')?.classList.add('hidden');
   document.getElementById('multi-target-panel')?.classList.add('hidden');
@@ -4869,7 +4907,9 @@ export async function renderMeleeStrikeResults({
     clockSec,
     environment,
     smokeClouds,
-    obstacles
+    obstacles,
+    terrainFeatures,
+    terrain
   });
   const aimPt = { preset: 'custom', xCm: Number(meleeStrike?.xCm) || 0, yCm: Number(meleeStrike?.yCm) || 33 };
   const swingDir = (meleeStrike?.attackMode || 'thrust') === 'swing'

@@ -61,9 +61,11 @@ import {
   computeCombatantMoveSpeedMs,
   isActionPausedByMovement,
   getCombatantMoveRemainingSec,
+  getCombatantTerrainProfile,
   getCombatantMotionState,
   stepCombatantMovement
 } from './movement.js';
+import { TERRAIN_PRESETS } from './terrain.js';
 import {
   formatClock,
   renderCombatantTracker,
@@ -175,13 +177,18 @@ function getMeleeMatchup(attackerId = db.shooterId, defenderId = db.targetId) {
     clockSec: db.clock,
     environment: db.environment,
     smokeClouds: db.map?.smokeClouds || [],
-    obstacles: db.map?.obstacles || []
+    obstacles: db.map?.obstacles || [],
+    terrainFeatures: db.map?.terrainFeatures || [],
+    terrain: {
+      atkTerrain: getCombatantTerrainProfile(attacker, db),
+      defTerrain: getCombatantTerrainProfile(defender, db)
+    }
   };
 }
 
 function executeMeleeOrder(order = null) {
   const m = order || db.meleeStrike || {};
-  const { attacker, defender, atkWeapon, defWeapon, defShield, distanceM, motion } = getMeleeMatchup(order?.attackerId, order?.defenderId);
+  const { attacker, defender, atkWeapon, defWeapon, defShield, distanceM, motion, terrainFeatures, terrain } = getMeleeMatchup(order?.attackerId, order?.defenderId);
   if (!attacker || !defender || !atkWeapon) return null;
 
   const effAtk = buildEffectiveCombatant(attacker, db);
@@ -207,7 +214,8 @@ function executeMeleeOrder(order = null) {
     distanceM: Number.isFinite(distanceM) ? distanceM : 1.0,
     environment: db.environment,
     smokeClouds: db.map?.smokeClouds || [],
-    obstacles: db.map?.obstacles || []
+    obstacles: db.map?.obstacles || [],
+    terrainFeatures
   });
 
   const probs = computeMeleeProbabilities({
@@ -225,7 +233,8 @@ function executeMeleeOrder(order = null) {
     atkPrep: activeAtkPrep,
     defRecovery,
     visibility,
-    motion
+    motion,
+    terrain
   });
   if (!probs) return null;
 
@@ -902,7 +911,7 @@ function advanceClock(deltaSeconds) {
 
     const preMove = Array.isArray(char.moveQueue) ? (char.moveQueue.at(0) || null) : null;
     const sprintRem = preMove && preMove.type === 'waypoint' && preMove.pace === 'sprint'
-      ? (getCombatantMoveRemainingSec(char, caps, preMove) ?? execDelta)
+      ? (getCombatantMoveRemainingSec(char, caps, preMove, db.map?.terrainFeatures || []) ?? execDelta)
       : 0;
     const sprintBlockedWindow = preMove && preMove.type === 'waypoint' && preMove.pace === 'sprint'
       ? Math.min(execDelta, sprintRem)
@@ -1052,7 +1061,7 @@ function advanceToNextEvent() {
           }
         }
       }
-      const moveRem = getCombatantMoveRemainingSec(char, caps, firstMove);
+      const moveRem = getCombatantMoveRemainingSec(char, caps, firstMove, db.map?.terrainFeatures || []);
       if (Number.isFinite(moveRem) && moveRem > 0 && moveRem < minRemaining) {
         minRemaining = moveRem;
       }
@@ -1137,6 +1146,7 @@ async function runRefreshBallisticsView() {
     shooter,
     obstacles: db.map?.obstacles || [],
     smokeClouds: db.map?.smokeClouds || [],
+    terrainFeatures: db.map?.terrainFeatures || [],
     combatants: db.combatants,
     overridesByCombatant: db.terminalOverridesByCombatant,
     flyingBullets: db.map?.activeBullets || [],
@@ -1168,7 +1178,9 @@ async function runRefreshBallisticsView() {
       clockSec: db.clock,
       environment: db.environment,
       smokeClouds: db.map?.smokeClouds || [],
-      obstacles: db.map?.obstacles || []
+      obstacles: db.map?.obstacles || [],
+      terrainFeatures: mMatch.terrainFeatures,
+      terrain: mMatch.terrain
     });
   } else if (db.simMode === 'explosive') {
     syncEnvDomToState();
@@ -1550,6 +1562,7 @@ function runBallistics() {
     environment,
     smokeClouds: db.map?.smokeClouds || [],
     obstacles: db.map?.obstacles || [],
+    terrainFeatures: db.map?.terrainFeatures || [],
     useMapEndpoints: Boolean(db.map?.syncGeometry)
   });
 
@@ -2403,16 +2416,53 @@ function bindEvents() {
       db.map.selectedCombatantId = cid;
       db.map.selectedObstacleId = null;
       db.map.selectedSmokeId = null;
+      db.map.selectedTerrainId = null;
       drawMap();
     },
     onSelectObstacle(oid) {
       db.map.selectedObstacleId = oid;
       db.map.selectedSmokeId = null;
+      db.map.selectedTerrainId = null;
       drawMap();
     },
     onSelectSmoke(sid) {
       db.map.selectedSmokeId = sid;
       db.map.selectedObstacleId = null;
+      db.map.selectedTerrainId = null;
+      drawMap();
+    },
+    onSelectTerrain(tid) {
+      db.map.selectedTerrainId = tid;
+      db.map.selectedObstacleId = null;
+      db.map.selectedSmokeId = null;
+      drawMap();
+    },
+    onAddTerrain({ pts }) {
+      const def = db.map.terrainDrawDefaults || { type: 'mud', radiusM: 2.5 };
+      const preset = TERRAIN_PRESETS[def.type] || TERRAIN_PRESETS.mud;
+      if (!Array.isArray(db.map.terrainFeatures)) db.map.terrainFeatures = [];
+      const cleanPts = Array.isArray(pts) && pts.length > 0
+        ? pts.map((p) => ({ xM: p.xM, yM: p.yM }))
+        : [];
+      if (cleanPts.length === 0) return;
+      const newTer = {
+        id: 'ter_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+        type: preset.key,
+        label: preset.label,
+        radiusM: Number.isFinite(def.radiusM) ? Math.min(15, Math.max(0.5, def.radiusM)) : 2.5,
+        pts: cleanPts
+      };
+      db.map.terrainFeatures.push(newTer);
+      db.map.selectedTerrainId = newTer.id;
+      db.map.selectedObstacleId = null;
+      db.map.selectedSmokeId = null;
+      saveDatabase(db);
+      refreshBallisticsView();
+    },
+    onMoveTerrain(tid, pts) {
+      const tf = (db.map?.terrainFeatures || []).find((t) => t.id === tid);
+      if (!tf || !Array.isArray(pts) || pts.length === 0) return;
+      tf.pts = pts.map((p) => ({ xM: p.xM, yM: p.yM }));
       drawMap();
     },
     onAddSmoke({ xM, yM }) {
@@ -2439,6 +2489,7 @@ function bindEvents() {
       db.map.smokeClouds.push(newSmk);
       db.map.selectedSmokeId = newSmk.id;
       db.map.selectedObstacleId = null;
+      db.map.selectedTerrainId = null;
       db.map.tool = 'select';
       saveDatabase(db);
       refreshBallisticsView();
@@ -2466,6 +2517,8 @@ function bindEvents() {
       };
       db.map.obstacles.push(newObs);
       db.map.selectedObstacleId = newObs.id;
+      db.map.selectedSmokeId = null;
+      db.map.selectedTerrainId = null;
       db.map.tool = 'select';
       saveDatabase(db);
       refreshBallisticsView();
@@ -2691,6 +2744,79 @@ function bindEvents() {
     db.map.smokeClouds = (db.map.smokeClouds || []).filter((s) => s.id !== id);
     db.map.selectedSmokeId = null;
     saveDatabase(db);
+    refreshBallisticsView();
+  });
+
+  document.getElementById('btn-map-tool-terrain')?.addEventListener('click', () => {
+    db.map.tool = db.map.tool === 'terrain' ? 'select' : 'terrain';
+    const def = db.map.terrainDrawDefaults || { type: 'mud', radiusM: 2.5 };
+    const typEl = document.getElementById('map-terrain-type');
+    const radEl = document.getElementById('map-terrain-radius');
+    if (typEl) typEl.value = TERRAIN_PRESETS[def.type] ? def.type : 'mud';
+    if (radEl) radEl.value = def.radiusM ?? 2.5;
+    saveDatabase(db);
+    drawMap();
+  });
+  document.getElementById('btn-map-clear-terrain')?.addEventListener('click', () => {
+    db.map.terrainFeatures = [];
+    db.map.selectedTerrainId = null;
+    saveDatabase(db);
+    drawMap();
+    refreshBallisticsView();
+  });
+  document.getElementById('map-terrain-type')?.addEventListener('change', (e) => {
+    if (TERRAIN_PRESETS[e.target.value]) {
+      db.map.terrainDrawDefaults.type = e.target.value;
+      saveDatabase(db);
+      drawMap();
+    }
+  });
+  document.getElementById('map-terrain-radius')?.addEventListener('input', (e) => {
+    const val = parseFloat(e.target.value);
+    if (Number.isFinite(val) && val >= 0.5) {
+      db.map.terrainDrawDefaults.radiusM = Math.min(15, val);
+      saveDatabase(db);
+      drawMap();
+    }
+  });
+
+  const getSelectedTerrain = () => (db.map?.terrainFeatures || []).find((t) => t.id === db.map?.selectedTerrainId) || null;
+  document.getElementById('map-ter-label')?.addEventListener('input', (e) => {
+    const tf = getSelectedTerrain();
+    if (!tf) return;
+    tf.label = e.target.value;
+    saveDatabase(db);
+    drawMap();
+  });
+  document.getElementById('map-ter-type')?.addEventListener('change', (e) => {
+    const tf = getSelectedTerrain();
+    const nextPreset = TERRAIN_PRESETS[e.target.value];
+    if (!tf || !nextPreset) return;
+    const prevPreset = TERRAIN_PRESETS[tf.type];
+    if (!tf.label || (prevPreset && tf.label === prevPreset.label)) {
+      tf.label = nextPreset.label;
+    }
+    tf.type = nextPreset.key;
+    saveDatabase(db);
+    drawMap();
+    refreshBallisticsView();
+  });
+  document.getElementById('map-ter-radius')?.addEventListener('input', (e) => {
+    const tf = getSelectedTerrain();
+    const val = parseFloat(e.target.value);
+    if (!tf || !Number.isFinite(val) || val < 0.5) return;
+    tf.radiusM = Math.min(15, val);
+    saveDatabase(db);
+    drawMap();
+    refreshBallisticsView();
+  });
+  document.getElementById('btn-map-ter-delete')?.addEventListener('click', () => {
+    const id = db.map?.selectedTerrainId;
+    if (!id) return;
+    db.map.terrainFeatures = (db.map.terrainFeatures || []).filter((t) => t.id !== id);
+    db.map.selectedTerrainId = null;
+    saveDatabase(db);
+    drawMap();
     refreshBallisticsView();
   });
 

@@ -1,5 +1,6 @@
 import { getSpeciesSpec, normalizePostureForSpecies } from './species.js';
 import { computeEffectiveCapabilities } from './medical.js';
+import { evaluateTerrainAtPoint } from './terrain.js';
 
 export const MOVE_PACE_PRESETS = {
   walk: { key: 'walk', label: 'Walk (Steady)', shortLabel: 'Walk' },
@@ -71,10 +72,22 @@ export function normalizeMoveQueue(rawQueue) {
 }
 
 /**
- * Compute live translational speed (m/s) for a combatant given species, posture,
- * pace, agility, strength-vs-encumbrance, and medical mobility capabilities.
+ * Inspect the painted terrain surface directly beneath a combatant.
  */
-export function computeCombatantMoveSpeedMs(combatant, pace = 'tactical', capsOrDb = null) {
+export function getCombatantTerrainProfile(combatant, dbOrTerrain = null) {
+  if (!combatant?.pos) return null;
+  const terrainList = Array.isArray(dbOrTerrain)
+    ? dbOrTerrain
+    : (Array.isArray(dbOrTerrain?.map?.terrainFeatures) ? dbOrTerrain.map.terrainFeatures : null);
+  if (!terrainList || terrainList.length === 0) return null;
+  return evaluateTerrainAtPoint(terrainList, combatant.pos.xM, combatant.pos.yM);
+}
+
+/**
+ * Compute live translational speed (m/s) for a combatant given species, posture,
+ * pace, agility, strength-vs-encumbrance, medical mobility capabilities, and terrain.
+ */
+export function computeCombatantMoveSpeedMs(combatant, pace = 'tactical', capsOrDb = null, terrainFeatures = null) {
   if (!combatant) return 0;
   const caps = capsOrDb && capsOrDb.speedByDomain
     ? capsOrDb
@@ -87,8 +100,10 @@ export function computeCombatantMoveSpeedMs(combatant, pace = 'tactical', capsOr
   const basePaceMs = paceMap[pace] ?? paceMap.tactical ?? 2.85;
   const postureMult = spSpec.postureSpeedMult?.[posture] ?? 1.0;
   const moveDomainMult = caps.speedByDomain?.movement ?? caps.actionSpeedMult ?? 1.0;
+  const ter = getCombatantTerrainProfile(combatant, terrainFeatures || capsOrDb);
+  const terrainMult = ter && Number.isFinite(ter.moveMult) ? ter.moveMult : 1.0;
 
-  return Math.round(clamp(basePaceMs * postureMult * moveDomainMult, 0, 22) * 100) / 100;
+  return Math.round(clamp(basePaceMs * postureMult * moveDomainMult * terrainMult, 0, 22) * 100) / 100;
 }
 
 /**
@@ -115,7 +130,7 @@ export function isMovementPausedByAction(moveItem, action) {
 /**
  * Estimate live remaining wall-clock time (s) for the front item in `moveQueue`.
  */
-export function getCombatantMoveRemainingSec(combatant, caps, moveItem = null) {
+export function getCombatantMoveRemainingSec(combatant, caps, moveItem = null, terrainFeatures = null) {
   const item = moveItem || combatant?.moveQueue?.at(0) || null;
   if (!item || !caps || !caps.canAct) return null;
   const firstAct = combatant?.actionQueue?.at(0) || null;
@@ -123,7 +138,7 @@ export function getCombatantMoveRemainingSec(combatant, caps, moveItem = null) {
 
   if (item.type === 'waypoint') {
     if (!caps.canMove) return null;
-    const speedMs = computeCombatantMoveSpeedMs(combatant, item.pace, caps);
+    const speedMs = computeCombatantMoveSpeedMs(combatant, item.pace, caps, terrainFeatures);
     if (speedMs <= 0.01) return null;
     const pos = combatant.pos || { xM: 0, yM: 0 };
     const remDist = Math.hypot((item.targetX ?? pos.xM) - pos.xM, (item.targetY ?? pos.yM) - pos.yM);
@@ -166,7 +181,7 @@ export function getCombatantMotionState(combatant, db = null) {
   const dx = (moveItem.targetX ?? pos.xM) - pos.xM;
   const dy = (moveItem.targetY ?? pos.yM) - pos.yM;
   const dist = Math.hypot(dx, dy);
-  const speedMs = computeCombatantMoveSpeedMs(combatant, moveItem.pace, caps);
+  const speedMs = computeCombatantMoveSpeedMs(combatant, moveItem.pace, caps, db?.map?.terrainFeatures);
   if (dist < 0.01 || speedMs <= 0.01) {
     return {
       active: false,
@@ -205,6 +220,7 @@ export function stepCombatantMovement(combatant, deltaSeconds, db = null) {
   if (!caps.canAct) return { moved: false, postureChanged: false };
 
   const obstacles = Array.isArray(db?.map?.obstacles) ? db.map.obstacles : [];
+  const terrainFeatures = Array.isArray(db?.map?.terrainFeatures) ? db.map.terrainFeatures : [];
   let moved = false;
   let postureChanged = false;
   let timeLeft = deltaSeconds;
@@ -216,7 +232,7 @@ export function stepCombatantMovement(combatant, deltaSeconds, db = null) {
 
     if (item.type === 'waypoint') {
       if (!caps.canMove) break;
-      const speedMs = computeCombatantMoveSpeedMs(combatant, item.pace, caps);
+      const speedMs = computeCombatantMoveSpeedMs(combatant, item.pace, caps, terrainFeatures);
       if (speedMs <= 0.01) break;
 
       if (!combatant.pos) combatant.pos = { xM: 0, yM: 0, facingDeg: 0 };
@@ -235,7 +251,9 @@ export function stepCombatantMovement(combatant, deltaSeconds, db = null) {
         continue;
       }
 
-      const maxStep = speedMs * timeLeft;
+      // Sub-step through terrain zones so speed shifts smoothly when entering/exiting mud, brush, or roads
+      const chunkTime = terrainFeatures.length > 0 ? Math.min(timeLeft, 0.20) : timeLeft;
+      const maxStep = speedMs * chunkTime;
       const stepDist = Math.min(remDist, maxStep);
       const ux = dx / remDist;
       const uy = dy / remDist;
@@ -279,7 +297,7 @@ export function stepCombatantMovement(combatant, deltaSeconds, db = null) {
         combatant.moveQueue.shift();
         timeLeft = Math.max(0, timeLeft - timeUsed);
       } else {
-        timeLeft = 0;
+        timeLeft = Math.max(0, timeLeft - timeUsed);
       }
     } else if (item.type === 'posture') {
       const domSpd = Math.max(0.25, caps.speedByDomain?.movement ?? 1.0);

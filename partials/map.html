@@ -11,8 +11,10 @@
         <button type="button" class="toggle-btn" id="btn-map-tool-move" title="Click on map to queue movement waypoints for selected combatant">Queue Move</button>
         <button type="button" class="toggle-btn" id="btn-map-tool-wall" title="Click and drag on map to place cover or walls">Add Wall / Cover</button>
         <button type="button" class="toggle-btn" id="btn-map-tool-smoke" title="Click on map to drop GM smoke screen">Add Smoke</button>
+        <button type="button" class="toggle-btn" id="btn-map-tool-terrain" title="Click or drag on map to paint roads, foliage, mud, or water">Paint Terrain</button>
       </div>
       <button type="button" class="btn btn-sm hidden" id="btn-map-clear-smoke" title="Clear all smoke clouds from map">Clear Smoke</button>
+      <button type="button" class="btn btn-sm hidden" id="btn-map-clear-terrain" title="Clear all painted terrain features from map">Clear Terrain</button>
       <button type="button" class="toggle-btn active" id="btn-map-sync" title="Automatically sync Range, Azimuth, and Target Aspect from map tokens">Sync Geo</button>
       <div class="map-zoom-controls">
         <button type="button" class="btn btn-sm" id="btn-map-zoom-out" title="Zoom Out">−</button>
@@ -71,6 +73,18 @@
       <input type="checkbox" id="map-smoke-draw-ir" />
       <span>IR-Block</span>
     </label>
+  </div>
+
+  <div class="map-draw-opts hidden" id="map-terrain-draw-opts">
+    <span class="map-draw-hint" id="map-terrain-hint">Click or drag on map to paint terrain:</span>
+    <div class="map-field-inline">
+      <label for="map-terrain-type">Terrain</label>
+      <select id="map-terrain-type"></select>
+    </div>
+    <div class="map-field-inline">
+      <label for="map-terrain-radius">Brush Radius (m)</label>
+      <input type="number" id="map-terrain-radius" min="0.5" max="15" step="0.5" value="2.5" />
+    </div>
   </div>
 
   <div class="map-draw-opts hidden" id="map-move-opts">
@@ -192,6 +206,23 @@
       </label>
       <div class="map-role-actions">
         <button type="button" class="btn btn-sm btn-danger" id="btn-map-smk-delete">Delete Smoke</button>
+      </div>
+    </div>
+    <div class="map-sel-controls hidden" id="map-sel-terrain-controls">
+      <div class="map-field-inline">
+        <label for="map-ter-label">Label</label>
+        <input type="text" id="map-ter-label" style="width:120px;" />
+      </div>
+      <div class="map-field-inline">
+        <label for="map-ter-type">Terrain</label>
+        <select id="map-ter-type"></select>
+      </div>
+      <div class="map-field-inline">
+        <label for="map-ter-radius">Width/Rad (m)</label>
+        <input type="number" id="map-ter-radius" min="0.5" max="15" step="0.5" value="2.5" />
+      </div>
+      <div class="map-role-actions">
+        <button type="button" class="btn btn-sm btn-danger" id="btn-map-ter-delete">Delete Terrain</button>
       </div>
     </div>
   </div>

@@ -1,3 +1,5 @@
+import { evaluateTerrainSightlineOpticalDepth } from './terrain.js';
+
 export const AMBIENT_LIGHT_PRESETS = {
   daylight: {
     key: 'daylight',
@@ -369,6 +371,7 @@ export function evaluateSightlineVisibility({
   environment = null,
   smokeClouds = [],
   obstacles = [],
+  terrainFeatures = [],
   useMapEndpoints = true,
   opticKey = null
 } = {}) {
@@ -443,7 +446,11 @@ export function evaluateSightlineVisibility({
 
   // Standing inside an emitter plume degrades silhouette clarity even over short paths
   const localTau = 0.85 * maxLocalKappa * Math.min(1.5, safeRangeM);
-  const totalTau = envTau + smokeTau + localTau;
+  const terrainRes = hasPositions && Array.isArray(terrainFeatures) && terrainFeatures.length > 0
+    ? evaluateTerrainSightlineOpticalDepth(terrainFeatures, shooter.pos.xM, shooter.pos.yM, target.pos.xM, target.pos.yM, optic)
+    : { opticalDepth: 0, hitFoliage: false };
+  const terrainTau = terrainRes.opticalDepth || 0;
+  const totalTau = envTau + smokeTau + localTau + terrainTau;
   const contrast = Math.exp(-totalTau);
   const contrastPct = Math.round(contrast * 100);
   const effectiveVisibilityM = totalTau > 1e-4
@@ -479,6 +486,8 @@ export function evaluateSightlineVisibility({
     rangeM: safeRangeM,
     envOpticalDepth: Math.round(envTau * 100) / 100,
     smokeOpticalDepth: Math.round((smokeTau + localTau) * 100) / 100,
+    terrainOpticalDepth: Math.round(terrainTau * 100) / 100,
+    inFoliage: Boolean(terrainRes.hitFoliage),
     irBlockedHit,
     contrast,
     contrastPct,
@@ -502,7 +511,8 @@ export function evaluateMeleeVisibility({
   distanceM = 1.0,
   environment = null,
   smokeClouds = [],
-  obstacles = []
+  obstacles = [],
+  terrainFeatures = []
 } = {}) {
   const dist = clamp(Number.isFinite(distanceM) ? distanceM : 1.0, 0.4, 5.0);
 
@@ -513,11 +523,12 @@ export function evaluateMeleeVisibility({
     const envTau = (3.0 * dist) / amb.effAtmosM;
 
     let localMaxKappa = 0;
-    let chordTau = 0;
+    let smokeChordTau = 0;
+    let terrainChordTau = 0;
     let selfInSmoke = false;
     let otherInSmoke = false;
 
-    if (Array.isArray(smokeClouds) && smokeClouds.length > 0 && combatant?.pos && other?.pos) {
+    if (((Array.isArray(smokeClouds) && smokeClouds.length > 0) || (Array.isArray(terrainFeatures) && terrainFeatures.length > 0)) && combatant?.pos && other?.pos) {
       const sPt = evaluatePointSmokeExtinction(smokeClouds, combatant.pos.xM, combatant.pos.yM, environment, obstacles, optic);
       const oPt = evaluatePointSmokeExtinction(smokeClouds, other.pos.xM, other.pos.yM, environment, obstacles, optic);
       selfInSmoke = sPt.totalKappa >= 0.06;
@@ -531,14 +542,16 @@ export function evaluateMeleeVisibility({
         environment,
         smokeClouds,
         obstacles,
+        terrainFeatures,
         useMapEndpoints: true,
         opticKey: optic.key
       });
-      chordTau = sight.smokeOpticalDepth;
+      smokeChordTau = sight.smokeOpticalDepth || 0;
+      terrainChordTau = sight.terrainOpticalDepth || 0;
     }
 
-    const smokeMeleeTau = Math.max(chordTau, 1.55 * localMaxKappa);
-    const totalTau = envTau + smokeMeleeTau;
+    const smokeMeleeTau = Math.max(smokeChordTau, 1.55 * localMaxKappa);
+    const totalTau = envTau + smokeMeleeTau + terrainChordTau;
     const contrast = Math.exp(-totalTau);
     const contrastPct = Math.round(contrast * 100);
     const effectiveVisibilityM = totalTau > 1e-4
@@ -554,17 +567,30 @@ export function evaluateMeleeVisibility({
       effectiveVisibilityM,
       selfInSmoke,
       otherInSmoke,
-      inSmoke: selfInSmoke || otherInSmoke || smokeMeleeTau >= 0.18
+      inSmoke: selfInSmoke || otherInSmoke || smokeMeleeTau >= 0.18,
+      inFoliage: terrainChordTau >= 0.08
     };
   };
 
   const atkSide = evalSide(attacker, defender);
   const defSide = evalSide(defender, attacker);
+  const anySmoke = atkSide.inSmoke || defSide.inSmoke;
+  const anyFoliage = atkSide.inFoliage || defSide.inFoliage;
 
   let label = 'Clear';
-  if (atkSide.contrastPct <= 25) label = 'Blinded / Dense Smoke';
-  else if (atkSide.contrastPct <= 60) label = 'Dim / Smoky';
-  else if (atkSide.contrastPct < 90) label = 'Low Light / Haze';
+  if (anyFoliage && !anySmoke) {
+    if (atkSide.contrastPct <= 25) label = 'Heavy Foliage';
+    else if (atkSide.contrastPct <= 60) label = 'Dense Brush / Foliage';
+    else if (atkSide.contrastPct < 90) label = 'Light Foliage';
+  } else if (anyFoliage && anySmoke) {
+    if (atkSide.contrastPct <= 25) label = 'Blinded / Smoke + Foliage';
+    else if (atkSide.contrastPct <= 60) label = 'Smoke + Foliage';
+    else if (atkSide.contrastPct < 90) label = 'Haze + Foliage';
+  } else {
+    if (atkSide.contrastPct <= 25) label = 'Blinded / Dense Smoke';
+    else if (atkSide.contrastPct <= 60) label = 'Dim / Smoky';
+    else if (atkSide.contrastPct < 90) label = 'Low Light / Haze';
+  }
 
   return {
     envVisibilityM: clamp(Number.isFinite(environment?.visibilityM) ? environment.visibilityM : 5000, 1, 10000),
@@ -580,7 +606,8 @@ export function evaluateMeleeVisibility({
     impairmentFrac: clamp(1 - atkSide.contrast, 0, 1),
     atkInSmoke: atkSide.selfInSmoke,
     defInSmoke: defSide.selfInSmoke,
-    inSmoke: atkSide.inSmoke || defSide.inSmoke,
+    inSmoke: anySmoke,
+    inFoliage: anyFoliage,
     label
   };
 }

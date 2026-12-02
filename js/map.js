@@ -14,6 +14,7 @@ import {
   VISION_OPTIC_PRESETS
 } from './visibility.js';
 import { computeCombatantMoveSpeedMs } from './movement.js';
+import { TERRAIN_PRESETS, evaluateTerrainAtPoint } from './terrain.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -352,8 +353,97 @@ const mapViewState = {
   svgEl: null,
   dbRef: null,
   callbacks: null,
-  drag: null
+  drag: null,
+  hoverWorldPt: null,
+  brushEl: null
 };
+
+function populateTerrainTypeSelect(selectEl) {
+  if (!selectEl || selectEl.options.length > 0) return;
+  Object.values(TERRAIN_PRESETS).forEach((preset) => {
+    const opt = document.createElement('option');
+    opt.value = preset.key;
+    opt.textContent = `${preset.label} (${preset.moveMult.toFixed(2)}x Spd)`;
+    selectEl.appendChild(opt);
+  });
+}
+
+function renderTerrainFeatureSvg(parent, tf, preset, isSelected, pxScale, isPreview = false) {
+  const pts = Array.isArray(tf.pts) ? tf.pts : [];
+  if (pts.length === 0) return;
+  const r = Math.max(0.4, Number(tf.radiusM) || 2.5);
+  const strokeCol = isSelected ? '#38bdf8' : preset.strokeAccent;
+  const fillOpacity = isPreview ? Math.min(0.65, preset.fillOpacity * 1.1) : preset.fillOpacity;
+  const grp = createSvgEl('g', {
+    class: isPreview ? 'map-terrain-preview' : 'map-terrain-feature',
+    ...(isPreview ? { 'pointer-events': 'none' } : { 'data-terrain-id': tf.id, style: 'cursor:grab;' })
+  }, parent);
+
+  if (pts.length === 1) {
+    const p = pts[0];
+    createSvgEl('circle', {
+      cx: p.xM,
+      cy: -p.yM,
+      r,
+      fill: preset.color,
+      'fill-opacity': fillOpacity,
+      stroke: strokeCol,
+      'stroke-width': (isSelected ? 2.2 : 1.1) * pxScale,
+      'stroke-dasharray': isPreview || isSelected ? `${4 * pxScale} ${3 * pxScale}` : 'none'
+    }, grp);
+  } else {
+    const d = pts.map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.xM.toFixed(2)} ${(-p.yM).toFixed(2)}`).join(' ');
+    if (isSelected || isPreview) {
+      createSvgEl('path', {
+        d,
+        fill: 'none',
+        stroke: isSelected ? '#38bdf8' : preset.strokeAccent,
+        'stroke-width': r * 2 + 2.5 * pxScale,
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+        'stroke-opacity': isSelected ? 0.55 : 0.35,
+        'stroke-dasharray': isPreview ? `${5 * pxScale} ${4 * pxScale}` : 'none'
+      }, grp);
+    }
+    createSvgEl('path', {
+      d,
+      fill: 'none',
+      stroke: preset.color,
+      'stroke-width': r * 2,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'stroke-opacity': fillOpacity
+    }, grp);
+    if (preset.key === 'road') {
+      createSvgEl('path', {
+        d,
+        fill: 'none',
+        stroke: '#cbd5e1',
+        'stroke-width': Math.max(0.08, 1.1 * pxScale),
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+        'stroke-opacity': 0.35,
+        'stroke-dasharray': `${0.9} ${0.7}`
+      }, grp);
+    }
+  }
+
+  if (!isPreview) {
+    const midPt = pts[Math.floor(pts.length / 2)];
+    const txt = createSvgEl('text', {
+      x: midPt.xM,
+      y: -midPt.yM + 3 * pxScale,
+      fill: isSelected ? '#7dd3fc' : '#e2e8f0',
+      'fill-opacity': isSelected ? 0.95 : 0.72,
+      'font-size': 8.5 * pxScale,
+      'font-weight': '700',
+      'font-family': 'monospace',
+      'text-anchor': 'middle',
+      'pointer-events': 'none'
+    }, grp);
+    txt.textContent = tf.label && tf.label !== preset.label ? tf.label : preset.shortLabel;
+  }
+}
 
 function clientToWorldM(svgEl, clientX, clientY) {
   const ctm = svgEl.getScreenCTM();
@@ -384,6 +474,7 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
   svg.setAttribute('viewBox', minX.toFixed(3) + ' ' + minY.toFixed(3) + ' ' + viewW.toFixed(3) + ' ' + viewH.toFixed(3));
   svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
 
+  const terrainLayer = createSvgEl('g', { 'pointer-events': mapState.tool === 'select' ? 'auto' : 'none' }, svg);
   const gridLayer = createSvgEl('g', {}, svg);
   const obsLayer = createSvgEl('g', {}, svg);
   const smokeLayer = createSvgEl('g', {}, svg);
@@ -395,6 +486,41 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
   const minorStep = viewW <= 58 ? 1 : viewW <= 140 ? 5 : 10;
   const majorStep = viewW <= 58 ? 5 : viewW <= 140 ? 10 : 50;
   const pxScale = viewW / Math.max(300, rect.width || 650);
+
+  const terrainFeatures = Array.isArray(mapState.terrainFeatures) ? mapState.terrainFeatures : [];
+  const selectedTerrainId = mapState.selectedTerrainId;
+  // Render painted terrain below grid lines so metric scale stays crisp
+  terrainFeatures.forEach((tf) => {
+    const preset = TERRAIN_PRESETS[tf.type] || TERRAIN_PRESETS.mud;
+    renderTerrainFeatureSvg(terrainLayer, tf, preset, tf.id === selectedTerrainId, pxScale, false);
+  });
+  if (mapViewState.drag && mapViewState.drag.mode === 'paint_terrain') {
+    const dType = mapState.terrainDrawDefaults?.type || 'mud';
+    const dPreset = TERRAIN_PRESETS[dType] || TERRAIN_PRESETS.mud;
+    renderTerrainFeatureSvg(terrainLayer, {
+      type: dType,
+      radiusM: mapViewState.drag.radiusM || mapState.terrainDrawDefaults?.radiusM || 2.5,
+      pts: mapViewState.drag.pts || []
+    }, dPreset, false, pxScale, true);
+  }
+  mapViewState.brushEl = null;
+  if (mapState.tool === 'terrain') {
+    const brRad = Math.max(0.5, Math.min(15, Number(mapState.terrainDrawDefaults?.radiusM) || 2.5));
+    const brPreset = TERRAIN_PRESETS[mapState.terrainDrawDefaults?.type || 'mud'] || TERRAIN_PRESETS.mud;
+    const hp = mapViewState.hoverWorldPt || { xM: 0, yM: 0 };
+    mapViewState.brushEl = createSvgEl('circle', {
+      cx: hp.xM,
+      cy: -hp.yM,
+      r: brRad,
+      fill: brPreset.color,
+      'fill-opacity': 0.14,
+      stroke: '#38bdf8',
+      'stroke-width': 1.3 * pxScale,
+      'stroke-dasharray': `${4 * pxScale} ${3 * pxScale}`,
+      display: mapViewState.hoverWorldPt ? 'inline' : 'none',
+      'pointer-events': 'none'
+    }, hudLayer);
+  }
 
   const xStart = Math.floor(minX / minorStep) * minorStep;
   const xEnd = Math.ceil(maxX / minorStep) * minorStep;
@@ -1583,6 +1709,7 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
       environment: envState,
       smokeClouds,
       obstacles,
+      terrainFeatures,
       useMapEndpoints: true
     });
     let coverSuffix = '';
@@ -1613,22 +1740,34 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
     const smokeBadge = losVis && losVis.inSmoke
       ? ' • ' + (losVis.irBlockedHit ? 'IR-SMOKE ' : 'SMOKE ') + 'LOS ' + losVis.contrastPct + '%'
       : (smokeClouds.length > 0 ? ' • ' + smokeClouds.length + ' Smoke' : '');
-    envBadge.textContent = ambTag + 'Vis ' + vM + 'm • Wind ' + wS + 'm/s @ ' + wD + '°' + shOptic + smokeBadge;
+    const foliageBadge = losVis && losVis.inFoliage
+      ? ' • Foliage LOS ' + losVis.contrastPct + '%'
+      : (terrainFeatures.length > 0 ? ' • ' + terrainFeatures.length + ' Terrain' : '');
+    envBadge.textContent = ambTag + 'Vis ' + vM + 'm • Wind ' + wS + 'm/s @ ' + wD + '°' + shOptic + smokeBadge + foliageBadge;
   }
 
   const syncBtn = document.getElementById('btn-map-sync');
   if (syncBtn) syncBtn.classList.toggle('active', Boolean(mapState.syncGeometry));
 
-  container.classList.toggle('is-drawing', mapState.tool === 'wall' || mapState.tool === 'smoke' || mapState.tool === 'grenade_aim' || mapState.tool === 'move');
+  container.classList.toggle('is-drawing', mapState.tool === 'wall' || mapState.tool === 'smoke' || mapState.tool === 'terrain' || mapState.tool === 'grenade_aim' || mapState.tool === 'move');
   document.getElementById('btn-map-tool-select')?.classList.toggle('active', mapState.tool === 'select');
   document.getElementById('btn-map-tool-move')?.classList.toggle('active', mapState.tool === 'move');
   document.getElementById('btn-map-tool-wall')?.classList.toggle('active', mapState.tool === 'wall');
   document.getElementById('btn-map-tool-smoke')?.classList.toggle('active', mapState.tool === 'smoke');
+  document.getElementById('btn-map-tool-terrain')?.classList.toggle('active', mapState.tool === 'terrain');
   document.getElementById('map-move-opts')?.classList.toggle('hidden', mapState.tool !== 'move');
   document.getElementById('map-wall-draw-opts')?.classList.toggle('hidden', mapState.tool !== 'wall');
   document.getElementById('map-smoke-draw-opts')?.classList.toggle('hidden', mapState.tool !== 'smoke');
+  document.getElementById('map-terrain-draw-opts')?.classList.toggle('hidden', mapState.tool !== 'terrain');
   document.getElementById('btn-map-clear-smoke')?.classList.toggle('hidden', smokeClouds.length === 0);
+  document.getElementById('btn-map-clear-terrain')?.classList.toggle('hidden', terrainFeatures.length === 0);
   document.getElementById('btn-exp-pick-point')?.classList.toggle('active', mapState.tool === 'grenade_aim');
+
+  const terDrawTypeEl = document.getElementById('map-terrain-type');
+  const terDrawRadEl = document.getElementById('map-terrain-radius');
+  populateTerrainTypeSelect(terDrawTypeEl);
+  if (terDrawTypeEl && document.activeElement !== terDrawTypeEl) terDrawTypeEl.value = mapState.terrainDrawDefaults?.type || 'mud';
+  if (terDrawRadEl && document.activeElement !== terDrawRadEl) terDrawRadEl.value = mapState.terrainDrawDefaults?.radiusM ?? 2.5;
 
   const mvComb = db.combatants.find((c) => c.id === mapState.selectedCombatantId) || db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0) || null;
   const mvHintEl = document.getElementById('map-move-target-hint');
@@ -1644,7 +1783,9 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
   if (mvComb) {
     if (mvHintEl) mvHintEl.textContent = `Route ${mvComb.name} (${mvComb.posture}):`;
     const spdMs = computeCombatantMoveSpeedMs(mvComb, activePace, db);
-    if (mvSpdEl) mvSpdEl.textContent = spdMs > 0 ? `Speed: ${spdMs.toFixed(2)} m/s` : 'Immobilized (0.0 m/s)';
+    const mvTer = mvComb.pos ? evaluateTerrainAtPoint(terrainFeatures, mvComb.pos.xM, mvComb.pos.yM) : null;
+    const mvTerTag = mvTer ? ` (${mvTer.shortLabel})` : '';
+    if (mvSpdEl) mvSpdEl.textContent = spdMs > 0 ? `Speed: ${spdMs.toFixed(2)} m/s${mvTerTag}` : 'Immobilized (0.0 m/s)';
     if (mvClrEl) mvClrEl.disabled = !Array.isArray(mvComb.moveQueue) || mvComb.moveQueue.length === 0;
   }
 
@@ -1656,14 +1797,18 @@ export function syncMapSelectionBar(db) {
   const obs = obsId ? (db.map?.obstacles || []).find((o) => o.id === obsId) : null;
   const smkId = db.map?.selectedSmokeId;
   const smk = !obs && smkId ? (db.map?.smokeClouds || []).find((s) => s.id === smkId) : null;
+  const terId = db.map?.selectedTerrainId;
+  const ter = !obs && !smk && terId ? (db.map?.terrainFeatures || []).find((t) => t.id === terId) : null;
   const combBox = document.getElementById('map-sel-combatant-controls');
   const obsBox = document.getElementById('map-sel-obstacle-controls');
   const smkBox = document.getElementById('map-sel-smoke-controls');
+  const terBox = document.getElementById('map-sel-terrain-controls');
   const nameEl = document.getElementById('map-sel-name');
 
   if (obs) {
     combBox?.classList.add('hidden');
     smkBox?.classList.add('hidden');
+    terBox?.classList.add('hidden');
     obsBox?.classList.remove('hidden');
     const tierInfo = COVER_HEIGHT_TIERS[obs.heightTier] || COVER_HEIGHT_TIERS.medium;
     if (nameEl) nameEl.textContent = 'Wall: ' + obs.label + ' (' + tierInfo.heightM.toFixed(2) + 'm)';
@@ -1682,6 +1827,7 @@ export function syncMapSelectionBar(db) {
   if (smk) {
     combBox?.classList.add('hidden');
     obsBox?.classList.add('hidden');
+    terBox?.classList.add('hidden');
     smkBox?.classList.remove('hidden');
     if (nameEl) nameEl.textContent = 'Smoke: ' + (smk.label || 'Cloud') + ' (' + (smk.baseRadiusM || 5.5).toFixed(1) + 'm)';
     const lblEl = document.getElementById('map-smk-label');
@@ -1699,8 +1845,26 @@ export function syncMapSelectionBar(db) {
     return;
   }
 
+  if (ter) {
+    combBox?.classList.add('hidden');
+    obsBox?.classList.add('hidden');
+    smkBox?.classList.add('hidden');
+    terBox?.classList.remove('hidden');
+    const preset = TERRAIN_PRESETS[ter.type] || TERRAIN_PRESETS.mud;
+    if (nameEl) nameEl.textContent = `Terrain: ${ter.label || preset.label} (${(ter.radiusM || 2.5).toFixed(1)}m • ${preset.moveMult.toFixed(2)}x Spd)`;
+    const lblEl = document.getElementById('map-ter-label');
+    const typeEl = document.getElementById('map-ter-type');
+    const radEl = document.getElementById('map-ter-radius');
+    populateTerrainTypeSelect(typeEl);
+    if (lblEl && document.activeElement !== lblEl) lblEl.value = ter.label || '';
+    if (typeEl && document.activeElement !== typeEl) typeEl.value = ter.type || 'mud';
+    if (radEl && document.activeElement !== radEl) radEl.value = ter.radiusM || 2.5;
+    return;
+  }
+
   obsBox?.classList.add('hidden');
   smkBox?.classList.add('hidden');
+  terBox?.classList.add('hidden');
   combBox?.classList.remove('hidden');
 
   const selId = db.map?.selectedCombatantId || db.shooterId || db.combatants.at(0)?.id;
@@ -1770,6 +1934,19 @@ export function bindMapInteractions(callbacks) {
       const step = e.shiftKey ? 0.5 : 0.1;
       const snap = (v) => roundTenth(Math.round(v / step) * step);
       callbacks.onAddSmoke?.({ xM: snap(worldPt.xM), yM: snap(worldPt.yM) });
+      return;
+    }
+
+    if (mapViewState.dbRef.map?.tool === 'terrain') {
+      e.preventDefault();
+      const step = e.shiftKey ? 0.5 : 0.1;
+      const snap = (v) => roundTenth(Math.round(v / step) * step);
+      const sx = snap(worldPt.xM);
+      const sy = snap(worldPt.yM);
+      const radiusM = Math.max(0.5, Math.min(15, Number(mapViewState.dbRef.map?.terrainDrawDefaults?.radiusM) || 2.5));
+      mapViewState.hoverWorldPt = { xM: worldPt.xM, yM: worldPt.yM };
+      mapViewState.drag = { mode: 'paint_terrain', pts: [{ xM: sx, yM: sy }], radiusM };
+      renderTacticalMap(mapViewState.dbRef);
       return;
     }
 
@@ -1861,6 +2038,24 @@ export function bindMapInteractions(callbacks) {
       return;
     }
 
+    const terEl = e.target.closest('.map-terrain-feature');
+    if (terEl) {
+      e.preventDefault();
+      const tid = terEl.getAttribute('data-terrain-id');
+      const tf = (mapViewState.dbRef.map?.terrainFeatures || []).find((t) => t.id === tid);
+      callbacks.onSelectTerrain?.(tid);
+      if (tf) {
+        mapViewState.drag = {
+          mode: 'move_terrain',
+          terrainId: tid,
+          startX: worldPt.xM,
+          startY: worldPt.yM,
+          origPts: (tf.pts || []).map((p) => ({ xM: p.xM, yM: p.yM }))
+        };
+      }
+      return;
+    }
+
     // Background drag -> Pan map
     e.preventDefault();
     const mp = mapViewState.dbRef.map;
@@ -1882,9 +2077,21 @@ export function bindMapInteractions(callbacks) {
     if (!svg || !db) return;
 
     if (!mapViewState.drag) {
-      if (e.target.closest('#tactical-map-container') && hoverEl) {
+      if (e.target.closest('#tactical-map-container')) {
         const pt = clientToWorldM(svg, e.clientX, e.clientY);
-        if (pt) hoverEl.textContent = 'Cursor: (' + roundTenth(pt.xM).toFixed(1) + ', ' + roundTenth(pt.yM).toFixed(1) + ') m';
+        if (pt) {
+          mapViewState.hoverWorldPt = pt;
+          if (mapViewState.brushEl && db.map?.tool === 'terrain') {
+            mapViewState.brushEl.setAttribute('cx', pt.xM);
+            mapViewState.brushEl.setAttribute('cy', -pt.yM);
+            mapViewState.brushEl.setAttribute('display', 'inline');
+          }
+          if (hoverEl) {
+            const terHover = evaluateTerrainAtPoint(db.map?.terrainFeatures || [], pt.xM, pt.yM);
+            const terSuffix = terHover ? ` • ${terHover.label} (${terHover.moveMult.toFixed(2)}x)` : '';
+            hoverEl.textContent = 'Cursor: (' + roundTenth(pt.xM).toFixed(1) + ', ' + roundTenth(pt.yM).toFixed(1) + ') m' + terSuffix;
+          }
+        }
       }
       return;
     }
@@ -1909,6 +2116,26 @@ export function bindMapInteractions(callbacks) {
       d.x2M = snap(worldPt.xM);
       d.y2M = snap(worldPt.yM);
       renderTacticalMap(db);
+    } else if (d.mode === 'paint_terrain') {
+      const nx = snap(worldPt.xM);
+      const ny = snap(worldPt.yM);
+      mapViewState.hoverWorldPt = { xM: worldPt.xM, yM: worldPt.yM };
+      const lastPt = d.pts[d.pts.length - 1];
+      const minSpacing = Math.max(0.25, (d.radiusM || 2.5) * 0.25);
+      if (!lastPt || Math.hypot(nx - lastPt.xM, ny - lastPt.yM) >= minSpacing) {
+        d.pts.push({ xM: nx, yM: ny });
+        renderTacticalMap(db);
+      } else if (mapViewState.brushEl) {
+        mapViewState.brushEl.setAttribute('cx', worldPt.xM);
+        mapViewState.brushEl.setAttribute('cy', -worldPt.yM);
+      }
+    } else if (d.mode === 'move_terrain') {
+      const dx = snap(worldPt.xM - d.startX);
+      const dy = snap(worldPt.yM - d.startY);
+      callbacks.onMoveTerrain?.(
+        d.terrainId,
+        d.origPts.map((p) => ({ xM: roundTenth(p.xM + dx), yM: roundTenth(p.yM + dy) }))
+      );
     } else if (d.mode === 'move_obs_end') {
       callbacks.onMoveObstacleEnd?.(d.obstacleId, d.end, snap(worldPt.xM), snap(worldPt.yM));
     } else if (d.mode === 'move_obs') {
@@ -1952,6 +2179,14 @@ export function bindMapInteractions(callbacks) {
       const len = Math.hypot(d.x2M - d.x1M, d.y2M - d.y1M);
       if (len >= 0.3) {
         callbacks.onAddObstacle?.({ x1M: d.x1M, y1M: d.y1M, x2M: d.x2M, y2M: d.y2M });
+      } else {
+        renderTacticalMap(mapViewState.dbRef);
+      }
+      return;
+    }
+    if (d.mode === 'paint_terrain') {
+      if (Array.isArray(d.pts) && d.pts.length > 0) {
+        callbacks.onAddTerrain?.({ pts: d.pts });
       } else {
         renderTacticalMap(mapViewState.dbRef);
       }

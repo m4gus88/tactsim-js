@@ -8,13 +8,14 @@ import {
 import { normalizeInventoryList, computeCombatantInventorySummary } from './inventory.js';
 import { normalizeMoveQueue } from './movement.js';
 import { normalizeDecisionState } from './decision.js';
+import { normalizeTerrainFeaturesList, TERRAIN_PRESETS } from './terrain.js';
 
 export { normalizeInventoryList, computeCombatantInventorySummary, normalizeMoveQueue, normalizeDecisionState };
 
 const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 24,
+  schemaVersion: 25,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -44,6 +45,7 @@ export const DEFAULT_DATABASE = {
     selectedCombatantId: 'char_miller',
     selectedObstacleId: null,
     selectedSmokeId: null,
+    selectedTerrainId: null,
     tool: 'select',
     movePace: 'tactical',
     moveAutoFace: true,
@@ -60,9 +62,14 @@ export const DEFAULT_DATABASE = {
       color: '#cbd5e1',
       irBlocking: false
     },
+    terrainDrawDefaults: {
+      type: 'mud',
+      radiusM: 2.5
+    },
     activeExplosives: [],
     activeBullets: [],
     smokeClouds: [],
+    terrainFeatures: [],
     obstacles: [
       {
         id: 'obs_sandbag_1',
@@ -1773,6 +1780,7 @@ function normalizeDatabase(parsed) {
 
   const drawDef = mp.drawDefaults && typeof mp.drawDefaults === 'object' ? mp.drawDefaults : {};
   const smokeDrawDef = mp.smokeDrawDefaults && typeof mp.smokeDrawDefaults === 'object' ? mp.smokeDrawDefaults : {};
+  const terrainDrawDef = mp.terrainDrawDefaults && typeof mp.terrainDrawDefaults === 'object' ? mp.terrainDrawDefaults : {};
   const rawSmoke = Array.isArray(mp.smokeClouds) ? mp.smokeClouds : [];
   const normSmoke = rawSmoke.map((sc, idx) => ({
     id: sc.id || ('smk_' + (idx + 1)),
@@ -1801,7 +1809,8 @@ function normalizeDatabase(parsed) {
     selectedCombatantId: mp.selectedCombatantId !== undefined ? mp.selectedCombatantId : (merged.combatants.at(0)?.id || null),
     selectedObstacleId: mp.selectedObstacleId || null,
     selectedSmokeId: mp.selectedSmokeId || null,
-    tool: ['wall', 'smoke', 'grenade_aim', 'move'].includes(mp.tool) ? mp.tool : 'select',
+    selectedTerrainId: mp.selectedTerrainId || null,
+    tool: ['wall', 'smoke', 'terrain', 'grenade_aim', 'move'].includes(mp.tool) ? mp.tool : 'select',
     movePace: ['walk', 'tactical', 'sprint'].includes(mp.movePace) ? mp.movePace : 'tactical',
     moveAutoFace: mp.moveAutoFace !== undefined ? Boolean(mp.moveAutoFace) : true,
     decisionContext: ['replan', 'continuation', 'surprise', 'none'].includes(mp.decisionContext) ? mp.decisionContext : 'replan',
@@ -1817,9 +1826,14 @@ function normalizeDatabase(parsed) {
       color: smokeDrawDef.color || '#cbd5e1',
       irBlocking: Boolean(smokeDrawDef.irBlocking)
     },
+    terrainDrawDefaults: {
+      type: TERRAIN_PRESETS[terrainDrawDef.type] ? terrainDrawDef.type : 'mud',
+      radiusM: Number.isFinite(terrainDrawDef.radiusM) ? Math.min(15, Math.max(0.5, terrainDrawDef.radiusM)) : 2.5
+    },
     activeExplosives: Array.isArray(mp.activeExplosives) ? mp.activeExplosives : [],
     activeBullets: Array.isArray(mp.activeBullets) ? mp.activeBullets : [],
     smokeClouds: normSmoke,
+    terrainFeatures: normalizeTerrainFeaturesList(mp.terrainFeatures),
     obstacles: normObstacles
   };
   merged.weapons = (merged.weapons || []).map((w) => {
