@@ -3,7 +3,9 @@ import {
   computeSmokePlumeLobes,
   computeDownwindVector,
   evaluateSightlineVisibility,
-  SMOKE_DENSITY_PRESETS
+  SMOKE_DENSITY_PRESETS,
+  AMBIENT_LIGHT_PRESETS,
+  VISION_OPTIC_PRESETS
 } from './visibility.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -542,8 +544,8 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
       cy: -cloud.yM,
       r: Math.max(0.26, 4.2 * pxScale),
       fill: isSel ? '#38bdf8' : baseHex,
-      stroke: '#0e1217',
-      'stroke-width': 1.2 * pxScale
+      stroke: cloud.irBlocking ? '#2dd4bf' : '#0e1217',
+      'stroke-width': (cloud.irBlocking ? 1.8 : 1.2) * pxScale
     }, grp);
 
     const hasDur = Number.isFinite(cloud.durationSec) && cloud.durationSec > 0;
@@ -560,7 +562,8 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
       'pointer-events': 'none'
     }, grp);
     const pLbl = (SMOKE_DENSITY_PRESETS[cloud.preset]?.label || 'Smoke').split(' ')[0];
-    tagTxt.textContent = (cloud.label || 'SMOKE') + (hasDur ? (fadeMode ? ' (Fading)' : ' (' + remSec + 's)') : ' • ' + pLbl);
+    const irTag = cloud.irBlocking ? ' [IR]' : '';
+    tagTxt.textContent = (cloud.label || 'SMOKE') + (hasDur ? (fadeMode ? ' (Fading)' : ' (' + remSec + 's)') : ' • ' + pLbl) + irTag;
   });
 
   // Render Wall / Cover Obstacles
@@ -1465,7 +1468,8 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
     } else if (losSummary.state === 'over') {
       coverSuffix = ' • Clears Low Cover';
     }
-    const visSuffix = losVis.contrastPct < 92 ? ' • LOS ' + losVis.contrastPct + '%' : '';
+    const opticTag = losVis.opticKey && losVis.opticKey !== 'none' ? ' [' + losVis.opticShortLabel + ']' : '';
+    const visSuffix = (losVis.contrastPct < 92 || opticTag) ? ' • LOS ' + losVis.contrastPct + '%' + opticTag : '';
     geoBadge.textContent = geo.exactRangeM.toFixed(1) + ' m @ ' + formatDeg(geo.azimuthDeg) + ' • ' + formatAspectLabel(geo.aspect) + coverSuffix + visSuffix;
   } else if (geoBadge) {
     geoBadge.textContent = 'Select Attacker & Target';
@@ -1476,8 +1480,15 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
     const vM = Math.round(Number.isFinite(envState.visibilityM) ? envState.visibilityM : 5000);
     const wS = (Number(envState.windSpeedMs) || 0).toFixed(1);
     const wD = Math.round(Number(envState.windDirDeg) || 0);
-    const smokeBadge = losVis && losVis.inSmoke ? ' • SMOKE LOS ' + losVis.contrastPct + '%' : (smokeClouds.length > 0 ? ' • ' + smokeClouds.length + ' Smoke' : '');
-    envBadge.textContent = 'Vis ' + vM + 'm • Wind ' + wS + 'm/s @ ' + wD + '°' + smokeBadge;
+    const ambKey = envState.ambientLight || 'daylight';
+    const ambTag = ambKey !== 'daylight' ? (AMBIENT_LIGHT_PRESETS[ambKey]?.shortLabel || ambKey) + ' • ' : '';
+    const shOptic = shooter?.visionOptic && shooter.visionOptic !== 'none'
+      ? ' • ' + (VISION_OPTIC_PRESETS[shooter.visionOptic]?.shortLabel || shooter.visionOptic)
+      : '';
+    const smokeBadge = losVis && losVis.inSmoke
+      ? ' • ' + (losVis.irBlockedHit ? 'IR-SMOKE ' : 'SMOKE ') + 'LOS ' + losVis.contrastPct + '%'
+      : (smokeClouds.length > 0 ? ' • ' + smokeClouds.length + ' Smoke' : '');
+    envBadge.textContent = ambTag + 'Vis ' + vM + 'm • Wind ' + wS + 'm/s @ ' + wD + '°' + shOptic + smokeBadge;
   }
 
   const syncBtn = document.getElementById('btn-map-sync');
@@ -1533,11 +1544,13 @@ export function syncMapSelectionBar(db) {
     const radEl = document.getElementById('map-smk-radius');
     const durEl = document.getElementById('map-smk-duration');
     const colEl = document.getElementById('map-smk-color');
+    const irEl = document.getElementById('map-smk-ir');
     if (lblEl && document.activeElement !== lblEl) lblEl.value = smk.label || '';
     if (preEl && document.activeElement !== preEl) preEl.value = smk.preset || 'tactical';
     if (radEl && document.activeElement !== radEl) radEl.value = smk.baseRadiusM || 5.5;
     if (durEl && document.activeElement !== durEl) durEl.value = smk.durationSec || 0;
     if (colEl && document.activeElement !== colEl) colEl.value = smk.color || '#cbd5e1';
+    if (irEl && document.activeElement !== irEl) irEl.checked = Boolean(smk.irBlocking);
     return;
   }
 

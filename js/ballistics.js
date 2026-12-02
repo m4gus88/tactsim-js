@@ -191,6 +191,9 @@ function computeShooterDispersionParams(shooter, aimTimeSec, visibility = null) 
     visContrastPct: Math.round(visContrast * 100),
     effectiveVisibilityM: visibility?.effectiveVisibilityM ?? null,
     visLabel: visibility?.label || null,
+    opticShortLabel: visibility?.opticShortLabel || null,
+    ambientLightLabel: visibility?.ambientLightLabel || null,
+    irBlockedHit: Boolean(visibility?.irBlockedHit),
     totalSigmaMoa
   };
 }

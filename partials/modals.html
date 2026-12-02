@@ -99,6 +99,7 @@
   </div>
   <div class="form-row"><label>Body Armor</label><select name="bodyArmor"></select></div>
   <div class="form-row"><label>Helmet</label><select name="helmet"></select></div>
+  <div class="form-row"><label>Vision Optic</label><select name="visionOptic"></select></div>
 </template>
 
 <template id="tpl-form-weapons">
@@ -196,6 +197,15 @@
   <div class="form-row"><label>Wind Dir (° From)</label><input type="number" step="1" name="windDirDeg" required /></div>
   <div class="form-row"><label>Latitude (°)</label><input type="number" step="0.5" name="latitudeDeg" required /></div>
   <div class="form-row"><label>Visibility (m)</label><input type="number" min="1" max="10000" step="10" name="visibilityM" required /></div>
+  <div class="form-row">
+    <label>Ambient Light</label>
+    <select name="ambientLight">
+      <option value="daylight">Daylight (Full)</option>
+      <option value="twilight">Twilight / Dusk</option>
+      <option value="starlight">Night (Starlight)</option>
+      <option value="pitch_dark">Pitch Dark / Blackout</option>
+    </select>
+  </div>
 </template>
 
 <template id="tpl-form-meleeWeapons">

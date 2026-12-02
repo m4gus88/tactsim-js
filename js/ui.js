@@ -1,7 +1,11 @@
 import { loadSilhouetteSvg } from './loader.js';
 import { CHOKE_PRESETS } from './ballistics.js';
 import { collectRayMapEvents, intersectObstacleRay, resolveRelativeAspect } from './map.js';
-import { evaluateMeleeVisibility, evaluateSightlineVisibility } from './visibility.js';
+import {
+  evaluateMeleeVisibility,
+  evaluateSightlineVisibility,
+  VISION_OPTIC_PRESETS
+} from './visibility.js';
 import {
   TREATMENT_CATALOG,
   normalizeMedicalState,
@@ -78,7 +82,14 @@ export function renderCombatantTracker(db, callbacks) {
     else if (med.consciousness === 'unconscious') card.classList.add('is-unconscious');
 
     card.querySelector('.card-name').textContent = char.name;
-    card.querySelector('.card-gear').textContent = (weapon ? weapon.name : 'Unarmed') + ' • ' + (ammo ? ammo.name : 'No Ammo');
+    const opticShort = char.visionOptic && char.visionOptic !== 'none'
+      ? (VISION_OPTIC_PRESETS[char.visionOptic]?.shortLabel || char.visionOptic)
+      : '';
+    card.querySelector('.card-gear').textContent =
+      (weapon ? weapon.name : 'Unarmed') +
+      ' • ' +
+      (ammo ? ammo.name : 'No Ammo') +
+      (opticShort ? ' • ' + opticShort : '');
 
     const postureSel = card.querySelector('.posture-select');
     postureSel.value = char.posture;
@@ -2790,7 +2801,9 @@ export async function renderSimulationResults(
       if (Number.isFinite(s.visContrastPct)) {
         const vSig = Number.isFinite(s.visSigmaMoa) && s.visSigmaMoa > 0.05 ? ' (+' + s.visSigmaMoa.toFixed(1) + ' MOA)' : '';
         const effV = Number.isFinite(s.effectiveVisibilityM) ? ' • Eff ' + Math.round(s.effectiveVisibilityM) + 'm' : '';
-        visCell.textContent = s.visContrastPct + '% Contrast' + effV + vSig;
+        const optTag = s.opticShortLabel ? ' [' + s.opticShortLabel + ']' : '';
+        const irTag = s.irBlockedHit ? ' [IR-Blocked]' : '';
+        visCell.textContent = s.visContrastPct + '% Contrast' + optTag + irTag + effV + vSig;
       } else {
         visCell.textContent = '100% Contrast (Clear)';
       }
@@ -2853,6 +2866,11 @@ export async function renderSimulationResults(
   return engagement;
 }
 
+export function populateVisionOpticSelect(selectEl) {
+  if (!selectEl || selectEl.options.length > 0) return;
+  Object.entries(VISION_OPTIC_PRESETS).forEach(([k, o]) => selectEl.add(new Option(o.label, k)));
+}
+
 export function renderDataManager(db, activeTab, selectedId, callbacks) {
   const listEl = document.getElementById('modal-entry-list');
   const formEl = document.getElementById('modal-entry-form');
@@ -2885,22 +2903,24 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
     const shieldSel = formEl.querySelector('[name="shieldId"]');
     const armorSel = formEl.querySelector('[name="bodyArmor"]');
     const helmSel = formEl.querySelector('[name="helmet"]');
+    const opticSel = formEl.querySelector('[name="visionOptic"]');
     db.weapons.forEach((w) => wpnSel.add(new Option(w.name, w.id)));
     db.ammo.forEach((a) => ammoSel.add(new Option(a.name, a.id)));
     if (meleeSel) (db.meleeWeapons || []).forEach((mw) => meleeSel.add(new Option(mw.name, mw.id)));
     if (shieldSel) (db.shields || []).forEach((sh) => shieldSel.add(new Option(sh.name, sh.id)));
     if (armorSel) Object.entries(BODY_ARMOR_PRESETS).forEach(([k, a]) => armorSel.add(new Option(a.label, k)));
     if (helmSel) Object.entries(HELMET_PRESETS).forEach(([k, h]) => helmSel.add(new Option(h.label, k)));
+    populateVisionOpticSelect(opticSel);
   }
 
   const defaults = {
-    characters: { name: '', weaponId: db.weapons.at(0)?.id, ammoId: db.ammo.at(0)?.id, meleeWeaponId: db.meleeWeapons?.at(1)?.id || db.meleeWeapons?.at(0)?.id, shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, meleeSkill: 5, strength: 5, muzzleDevice: 'none', choke: 'none', bodyArmor: 'none', helmet: 'none' },
+    characters: { name: '', weaponId: db.weapons.at(0)?.id, ammoId: db.ammo.at(0)?.id, meleeWeaponId: db.meleeWeapons?.at(1)?.id || db.meleeWeapons?.at(0)?.id, shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, meleeSkill: 5, strength: 5, muzzleDevice: 'none', choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none' },
     weapons: { name: '', sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0, massKg: 3.8, cyclicRpm: 600 },
     ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, pelletCount: 1, boreDiameterMm: 0, wadMassGrains: 0, patternModifier: 1.0, ballisticCoefficient: 0.505, dragModel: 'G1', bulletType: 'FMJ', caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
     meleeWeapons: { name: '', era: 'modern', grip: '1h', massKg: 0.5, lengthM: 0.45, balancePct: 0.5, reachMinM: 0.25, reachMaxM: 1.25, parryRating: 0.65, swingDamageType: 'cut', swingContactLenCm: 8.5, thrustDamageType: 'pierce', thrustTipAreaMm2: 5.5 },
     shields: { name: '', era: 'modern', widthCm: 48, heightCm: 76, massKg: 3.2, parryBonus: 0.28, passiveCoverFrac: 0.40, cutDefeatJ: 600, pierceDefeatJ: 400, bluntDamping: 0.65 },
     explosives: { name: '', category: 'frag', totalMassG: 400, fillerMassG: 180, tntEquiv: 1.35, caseMassG: 205, fragCount: 1150, fragMeanGrains: 2.2, gurneyConstMs: 2770, fuseSec: 4.5, diameterMm: 64, restitution: 0.35 },
-    environments: { name: '', tempC: 15, pressureHpa: 1013, humidityPct: 50, windSpeedMs: 0, windDirDeg: 0, latitudeDeg: 45 }
+    environments: { name: '', tempC: 15, pressureHpa: 1013, humidityPct: 50, windSpeedMs: 0, windDirDeg: 0, latitudeDeg: 45, visibilityM: 5000, ambientLight: 'daylight' }
   }[activeTab];
 
   let source = currentItem || defaults;
@@ -3967,6 +3987,17 @@ export function syncMeleeControls(meleeStrike, {
     smokeClouds,
     obstacles
   });
+  const ambEl = document.getElementById('melee-ambient-light');
+  if (ambEl && document.activeElement !== ambEl && environment) {
+    ambEl.value = environment.ambientLight || 'daylight';
+  }
+  const atkOpticEl = document.getElementById('melee-atk-optic');
+  if (atkOpticEl) {
+    populateVisionOpticSelect(atkOpticEl);
+    if (document.activeElement !== atkOpticEl && attacker) {
+      atkOpticEl.value = attacker.visionOptic || 'none';
+    }
+  }
   const visInEl = document.getElementById('melee-vis-input');
   if (visInEl && document.activeElement !== visInEl && environment) {
     visInEl.value = Math.round(Number.isFinite(environment.visibilityM) ? environment.visibilityM : 5000);
@@ -3974,8 +4005,11 @@ export function syncMeleeControls(meleeStrike, {
   const visBadgeEl = document.getElementById('melee-vis-badge');
   if (visBadgeEl) {
     const smkTag = visInfo.inSmoke ? ' (Smoke)' : '';
-    visBadgeEl.textContent = `${visInfo.label}${smkTag} • ${visInfo.contrastPct}% Contrast`;
-    visBadgeEl.classList.toggle('is-obscured', visInfo.contrastPct < 90 || visInfo.inSmoke);
+    const asym = visInfo.atkOpticShort !== visInfo.defOpticShort || visInfo.contrastPct !== visInfo.defContrastPct;
+    visBadgeEl.textContent = asym
+      ? `${visInfo.label}${smkTag} • Atk ${visInfo.contrastPct}% [${visInfo.atkOpticShort}] vs Def ${visInfo.defContrastPct}% [${visInfo.defOpticShort}]`
+      : `${visInfo.label}${smkTag} • ${visInfo.contrastPct}% [${visInfo.atkOpticShort}]`;
+    visBadgeEl.classList.toggle('is-obscured', visInfo.contrastPct < 90 || visInfo.defContrastPct < 90 || visInfo.inSmoke);
   }
 
   const probs = atkWeapon && attacker
@@ -4011,7 +4045,7 @@ export function syncMeleeControls(meleeStrike, {
     }
     if (probs?.visibility) {
       const v = probs.visibility;
-      statusParts.push(`Visibility (${v.contrastPct}% Contrast${v.inSmoke ? ', Smoke' : ''}): -${v.hitPenPct}% Hit, -${v.defPenPct}% Def, +${v.reactAddSec.toFixed(2)}s React`);
+      statusParts.push(`Visibility (Atk ${v.contrastPct}% [${v.atkOpticShort}] / Def ${v.defContrastPct}% [${v.defOpticShort}]${v.inSmoke ? ', Smoke' : ''}): -${v.hitPenPct}% Hit, -${v.defPenPct}% Def, +${v.reactAddSec.toFixed(2)}s React`);
     }
     if (statusParts.length > 0) {
       prepStatusEl.textContent = statusParts.join('  |  ');
@@ -4292,7 +4326,7 @@ export async function renderMeleeStrikeResults({
       ? ` • Recov ${exchange.recoverySec.toFixed(2)}s queued`
       : '';
     const prepNote = resProbs.atkPrep ? ` • Prep: ${resProbs.atkPrep.label}` : '';
-    const visNote = resProbs.visibility ? ` • Vis ${resProbs.visibility.contrastPct}%` : '';
+    const visNote = resProbs.visibility ? ` • Vis Atk ${resProbs.visibility.contrastPct}% [${resProbs.visibility.atkOpticShort}] / Def ${resProbs.visibility.defContrastPct}% [${resProbs.visibility.defOpticShort}]` : '';
     outcomeBanner.textContent = verdictTitle + ' — ' + verdictDetail + prepNote + visNote + recNote;
     outcomeBanner.classList.remove('hidden', 'is-defended', 'is-deflect', 'is-hit');
     outcomeBanner.classList.add(verdictClass);
@@ -4300,7 +4334,7 @@ export async function renderMeleeStrikeResults({
   const visCell = document.getElementById('res-vis-contrast');
   if (visCell) {
     visCell.textContent = resProbs.visibility
-      ? `${resProbs.visibility.contrastPct}% Contrast (-${resProbs.visibility.hitPenPct}% Hit / -${resProbs.visibility.defPenPct}% Def)`
+      ? `Atk ${resProbs.visibility.contrastPct}% [${resProbs.visibility.atkOpticShort}] / Def ${resProbs.visibility.defContrastPct}% [${resProbs.visibility.defOpticShort}] (-${resProbs.visibility.hitPenPct}% Hit / -${resProbs.visibility.defPenPct}% Def)`
       : '100% Contrast (Clear)';
   }
 

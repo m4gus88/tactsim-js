@@ -57,8 +57,17 @@
         </div>
       </div>
       <div class="form-row">
-        <label for="sim-visibility" title="Ambient Meteorological Visibility (m); combined with map smoke plumes along sightline">Visibility (m)</label>
+        <label for="sim-visibility" title="Atmospheric Meteorological Visibility / Fog (m)">Fog / Atmos Vis (m)</label>
         <input type="number" id="sim-visibility" value="5000" min="1" max="10000" step="10" />
+      </div>
+      <div class="form-row">
+        <label for="sim-ambient-light" title="Ambient Lighting (governs Unaided Eye vs NVG Gen2/3 vs Thermal)">Ambient Light</label>
+        <select id="sim-ambient-light">
+          <option value="daylight">Daylight (Full)</option>
+          <option value="twilight">Twilight / Dusk</option>
+          <option value="starlight">Night (Starlight)</option>
+          <option value="pitch_dark">Pitch Dark / Blackout</option>
+        </select>
       </div>
     </div>
   </div>
@@ -105,6 +114,10 @@
       <div class="shot-param-field">
         <label for="sim-burst-shots" id="lbl-burst-shots">Shot Count</label>
         <input type="number" id="sim-burst-shots" min="1" max="30" step="1" value="3" disabled />
+      </div>
+      <div class="shot-param-field">
+        <label for="sim-attacker-optic" title="Equipped Night Vision or Thermal Optic on the active Attacker">Attacker Optic</label>
+        <select id="sim-attacker-optic"></select>
       </div>
     </div>
   </div>
@@ -393,8 +406,15 @@
         <input type="range" id="melee-telegraph" min="0" max="100" step="5" value="35" />
       </div>
       <div class="melee-vis-row">
-        <label for="melee-vis-input" title="Environment Visibility (m) synced with Atmosphere settings">Env Visibility (m)</label>
+        <select id="melee-ambient-light" class="input-sm" title="Ambient Lighting synced with Atmosphere settings">
+          <option value="daylight">Daylight</option>
+          <option value="twilight">Twilight</option>
+          <option value="starlight">Night</option>
+          <option value="pitch_dark">Pitch Dark</option>
+        </select>
+        <label for="melee-vis-input" title="Atmospheric / Fog Visibility (m) synced with Atmosphere settings">Vis (m)</label>
         <input type="number" id="melee-vis-input" min="1" max="10000" step="1" value="5000" />
+        <select id="melee-atk-optic" class="input-sm" title="Attacker Vision Optic"></select>
         <span class="melee-vis-badge" id="melee-vis-badge">Clear • 100% Contrast</span>
       </div>
       <div class="melee-prep-status hidden" id="melee-prep-status"></div>

@@ -48,7 +48,8 @@ import {
   syncAimControls,
   syncMeleeControls,
   renderWorkbenchImpairmentCallout,
-  populateTerminalOverrideOptions
+  populateTerminalOverrideOptions,
+  populateVisionOpticSelect
 } from './ui.js';
 import {
   renderTacticalMap,
@@ -510,9 +511,11 @@ function syncEnvStateToDom() {
   setIf('sim-latitude', env.latitudeDeg ?? 32);
   setIf('sim-visibility', env.visibilityM ?? 5000);
   setIf('melee-vis-input', Math.round(env.visibilityM ?? 5000));
+  setIf('sim-ambient-light', env.ambientLight || 'daylight');
+  setIf('melee-ambient-light', env.ambientLight || 'daylight');
 }
 
-function syncEnvDomToState(sourceVisId = 'sim-visibility') {
+function syncEnvDomToState(sourceVisId = 'sim-visibility', sourceLightId = 'sim-ambient-light') {
   if (!db.environment) db.environment = {};
   const readNum = (id, fallback) => {
     const v = parseFloat(document.getElementById(id)?.value);
@@ -524,11 +527,15 @@ function syncEnvDomToState(sourceVisId = 'sim-visibility') {
   db.environment.windSpeedMs = Math.max(0, readNum('sim-wind-speed', db.environment.windSpeedMs ?? 4.2));
   db.environment.windDirDeg = ((readNum('sim-wind-dir', db.environment.windDirDeg ?? 270) % 360) + 360) % 360;
   db.environment.latitudeDeg = readNum('sim-latitude', db.environment.latitudeDeg ?? 32);
+  const rawLight = document.getElementById(sourceLightId)?.value;
+  if (rawLight) {
+    db.environment.ambientLight = rawLight;
+  }
   const rawVis = parseFloat(document.getElementById(sourceVisId)?.value);
   if (Number.isFinite(rawVis) && rawVis >= 1) {
     db.environment.visibilityM = Math.min(10000, Math.max(1, rawVis));
-    syncEnvStateToDom();
   }
+  syncEnvStateToDom();
 }
 
 function applyEnvironmentPreset(envId) {
@@ -541,7 +548,8 @@ function applyEnvironmentPreset(envId) {
     windSpeedMs: env.windSpeedMs,
     windDirDeg: env.windDirDeg,
     latitudeDeg: env.latitudeDeg,
-    visibilityM: Number.isFinite(env.visibilityM) ? env.visibilityM : 5000
+    visibilityM: Number.isFinite(env.visibilityM) ? env.visibilityM : 5000,
+    ambientLight: env.ambientLight || 'daylight'
   };
   syncEnvStateToDom();
   lastSimResult = null;
@@ -570,6 +578,7 @@ function igniteSmokeEffects(exp) {
     fadeOutSec: 12,
     rampUpSec: 7.0,
     color: explosive.smokeColor || exp.smokeColor || '#cbd5e1',
+    irBlocking: Boolean(explosive.irBlocking || exp.irBlocking),
     isGmManual: false,
     sourceExplosiveId: exp.id
   });
@@ -892,6 +901,13 @@ function refreshBallisticsView() {
 async function runRefreshBallisticsView() {
   const target = db.combatants.find((c) => c.id === db.targetId) || null;
   const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
+  const shooterOpticEl = document.getElementById('sim-attacker-optic');
+  if (shooterOpticEl) {
+    populateVisionOpticSelect(shooterOpticEl);
+    if (shooter && document.activeElement !== shooterOpticEl) {
+      shooterOpticEl.value = shooter.visionOptic || 'none';
+    }
+  }
   const primaryOverrides = getCombatantOverrides(target?.id);
   const mapContext = {
     shooter,
@@ -1168,6 +1184,15 @@ function syncTargetControls() {
     boreBtn.classList.toggle('active', db.sightMode === 'bore');
   }
 
+  const shooterOpticEl = document.getElementById('sim-attacker-optic');
+  if (shooterOpticEl) {
+    populateVisionOpticSelect(shooterOpticEl);
+    const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
+    if (shooter && document.activeElement !== shooterOpticEl) {
+      shooterOpticEl.value = shooter.visionOptic || 'none';
+    }
+  }
+
   syncAimControls(db.aimPoint);
   syncDirectControls(db.directShot);
   syncExplosiveControls();
@@ -1215,7 +1240,8 @@ function runBallistics() {
     humidityPct: parseFloat(document.getElementById('sim-humidity').value) || 0,
     windSpeedMs: parseFloat(document.getElementById('sim-wind-speed').value) || 0,
     windDirDeg: parseFloat(document.getElementById('sim-wind-dir').value) || 0,
-    visibilityM: parseFloat(document.getElementById('sim-visibility')?.value) || 5000
+    visibilityM: parseFloat(document.getElementById('sim-visibility')?.value) || 5000,
+    ambientLight: document.getElementById('sim-ambient-light')?.value || 'daylight'
   }, db.environment || {});
 
   const target = db.combatants.find((c) => c.id === db.targetId) || null;
@@ -1327,8 +1353,9 @@ function refreshDataManager() {
         const strFields = new Set([
           'id', 'name', 'weaponId', 'ammoId', 'meleeWeaponId', 'shieldId',
           'posture', 'twistDirection', 'muzzleDevice', 'choke', 'dragModel',
-          'propellantClass', 'bulletType', 'bodyArmor', 'helmet', 'category',
-          'era', 'grip', 'material', 'swingDamageType', 'thrustDamageType'
+          'propellantClass', 'bulletType', 'bodyArmor', 'helmet', 'visionOptic',
+          'ambientLight', 'category', 'era', 'grip', 'material',
+          'swingDamageType', 'thrustDamageType'
         ]);
         Object.keys(entry).forEach((k) => {
           if (!strFields.has(k)) {
@@ -1547,6 +1574,7 @@ function bindEvents() {
         fadeOutSec: 12,
         rampUpSec: 0.1,
         color: def.color || '#cbd5e1',
+        irBlocking: Boolean(def.irBlocking),
         isGmManual: true
       };
       db.map.smokeClouds.push(newSmk);
@@ -1664,15 +1692,17 @@ function bindEvents() {
   });
   document.getElementById('btn-map-tool-smoke')?.addEventListener('click', () => {
     db.map.tool = db.map.tool === 'smoke' ? 'select' : 'smoke';
-    const def = db.map.smokeDrawDefaults || { preset: 'tactical', radiusM: 5.5, durationSec: 0, color: '#cbd5e1' };
+    const def = db.map.smokeDrawDefaults || { preset: 'tactical', radiusM: 5.5, durationSec: 0, color: '#cbd5e1', irBlocking: false };
     const preEl = document.getElementById('map-smoke-draw-preset');
     const radEl = document.getElementById('map-smoke-draw-radius');
     const durEl = document.getElementById('map-smoke-draw-duration');
     const colEl = document.getElementById('map-smoke-draw-color');
+    const irEl = document.getElementById('map-smoke-draw-ir');
     if (preEl) preEl.value = def.preset || 'tactical';
     if (radEl) radEl.value = def.radiusM ?? 5.5;
     if (durEl) durEl.value = def.durationSec ?? 0;
     if (colEl) colEl.value = def.color || '#cbd5e1';
+    if (irEl) irEl.checked = Boolean(def.irBlocking);
     saveDatabase(db);
     drawMap();
   });
@@ -1707,6 +1737,10 @@ function bindEvents() {
   });
   document.getElementById('map-smoke-draw-color')?.addEventListener('change', (e) => {
     db.map.smokeDrawDefaults.color = e.target.value;
+    saveDatabase(db);
+  });
+  document.getElementById('map-smoke-draw-ir')?.addEventListener('change', (e) => {
+    db.map.smokeDrawDefaults.irBlocking = Boolean(e.target.checked);
     saveDatabase(db);
   });
 
@@ -1748,6 +1782,13 @@ function bindEvents() {
     smk.color = e.target.value;
     saveDatabase(db);
     drawMap();
+  });
+  document.getElementById('map-smk-ir')?.addEventListener('change', (e) => {
+    const smk = getSelectedSmoke();
+    if (!smk) return;
+    smk.irBlocking = Boolean(e.target.checked);
+    saveDatabase(db);
+    refreshBallisticsView();
   });
   document.getElementById('btn-map-smk-delete')?.addEventListener('click', () => {
     const id = db.map?.selectedSmokeId;
@@ -1934,10 +1975,30 @@ function bindEvents() {
       });
     });
   document.getElementById('melee-vis-input')?.addEventListener('input', () => {
-    syncEnvDomToState('melee-vis-input');
+    syncEnvDomToState('melee-vis-input', 'melee-ambient-light');
     saveDatabase(db);
     refreshBallisticsView();
   });
+  document.getElementById('sim-ambient-light')?.addEventListener('change', () => {
+    syncEnvDomToState('sim-visibility', 'sim-ambient-light');
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
+  document.getElementById('melee-ambient-light')?.addEventListener('change', () => {
+    syncEnvDomToState('melee-vis-input', 'melee-ambient-light');
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
+  const handleShooterOpticChange = (val) => {
+    const shooter = db.combatants.find((c) => c.id === db.shooterId);
+    if (!shooter) return;
+    shooter.visionOptic = val || 'none';
+    syncTargetControls();
+    persistAndRefresh();
+    refreshBallisticsView();
+  };
+  document.getElementById('sim-attacker-optic')?.addEventListener('change', (e) => handleShooterOpticChange(e.target.value));
+  document.getElementById('melee-atk-optic')?.addEventListener('change', (e) => handleShooterOpticChange(e.target.value));
 
   document.getElementById('btn-sim-mode-full')?.addEventListener('click', () => {
     db.simMode = 'full';
@@ -2747,6 +2808,7 @@ async function init() {
 
   bindEvents();
   syncEnvStateToDom();
+  syncTargetControls();
   persistAndRefresh();
   await refreshBallisticsView();
 }

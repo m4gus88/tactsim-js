@@ -3,7 +3,7 @@ import { normalizeMedicalState } from './medical.js';
 const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 12,
+  schemaVersion: 13,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -18,7 +18,8 @@ export const DEFAULT_DATABASE = {
     windSpeedMs: 4.2,
     windDirDeg: 270,
     latitudeDeg: 32,
-    visibilityM: 5000
+    visibilityM: 5000,
+    ambientLight: 'daylight'
   },
   uiPanels: {
     tracker: true,
@@ -42,7 +43,8 @@ export const DEFAULT_DATABASE = {
       preset: 'tactical',
       radiusM: 5.5,
       durationSec: 0,
-      color: '#cbd5e1'
+      color: '#cbd5e1',
+      irBlocking: false
     },
     activeExplosives: [],
     activeBullets: [],
@@ -1019,7 +1021,8 @@ export const DEFAULT_DATABASE = {
       windSpeedMs: 0,
       windDirDeg: 0,
       latitudeDeg: 45,
-      visibilityM: 5000
+      visibilityM: 5000,
+      ambientLight: 'daylight'
     },
     {
       id: 'env_arid',
@@ -1030,7 +1033,8 @@ export const DEFAULT_DATABASE = {
       windSpeedMs: 4.2,
       windDirDeg: 270,
       latitudeDeg: 32,
-      visibilityM: 2500
+      visibilityM: 2500,
+      ambientLight: 'daylight'
     },
     {
       id: 'env_alpine',
@@ -1041,40 +1045,56 @@ export const DEFAULT_DATABASE = {
       windSpeedMs: 6.5,
       windDirDeg: 45,
       latitudeDeg: 47,
-      visibilityM: 800
+      visibilityM: 800,
+      ambientLight: 'daylight'
     },
     {
       id: 'env_light_fog',
-      name: 'Dusk / Light Fog (120m Vis)',
+      name: 'Dusk / Light Fog (Twilight • 120m Fog)',
       tempC: 11,
       pressureHpa: 1009,
       humidityPct: 92,
       windSpeedMs: 1.8,
       windDirDeg: 210,
       latitudeDeg: 48,
-      visibilityM: 120
+      visibilityM: 120,
+      ambientLight: 'twilight'
     },
     {
       id: 'env_dense_fog',
-      name: 'Dense Fog / Downpour (35m Vis)',
+      name: 'Dense Fog / Downpour (Twilight • 35m Fog)',
       tempC: 9,
       pressureHpa: 1002,
       humidityPct: 99,
       windSpeedMs: 3.0,
       windDirDeg: 240,
       latitudeDeg: 50,
-      visibilityM: 35
+      visibilityM: 35,
+      ambientLight: 'twilight'
+    },
+    {
+      id: 'env_starlight',
+      name: 'Clear Night / Starlight (Moonlit)',
+      tempC: 11,
+      pressureHpa: 1015,
+      humidityPct: 60,
+      windSpeedMs: 1.5,
+      windDirDeg: 200,
+      latitudeDeg: 45,
+      visibilityM: 3000,
+      ambientLight: 'starlight'
     },
     {
       id: 'env_night_dark',
-      name: 'Moonless Night / Darkness (4m Vis)',
+      name: 'Moonless Night / Pitch Dark (Clear Air)',
       tempC: 12,
       pressureHpa: 1014,
       humidityPct: 68,
       windSpeedMs: 1.2,
       windDirDeg: 180,
       latitudeDeg: 45,
-      visibilityM: 4
+      visibilityM: 2500,
+      ambientLight: 'pitch_dark'
     }
   ],
   explosives: [
@@ -1565,6 +1585,7 @@ function normalizeDatabase(parsed) {
       choke: c.choke || 'none',
       bodyArmor: c.bodyArmor || 'none',
       helmet: c.helmet || 'none',
+      visionOptic: c.visionOptic || 'none',
       medical: normalizeMedicalState(c.medical, c),
       meleePrep: c.meleePrep && typeof c.meleePrep === 'object' && ['seme', 'tame', 'bind', 'step'].includes(c.meleePrep.type)
         ? {
@@ -1602,6 +1623,7 @@ function normalizeDatabase(parsed) {
   }));
   const defEnv = DEFAULT_DATABASE.environment;
   const rawEnv = merged.environment && typeof merged.environment === 'object' ? merged.environment : {};
+  const validLights = ['daylight', 'twilight', 'starlight', 'pitch_dark'];
   merged.environment = {
     tempC: Number.isFinite(rawEnv.tempC) ? rawEnv.tempC : defEnv.tempC,
     pressureHpa: Number.isFinite(rawEnv.pressureHpa) ? rawEnv.pressureHpa : defEnv.pressureHpa,
@@ -1609,13 +1631,15 @@ function normalizeDatabase(parsed) {
     windSpeedMs: Number.isFinite(rawEnv.windSpeedMs) ? Math.max(0, rawEnv.windSpeedMs) : defEnv.windSpeedMs,
     windDirDeg: Number.isFinite(rawEnv.windDirDeg) ? rawEnv.windDirDeg : defEnv.windDirDeg,
     latitudeDeg: Number.isFinite(rawEnv.latitudeDeg) ? rawEnv.latitudeDeg : defEnv.latitudeDeg,
-    visibilityM: Number.isFinite(rawEnv.visibilityM) ? Math.min(10000, Math.max(1, rawEnv.visibilityM)) : defEnv.visibilityM
+    visibilityM: Number.isFinite(rawEnv.visibilityM) ? Math.min(10000, Math.max(1, rawEnv.visibilityM)) : defEnv.visibilityM,
+    ambientLight: validLights.includes(rawEnv.ambientLight) ? rawEnv.ambientLight : defEnv.ambientLight
   };
   merged.environments = (Array.isArray(merged.environments) && merged.environments.length > 0
     ? merged.environments
     : structuredClone(DEFAULT_DATABASE.environments)
   ).map((en) => Object.assign({}, en, {
-    visibilityM: Number.isFinite(en.visibilityM) ? Math.min(10000, Math.max(1, en.visibilityM)) : 5000
+    visibilityM: Number.isFinite(en.visibilityM) ? Math.min(10000, Math.max(1, en.visibilityM)) : 5000,
+    ambientLight: validLights.includes(en.ambientLight) ? en.ambientLight : 'daylight'
   }));
 
   const drawDef = mp.drawDefaults && typeof mp.drawDefaults === 'object' ? mp.drawDefaults : {};
@@ -1635,6 +1659,7 @@ function normalizeDatabase(parsed) {
     fadeOutSec: Number.isFinite(sc.fadeOutSec) ? Math.max(2, sc.fadeOutSec) : 12,
     rampUpSec: Number.isFinite(sc.rampUpSec) ? Math.max(0.1, sc.rampUpSec) : 7.0,
     color: sc.color || '#cbd5e1',
+    irBlocking: Boolean(sc.irBlocking),
     isGmManual: Boolean(sc.isGmManual),
     sourceExplosiveId: sc.sourceExplosiveId || null,
     dissipated: Boolean(sc.dissipated)
@@ -1657,7 +1682,8 @@ function normalizeDatabase(parsed) {
       preset: ['light', 'tactical', 'dense'].includes(smokeDrawDef.preset) ? smokeDrawDef.preset : 'tactical',
       radiusM: Number.isFinite(smokeDrawDef.radiusM) ? Math.min(25, Math.max(1.5, smokeDrawDef.radiusM)) : 5.5,
       durationSec: Number.isFinite(smokeDrawDef.durationSec) ? Math.max(0, smokeDrawDef.durationSec) : 0,
-      color: smokeDrawDef.color || '#cbd5e1'
+      color: smokeDrawDef.color || '#cbd5e1',
+      irBlocking: Boolean(smokeDrawDef.irBlocking)
     },
     activeExplosives: Array.isArray(mp.activeExplosives) ? mp.activeExplosives : [],
     activeBullets: Array.isArray(mp.activeBullets) ? mp.activeBullets : [],
@@ -1902,6 +1928,20 @@ function normalizeDatabase(parsed) {
         merged.environments.push(structuredClone(defEn));
       }
     });
+  }
+  if (prevVersion < 13) {
+    merged.environments.forEach((en) => {
+      if (en.id === 'env_light_fog' || en.id === 'env_dense_fog') {
+        en.ambientLight = 'twilight';
+      } else if (en.id === 'env_night_dark') {
+        const defNight = DEFAULT_DATABASE.environments.find((e) => e.id === 'env_night_dark');
+        if (defNight) Object.assign(en, structuredClone(defNight));
+      }
+    });
+    const defStar = DEFAULT_DATABASE.environments.find((e) => e.id === 'env_starlight');
+    if (defStar && !merged.environments.some((e) => e.id === 'env_starlight')) {
+      merged.environments.push(structuredClone(defStar));
+    }
   }
   merged.schemaVersion = DEFAULT_DATABASE.schemaVersion;
   return merged;

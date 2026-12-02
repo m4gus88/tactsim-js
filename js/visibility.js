@@ -1,20 +1,149 @@
+export const AMBIENT_LIGHT_PRESETS = {
+  daylight: {
+    key: 'daylight',
+    label: 'Daylight (Full Sun / Overcast)',
+    shortLabel: 'Daylight',
+    nakedMaxVisM: 10000
+  },
+  twilight: {
+    key: 'twilight',
+    label: 'Twilight / Dusk / Dawn',
+    shortLabel: 'Twilight',
+    nakedMaxVisM: 160
+  },
+  starlight: {
+    key: 'starlight',
+    label: 'Night (Starlight / Quarter Moon)',
+    shortLabel: 'Night',
+    nakedMaxVisM: 24
+  },
+  pitch_dark: {
+    key: 'pitch_dark',
+    label: 'Pitch Dark / Moonless Blackout',
+    shortLabel: 'Pitch Dark',
+    nakedMaxVisM: 4
+  }
+};
+
+export const VISION_OPTIC_PRESETS = {
+  none: {
+    key: 'none',
+    label: 'Unaided Eye (Visible Spectrum)',
+    shortLabel: 'Unaided',
+    kind: 'visible',
+    mount: 'eye',
+    appliesToMelee: true,
+    nightCapM: null,
+    twilightCapM: null,
+    fogMult: 1.0,
+    smokeMult: 1.0,
+    irSmokeMult: 1.0,
+    maxRangeM: 10000,
+    aimAssistFactor: 1.0,
+    meleeDefModPct: 0
+  },
+  nvg_gen2: {
+    key: 'nvg_gen2',
+    label: 'NVG Gen 2+ (I² Goggles)',
+    shortLabel: 'NVG Gen2+',
+    kind: 'nvg',
+    mount: 'head',
+    appliesToMelee: true,
+    nightCapM: 95,
+    twilightCapM: 180,
+    fogMult: 0.92,
+    smokeMult: 1.05,
+    irSmokeMult: 1.05,
+    maxRangeM: 350,
+    aimAssistFactor: 0.95,
+    meleeDefModPct: -4
+  },
+  nvg_gen3: {
+    key: 'nvg_gen3',
+    label: 'NVG Gen 3 Omni-VIII (Dual-Tube I²)',
+    shortLabel: 'NVG Gen3',
+    kind: 'nvg',
+    mount: 'head',
+    appliesToMelee: true,
+    nightCapM: 260,
+    twilightCapM: 420,
+    fogMult: 0.95,
+    smokeMult: 1.02,
+    irSmokeMult: 1.02,
+    maxRangeM: 600,
+    aimAssistFactor: 1.0,
+    meleeDefModPct: -2
+  },
+  thermal_handheld: {
+    key: 'thermal_handheld',
+    label: 'Thermal Monocular (Handheld LWIR)',
+    shortLabel: 'Thermal Mono',
+    kind: 'thermal',
+    mount: 'handheld',
+    appliesToMelee: true,
+    nightCapM: 280,
+    twilightCapM: 280,
+    fogMult: 1.85,
+    smokeMult: 0.05,
+    irSmokeMult: 0.85,
+    maxRangeM: 240,
+    aimAssistFactor: 0.68,
+    meleeDefModPct: -3
+  },
+  thermal_wps: {
+    key: 'thermal_wps',
+    label: 'Thermal Weapon Sight (LWIR Scope)',
+    shortLabel: 'Thermal Sight',
+    kind: 'thermal',
+    mount: 'weapon',
+    appliesToMelee: false,
+    nightCapM: 900,
+    twilightCapM: 900,
+    fogMult: 2.15,
+    smokeMult: 0.04,
+    irSmokeMult: 0.82,
+    maxRangeM: 950,
+    aimAssistFactor: 1.0,
+    meleeDefModPct: 0
+  },
+  fusion_envg: {
+    key: 'fusion_envg',
+    label: 'ENVG-B Fusion (Gen 3 + Thermal Overlay)',
+    shortLabel: 'Fusion ENVG',
+    kind: 'fusion',
+    mount: 'head',
+    appliesToMelee: true,
+    nightCapM: 320,
+    twilightCapM: 480,
+    fogMult: 2.0,
+    smokeMult: 0.05,
+    irSmokeMult: 0.82,
+    maxRangeM: 650,
+    aimAssistFactor: 1.0,
+    meleeDefModPct: -2
+  }
+};
+
 export const SMOKE_DENSITY_PRESETS = {
   light: {
     key: 'light',
     label: 'Light Haze',
     kappa: 0.28,
+    irKappaFactor: 0.03,
     defaultRadiusM: 5.0
   },
   tactical: {
     key: 'tactical',
     label: 'Tactical Smoke',
     kappa: 0.72,
+    irKappaFactor: 0.04,
     defaultRadiusM: 5.5
   },
   dense: {
     key: 'dense',
     label: 'Dense Obscurant',
     kappa: 1.25,
+    irKappaFactor: 0.06,
     defaultRadiusM: 6.5
   }
 };
@@ -133,11 +262,68 @@ export function computeSmokePlumeLobes(cloud, environment = null, obstacles = []
   return lobes;
 }
 
+export function resolveEffectiveAmbientVisibility({
+  opticKey = 'none',
+  environment = null,
+  isMelee = false
+} = {}) {
+  const rawOptic = VISION_OPTIC_PRESETS[opticKey] || VISION_OPTIC_PRESETS.none;
+  const activeOptic = isMelee && !rawOptic.appliesToMelee ? VISION_OPTIC_PRESETS.none : rawOptic;
+  const light = AMBIENT_LIGHT_PRESETS[environment?.ambientLight] || AMBIENT_LIGHT_PRESETS.daylight;
+  const envFogM = clamp(Number.isFinite(environment?.visibilityM) ? environment.visibilityM : 5000, 1, 10000);
+  const tempC = Number.isFinite(environment?.tempC) ? environment.tempC : 18;
+
+  // Thermal contrast degrades modestly near skin temperature (~34-38°C ambient crossover)
+  const tempDelta = Math.abs(35 - tempC);
+  const thermalTempFactor = tempDelta < 12 ? clamp(0.66 + 0.34 * (tempDelta / 12), 0.66, 1.0) : 1.0;
+
+  let effAtmosM = Math.min(envFogM, light.nakedMaxVisM);
+  let opticFlippedDaylight = false;
+
+  if (activeOptic.kind === 'nvg') {
+    if (light.key === 'daylight') {
+      effAtmosM = envFogM;
+      opticFlippedDaylight = true;
+    } else {
+      const lightCap = light.key === 'twilight' ? (activeOptic.twilightCapM || 180) : (activeOptic.nightCapM || 95);
+      effAtmosM = Math.min(envFogM * activeOptic.fogMult, lightCap);
+    }
+  } else if (activeOptic.kind === 'thermal') {
+    const thermFogM = Math.min(activeOptic.maxRangeM || 800, envFogM * activeOptic.fogMult);
+    effAtmosM = thermFogM * thermalTempFactor;
+  } else if (activeOptic.kind === 'fusion') {
+    const nvgRange = light.key === 'daylight'
+      ? envFogM
+      : Math.min(envFogM * 0.98, light.key === 'twilight' ? (activeOptic.twilightCapM || 450) : (activeOptic.nightCapM || 320));
+    const thermRange = Math.min(activeOptic.maxRangeM || 650, envFogM * activeOptic.fogMult) * thermalTempFactor;
+    effAtmosM = Math.max(nvgRange, thermRange);
+  }
+
+  return {
+    optic: activeOptic,
+    rawOptic,
+    opticFlippedDaylight,
+    light,
+    envFogM,
+    effAtmosM: Math.max(0.5, effAtmosM),
+    thermalTempFactor
+  };
+}
+
+function getSmokeOpticMultiplier(cloud, optic) {
+  if (!optic || optic.kind === 'visible' || optic.kind === 'nvg') {
+    return optic?.smokeMult || 1.0;
+  }
+  if (cloud?.irBlocking) return optic.irSmokeMult || 0.85;
+  const presetSpec = SMOKE_DENSITY_PRESETS[cloud?.preset] || SMOKE_DENSITY_PRESETS.tactical;
+  return Math.max(optic.smokeMult || 0.14, presetSpec.irKappaFactor || 0.14);
+}
+
 /**
  * Evaluate the peak optical extinction coefficient (m^-1) across all active smoke
- * clouds at point (xM, yM).
+ * clouds at point (xM, yM) for a given vision optic.
  */
-export function evaluatePointSmokeExtinction(smokeClouds, xM, yM, environment = null, obstacles = []) {
+export function evaluatePointSmokeExtinction(smokeClouds, xM, yM, environment = null, obstacles = [], optic = null) {
   if (!Array.isArray(smokeClouds) || smokeClouds.length === 0) {
     return { totalKappa: 0, maxCloudKappa: 0, activeClouds: 0 };
   }
@@ -147,12 +333,13 @@ export function evaluatePointSmokeExtinction(smokeClouds, xM, yM, environment = 
   for (const cloud of smokeClouds) {
     const lobes = computeSmokePlumeLobes(cloud, environment, obstacles);
     if (lobes.length === 0) continue;
+    const mult = getSmokeOpticMultiplier(cloud, optic);
     let cloudK = 0;
     for (const lobe of lobes) {
       const d = Math.hypot(xM - lobe.cx, yM - lobe.cy);
       if (d < lobe.r) {
         const w = 1 - Math.pow(d / lobe.r, 2);
-        const k = lobe.kappa * w;
+        const k = lobe.kappa * mult * w;
         if (k > cloudK) cloudK = k;
       }
     }
@@ -167,7 +354,7 @@ export function evaluatePointSmokeExtinction(smokeClouds, xM, yM, environment = 
 
 /**
  * Compute Beer-Lambert sightline visibility, visual contrast, and firearm dispersion penalty
- * between shooter and target (using map endpoints when available, else ambient range).
+ * between shooter and target (using map endpoints and shooter's equipped vision optic).
  */
 export function evaluateSightlineVisibility({
   shooter = null,
@@ -176,20 +363,24 @@ export function evaluateSightlineVisibility({
   environment = null,
   smokeClouds = [],
   obstacles = [],
-  useMapEndpoints = true
+  useMapEndpoints = true,
+  opticKey = null
 } = {}) {
-  const envVisM = clamp(
-    Number.isFinite(environment?.visibilityM) ? environment.visibilityM : 5000,
-    1,
-    10000
-  );
+  const chosenOpticKey = opticKey || shooter?.visionOptic || 'none';
+  const amb = resolveEffectiveAmbientVisibility({
+    opticKey: chosenOpticKey,
+    environment,
+    isMelee: false
+  });
+  const optic = amb.optic;
   const safeRangeM = Math.max(0.5, Number.isFinite(rangeM) ? rangeM : 20);
-  const envTau = (3.0 * safeRangeM) / envVisM;
+  const envTau = (3.0 * safeRangeM) / amb.effAtmosM;
 
   let smokeTau = 0;
   let atkInSmoke = false;
   let tgtInSmoke = false;
   let maxLocalKappa = 0;
+  let irBlockedHit = false;
 
   const hasPositions = Boolean(
     useMapEndpoints &&
@@ -207,35 +398,39 @@ export function evaluateSightlineVisibility({
     const ty = target.pos.yM;
     const segLen = Math.hypot(tx - sx, ty - sy);
 
-    const cloudLobes = smokeClouds
-      .map((c) => computeSmokePlumeLobes(c, environment, obstacles))
-      .filter((l) => l.length > 0);
+    const cloudEntries = smokeClouds
+      .map((c) => ({ cloud: c, lobes: computeSmokePlumeLobes(c, environment, obstacles) }))
+      .filter((e) => e.lobes.length > 0);
 
-    if (cloudLobes.length > 0) {
+    if (cloudEntries.length > 0) {
       const steps = Math.min(48, Math.max(16, Math.ceil(segLen / 1.0)));
       const ds = segLen / steps;
       for (let i = 0; i < steps; i++) {
         const u = (i + 0.5) / steps;
         const px = sx + (tx - sx) * u;
         const py = sy + (ty - sy) * u;
-        for (const lobes of cloudLobes) {
+        for (const entry of cloudEntries) {
+          const mult = getSmokeOpticMultiplier(entry.cloud, optic);
           let cloudK = 0;
-          for (const lobe of lobes) {
+          for (const lobe of entry.lobes) {
             const d = Math.hypot(px - lobe.cx, py - lobe.cy);
             if (d < lobe.r) {
               const w = 1 - Math.pow(d / lobe.r, 2);
-              const k = lobe.kappa * w;
+              const k = lobe.kappa * mult * w;
               if (k > cloudK) cloudK = k;
             }
           }
-          smokeTau += cloudK * ds;
+          if (cloudK > 0) {
+            if (entry.cloud.irBlocking) irBlockedHit = true;
+            smokeTau += cloudK * ds;
+          }
         }
       }
 
-      const atkPt = evaluatePointSmokeExtinction(smokeClouds, sx, sy, environment, obstacles);
-      const tgtPt = evaluatePointSmokeExtinction(smokeClouds, tx, ty, environment, obstacles);
-      atkInSmoke = atkPt.totalKappa >= 0.08;
-      tgtInSmoke = tgtPt.totalKappa >= 0.08;
+      const atkPt = evaluatePointSmokeExtinction(smokeClouds, sx, sy, environment, obstacles, optic);
+      const tgtPt = evaluatePointSmokeExtinction(smokeClouds, tx, ty, environment, obstacles, optic);
+      atkInSmoke = atkPt.totalKappa >= 0.06;
+      tgtInSmoke = tgtPt.totalKappa >= 0.06;
       maxLocalKappa = Math.max(atkPt.totalKappa, tgtPt.totalKappa);
     }
   }
@@ -246,15 +441,20 @@ export function evaluateSightlineVisibility({
   const contrast = Math.exp(-totalTau);
   const contrastPct = Math.round(contrast * 100);
   const effectiveVisibilityM = totalTau > 1e-4
-    ? Math.min(envVisM, Math.round(((3.0 * safeRangeM) / totalTau) * 10) / 10)
-    : envVisM;
+    ? Math.min(Math.round(amb.effAtmosM * 10) / 10, Math.round(((3.0 * safeRangeM) / totalTau) * 10) / 10)
+    : Math.round(amb.effAtmosM * 10) / 10;
 
   // Map visual contrast loss u = 1 - contrast into shooter angular error (MOA) and sway multiplier
   const u = clamp(1 - contrast, 0, 1);
   const hazeSigma = 4.0 * Math.pow(u, 1.6);
   const silhouetteSigma = u > 0.55 ? 28.0 * Math.pow((u - 0.55) / 0.45, 1.7) : 0;
   const blindSigma = u > 0.90 ? 68.0 * Math.pow((u - 0.90) / 0.10, 1.6) : 0;
-  const visSigmaMoa = Math.round((hazeSigma + silhouetteSigma + blindSigma) * 100) / 100;
+  // Handheld thermal monocular cannot act as a zeroed rifle optic; when unaided eye can't see target, apply ~3.8 MOA pointing scatter floor
+  let visSigmaMoa = hazeSigma + silhouetteSigma + blindSigma;
+  if (optic.aimAssistFactor < 1.0 && amb.light.nakedMaxVisM < safeRangeM) {
+    visSigmaMoa = Math.max(visSigmaMoa, 3.8 * (1 - optic.aimAssistFactor) * 3.0);
+  }
+  visSigmaMoa = Math.round(visSigmaMoa * 100) / 100;
   const swayMult = Math.round((1 + 0.65 * u) * 100) / 100;
 
   let label = 'Clear Sightline';
@@ -264,11 +464,16 @@ export function evaluateSightlineVisibility({
   else if (contrastPct < 92) label = 'Light Haze';
 
   return {
-    envVisibilityM: envVisM,
+    envVisibilityM: amb.envFogM,
+    ambientLight: amb.light.key,
+    ambientLightLabel: amb.light.shortLabel,
+    opticKey: optic.key,
+    opticShortLabel: amb.opticFlippedDaylight ? 'Unaided (Day)' : optic.shortLabel,
     effectiveVisibilityM,
     rangeM: safeRangeM,
     envOpticalDepth: Math.round(envTau * 100) / 100,
     smokeOpticalDepth: Math.round((smokeTau + localTau) * 100) / 100,
+    irBlockedHit,
     contrast,
     contrastPct,
     impairmentFrac: u,
@@ -276,13 +481,14 @@ export function evaluateSightlineVisibility({
     swayMult,
     atkInSmoke,
     tgtInSmoke,
-    inSmoke: atkInSmoke || tgtInSmoke || smokeTau >= 0.25,
+    inSmoke: atkInSmoke || tgtInSmoke || smokeTau >= 0.18,
     label
   };
 }
 
 /**
- * Evaluate short-range visual contrast & local smoke immersion for melee exchanges.
+ * Evaluate short-range visual contrast & local smoke immersion for melee exchanges,
+ * resolving attacker and defender equipped optics independently.
  */
 export function evaluateMeleeVisibility({
   attacker = null,
@@ -292,61 +498,83 @@ export function evaluateMeleeVisibility({
   smokeClouds = [],
   obstacles = []
 } = {}) {
-  const envVisM = clamp(
-    Number.isFinite(environment?.visibilityM) ? environment.visibilityM : 5000,
-    1,
-    10000
-  );
   const dist = clamp(Number.isFinite(distanceM) ? distanceM : 1.0, 0.4, 5.0);
-  const envTau = (3.0 * dist) / envVisM;
 
-  let localMaxKappa = 0;
-  let chordTau = 0;
-  let atkInSmoke = false;
-  let defInSmoke = false;
+  const evalSide = (combatant, other) => {
+    const opticKey = combatant?.visionOptic || 'none';
+    const amb = resolveEffectiveAmbientVisibility({ opticKey, environment, isMelee: true });
+    const optic = amb.optic;
+    const envTau = (3.0 * dist) / amb.effAtmosM;
 
-  if (Array.isArray(smokeClouds) && smokeClouds.length > 0 && attacker?.pos && defender?.pos) {
-    const atkPt = evaluatePointSmokeExtinction(smokeClouds, attacker.pos.xM, attacker.pos.yM, environment, obstacles);
-    const defPt = evaluatePointSmokeExtinction(smokeClouds, defender.pos.xM, defender.pos.yM, environment, obstacles);
-    atkInSmoke = atkPt.totalKappa >= 0.08;
-    defInSmoke = defPt.totalKappa >= 0.08;
-    localMaxKappa = Math.max(atkPt.totalKappa, defPt.totalKappa);
+    let localMaxKappa = 0;
+    let chordTau = 0;
+    let selfInSmoke = false;
+    let otherInSmoke = false;
 
-    const sight = evaluateSightlineVisibility({
-      shooter: attacker,
-      target: defender,
-      rangeM: dist,
-      environment,
-      smokeClouds,
-      obstacles,
-      useMapEndpoints: true
-    });
-    chordTau = sight.smokeOpticalDepth;
-  }
+    if (Array.isArray(smokeClouds) && smokeClouds.length > 0 && combatant?.pos && other?.pos) {
+      const sPt = evaluatePointSmokeExtinction(smokeClouds, combatant.pos.xM, combatant.pos.yM, environment, obstacles, optic);
+      const oPt = evaluatePointSmokeExtinction(smokeClouds, other.pos.xM, other.pos.yM, environment, obstacles, optic);
+      selfInSmoke = sPt.totalKappa >= 0.06;
+      otherInSmoke = oPt.totalKappa >= 0.06;
+      localMaxKappa = Math.max(sPt.totalKappa, oPt.totalKappa);
 
-  // Dense smoke inside close quarters overwhelms close-range contrast faster than ambient fog
-  const smokeMeleeTau = Math.max(chordTau, 1.55 * localMaxKappa);
-  const totalTau = envTau + smokeMeleeTau;
-  const contrast = Math.exp(-totalTau);
-  const contrastPct = Math.round(contrast * 100);
-  const effectiveVisibilityM = totalTau > 1e-4
-    ? Math.min(envVisM, Math.round(((3.0 * dist) / totalTau) * 10) / 10)
-    : envVisM;
+      const sight = evaluateSightlineVisibility({
+        shooter: combatant,
+        target: other,
+        rangeM: dist,
+        environment,
+        smokeClouds,
+        obstacles,
+        useMapEndpoints: true,
+        opticKey: optic.key
+      });
+      chordTau = sight.smokeOpticalDepth;
+    }
+
+    const smokeMeleeTau = Math.max(chordTau, 1.55 * localMaxKappa);
+    const totalTau = envTau + smokeMeleeTau;
+    const contrast = Math.exp(-totalTau);
+    const contrastPct = Math.round(contrast * 100);
+    const effectiveVisibilityM = totalTau > 1e-4
+      ? Math.min(Math.round(amb.effAtmosM * 10) / 10, Math.round(((3.0 * dist) / totalTau) * 10) / 10)
+      : Math.round(amb.effAtmosM * 10) / 10;
+
+    return {
+      opticKey: optic.key,
+      opticShortLabel: amb.opticFlippedDaylight ? 'Unaided (Day)' : optic.shortLabel,
+      meleeDefModPct: amb.opticFlippedDaylight ? 0 : (optic.meleeDefModPct || 0),
+      contrast,
+      contrastPct,
+      effectiveVisibilityM,
+      selfInSmoke,
+      otherInSmoke,
+      inSmoke: selfInSmoke || otherInSmoke || smokeMeleeTau >= 0.18
+    };
+  };
+
+  const atkSide = evalSide(attacker, defender);
+  const defSide = evalSide(defender, attacker);
 
   let label = 'Clear';
-  if (contrastPct <= 25) label = 'Blinded / Dense Smoke';
-  else if (contrastPct <= 60) label = 'Dim / Smoky';
-  else if (contrastPct < 90) label = 'Low Light / Haze';
+  if (atkSide.contrastPct <= 25) label = 'Blinded / Dense Smoke';
+  else if (atkSide.contrastPct <= 60) label = 'Dim / Smoky';
+  else if (atkSide.contrastPct < 90) label = 'Low Light / Haze';
 
   return {
-    envVisibilityM: envVisM,
-    effectiveVisibilityM,
-    contrast,
-    contrastPct,
-    impairmentFrac: clamp(1 - contrast, 0, 1),
-    atkInSmoke,
-    defInSmoke,
-    inSmoke: atkInSmoke || defInSmoke || smokeMeleeTau >= 0.25,
+    envVisibilityM: clamp(Number.isFinite(environment?.visibilityM) ? environment.visibilityM : 5000, 1, 10000),
+    effectiveVisibilityM: atkSide.effectiveVisibilityM,
+    contrast: atkSide.contrast,
+    atkContrast: atkSide.contrast,
+    defContrast: defSide.contrast,
+    contrastPct: atkSide.contrastPct,
+    defContrastPct: defSide.contrastPct,
+    atkOpticShort: atkSide.opticShortLabel,
+    defOpticShort: defSide.opticShortLabel,
+    defOpticDefModPct: defSide.meleeDefModPct,
+    impairmentFrac: clamp(1 - atkSide.contrast, 0, 1),
+    atkInSmoke: atkSide.selfInSmoke,
+    defInSmoke: defSide.selfInSmoke,
+    inSmoke: atkSide.inSmoke || defSide.inSmoke,
     label
   };
 }
