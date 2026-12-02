@@ -131,13 +131,21 @@ function sampleWeaponDispersionMoa(accuracyMoa, rng) {
   };
 }
 
-function computeShooterDispersionParams(shooter, aimTimeSec) {
+function computeShooterDispersionParams(shooter, aimTimeSec, visibility = null) {
   const rawSkill = shooter && Number.isFinite(shooter.skill) ? shooter.skill : 5;
   const skill = Math.min(10, Math.max(1, rawSkill));
   const s = (skill - 1) / 9;
 
   const posture = shooter && shooter.posture ? shooter.posture : 'Standing';
   const postureMult = posture === 'Prone' ? 1.0 : posture === 'Crouched' ? 1.8 : 3.0;
+
+  const visContrast = visibility && Number.isFinite(visibility.contrast)
+    ? Math.min(1, Math.max(0, visibility.contrast))
+    : 1.0;
+  const visImpair = 1 - visContrast;
+  const visSwayMult = visibility && Number.isFinite(visibility.swayMult)
+    ? visibility.swayMult
+    : (1 + 0.65 * visImpair);
 
   // Heart rate & breathing wobble (1-sigma MOA), mitigated by skill and stable posture
   const baseProneSway = 0.35 + 2.15 * Math.pow(1 - s, 1.5);
@@ -150,7 +158,7 @@ function computeShooterDispersionParams(shooter, aimTimeSec) {
       : 1.0;
   const medCaps = shooter && shooter._medCaps ? shooter._medCaps : null;
   const medSwayMult = medCaps && Number.isFinite(medCaps.extraSwayMult) ? medCaps.extraSwayMult : 1.0;
-  const swaySigmaMoa = baseProneSway * postureMult * fatigueMult * medSwayMult;
+  const swaySigmaMoa = baseProneSway * postureMult * fatigueMult * medSwayMult * visSwayMult;
 
   // Grip, trigger control, and recoil anticipation/overcompensation
   const handlingSigmaMoa = (0.15 + 3.0 * Math.pow(1 - s, 1.8)) * (medCaps && medSwayMult > 1 ? 1 + (medSwayMult - 1) * 0.55 : 1.0);
@@ -160,7 +168,18 @@ function computeShooterDispersionParams(shooter, aimTimeSec) {
   const tauSec = 0.25 + 0.55 * (1 - s);
   const aimAcquireSigmaMoa = snapSigmaMoa * Math.exp(-safeAimTime / tauSec);
 
-  const totalSigmaMoa = Math.hypot(swaySigmaMoa, handlingSigmaMoa, aimAcquireSigmaMoa);
+  // Optical / smoke obscuration pointing uncertainty (MOA)
+  let visSigmaMoa = 0;
+  if (visibility && Number.isFinite(visibility.visSigmaMoa)) {
+    visSigmaMoa = Math.max(0, visibility.visSigmaMoa);
+  } else if (visImpair > 0.005) {
+    const hazeSigma = 4.0 * Math.pow(visImpair, 1.6);
+    const silSigma = visImpair > 0.55 ? 28.0 * Math.pow((visImpair - 0.55) / 0.45, 1.7) : 0;
+    const blindSigma = visImpair > 0.90 ? 68.0 * Math.pow((visImpair - 0.90) / 0.10, 1.6) : 0;
+    visSigmaMoa = Math.round((hazeSigma + silSigma + blindSigma) * 100) / 100;
+  }
+
+  const totalSigmaMoa = Math.hypot(swaySigmaMoa, handlingSigmaMoa, aimAcquireSigmaMoa, visSigmaMoa);
 
   return {
     skill,
@@ -168,6 +187,10 @@ function computeShooterDispersionParams(shooter, aimTimeSec) {
     swaySigmaMoa,
     handlingSigmaMoa,
     aimAcquireSigmaMoa,
+    visSigmaMoa,
+    visContrastPct: Math.round(visContrast * 100),
+    effectiveVisibilityM: visibility?.effectiveVisibilityM ?? null,
+    visLabel: visibility?.label || null,
     totalSigmaMoa
   };
 }
@@ -182,7 +205,7 @@ function angleRadToClockLabel(thetaRad) {
 
 function sampleShooterDispersionMoa(shooter, shot, rng) {
   const aimTimeSec = shot && Number.isFinite(shot.aimTimeSec) ? shot.aimTimeSec : 1.2;
-  const params = computeShooterDispersionParams(shooter, aimTimeSec);
+  const params = computeShooterDispersionParams(shooter, aimTimeSec, shot?.visibility || null);
   const extraSigma = shot && Number.isFinite(shot.extraSigmaMoa) ? Math.max(0, shot.extraSigmaMoa) : 0;
   const effectiveSigmaMoa = Math.hypot(params.totalSigmaMoa, extraSigma);
 
@@ -605,6 +628,7 @@ export function simulateBurstBallistics({
   geometry,
   environment,
   shot,
+  visibility = null,
   fireMode = 'single',
   shotCount = 1,
   burstWindowSec = 0.5,
@@ -662,13 +686,14 @@ export function simulateBurstBallistics({
 
     const baseShotInput =
       i === 0
-        ? Object.assign({}, shot, { recoilOffsetMoa: { pitchMoa: 0, yawMoa: 0 }, extraSigmaMoa: 0 })
+        ? Object.assign({}, shot, { recoilOffsetMoa: { pitchMoa: 0, yawMoa: 0 }, extraSigmaMoa: 0, visibility: visibility || shot?.visibility || null })
         : {
             aimTimeSec: shot && Number.isFinite(shot.aimTimeSec) ? shot.aimTimeSec : 1.2,
             d100Roll: null,
             clockHour: null,
             recoilOffsetMoa: { pitchMoa: recoilPitchMoa, yawMoa: recoilYawMoa },
-            extraSigmaMoa
+            extraSigmaMoa,
+            visibility: visibility || shot?.visibility || null
           };
 
     const sharedWeaponDisp = sampleWeaponDispersionMoa(weapon.accuracyMoa, rng);
@@ -756,6 +781,7 @@ export function simulateBurstBallistics({
     chokeKey,
     patternSigmaMoa,
     shellPois,
+    visibility: visibility || shot?.visibility || null,
     recoilSummary: Object.assign({}, dynamics, {
       peakPitchMoa,
       maxAbsYawMoa

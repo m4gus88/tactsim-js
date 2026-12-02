@@ -3,12 +3,15 @@
     <div class="map-title-group">
       <h2>2D Tactical Map (1m Grid)</h2>
       <span class="badge" id="map-geometry-badge">20.0 m @ 090° • Front</span>
+      <span class="badge" id="map-env-badge" title="Current environment visibility and wind vector">Vis 5000m • Wind 4.2m/s</span>
     </div>
     <div class="map-toolbar">
       <div class="mode-switch">
-        <button type="button" class="toggle-btn active" id="btn-map-tool-select" title="Select &amp; drag combatants or existing walls">Select / Move</button>
+        <button type="button" class="toggle-btn active" id="btn-map-tool-select" title="Select &amp; drag combatants, walls, or smoke">Select / Move</button>
         <button type="button" class="toggle-btn" id="btn-map-tool-wall" title="Click and drag on map to place cover or walls">Add Wall / Cover</button>
+        <button type="button" class="toggle-btn" id="btn-map-tool-smoke" title="Click on map to drop GM smoke screen">Add Smoke</button>
       </div>
+      <button type="button" class="btn btn-sm hidden" id="btn-map-clear-smoke" title="Clear all smoke clouds from map">Clear Smoke</button>
       <button type="button" class="toggle-btn active" id="btn-map-sync" title="Automatically sync Range, Azimuth, and Target Aspect from map tokens">Sync Geo</button>
       <div class="map-zoom-controls">
         <button type="button" class="btn btn-sm" id="btn-map-zoom-out" title="Zoom Out">−</button>
@@ -32,6 +35,36 @@
     <div class="map-field-inline">
       <label for="map-draw-height">Height / Stance</label>
       <select id="map-draw-height"></select>
+    </div>
+  </div>
+
+  <div class="map-draw-opts hidden" id="map-smoke-draw-opts">
+    <span class="map-draw-hint">Click on map to place smoke:</span>
+    <div class="map-field-inline">
+      <label for="map-smoke-draw-preset">Density</label>
+      <select id="map-smoke-draw-preset">
+        <option value="light">Light Haze</option>
+        <option value="tactical" selected>Tactical Smoke</option>
+        <option value="dense">Dense Obscurant</option>
+      </select>
+    </div>
+    <div class="map-field-inline">
+      <label for="map-smoke-draw-radius">Radius (m)</label>
+      <input type="number" id="map-smoke-draw-radius" min="1.5" max="25" step="0.5" value="5.5" />
+    </div>
+    <div class="map-field-inline">
+      <label for="map-smoke-draw-duration" title="Duration in seconds (0 = Persistent GM smoke)">Dur (s, 0=Perm)</label>
+      <input type="number" id="map-smoke-draw-duration" min="0" max="600" step="5" value="0" />
+    </div>
+    <div class="map-field-inline">
+      <label for="map-smoke-draw-color">Color</label>
+      <select id="map-smoke-draw-color">
+        <option value="#cbd5e1">White / Gray</option>
+        <option value="#a3e635">Green M18</option>
+        <option value="#f87171">Red M18</option>
+        <option value="#facc15">Yellow M18</option>
+        <option value="#c084fc">Violet M18</option>
+      </select>
     </div>
   </div>
 
@@ -87,6 +120,41 @@
       </div>
       <div class="map-role-actions">
         <button type="button" class="btn btn-sm btn-danger" id="btn-map-obs-delete">Delete Wall</button>
+      </div>
+    </div>
+    <div class="map-sel-controls hidden" id="map-sel-smoke-controls">
+      <div class="map-field-inline">
+        <label for="map-smk-label">Label</label>
+        <input type="text" id="map-smk-label" style="width:120px;" />
+      </div>
+      <div class="map-field-inline">
+        <label for="map-smk-preset">Density</label>
+        <select id="map-smk-preset">
+          <option value="light">Light Haze</option>
+          <option value="tactical">Tactical Smoke</option>
+          <option value="dense">Dense Obscurant</option>
+        </select>
+      </div>
+      <div class="map-field-inline">
+        <label for="map-smk-radius">Radius (m)</label>
+        <input type="number" id="map-smk-radius" min="1.5" max="25" step="0.5" value="5.5" />
+      </div>
+      <div class="map-field-inline">
+        <label for="map-smk-duration" title="Duration in seconds (0 = Persistent)">Dur (s, 0=Perm)</label>
+        <input type="number" id="map-smk-duration" min="0" max="600" step="5" value="0" />
+      </div>
+      <div class="map-field-inline">
+        <label for="map-smk-color">Color</label>
+        <select id="map-smk-color">
+          <option value="#cbd5e1">White / Gray</option>
+          <option value="#a3e635">Green M18</option>
+          <option value="#f87171">Red M18</option>
+          <option value="#facc15">Yellow M18</option>
+          <option value="#c084fc">Violet M18</option>
+        </select>
+      </div>
+      <div class="map-role-actions">
+        <button type="button" class="btn btn-sm btn-danger" id="btn-map-smk-delete">Delete Smoke</button>
       </div>
     </div>
   </div>

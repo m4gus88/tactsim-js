@@ -244,7 +244,8 @@ export function computeMeleeProbabilities({
   distanceM = null,
   defCaps = null,
   atkPrep = null,
-  defRecovery = null
+  defRecovery = null,
+  visibility = null
 }) {
   const prepSpec = atkPrep && atkPrep.type ? (MELEE_PREP_PRESETS[atkPrep.type] || null) : null;
   const kin = computeMeleeKinematics({
@@ -256,6 +257,14 @@ export function computeMeleeProbabilities({
     prepType: prepSpec ? prepSpec.key : null
   });
   if (!kin) return null;
+
+  const visContrast = visibility && Number.isFinite(visibility.contrast)
+    ? clamp(visibility.contrast, 0, 1)
+    : 1.0;
+  const visImpair = clamp(1 - visContrast, 0, 1);
+  if (visImpair > 0.01) {
+    kin.dispersionCm = Math.round(kin.dispersionCm * (1 + visImpair * 1.4) * 10) / 10;
+  }
 
   const atkSkill = clamp(Number.isFinite(attacker?.meleeSkill) ? attacker.meleeSkill : (attacker?.skill ?? 5), 1, 10);
   const defSkill = clamp(Number.isFinite(defender?.meleeSkill) ? defender.meleeSkill : (defender?.skill ?? 5), 1, 10);
@@ -281,9 +290,11 @@ export function computeMeleeProbabilities({
 
   const prepHitBonus = prepSpec ? prepSpec.hitBonusPct : 0;
   const prepExactBonus = prepSpec ? prepSpec.exactBonusPct : 0;
-  const rawHitPct = 36 + atkSkill * 5.6 - kin.telegraph * 14 + reachModPct + postureAtkMod + (kin.feintActive ? 4 : 0) + prepHitBonus;
+  const visHitPenPct = Math.round(visImpair * 44);
+  const visExactPenPct = Math.round(visImpair * 28);
+  const rawHitPct = 36 + atkSkill * 5.6 - kin.telegraph * 14 + reachModPct + postureAtkMod + (kin.feintActive ? 4 : 0) + prepHitBonus - visHitPenPct;
   const hitChancePct = reachStatus === 'out_of_reach' ? 0 : Math.round(clamp(rawHitPct, 5, 97));
-  const exactRatio = clamp(0.45 + atkSkill * 0.035 - kin.telegraph * 0.12 + prepExactBonus * 0.008, 0.25, 0.85);
+  const exactRatio = clamp(0.45 + atkSkill * 0.035 - kin.telegraph * 0.12 + prepExactBonus * 0.008 - visExactPenPct * 0.006, 0.20, 0.85);
   const exactPct = hitChancePct <= 0 ? 0 : Math.max(3, Math.round(clamp(hitChancePct * exactRatio, 3, hitChancePct)));
 
   // --- Defender Reaction & Defense Probability ---
@@ -305,20 +316,22 @@ export function computeMeleeProbabilities({
   const prepReactAdd = prepSpec ? prepSpec.defReactAddSec : 0;
   const recKind = defRecovery && defRecovery.active ? (defRecovery.kind || 'contact') : null;
   const recReactAdd = recKind === 'whiff' ? 0.14 : recKind === 'parried' ? 0.08 : recKind === 'contact' ? 0.05 : 0;
+  const visReactAdd = Math.round(visImpair * 0.28 * 100) / 100;
 
   const reactPhysAdd = defCaps && Number.isFinite(defCaps.reactDelayAddSec)
     ? defCaps.reactDelayAddSec
     : ((concLoad / 100) * 0.16 + (painLoad / 100) * 0.08);
   const reactDelaySec = clamp(
-    0.40 - 0.018 * defSkill + reactPhysAdd + feintPenaltySec + prepReactAdd + recReactAdd,
+    0.40 - 0.018 * defSkill + reactPhysAdd + feintPenaltySec + prepReactAdd + recReactAdd + visReactAdd,
     0.18,
-    0.85
+    0.95
   );
   const reactMarginSec = kin.windupSec - reactDelaySec;
 
   let defenseChancePct = 0;
   let cleanDefPct = 0;
   let recoveryPenPct = 0;
+  let visDefPenPct = 0;
   if (canAct && activeDefMode !== 'none' && reachStatus !== 'out_of_reach') {
     // Logistic reaction curve centered around margin = -0.05s
     const reactFactor = 1 / (1 + Math.exp(-8.5 * (reactMarginSec + 0.05)));
@@ -330,20 +343,22 @@ export function computeMeleeProbabilities({
       const encumbrancePen = clamp(defArmorWeightKg * 1.4, 0, 18);
       const mobilityPen = legsDisabled ? 45 : (defender?.posture === 'Prone' ? 38 : defender?.posture === 'Crouched' ? 10 : 0);
       recoveryPenPct = recKind === 'whiff' ? 32 : recKind === 'parried' ? 20 : recKind === 'contact' ? 18 : 0;
-      const baseDodge = 18 + defSkill * 4.5 + (defStr - 5) * 1.5 + skillDiff * 3.0 + (reactFactor - 0.5) * 44 - encumbrancePen - mobilityPen - recoveryPenPct;
+      visDefPenPct = Math.round(visImpair * 36);
+      const baseDodge = 18 + defSkill * 4.5 + (defStr - 5) * 1.5 + skillDiff * 3.0 + (reactFactor - 0.5) * 44 - encumbrancePen - mobilityPen - recoveryPenPct - visDefPenPct;
       defenseChancePct = Math.round(clamp(baseDodge, 4, 88));
-      const cleanMult = (recKind === 'whiff' ? 0.52 : 0.62) - (prepSpec ? prepSpec.cleanMarginPenPct * 0.005 : 0);
-      cleanDefPct = Math.round(defenseChancePct * clamp(cleanMult, 0.38, 0.72));
+      const cleanMult = (recKind === 'whiff' ? 0.52 : 0.62) - (prepSpec ? prepSpec.cleanMarginPenPct * 0.005 : 0) - visImpair * 0.14;
+      cleanDefPct = Math.round(defenseChancePct * clamp(cleanMult, 0.32, 0.72));
     } else if (activeDefMode === 'shield' && hasShield) {
       const shieldBonus = (defShield.parryBonus || 0.28) * 100;
       const armPen = armsDisabled ? 35 : 0;
       const pronePen = defender?.posture === 'Prone' ? 22 : 0;
       const prepShPen = prepSpec && prepSpec.shieldPenPct > 0 ? Math.max(4, prepSpec.shieldPenPct + skillLeverage * 0.5) : 0;
       recoveryPenPct = recKind === 'whiff' ? 15 : recKind === 'parried' ? 8 : recKind === 'contact' ? 6 : 0;
-      const baseBlock = 26 + defSkill * 4.4 + shieldBonus + skillDiff * 2.5 + (reactFactor - 0.5) * 40 - armPen - pronePen - prepShPen - recoveryPenPct;
+      visDefPenPct = Math.round(visImpair * 24);
+      const baseBlock = 26 + defSkill * 4.4 + shieldBonus + skillDiff * 2.5 + (reactFactor - 0.5) * 40 - armPen - pronePen - prepShPen - recoveryPenPct - visDefPenPct;
       defenseChancePct = Math.round(clamp(baseBlock, 6, 94));
-      const cleanMult = (recKind === 'whiff' ? 0.60 : 0.72) - (prepSpec ? prepSpec.cleanMarginPenPct * 0.005 : 0);
-      cleanDefPct = Math.round(defenseChancePct * clamp(cleanMult, 0.45, 0.76));
+      const cleanMult = (recKind === 'whiff' ? 0.60 : 0.72) - (prepSpec ? prepSpec.cleanMarginPenPct * 0.005 : 0) - visImpair * 0.10;
+      cleanDefPct = Math.round(defenseChancePct * clamp(cleanMult, 0.38, 0.76));
     } else {
       const pRating = defWeapon ? (defWeapon.parryRating ?? 0.5) : 0.28;
       const armPen = armsDisabled ? 40 : 0;
@@ -351,10 +366,11 @@ export function computeMeleeProbabilities({
       const reachDiffPen = atkWeapon && defWeapon ? clamp((atkWeapon.reachMaxM - defWeapon.reachMaxM) * 8, -10, 14) : 6;
       const prepParPen = prepSpec && prepSpec.parryPenPct > 0 ? Math.max(6, prepSpec.parryPenPct + skillLeverage) : 0;
       recoveryPenPct = recKind === 'whiff' ? 34 : recKind === 'parried' ? 20 : recKind === 'contact' ? 14 : 0;
-      const baseParry = 14 + defSkill * 4.8 + pRating * 26 + skillDiff * 3.2 + (reactFactor - 0.5) * 42 - reachDiffPen - armPen - pronePen - prepParPen - recoveryPenPct;
+      visDefPenPct = Math.round(visImpair * 42);
+      const baseParry = 14 + defSkill * 4.8 + pRating * 26 + skillDiff * 3.2 + (reactFactor - 0.5) * 42 - reachDiffPen - armPen - pronePen - prepParPen - recoveryPenPct - visDefPenPct;
       defenseChancePct = Math.round(clamp(baseParry, 4, 90));
-      const cleanMult = (recKind === 'whiff' ? 0.48 : 0.60) - (prepSpec ? prepSpec.cleanMarginPenPct * 0.006 : 0);
-      cleanDefPct = Math.round(defenseChancePct * clamp(cleanMult, 0.35, 0.68));
+      const cleanMult = (recKind === 'whiff' ? 0.48 : 0.60) - (prepSpec ? prepSpec.cleanMarginPenPct * 0.006 : 0) - visImpair * 0.15;
+      cleanDefPct = Math.round(defenseChancePct * clamp(cleanMult, 0.30, 0.68));
     }
   }
 
@@ -369,6 +385,15 @@ export function computeMeleeProbabilities({
     hasShield,
     atkPrep: prepSpec ? { type: prepSpec.key, label: prepSpec.label, shortLabel: prepSpec.shortLabel } : null,
     defRecovery: recKind ? { active: true, kind: recKind, defensePenPct: recoveryPenPct, reactAddSec: recReactAdd } : null,
+    visibility: visImpair > 0.01 ? {
+      contrastPct: Math.round(visContrast * 100),
+      hitPenPct: visHitPenPct,
+      exactPenPct: visExactPenPct,
+      defPenPct: visDefPenPct,
+      reactAddSec: visReactAdd,
+      inSmoke: Boolean(visibility?.inSmoke),
+      label: visibility?.label || 'Reduced Visibility'
+    } : null,
     reactDelaySec: Math.round(reactDelaySec * 100) / 100,
     reactMarginSec: Math.round(reactMarginSec * 100) / 100,
     feintPenaltySec: Math.round(feintPenaltySec * 100) / 100,

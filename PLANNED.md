@@ -1,8 +1,9 @@
 ### Planned
-* PCCS and GURPS comparison
-* Visibility and smoke grenades, plus night and thermal vision
+* Night and thermal vision optics
 * More silhuettes: melee, animals, vehicles
 * Precision shooting skill, so the shooter can have the ability to compensate for wind, elevation, humidity, etc.
+* Add armor to database
+* Database import merge and export filters
 * Inventory, encumbrance (affecting speed), and movement (affecting hit chance)
 * Initiative / decision time
 * Ammo tracking

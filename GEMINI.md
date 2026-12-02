@@ -36,6 +36,7 @@ tactsim-js/
     ├── internal-ballistics.js    # Nobel–Abel + Vieille + Lagrange RK4 chamber/barrel solver (zero DOM)
     ├── ballistics.js             # External RK4 solver (G1/G7/SPHERE), dispersion, recoil & shotgun patterns
     ├── explosives.js             # 3D grenade throw/bounce, Kinney–Graham blast, Gurney frags & Molotov incendiary solver
+    ├── visibility.js             # Beer–Lambert sightline/melee visibility, smoke grenades & wind-drifted Gaussian plumes
     ├── melee.js                  # Swing/thrust kinematics, hit vs parry/shield/dodge d100 & Cut/Pierce/Blunt solver
     ├── burns.js                  # Stoll–Chianta/Henriques thermal burn dose, TBSA %, Parkland leak & Modified Baux solver
     ├── terminal.js               # Cover/Armor/Poncelet tissue solver, wound profile & medical prognosis

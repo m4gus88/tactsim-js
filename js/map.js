@@ -1,4 +1,10 @@
 import { COVER_MATERIALS, COVER_HEIGHT_TIERS } from './terminal.js';
+import {
+  computeSmokePlumeLobes,
+  computeDownwindVector,
+  evaluateSightlineVisibility,
+  SMOKE_DENSITY_PRESETS
+} from './visibility.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -363,6 +369,7 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
 
   const gridLayer = createSvgEl('g', {}, svg);
   const obsLayer = createSvgEl('g', {}, svg);
+  const smokeLayer = createSvgEl('g', {}, svg);
   const rayLayer = createSvgEl('g', {}, svg);
   const tokenLayer = createSvgEl('g', {}, svg);
   const hudLayer = createSvgEl('g', { 'pointer-events': 'none' }, svg);
@@ -450,10 +457,111 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
   }, hudLayer);
   northTxt.textContent = 'N';
 
+  // Wind drift indicator below Compass North
+  const envState = db.environment || { windSpeedMs: 0, windDirDeg: 0, visibilityM: 5000 };
+  const windSpd = Math.max(0, Number(envState.windSpeedMs) || 0);
+  const windY = compY + 26 * pxScale;
+  if (windSpd > 0.05) {
+    const { wx, wy } = computeDownwindVector(envState.windDirDeg || 0);
+    // wy > 0 is North = negative svgY
+    const arrowHalf = 8 * pxScale;
+    const ax1 = compX - wx * arrowHalf;
+    const ay1 = windY + wy * arrowHalf;
+    const ax2 = compX + wx * arrowHalf;
+    const ay2 = windY - wy * arrowHalf;
+    createSvgEl('circle', {
+      cx: compX,
+      cy: windY,
+      r: 12 * pxScale,
+      fill: 'rgba(18, 22, 27, 0.72)',
+      stroke: 'rgba(56, 189, 248, 0.35)',
+      'stroke-width': 0.9 * pxScale
+    }, hudLayer);
+    createSvgEl('line', {
+      x1: ax1,
+      y1: ay1,
+      x2: ax2,
+      y2: ay2,
+      stroke: '#38bdf8',
+      'stroke-width': 1.5 * pxScale
+    }, hudLayer);
+    createSvgEl('circle', {
+      cx: ax2,
+      cy: ay2,
+      r: 2.3 * pxScale,
+      fill: '#38bdf8'
+    }, hudLayer);
+    const wTxt = createSvgEl('text', {
+      x: compX,
+      y: windY + 19 * pxScale,
+      fill: '#38bdf8',
+      'font-size': 7.5 * pxScale,
+      'font-weight': '700',
+      'font-family': 'monospace',
+      'text-anchor': 'middle'
+    }, hudLayer);
+    wTxt.textContent = windSpd.toFixed(1) + 'm/s';
+  }
+
   const shooter = db.combatants.find((c) => c.id === db.shooterId);
   const target = db.combatants.find((c) => c.id === db.targetId);
   const obstacles = Array.isArray(mapState.obstacles) ? mapState.obstacles : [];
   const selectedObsId = mapState.selectedObstacleId;
+  const smokeClouds = Array.isArray(mapState.smokeClouds) ? mapState.smokeClouds : [];
+  const selectedSmokeId = mapState.selectedSmokeId;
+
+  // Render Active & GM Smoke Plumes (drifted by current wind)
+  smokeClouds.forEach((cloud) => {
+    const lobes = computeSmokePlumeLobes(cloud, envState, obstacles);
+    if (lobes.length === 0) return;
+    const isSel = cloud.id === selectedSmokeId;
+    const grp = createSvgEl('g', {
+      class: 'map-smoke-cloud',
+      'data-smoke-id': cloud.id,
+      style: 'cursor:pointer;'
+    }, smokeLayer);
+    const baseHex = cloud.color || '#cbd5e1';
+
+    lobes.forEach((lobe, idx) => {
+      createSvgEl('circle', {
+        cx: lobe.cx,
+        cy: -lobe.cy,
+        r: lobe.r,
+        fill: baseHex,
+        'fill-opacity': (lobe.opacity * 0.58).toFixed(3),
+        stroke: idx === 0 && isSel ? '#38bdf8' : baseHex,
+        'stroke-opacity': idx === 0 ? (isSel ? 0.92 : 0.45) : 0.14,
+        'stroke-width': (idx === 0 && isSel ? 1.8 : 0.9) * pxScale,
+        'stroke-dasharray': idx === 0 ? 'none' : ((4 * pxScale) + ' ' + (3 * pxScale))
+      }, grp);
+    });
+
+    // Origin emitter ring & handle
+    createSvgEl('circle', {
+      cx: cloud.xM,
+      cy: -cloud.yM,
+      r: Math.max(0.26, 4.2 * pxScale),
+      fill: isSel ? '#38bdf8' : baseHex,
+      stroke: '#0e1217',
+      'stroke-width': 1.2 * pxScale
+    }, grp);
+
+    const hasDur = Number.isFinite(cloud.durationSec) && cloud.durationSec > 0;
+    const remSec = hasDur ? Math.max(0, Math.ceil(cloud.durationSec - (cloud.ageSec || 0))) : null;
+    const fadeMode = hasDur && (cloud.ageSec || 0) >= cloud.durationSec;
+    const tagTxt = createSvgEl('text', {
+      x: cloud.xM,
+      y: -cloud.yM - Math.max(0.45, 7 * pxScale),
+      fill: isSel ? '#38bdf8' : baseHex,
+      'font-size': 8.2 * pxScale,
+      'font-weight': '700',
+      'font-family': 'monospace',
+      'text-anchor': 'middle',
+      'pointer-events': 'none'
+    }, grp);
+    const pLbl = (SMOKE_DENSITY_PRESETS[cloud.preset]?.label || 'Smoke').split(' ')[0];
+    tagTxt.textContent = (cloud.label || 'SMOKE') + (hasDur ? (fadeMode ? ' (Fading)' : ' (' + remSec + 's)') : ' • ' + pLbl);
+  });
 
   // Render Wall / Cover Obstacles
   obstacles.forEach((obs) => {
@@ -844,12 +952,24 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
     const gx = cur.xM;
     const gy = -cur.yM;
     const isDet = exp.status === 'detonated';
+    const isSmoke = exp.category === 'smoke';
+    const bRad = isDet && engagement?.kind === 'explosive' && engagement?.detonationId === exp.id
+      ? engagement.blastRadii
+      : null;
+    const isIncendiary = !isSmoke && (exp.category === 'incendiary' || Boolean(bRad?.isIncendiary));
     if (isDet) {
-      const bRad = engagement?.kind === 'explosive' && engagement?.detonationId === exp.id
-        ? engagement.blastRadii
-        : null;
-      const isIncendiary = exp.category === 'incendiary' || Boolean(bRad?.isIncendiary);
-      if (isIncendiary) {
+      if (isSmoke) {
+        // Smoke plume itself is rendered by smokeClouds; draw compact canister marker
+        createSvgEl('circle', {
+          cx: gx,
+          cy: gy,
+          r: Math.max(0.18, 3.2 * pxScale),
+          fill: exp.smokeColor || '#cbd5e1',
+          stroke: '#0e1217',
+          'stroke-width': 1 * pxScale,
+          'pointer-events': 'none'
+        }, rayLayer);
+      } else if (isIncendiary) {
         const flashR = bRad?.thermalFlashRadiusM || ((exp.splashRadiusM || 2.8) * 1.65);
         const splashR = bRad?.splashRadiusM || exp.splashRadiusM || 2.8;
         const isBurnOut = Boolean(exp.extinguished) || (Number(exp.burnElapsedSec || 0) >= Number(exp.burnDurationSec || 45) - 1e-4);
@@ -939,22 +1059,24 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
     }
 
     const rem = Math.max(0, (exp.fuseSec || 0) - (exp.elapsedSec || 0));
-    const isIncendiaryLbl = exp.category === 'incendiary' || Boolean(exp.splashRadiusM);
-    const burnLeft = Math.max(0, Math.round((exp.burnDurationSec || 45) - (exp.burnElapsedSec || 0)));
-    const isBurnOut = Boolean(exp.extinguished) || burnLeft <= 0;
-    const lbl = createSvgEl('text', {
-      x: gx,
-      y: gy - Math.max(0.35, 8 * pxScale),
-      fill: isDet ? (isIncendiaryLbl ? (isBurnOut ? '#8b949e' : '#fb923c') : '#ff807c') : '#fde047',
-      'font-size': 9 * pxScale,
-      'font-weight': '700',
-      'font-family': 'monospace',
-      'text-anchor': 'middle',
-      'pointer-events': 'none'
-    }, rayLayer);
-    lbl.textContent = isDet
-      ? (isIncendiaryLbl ? (isBurnOut ? 'EXTINGUISHED' : 'BURNING (' + burnLeft + 's)') : (cur.zM > 0.1 ? 'DETONATED (' + cur.zM.toFixed(1) + 'm)' : 'DETONATED'))
-      : ('T-' + rem.toFixed(1) + 's' + (cur.zM > 0.05 ? ' (z ' + cur.zM.toFixed(1) + 'm)' : ''));
+    if (!(isDet && isSmoke)) {
+      const isIncendiaryLbl = !isSmoke && (exp.category === 'incendiary' || Boolean(exp.splashRadiusM));
+      const burnLeft = Math.max(0, Math.round((exp.burnDurationSec || 45) - (exp.burnElapsedSec || 0)));
+      const isBurnOut = Boolean(exp.extinguished) || burnLeft <= 0;
+      const lbl = createSvgEl('text', {
+        x: gx,
+        y: gy - Math.max(0.35, 8 * pxScale),
+        fill: isDet ? (isIncendiaryLbl ? (isBurnOut ? '#8b949e' : '#fb923c') : '#ff807c') : '#fde047',
+        'font-size': 9 * pxScale,
+        'font-weight': '700',
+        'font-family': 'monospace',
+        'text-anchor': 'middle',
+        'pointer-events': 'none'
+      }, rayLayer);
+      lbl.textContent = isDet
+        ? (isIncendiaryLbl ? (isBurnOut ? 'EXTINGUISHED' : 'BURNING (' + burnLeft + 's)') : (cur.zM > 0.1 ? 'DETONATED (' + cur.zM.toFixed(1) + 'm)' : 'DETONATED'))
+        : ('T-' + rem.toFixed(1) + 's' + (cur.zM > 0.05 ? ' (z ' + cur.zM.toFixed(1) + 'm)' : ''));
+    }
   });
 
   // Render Flying Long-Range Bullets
@@ -1323,8 +1445,18 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
   if (zoomLbl) zoomLbl.textContent = Math.round(viewW) + 'm';
 
   const geoBadge = document.getElementById('map-geometry-badge');
+  let losVis = null;
   if (geoBadge && shooter && target && shooter.id !== target.id) {
     const geo = computeShooterTargetGeometry(shooter, target);
+    losVis = evaluateSightlineVisibility({
+      shooter,
+      target,
+      rangeM: geo.exactRangeM,
+      environment: envState,
+      smokeClouds,
+      obstacles,
+      useMapEndpoints: true
+    });
     let coverSuffix = '';
     if (losSummary.state === 'full' && losSummary.blockedHits.length > 0) {
       coverSuffix = ' • Cover: ' + losSummary.blockedHits.map((h) => h.label.split(' ')[0]).join(' + ');
@@ -1333,18 +1465,31 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
     } else if (losSummary.state === 'over') {
       coverSuffix = ' • Clears Low Cover';
     }
-    geoBadge.textContent = geo.exactRangeM.toFixed(1) + ' m @ ' + formatDeg(geo.azimuthDeg) + ' • ' + formatAspectLabel(geo.aspect) + coverSuffix;
+    const visSuffix = losVis.contrastPct < 92 ? ' • LOS ' + losVis.contrastPct + '%' : '';
+    geoBadge.textContent = geo.exactRangeM.toFixed(1) + ' m @ ' + formatDeg(geo.azimuthDeg) + ' • ' + formatAspectLabel(geo.aspect) + coverSuffix + visSuffix;
   } else if (geoBadge) {
     geoBadge.textContent = 'Select Attacker & Target';
+  }
+
+  const envBadge = document.getElementById('map-env-badge');
+  if (envBadge) {
+    const vM = Math.round(Number.isFinite(envState.visibilityM) ? envState.visibilityM : 5000);
+    const wS = (Number(envState.windSpeedMs) || 0).toFixed(1);
+    const wD = Math.round(Number(envState.windDirDeg) || 0);
+    const smokeBadge = losVis && losVis.inSmoke ? ' • SMOKE LOS ' + losVis.contrastPct + '%' : (smokeClouds.length > 0 ? ' • ' + smokeClouds.length + ' Smoke' : '');
+    envBadge.textContent = 'Vis ' + vM + 'm • Wind ' + wS + 'm/s @ ' + wD + '°' + smokeBadge;
   }
 
   const syncBtn = document.getElementById('btn-map-sync');
   if (syncBtn) syncBtn.classList.toggle('active', Boolean(mapState.syncGeometry));
 
-  container.classList.toggle('is-drawing', mapState.tool === 'wall' || mapState.tool === 'grenade_aim');
+  container.classList.toggle('is-drawing', mapState.tool === 'wall' || mapState.tool === 'smoke' || mapState.tool === 'grenade_aim');
   document.getElementById('btn-map-tool-select')?.classList.toggle('active', mapState.tool === 'select');
   document.getElementById('btn-map-tool-wall')?.classList.toggle('active', mapState.tool === 'wall');
+  document.getElementById('btn-map-tool-smoke')?.classList.toggle('active', mapState.tool === 'smoke');
   document.getElementById('map-wall-draw-opts')?.classList.toggle('hidden', mapState.tool !== 'wall');
+  document.getElementById('map-smoke-draw-opts')?.classList.toggle('hidden', mapState.tool !== 'smoke');
+  document.getElementById('btn-map-clear-smoke')?.classList.toggle('hidden', smokeClouds.length === 0);
   document.getElementById('btn-exp-pick-point')?.classList.toggle('active', mapState.tool === 'grenade_aim');
 
   syncMapSelectionBar(db);
@@ -1353,12 +1498,16 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
 export function syncMapSelectionBar(db) {
   const obsId = db.map?.selectedObstacleId;
   const obs = obsId ? (db.map?.obstacles || []).find((o) => o.id === obsId) : null;
+  const smkId = db.map?.selectedSmokeId;
+  const smk = !obs && smkId ? (db.map?.smokeClouds || []).find((s) => s.id === smkId) : null;
   const combBox = document.getElementById('map-sel-combatant-controls');
   const obsBox = document.getElementById('map-sel-obstacle-controls');
+  const smkBox = document.getElementById('map-sel-smoke-controls');
   const nameEl = document.getElementById('map-sel-name');
 
   if (obs) {
     combBox?.classList.add('hidden');
+    smkBox?.classList.add('hidden');
     obsBox?.classList.remove('hidden');
     const tierInfo = COVER_HEIGHT_TIERS[obs.heightTier] || COVER_HEIGHT_TIERS.medium;
     if (nameEl) nameEl.textContent = 'Wall: ' + obs.label + ' (' + tierInfo.heightM.toFixed(2) + 'm)';
@@ -1374,7 +1523,26 @@ export function syncMapSelectionBar(db) {
     return;
   }
 
+  if (smk) {
+    combBox?.classList.add('hidden');
+    obsBox?.classList.add('hidden');
+    smkBox?.classList.remove('hidden');
+    if (nameEl) nameEl.textContent = 'Smoke: ' + (smk.label || 'Cloud') + ' (' + (smk.baseRadiusM || 5.5).toFixed(1) + 'm)';
+    const lblEl = document.getElementById('map-smk-label');
+    const preEl = document.getElementById('map-smk-preset');
+    const radEl = document.getElementById('map-smk-radius');
+    const durEl = document.getElementById('map-smk-duration');
+    const colEl = document.getElementById('map-smk-color');
+    if (lblEl && document.activeElement !== lblEl) lblEl.value = smk.label || '';
+    if (preEl && document.activeElement !== preEl) preEl.value = smk.preset || 'tactical';
+    if (radEl && document.activeElement !== radEl) radEl.value = smk.baseRadiusM || 5.5;
+    if (durEl && document.activeElement !== durEl) durEl.value = smk.durationSec || 0;
+    if (colEl && document.activeElement !== colEl) colEl.value = smk.color || '#cbd5e1';
+    return;
+  }
+
   obsBox?.classList.add('hidden');
+  smkBox?.classList.add('hidden');
   combBox?.classList.remove('hidden');
 
   const selId = db.map?.selectedCombatantId || db.shooterId || db.combatants.at(0)?.id;
@@ -1428,6 +1596,14 @@ export function bindMapInteractions(callbacks) {
       const sy = snap(worldPt.yM);
       mapViewState.drag = { mode: 'draw_wall', x1M: sx, y1M: sy, x2M: sx, y2M: sy };
       renderTacticalMap(mapViewState.dbRef);
+      return;
+    }
+
+    if (mapViewState.dbRef.map?.tool === 'smoke') {
+      e.preventDefault();
+      const step = e.shiftKey ? 0.5 : 0.1;
+      const snap = (v) => roundTenth(Math.round(v / step) * step);
+      callbacks.onAddSmoke?.({ xM: snap(worldPt.xM), yM: snap(worldPt.yM) });
       return;
     }
 
@@ -1485,6 +1661,23 @@ export function bindMapInteractions(callbacks) {
         offsetX: cx - worldPt.xM,
         offsetY: cy - worldPt.yM
       };
+      return;
+    }
+
+    const smkEl = e.target.closest('.map-smoke-cloud');
+    if (smkEl) {
+      e.preventDefault();
+      const sid = smkEl.getAttribute('data-smoke-id');
+      const smk = (mapViewState.dbRef.map?.smokeClouds || []).find((s) => s.id === sid);
+      callbacks.onSelectSmoke?.(sid);
+      if (smk) {
+        mapViewState.drag = {
+          mode: 'move_smoke',
+          smokeId: sid,
+          offsetX: smk.xM - worldPt.xM,
+          offsetY: smk.yM - worldPt.yM
+        };
+      }
       return;
     }
 
@@ -1552,6 +1745,10 @@ export function bindMapInteractions(callbacks) {
       const nx = snap(worldPt.xM + d.offsetX);
       const ny = snap(worldPt.yM + d.offsetY);
       callbacks.onMoveCombatant?.(d.combatantId, nx, ny);
+    } else if (d.mode === 'move_smoke') {
+      const nx = snap(worldPt.xM + d.offsetX);
+      const ny = snap(worldPt.yM + d.offsetY);
+      callbacks.onMoveSmoke?.(d.smokeId, nx, ny);
     } else if (d.mode === 'rotate') {
       const comb = db.combatants.find((x) => x.id === d.combatantId);
       if (!comb || !comb.pos) return;

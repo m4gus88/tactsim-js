@@ -1834,3 +1834,33 @@ input:focus, select:focus {
     grid-template-columns: 1fr 1fr;
   }
 }
+
+.melee-vis-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.melee-vis-row input {
+  width: 78px;
+}
+
+.melee-vis-badge {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgba(148, 163, 184, 0.1);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: #cbd5e1;
+}
+
+.melee-vis-badge.is-obscured {
+  color: #fde047;
+  background: rgba(240, 173, 78, 0.14);
+  border-color: rgba(240, 173, 78, 0.45);
+}

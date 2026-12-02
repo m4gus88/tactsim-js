@@ -3,7 +3,7 @@ import { normalizeMedicalState } from './medical.js';
 const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 11,
+  schemaVersion: 12,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -11,6 +11,15 @@ export const DEFAULT_DATABASE = {
   targetAspect: 'front',
   showAnatomy: false,
   simMode: 'full',
+  environment: {
+    tempC: 18,
+    pressureHpa: 1013,
+    humidityPct: 55,
+    windSpeedMs: 4.2,
+    windDirDeg: 270,
+    latitudeDeg: 32,
+    visibilityM: 5000
+  },
   uiPanels: {
     tracker: true,
     ballistics: true
@@ -22,14 +31,22 @@ export const DEFAULT_DATABASE = {
     syncGeometry: true,
     selectedCombatantId: 'char_miller',
     selectedObstacleId: null,
+    selectedSmokeId: null,
     tool: 'select',
     drawDefaults: {
       material: 'concrete',
       thicknessMm: 100,
       heightTier: 'medium'
     },
+    smokeDrawDefaults: {
+      preset: 'tactical',
+      radiusM: 5.5,
+      durationSec: 0,
+      color: '#cbd5e1'
+    },
     activeExplosives: [],
     activeBullets: [],
+    smokeClouds: [],
     obstacles: [
       {
         id: 'obs_sandbag_1',
@@ -995,33 +1012,69 @@ export const DEFAULT_DATABASE = {
   environments: [
     {
       id: 'env_icao',
-      name: 'ICAO Standard Sea Level',
+      name: 'ICAO Standard Sea Level (Clear 5 km)',
       tempC: 15,
       pressureHpa: 1013.25,
       humidityPct: 0,
       windSpeedMs: 0,
       windDirDeg: 0,
-      latitudeDeg: 45
+      latitudeDeg: 45,
+      visibilityM: 5000
     },
     {
       id: 'env_arid',
-      name: 'Arid Highland (650m Crosswind)',
+      name: 'Arid Highland (Crosswind • 2.5 km)',
       tempC: 18,
       pressureHpa: 1013,
       humidityPct: 55,
       windSpeedMs: 4.2,
       windDirDeg: 270,
-      latitudeDeg: 32
+      latitudeDeg: 32,
+      visibilityM: 2500
     },
     {
       id: 'env_alpine',
-      name: 'Cold Alpine (2000m)',
+      name: 'Cold Alpine (2000m • Light Mist 800m)',
       tempC: -5,
       pressureHpa: 795,
       humidityPct: 35,
       windSpeedMs: 6.5,
       windDirDeg: 45,
-      latitudeDeg: 47
+      latitudeDeg: 47,
+      visibilityM: 800
+    },
+    {
+      id: 'env_light_fog',
+      name: 'Dusk / Light Fog (120m Vis)',
+      tempC: 11,
+      pressureHpa: 1009,
+      humidityPct: 92,
+      windSpeedMs: 1.8,
+      windDirDeg: 210,
+      latitudeDeg: 48,
+      visibilityM: 120
+    },
+    {
+      id: 'env_dense_fog',
+      name: 'Dense Fog / Downpour (35m Vis)',
+      tempC: 9,
+      pressureHpa: 1002,
+      humidityPct: 99,
+      windSpeedMs: 3.0,
+      windDirDeg: 240,
+      latitudeDeg: 50,
+      visibilityM: 35
+    },
+    {
+      id: 'env_night_dark',
+      name: 'Moonless Night / Darkness (4m Vis)',
+      tempC: 12,
+      pressureHpa: 1014,
+      humidityPct: 68,
+      windSpeedMs: 1.2,
+      windDirDeg: 180,
+      latitudeDeg: 45,
+      visibilityM: 4
     }
   ],
   explosives: [
@@ -1102,6 +1155,44 @@ export const DEFAULT_DATABASE = {
       splashRadiusM: 2.8,
       burnDurationSec: 45,
       heatFluxKwM2: 75
+    },
+    {
+      id: 'exp_m18_smoke',
+      name: 'M18 Colored Smoke Grenade (US/NATO)',
+      category: 'smoke',
+      totalMassG: 538,
+      fillerMassG: 325,
+      tntEquiv: 0.0,
+      caseMassG: 213,
+      fragCount: 0,
+      fragMeanGrains: 0,
+      gurneyConstMs: 0,
+      fuseSec: 2.0,
+      diameterMm: 60,
+      restitution: 0.30,
+      smokeRadiusM: 5.5,
+      smokeDurationSec: 60,
+      smokeDensity: 0.82,
+      smokeColor: '#a3e635'
+    },
+    {
+      id: 'exp_rdg2_smoke',
+      name: 'RDG-2B White Smoke Grenade (Eastern)',
+      category: 'smoke',
+      totalMassG: 500,
+      fillerMassG: 350,
+      tntEquiv: 0.0,
+      caseMassG: 150,
+      fragCount: 0,
+      fragMeanGrains: 0,
+      gurneyConstMs: 0,
+      fuseSec: 1.5,
+      diameterMm: 56,
+      restitution: 0.25,
+      smokeRadiusM: 6.5,
+      smokeDurationSec: 75,
+      smokeDensity: 1.10,
+      smokeColor: '#cbd5e1'
     }
   ],
   meleeWeapons: [
@@ -1509,7 +1600,45 @@ function normalizeDatabase(parsed) {
     thicknessMm: Number.isFinite(o.thicknessMm) ? Math.max(0.5, o.thicknessMm) : 100,
     heightTier: ['low', 'medium', 'high'].includes(o.heightTier) ? o.heightTier : 'medium'
   }));
+  const defEnv = DEFAULT_DATABASE.environment;
+  const rawEnv = merged.environment && typeof merged.environment === 'object' ? merged.environment : {};
+  merged.environment = {
+    tempC: Number.isFinite(rawEnv.tempC) ? rawEnv.tempC : defEnv.tempC,
+    pressureHpa: Number.isFinite(rawEnv.pressureHpa) ? rawEnv.pressureHpa : defEnv.pressureHpa,
+    humidityPct: Number.isFinite(rawEnv.humidityPct) ? rawEnv.humidityPct : defEnv.humidityPct,
+    windSpeedMs: Number.isFinite(rawEnv.windSpeedMs) ? Math.max(0, rawEnv.windSpeedMs) : defEnv.windSpeedMs,
+    windDirDeg: Number.isFinite(rawEnv.windDirDeg) ? rawEnv.windDirDeg : defEnv.windDirDeg,
+    latitudeDeg: Number.isFinite(rawEnv.latitudeDeg) ? rawEnv.latitudeDeg : defEnv.latitudeDeg,
+    visibilityM: Number.isFinite(rawEnv.visibilityM) ? Math.min(10000, Math.max(1, rawEnv.visibilityM)) : defEnv.visibilityM
+  };
+  merged.environments = (Array.isArray(merged.environments) && merged.environments.length > 0
+    ? merged.environments
+    : structuredClone(DEFAULT_DATABASE.environments)
+  ).map((en) => Object.assign({}, en, {
+    visibilityM: Number.isFinite(en.visibilityM) ? Math.min(10000, Math.max(1, en.visibilityM)) : 5000
+  }));
+
   const drawDef = mp.drawDefaults && typeof mp.drawDefaults === 'object' ? mp.drawDefaults : {};
+  const smokeDrawDef = mp.smokeDrawDefaults && typeof mp.smokeDrawDefaults === 'object' ? mp.smokeDrawDefaults : {};
+  const rawSmoke = Array.isArray(mp.smokeClouds) ? mp.smokeClouds : [];
+  const normSmoke = rawSmoke.map((sc, idx) => ({
+    id: sc.id || ('smk_' + (idx + 1)),
+    label: sc.label || 'Smoke Cloud',
+    xM: Number.isFinite(sc.xM) ? sc.xM : 0,
+    yM: Number.isFinite(sc.yM) ? sc.yM : 0,
+    zM: Number.isFinite(sc.zM) ? sc.zM : 0,
+    preset: ['light', 'tactical', 'dense'].includes(sc.preset) ? sc.preset : 'tactical',
+    baseRadiusM: Number.isFinite(sc.baseRadiusM) ? Math.min(28, Math.max(1.5, sc.baseRadiusM)) : 5.5,
+    peakDensity: Number.isFinite(sc.peakDensity) && sc.peakDensity > 0 ? sc.peakDensity : 0.72,
+    durationSec: Number.isFinite(sc.durationSec) && sc.durationSec > 0 ? sc.durationSec : 0,
+    ageSec: Number.isFinite(sc.ageSec) ? Math.max(0, sc.ageSec) : 0,
+    fadeOutSec: Number.isFinite(sc.fadeOutSec) ? Math.max(2, sc.fadeOutSec) : 12,
+    rampUpSec: Number.isFinite(sc.rampUpSec) ? Math.max(0.1, sc.rampUpSec) : 7.0,
+    color: sc.color || '#cbd5e1',
+    isGmManual: Boolean(sc.isGmManual),
+    sourceExplosiveId: sc.sourceExplosiveId || null,
+    dissipated: Boolean(sc.dissipated)
+  }));
   merged.map = {
     viewCenterX: Number.isFinite(mp.viewCenterX) ? mp.viewCenterX : defMap.viewCenterX,
     viewCenterY: Number.isFinite(mp.viewCenterY) ? mp.viewCenterY : defMap.viewCenterY,
@@ -1517,14 +1646,22 @@ function normalizeDatabase(parsed) {
     syncGeometry: mp.syncGeometry !== undefined ? Boolean(mp.syncGeometry) : defMap.syncGeometry,
     selectedCombatantId: mp.selectedCombatantId !== undefined ? mp.selectedCombatantId : (merged.combatants.at(0)?.id || null),
     selectedObstacleId: mp.selectedObstacleId || null,
-    tool: ['wall', 'grenade_aim'].includes(mp.tool) ? mp.tool : 'select',
+    selectedSmokeId: mp.selectedSmokeId || null,
+    tool: ['wall', 'smoke', 'grenade_aim'].includes(mp.tool) ? mp.tool : 'select',
     drawDefaults: {
       material: drawDef.material || defMap.drawDefaults.material,
       thicknessMm: Number.isFinite(drawDef.thicknessMm) ? drawDef.thicknessMm : defMap.drawDefaults.thicknessMm,
       heightTier: ['low', 'medium', 'high'].includes(drawDef.heightTier) ? drawDef.heightTier : defMap.drawDefaults.heightTier
     },
+    smokeDrawDefaults: {
+      preset: ['light', 'tactical', 'dense'].includes(smokeDrawDef.preset) ? smokeDrawDef.preset : 'tactical',
+      radiusM: Number.isFinite(smokeDrawDef.radiusM) ? Math.min(25, Math.max(1.5, smokeDrawDef.radiusM)) : 5.5,
+      durationSec: Number.isFinite(smokeDrawDef.durationSec) ? Math.max(0, smokeDrawDef.durationSec) : 0,
+      color: smokeDrawDef.color || '#cbd5e1'
+    },
     activeExplosives: Array.isArray(mp.activeExplosives) ? mp.activeExplosives : [],
     activeBullets: Array.isArray(mp.activeBullets) ? mp.activeBullets : [],
+    smokeClouds: normSmoke,
     obstacles: normObstacles
   };
   merged.weapons = (merged.weapons || []).map((w) => {
@@ -1567,7 +1704,11 @@ function normalizeDatabase(parsed) {
     restitution: Number.isFinite(ex.restitution) ? Math.min(0.8, Math.max(0.05, ex.restitution)) : 0.35,
     splashRadiusM: Number.isFinite(ex.splashRadiusM) ? Math.max(0.5, ex.splashRadiusM) : 2.8,
     burnDurationSec: Number.isFinite(ex.burnDurationSec) ? Math.max(1, ex.burnDurationSec) : 45,
-    heatFluxKwM2: Number.isFinite(ex.heatFluxKwM2) ? Math.max(5, ex.heatFluxKwM2) : 75
+    heatFluxKwM2: Number.isFinite(ex.heatFluxKwM2) ? Math.max(5, ex.heatFluxKwM2) : 75,
+    smokeRadiusM: Number.isFinite(ex.smokeRadiusM) ? Math.max(1.5, ex.smokeRadiusM) : 5.5,
+    smokeDurationSec: Number.isFinite(ex.smokeDurationSec) ? Math.max(5, ex.smokeDurationSec) : 60,
+    smokeDensity: Number.isFinite(ex.smokeDensity) ? Math.max(0.1, ex.smokeDensity) : 0.82,
+    smokeColor: ex.smokeColor || '#cbd5e1'
   }));
   merged.showAnatomy = Boolean(merged.showAnatomy);
   merged.simMode = ['direct', 'explosive', 'melee'].includes(merged.simMode) ? merged.simMode : 'full';
@@ -1741,6 +1882,26 @@ function normalizeDatabase(parsed) {
     if (defMolotov && !merged.explosives.some((e) => e.id === 'exp_molotov')) {
       merged.explosives.push(structuredClone(defMolotov));
     }
+  }
+  if (prevVersion < 12) {
+    ['exp_m18_smoke', 'exp_rdg2_smoke'].forEach((id) => {
+      const defSmk = DEFAULT_DATABASE.explosives.find((e) => e.id === id);
+      if (defSmk && !merged.explosives.some((e) => e.id === id)) {
+        merged.explosives.push(structuredClone(defSmk));
+      }
+    });
+    const envVisDefaults = { env_icao: 5000, env_arid: 2500, env_alpine: 800 };
+    merged.environments.forEach((en) => {
+      if (envVisDefaults[en.id] && en.visibilityM === 5000) {
+        en.visibilityM = envVisDefaults[en.id];
+      }
+    });
+    ['env_light_fog', 'env_dense_fog', 'env_night_dark'].forEach((id) => {
+      const defEn = DEFAULT_DATABASE.environments.find((e) => e.id === id);
+      if (defEn && !merged.environments.some((e) => e.id === id)) {
+        merged.environments.push(structuredClone(defEn));
+      }
+    });
   }
   merged.schemaVersion = DEFAULT_DATABASE.schemaVersion;
   return merged;

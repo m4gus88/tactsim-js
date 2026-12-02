@@ -39,7 +39,7 @@ All combatants, gear, presets, overrides, and encounter clock state persist auto
 
 ### 3. Simulation Modes
 * **Full Ballistics**:
-  1. Set **Engagement Geometry** (Range, Elevation, Azimuth, Latitude) and **Atmosphere & Wind** (or load a preset).
+  1. Set **Engagement Geometry** (Range, Elevation, Azimuth, Latitude) and **Atmosphere, Wind & Visibility** (Temp, Pressure, Humidity, Wind, and **Visibility (m)**, or load a preset such as *Dusk / Light Fog*, *Dense Fog*, or *Moonless Night*). Low visibility and smoke clouds along the line of sight realistically widen aim sway and pointing dispersion.
   2. Set **Aim Time (s)** and optional player **d100 Roll (1–100)** (`1` = dead center of the shooter's Rayleigh dispersion cone, `100` = outer edge, blank = Auto) and **Clock Dir** (`1:00–12:00` or Random).
   3. Choose **Fire Mode**:
      * **Single Shot (1 rd)**: Fires 1 round (or 1 multi-pellet shotgun shell).
@@ -83,6 +83,11 @@ Penetration is evaluated in order: **Cover → Body Armor / Helmet → Body Tiss
 * **Kinematics, Telegraphing & Feinting**: Switch to **Melee Combat**, click the Target Plane SVG to pick an aim spot (and **Swing Direction** `12:00–10:30` for swings), then tune **Telegraph / Commitment (`0–100%`)** (trading longer wind-up exposure time for higher velocity, committed body mass, and energy) or toggle **Feint** (`Melee Skill >= 3`) to delay the defender's reaction at the cost of `+0.22 s` wind-up.
 * **Dual `d100` Resolution & Non-Ballistic Armor**: Choose Defender Action (**Weapon Parry**, **Shield Block**, **Dodge / Evade**, or **No Defense**) and optional **Attacker / Defender `d100`** inputs. Click **Strike Now** or **Queue Strike** onto the attacker's Action Timeline; partial parries/dodges redirect the strike outward onto peripheral anatomy and re-evaluate SVG zones. Soft Kevlar resists slashes yet stops narrow thrusts poorly compared to **Anti-Stab Vests**, **Chainmail**, or **Steel/Ceramic Plates**, while **Blunt** blows transfer shock and fracture/concussion impulse even without skin penetration.
 * **Melee Preparation & After-Strike Recovery**: Queue one of four timed pre-strike setups (**Seek Opening / Seme**, **Coiled Set / Tame**, **Blade Beat / Bind**, or **Angle / Offline Step**) from the Melee Workbench or **+ Queue Action** modal to trade `0.9–2.0 s` of timeline setup for faster wind-up (`-28%`), tighter accuracy (`+15% Hit` / `+12% Exact`), or suppressed parries/shields (`-18% Parry`) over a `4–5 s` window. Taking real wound trauma or being forced into a weapon parry/dodge breaks your prep—while blocking with an off-hand shield preserves main-weapon prep. Every resolved strike (**Strike Now** or **Queue Strike**) automatically adds a **Recover Guard** action (`0.25–1.65 s`, longest on whiffs/rebounds and heavy swings) to the attacker's timeline (removable via `×`), imposing realistic parry, dodge, shield, and reaction penalties while mid-recovery.
+
+### 9. Visibility, Smoke Grenades & Map Smoke Screens
+* **Environment Visibility (`sim-visibility` / `melee-vis-input`)**: Meteorological visibility (`1–10000 m`) is persisted in Environment state & presets, reducing optical contrast across longer gunfights and severely penalizing melee Hit %, Exact %, and Parry/Block/Dodge reactions in pitch darkness or thick fog/smoke.
+* **Smoke Grenades**: Select **M18 Colored Smoke** or **RDG-2B White Smoke** under **Explosive / Grenade** to throw fuse-delayed smoke canisters (or ignite them instantaneously).
+* **GM Map Smoke & Wind Drift**: Click **Add Smoke** on the 2D Tactical Map toolbar to drop custom **Light / Tactical / Dense** smoke screens (`Permanent` or timed, colored M18/white) directly onto the map, drag/edit/delete existing clouds, and watch all smoke plumes stretch, dilute, and drift downwind live on the Encounter Clock according to Wind Speed and Wind Bearing.
 
 ---
 

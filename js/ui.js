@@ -1,6 +1,7 @@
 import { loadSilhouetteSvg } from './loader.js';
 import { CHOKE_PRESETS } from './ballistics.js';
 import { collectRayMapEvents, intersectObstacleRay, resolveRelativeAspect } from './map.js';
+import { evaluateMeleeVisibility, evaluateSightlineVisibility } from './visibility.js';
 import {
   TREATMENT_CATALOG,
   normalizeMedicalState,
@@ -1515,6 +1516,7 @@ const CLEARABLE_READOUT_IDS = [
   'res-energy',
   'res-drop',
   'res-wind',
+  'res-vis-contrast',
   'res-coriolis',
   'res-spin',
   'res-mach',
@@ -2774,16 +2776,31 @@ export async function renderSimulationResults(
     const s = d.shooter;
     document.getElementById('res-dispersion').textContent =
       d.totalMoa.radialMoa.toFixed(2) + ' MOA (' + d.linearCm.radialCm.toFixed(1) + ' cm)';
+    const visExtraTxt = Number.isFinite(s.visSigmaMoa) && s.visSigmaMoa > 0.05
+      ? ' • Vis +' + s.visSigmaMoa.toFixed(1) + 'σ'
+      : '';
     document.getElementById('res-dispersion-detail').textContent =
-      d.weapon.radialMoa.toFixed(2) + ' / ' + s.radialMoa.toFixed(2) + ' MOA';
+      d.weapon.radialMoa.toFixed(2) + ' / ' + s.radialMoa.toFixed(2) + ' MOA' + visExtraTxt;
     const rollTag = (s.isAutoRoll ? 'Auto ' : '') + s.d100Roll;
     const clkTag = (s.isAutoClock ? 'Auto ' : '') + s.clockLabel;
     document.getElementById('res-shooter-roll').textContent =
       'd100: ' + rollTag + ' @ ' + clkTag + ' (1σ ' + s.totalSigmaMoa.toFixed(2) + ' MOA)';
+    const visCell = document.getElementById('res-vis-contrast');
+    if (visCell) {
+      if (Number.isFinite(s.visContrastPct)) {
+        const vSig = Number.isFinite(s.visSigmaMoa) && s.visSigmaMoa > 0.05 ? ' (+' + s.visSigmaMoa.toFixed(1) + ' MOA)' : '';
+        const effV = Number.isFinite(s.effectiveVisibilityM) ? ' • Eff ' + Math.round(s.effectiveVisibilityM) + 'm' : '';
+        visCell.textContent = s.visContrastPct + '% Contrast' + effV + vSig;
+      } else {
+        visCell.textContent = '100% Contrast (Clear)';
+      }
+    }
   } else {
     document.getElementById('res-dispersion').textContent = '—';
     document.getElementById('res-dispersion-detail').textContent = '—';
     document.getElementById('res-shooter-roll').textContent = '—';
+    const visCell = document.getElementById('res-vis-contrast');
+    if (visCell) visCell.textContent = '—';
   }
 
   if (result.internal) {
@@ -2936,10 +2953,20 @@ export function renderActiveExplosivesList(db, callbacks) {
     const timerEl = frag.querySelector('.active-exp-timer');
     const rem = Math.max(0, (exp.fuseSec || 0) - (exp.elapsedSec || 0));
     const isDet = exp.status === 'detonated';
-    const isIncendiary = exp.category === 'incendiary' || Boolean(exp.splashRadiusM);
+    const isSmoke = exp.category === 'smoke';
+    const isIncendiary = !isSmoke && (exp.category === 'incendiary' || Boolean(exp.splashRadiusM));
     const burnLeft = Math.max(0, (exp.burnDurationSec || 45) - (exp.burnElapsedSec || 0));
     const isBurnOut = Boolean(exp.extinguished) || burnLeft <= 0.05;
-    if (isDet && isIncendiary) {
+    const linkedSmoke = isSmoke ? (db.map?.smokeClouds || []).find((sc) => sc.sourceExplosiveId === exp.id) : null;
+    const smokeLeft = linkedSmoke && linkedSmoke.durationSec > 0
+      ? Math.max(0, linkedSmoke.durationSec - (linkedSmoke.ageSec || 0))
+      : 0;
+    const isSmokeDone = isSmoke && isDet && (!linkedSmoke || smokeLeft <= 0.05);
+
+    if (isDet && isSmoke) {
+      timerEl.textContent = isSmokeDone ? 'DISSIPATED' : 'SMOKE (' + Math.ceil(smokeLeft) + 's)';
+      timerEl.style.color = isSmokeDone ? '#8b949e' : '#cbd5e1';
+    } else if (isDet && isIncendiary) {
       timerEl.textContent = isBurnOut ? 'EXTINGUISHED' : 'BURNING (' + Math.ceil(burnLeft) + 's)';
       timerEl.style.color = isBurnOut ? '#8b949e' : '#fb923c';
     } else {
@@ -2959,7 +2986,7 @@ export function renderActiveExplosivesList(db, callbacks) {
 
     const detBtn = frag.querySelector('.btn-exp-detonate');
     if (isDet) {
-      detBtn.textContent = isIncendiary ? 'View Fire' : 'View Blast';
+      detBtn.textContent = isSmoke ? 'View Smoke' : isIncendiary ? 'View Fire' : 'View Blast';
       detBtn.classList.remove('btn-danger');
       detBtn.addEventListener('click', () => callbacks.onSelectDetonation?.(exp.id));
     } else {
@@ -2967,7 +2994,8 @@ export function renderActiveExplosivesList(db, callbacks) {
     }
     const extBtn = frag.querySelector('.btn-exp-extinguish');
     if (extBtn) {
-      const showExt = isDet && isIncendiary && !isBurnOut;
+      const showExt = (isDet && isIncendiary && !isBurnOut) || (isDet && isSmoke && !isSmokeDone);
+      extBtn.textContent = isSmoke ? 'Clear Smoke' : 'Extinguish Fire';
       extBtn.classList.toggle('hidden', !showExt);
       if (showExt) {
         extBtn.addEventListener('click', () => callbacks.onExtinguishExplosive?.(exp.id));
@@ -3103,6 +3131,53 @@ export async function renderExplosiveDetonationResults({
   const gz = Math.max(0, Number(detPos.zM) || 0);
   const combatants = Array.isArray(mapContext?.combatants) ? mapContext.combatants : [];
   const obstacles = Array.isArray(mapContext?.obstacles) ? mapContext.obstacles : [];
+  const smokeClouds = Array.isArray(mapContext?.smokeClouds) ? mapContext.smokeClouds : [];
+
+  if (explosive?.category === 'smoke') {
+    document.getElementById('burst-results-bar')?.classList.add('hidden');
+    document.getElementById('multi-target-panel')?.classList.add('hidden');
+    await applySecondaryTargetPlaneView({ inspectView: null, primaryTarget: targetCombatant, primaryAspect: targetAspect });
+    await renderTargetSVG(null, targetCombatant, targetAspect, null, showAnatomy, true);
+    clearReadoutFields();
+
+    const linkedSmoke = smokeClouds.find((sc) => sc.sourceExplosiveId === det.id) || null;
+    const activeRad = explosive?.smokeRadiusM || 5.5;
+    document.getElementById('res-burst-shot').textContent = det.name + ' • Radius ' + activeRad.toFixed(1) + ' m';
+    document.getElementById('res-aim').textContent = 'Smoke (' + gx.toFixed(1) + ', ' + gy.toFixed(1) + ', z=' + gz.toFixed(1) + ') m';
+    document.getElementById('res-muzzle-vel').textContent =
+      'Wind ' + (Number(environment?.windSpeedMs) || 0).toFixed(1) + ' m/s @ ' + Math.round(Number(environment?.windDirDeg) || 0) + '°';
+
+    const shooterComb = mapContext?.shooter || combatants[0] || null;
+    const visCell = document.getElementById('res-vis-contrast');
+    if (visCell && shooterComb && targetCombatant && shooterComb.id !== targetCombatant.id) {
+      const losVis = evaluateSightlineVisibility({
+        shooter: shooterComb,
+        target: targetCombatant,
+        rangeM: Math.hypot((targetCombatant.pos?.xM || 0) - (shooterComb.pos?.xM || 0), (targetCombatant.pos?.yM || 0) - (shooterComb.pos?.yM || 0)),
+        environment,
+        smokeClouds,
+        obstacles,
+        useMapEndpoints: true
+      });
+      visCell.textContent = losVis.contrastPct + '% LOS Contrast (' + losVis.label + ')';
+    }
+    const zoneEl = document.getElementById('res-hit-zone');
+    zoneEl.textContent = linkedSmoke ? 'Smoke Screen Active' : 'Smoke Dissipated';
+    zoneEl.style.color = linkedSmoke ? '#cbd5e1' : '#8b949e';
+    renderTerminalPanel(null, null, null, mapContext?.onInspectVictim);
+    syncTermApplyBar({ victimSummary: null, terminal: null, combatant: null });
+    return {
+      kind: 'explosive',
+      detonationId: det.id,
+      blastCenter: detPos,
+      blastRadii: { isSmoke: true, splashRadiusM: activeRad },
+      rayTraces: [],
+      victimSummaries: [],
+      totalShots: 0,
+      selectedShotIdx: 0
+    };
+  }
+
   const blastRadii = computeDetonationBlastRadii(explosive, detPos, environment);
   const rng = createSeededRng(det.id + '|' + gx.toFixed(2) + '|' + gy.toFixed(2) + '|' + gz.toFixed(2));
 
@@ -3781,7 +3856,19 @@ export function renderMedicalModal(db, combatantId, callbacks) {
   }
 }
 
-export function syncMeleeControls(meleeStrike, { atkWeapon = null, defWeapon = null, defShield = null, attacker = null, defender = null, distanceM = null, clockSec = null } = {}) {
+export function syncMeleeControls(meleeStrike, {
+  atkWeapon = null,
+  defWeapon = null,
+  defShield = null,
+  attacker = null,
+  defender = null,
+  distanceM = null,
+  clockSec = null,
+  environment = null,
+  smokeClouds = [],
+  obstacles = [],
+  visibility = null
+} = {}) {
   if (!meleeStrike) return;
   const atkModeEl = document.getElementById('melee-attack-mode');
   const swingClockEl = document.getElementById('melee-swing-clock');
@@ -3872,6 +3959,25 @@ export function syncMeleeControls(meleeStrike, { atkWeapon = null, defWeapon = n
     matchupEl.textContent = atkTxt + '  vs  ' + defTxt;
   }
 
+  const visInfo = visibility || evaluateMeleeVisibility({
+    attacker,
+    defender,
+    distanceM: Number.isFinite(distanceM) ? distanceM : 1.0,
+    environment,
+    smokeClouds,
+    obstacles
+  });
+  const visInEl = document.getElementById('melee-vis-input');
+  if (visInEl && document.activeElement !== visInEl && environment) {
+    visInEl.value = Math.round(Number.isFinite(environment.visibilityM) ? environment.visibilityM : 5000);
+  }
+  const visBadgeEl = document.getElementById('melee-vis-badge');
+  if (visBadgeEl) {
+    const smkTag = visInfo.inSmoke ? ' (Smoke)' : '';
+    visBadgeEl.textContent = `${visInfo.label}${smkTag} • ${visInfo.contrastPct}% Contrast`;
+    visBadgeEl.classList.toggle('is-obscured', visInfo.contrastPct < 90 || visInfo.inSmoke);
+  }
+
   const probs = atkWeapon && attacker
     ? computeMeleeProbabilities({
         attacker: effAtk,
@@ -3886,7 +3992,8 @@ export function syncMeleeControls(meleeStrike, { atkWeapon = null, defWeapon = n
         distanceM,
         defCaps: effDef?._medCaps,
         atkPrep: activeAtkPrep,
-        defRecovery: defRecInfo
+        defRecovery: defRecInfo,
+        visibility: visInfo
       })
     : null;
 
@@ -3902,10 +4009,14 @@ export function syncMeleeControls(meleeStrike, { atkWeapon = null, defWeapon = n
       const rKind = probs.defRecovery.kind === 'whiff' ? 'Whiff Overshoot' : probs.defRecovery.kind === 'parried' ? 'Parry Rebound' : 'Strike Recovery';
       statusParts.push(`Defender Exposed (${rKind}, ${defRecInfo.remainingSec.toFixed(2)}s left): -${probs.defRecovery.defensePenPct}% Def, +${probs.defRecovery.reactAddSec.toFixed(2)}s React`);
     }
+    if (probs?.visibility) {
+      const v = probs.visibility;
+      statusParts.push(`Visibility (${v.contrastPct}% Contrast${v.inSmoke ? ', Smoke' : ''}): -${v.hitPenPct}% Hit, -${v.defPenPct}% Def, +${v.reactAddSec.toFixed(2)}s React`);
+    }
     if (statusParts.length > 0) {
       prepStatusEl.textContent = statusParts.join('  |  ');
       prepStatusEl.classList.remove('hidden');
-      prepStatusEl.classList.toggle('is-recovering', Boolean(probs?.defRecovery));
+      prepStatusEl.classList.toggle('is-recovering', Boolean(probs?.defRecovery || probs?.visibility));
     } else {
       prepStatusEl.classList.add('hidden');
       prepStatusEl.classList.remove('is-recovering');
@@ -3968,13 +4079,27 @@ export async function renderMeleeStrikeResults({
   terminalOverrides = null,
   distanceM = null,
   lastMeleeOutcome = null,
-  clockSec = null
+  clockSec = null,
+  environment = null,
+  smokeClouds = [],
+  obstacles = []
 }) {
   document.getElementById('burst-results-bar')?.classList.add('hidden');
   document.getElementById('multi-target-panel')?.classList.add('hidden');
   await applySecondaryTargetPlaneView({ inspectView: null, primaryTarget: defender, primaryAspect: targetAspect });
 
-  const probs = syncMeleeControls(meleeStrike, { atkWeapon, defWeapon, defShield, attacker, defender, distanceM, clockSec });
+  const probs = syncMeleeControls(meleeStrike, {
+    atkWeapon,
+    defWeapon,
+    defShield,
+    attacker,
+    defender,
+    distanceM,
+    clockSec,
+    environment,
+    smokeClouds,
+    obstacles
+  });
   const aimPt = { preset: 'custom', xCm: Number(meleeStrike?.xCm) || 0, yCm: Number(meleeStrike?.yCm) || 33 };
   const swingDir = (meleeStrike?.attackMode || 'thrust') === 'swing'
     ? (SWING_DIRECTIONS[meleeStrike?.swingClock || '1:30'] || SWING_DIRECTIONS['1:30'])
@@ -4167,9 +4292,16 @@ export async function renderMeleeStrikeResults({
       ? ` • Recov ${exchange.recoverySec.toFixed(2)}s queued`
       : '';
     const prepNote = resProbs.atkPrep ? ` • Prep: ${resProbs.atkPrep.label}` : '';
-    outcomeBanner.textContent = verdictTitle + ' — ' + verdictDetail + prepNote + recNote;
+    const visNote = resProbs.visibility ? ` • Vis ${resProbs.visibility.contrastPct}%` : '';
+    outcomeBanner.textContent = verdictTitle + ' — ' + verdictDetail + prepNote + visNote + recNote;
     outcomeBanner.classList.remove('hidden', 'is-defended', 'is-deflect', 'is-hit');
     outcomeBanner.classList.add(verdictClass);
+  }
+  const visCell = document.getElementById('res-vis-contrast');
+  if (visCell) {
+    visCell.textContent = resProbs.visibility
+      ? `${resProbs.visibility.contrastPct}% Contrast (-${resProbs.visibility.hitPenPct}% Hit / -${resProbs.visibility.defPenPct}% Def)`
+      : '100% Contrast (Clear)';
   }
 
   document.getElementById('res-burst-shot').textContent =

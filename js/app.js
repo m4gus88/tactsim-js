@@ -12,6 +12,12 @@ import { COVER_MATERIALS, COVER_HEIGHT_TIERS } from './terminal.js';
 import { computeMeleeProbabilities, resolveMeleeExchange, MELEE_PREP_PRESETS } from './melee.js';
 import { BURN_PRESETS } from './burns.js';
 import {
+  SMOKE_DENSITY_PRESETS,
+  evaluateSightlineVisibility,
+  evaluateMeleeVisibility,
+  stepSmokeClouds
+} from './visibility.js';
+import {
   normalizeMedicalState,
   buildWoundSpecFromOutcome,
   buildCombinedWoundSpec,
@@ -87,7 +93,18 @@ function getMeleeMatchup(attackerId = db.shooterId, defenderId = db.targetId) {
   const distanceM = (db.map?.syncGeometry && attacker && defender && attacker.id !== defender.id)
     ? computeShooterTargetGeometry(attacker, defender).exactRangeM
     : null;
-  return { attacker, defender, atkWeapon, defWeapon, defShield, distanceM, clockSec: db.clock };
+  return {
+    attacker,
+    defender,
+    atkWeapon,
+    defWeapon,
+    defShield,
+    distanceM,
+    clockSec: db.clock,
+    environment: db.environment,
+    smokeClouds: db.map?.smokeClouds || [],
+    obstacles: db.map?.obstacles || []
+  };
 }
 
 function executeMeleeOrder(order = null) {
@@ -112,6 +129,15 @@ function executeMeleeOrder(order = null) {
       }
     : null;
 
+  const visibility = evaluateMeleeVisibility({
+    attacker,
+    defender,
+    distanceM: Number.isFinite(distanceM) ? distanceM : 1.0,
+    environment: db.environment,
+    smokeClouds: db.map?.smokeClouds || [],
+    obstacles: db.map?.obstacles || []
+  });
+
   const probs = computeMeleeProbabilities({
     attacker: effAtk,
     defender: effDef,
@@ -125,7 +151,8 @@ function executeMeleeOrder(order = null) {
     distanceM,
     defCaps: effDef?._medCaps,
     atkPrep: activeAtkPrep,
-    defRecovery
+    defRecovery,
+    visibility
   });
   if (!probs) return null;
 
@@ -301,6 +328,9 @@ function persistAndRefresh() {
 
   const removeExplosiveById = (expId) => {
     db.map.activeExplosives = (db.map?.activeExplosives || []).filter((x) => x.id !== expId);
+    if (Array.isArray(db.map?.smokeClouds)) {
+      db.map.smokeClouds = db.map.smokeClouds.filter((sc) => sc.sourceExplosiveId !== expId);
+    }
     if (selectedDetonationId === expId) selectedDetonationId = null;
     persistAndRefresh();
     if (db.simMode === 'explosive') {
@@ -376,6 +406,7 @@ function persistAndRefresh() {
       exp.elapsedSec = exp.fuseSec;
       exp.status = 'detonated';
       igniteMolotovEffects(exp);
+      igniteSmokeEffects(exp);
       selectedDetonationId = exp.id;
       inspectedVictimId = null;
       selectedBurstShotIdx = 0;
@@ -387,10 +418,14 @@ function persistAndRefresh() {
     onExtinguishExplosive(expId) {
       const exp = (db.map?.activeExplosives || []).find((x) => x.id === expId);
       if (!exp) return;
-      exp.extinguished = true;
-      db.combatants.forEach((c) => {
-        stopActiveBurnOnCombatant(c, exp.id);
-      });
+      if (exp.category === 'smoke') {
+        db.map.smokeClouds = (db.map?.smokeClouds || []).filter((sc) => sc.sourceExplosiveId !== exp.id);
+      } else {
+        exp.extinguished = true;
+        db.combatants.forEach((c) => {
+          stopActiveBurnOnCombatant(c, exp.id);
+        });
+      }
       persistAndRefresh();
       refreshBallisticsView();
     },
@@ -461,17 +496,83 @@ function populateDirectBurnDropdown() {
   select.value = db.directShot?.burnPresetId || '';
 }
 
+function syncEnvStateToDom() {
+  const env = db.environment || {};
+  const setIf = (id, val) => {
+    const el = document.getElementById(id);
+    if (el && document.activeElement !== el && val !== undefined) el.value = val;
+  };
+  setIf('sim-temp', env.tempC ?? 18);
+  setIf('sim-pressure', env.pressureHpa ?? 1013);
+  setIf('sim-humidity', env.humidityPct ?? 55);
+  setIf('sim-wind-speed', env.windSpeedMs ?? 4.2);
+  setIf('sim-wind-dir', env.windDirDeg ?? 270);
+  setIf('sim-latitude', env.latitudeDeg ?? 32);
+  setIf('sim-visibility', env.visibilityM ?? 5000);
+  setIf('melee-vis-input', Math.round(env.visibilityM ?? 5000));
+}
+
+function syncEnvDomToState(sourceVisId = 'sim-visibility') {
+  if (!db.environment) db.environment = {};
+  const readNum = (id, fallback) => {
+    const v = parseFloat(document.getElementById(id)?.value);
+    return Number.isFinite(v) ? v : fallback;
+  };
+  db.environment.tempC = readNum('sim-temp', db.environment.tempC ?? 18);
+  db.environment.pressureHpa = readNum('sim-pressure', db.environment.pressureHpa ?? 1013);
+  db.environment.humidityPct = readNum('sim-humidity', db.environment.humidityPct ?? 55);
+  db.environment.windSpeedMs = Math.max(0, readNum('sim-wind-speed', db.environment.windSpeedMs ?? 4.2));
+  db.environment.windDirDeg = ((readNum('sim-wind-dir', db.environment.windDirDeg ?? 270) % 360) + 360) % 360;
+  db.environment.latitudeDeg = readNum('sim-latitude', db.environment.latitudeDeg ?? 32);
+  const rawVis = parseFloat(document.getElementById(sourceVisId)?.value);
+  if (Number.isFinite(rawVis) && rawVis >= 1) {
+    db.environment.visibilityM = Math.min(10000, Math.max(1, rawVis));
+    syncEnvStateToDom();
+  }
+}
+
 function applyEnvironmentPreset(envId) {
   const env = db.environments.find((e) => e.id === envId);
   if (!env) return;
-  document.getElementById('sim-temp').value = env.tempC;
-  document.getElementById('sim-pressure').value = env.pressureHpa;
-  document.getElementById('sim-humidity').value = env.humidityPct;
-  document.getElementById('sim-wind-speed').value = env.windSpeedMs;
-  document.getElementById('sim-wind-dir').value = env.windDirDeg;
-  document.getElementById('sim-latitude').value = env.latitudeDeg;
+  db.environment = {
+    tempC: env.tempC,
+    pressureHpa: env.pressureHpa,
+    humidityPct: env.humidityPct,
+    windSpeedMs: env.windSpeedMs,
+    windDirDeg: env.windDirDeg,
+    latitudeDeg: env.latitudeDeg,
+    visibilityM: Number.isFinite(env.visibilityM) ? env.visibilityM : 5000
+  };
+  syncEnvStateToDom();
   lastSimResult = null;
+  saveDatabase(db);
   refreshBallisticsView();
+}
+
+function igniteSmokeEffects(exp) {
+  if (!exp || exp.smokeApplied) return;
+  const explosive = (db.explosives || []).find((ex) => ex.id === exp.explosiveId);
+  if (!explosive || explosive.category !== 'smoke') return;
+  exp.smokeApplied = true;
+  if (!Array.isArray(db.map.smokeClouds)) db.map.smokeClouds = [];
+  const detPos = exp.detonationPos || { xM: 0, yM: 0, zM: 0 };
+  db.map.smokeClouds.push({
+    id: 'smk_' + exp.id,
+    label: explosive.name.split(' ')[0] + ' Smoke',
+    xM: detPos.xM,
+    yM: detPos.yM,
+    zM: detPos.zM || 0,
+    preset: 'tactical',
+    baseRadiusM: explosive.smokeRadiusM || exp.smokeRadiusM || 5.5,
+    peakDensity: explosive.smokeDensity || 0.82,
+    durationSec: explosive.smokeDurationSec || 60,
+    ageSec: 0,
+    fadeOutSec: 12,
+    rampUpSec: 7.0,
+    color: explosive.smokeColor || exp.smokeColor || '#cbd5e1',
+    isGmManual: false,
+    sourceExplosiveId: exp.id
+  });
 }
 
 function getCombatantProtForPool(combatant) {
@@ -611,6 +712,9 @@ function advanceClock(deltaSeconds) {
   db.clock = Math.round((db.clock + deltaSeconds) * 1000) / 1000;
 
   stepIncendiaryPools(deltaSeconds);
+  if (Array.isArray(db.map?.smokeClouds)) {
+    db.map.smokeClouds = stepSmokeClouds(db.map.smokeClouds, deltaSeconds);
+  }
 
   let meleeCompleted = false;
   db.combatants.forEach((char) => {
@@ -665,6 +769,7 @@ function advanceClock(deltaSeconds) {
       exp.elapsedSec = exp.fuseSec || 0;
       exp.status = 'detonated';
       igniteMolotovEffects(exp);
+      igniteSmokeEffects(exp);
       detonatedId = exp.id;
     } else if (exp.elapsedSec >= (exp.flightTimeToGroundSec || 0)) {
       exp.status = 'armed';
@@ -701,7 +806,8 @@ function advanceClock(deltaSeconds) {
   persistAndRefresh();
   if (medModalCharId) refreshMedicalModalView();
   const anyBurning = db.combatants.some((c) => (c.medical?.activeBurns || []).length > 0);
-  if (detonatedId || impactedBullet || meleeCompleted || db.simMode === 'explosive' || db.simMode === 'melee' || (db.map?.activeBullets || []).length > 0 || anyBurning) {
+  const anySmoke = (db.map?.smokeClouds || []).length > 0;
+  if (detonatedId || impactedBullet || meleeCompleted || db.simMode === 'explosive' || db.simMode === 'melee' || (db.map?.activeBullets || []).length > 0 || anyBurning || anySmoke) {
     refreshBallisticsView();
   } else {
     drawMap();
@@ -790,6 +896,7 @@ async function runRefreshBallisticsView() {
   const mapContext = {
     shooter,
     obstacles: db.map?.obstacles || [],
+    smokeClouds: db.map?.smokeClouds || [],
     combatants: db.combatants,
     overridesByCombatant: db.terminalOverridesByCombatant,
     flyingBullets: db.map?.activeBullets || [],
@@ -816,13 +923,17 @@ async function runRefreshBallisticsView() {
       terminalOverrides: primaryOverrides,
       distanceM: mMatch.distanceM,
       lastMeleeOutcome: activeOutcome,
-      clockSec: db.clock
+      clockSec: db.clock,
+      environment: db.environment,
+      smokeClouds: db.map?.smokeClouds || [],
+      obstacles: db.map?.obstacles || []
     });
   } else if (db.simMode === 'explosive') {
-    const environment = {
+    syncEnvDomToState();
+    const environment = Object.assign({
       tempC: parseFloat(document.getElementById('sim-temp')?.value) || 15,
       pressureHpa: parseFloat(document.getElementById('sim-pressure')?.value) || 1013
-    };
+    }, db.environment || {});
     lastMapEngagement = await renderExplosiveDetonationResults({
       activeExplosives: db.map?.activeExplosives || [],
       explosives: db.explosives || [],
@@ -985,12 +1096,13 @@ function syncExplosiveControls() {
   const thrower = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
   const explosive = (db.explosives || []).find((ex) => ex.id === es.explosiveId) || db.explosives?.at(0);
   const isIncendiary = explosive?.category === 'incendiary';
+  const isSmoke = explosive?.category === 'smoke';
   const execBtn = document.getElementById('btn-exp-execute');
   const reachEl = document.getElementById('exp-reach-note');
   if (execBtn) {
     execBtn.textContent = isPlace
-      ? (isIncendiary ? 'Ignite Fire @ Ground' : 'Place & Detonate Now')
-      : (isIncendiary ? 'Throw Molotov (Shatters on Impact)' : 'Throw Grenade (Fuse ' + (explosive?.fuseSec?.toFixed(1) || '4.5') + 's)');
+      ? (isSmoke ? 'Place & Ignite Smoke' : isIncendiary ? 'Ignite Fire @ Ground' : 'Place & Detonate Now')
+      : (isSmoke ? 'Throw Smoke (Fuse ' + (explosive?.fuseSec?.toFixed(1) || '2.0') + 's)' : isIncendiary ? 'Throw Molotov (Shatters on Impact)' : 'Throw Grenade (Fuse ' + (explosive?.fuseSec?.toFixed(1) || '4.5') + 's)');
   }
   if (reachEl && thrower && explosive) {
     if (isPlace) {
@@ -1028,7 +1140,7 @@ function syncTargetControls() {
   document.getElementById('sim-direct-controls')?.classList.toggle('hidden', !isDirect);
   document.getElementById('sim-explosive-controls')?.classList.toggle('hidden', !isExp);
   document.getElementById('sim-melee-controls')?.classList.toggle('hidden', !isMelee);
-  document.getElementById('env-preset-select')?.classList.toggle('hidden', !isFull);
+  document.getElementById('env-preset-select')?.classList.toggle('hidden', isDirect);
   document.querySelector('.aim-controls')?.classList.toggle('hidden', !isFull);
   document.querySelector('.sight-toggle')?.classList.toggle('hidden', !isFull);
 
@@ -1096,13 +1208,26 @@ function runBallistics() {
     latitudeDeg: parseFloat(document.getElementById('sim-latitude').value) || 0
   };
 
-  const environment = {
+  syncEnvDomToState();
+  const environment = Object.assign({
     tempC: parseFloat(document.getElementById('sim-temp').value) || 15,
     pressureHpa: parseFloat(document.getElementById('sim-pressure').value) || 1013,
     humidityPct: parseFloat(document.getElementById('sim-humidity').value) || 0,
     windSpeedMs: parseFloat(document.getElementById('sim-wind-speed').value) || 0,
-    windDirDeg: parseFloat(document.getElementById('sim-wind-dir').value) || 0
-  };
+    windDirDeg: parseFloat(document.getElementById('sim-wind-dir').value) || 0,
+    visibilityM: parseFloat(document.getElementById('sim-visibility')?.value) || 5000
+  }, db.environment || {});
+
+  const target = db.combatants.find((c) => c.id === db.targetId) || null;
+  const visibility = evaluateSightlineVisibility({
+    shooter,
+    target,
+    rangeM: geometry.rangeM,
+    environment,
+    smokeClouds: db.map?.smokeClouds || [],
+    obstacles: db.map?.obstacles || [],
+    useMapEndpoints: Boolean(db.map?.syncGeometry)
+  });
 
   const rawAimTime = parseFloat(document.getElementById('sim-aim-time').value);
   const rawD100 = parseFloat(document.getElementById('sim-d100').value);
@@ -1132,6 +1257,7 @@ function runBallistics() {
     geometry,
     environment,
     shot,
+    visibility,
     fireMode,
     shotCount,
     burstWindowSec: 0.5
@@ -1390,10 +1516,51 @@ function bindEvents() {
     onSelectCombatant(cid) {
       db.map.selectedCombatantId = cid;
       db.map.selectedObstacleId = null;
+      db.map.selectedSmokeId = null;
       drawMap();
     },
     onSelectObstacle(oid) {
       db.map.selectedObstacleId = oid;
+      db.map.selectedSmokeId = null;
+      drawMap();
+    },
+    onSelectSmoke(sid) {
+      db.map.selectedSmokeId = sid;
+      db.map.selectedObstacleId = null;
+      drawMap();
+    },
+    onAddSmoke({ xM, yM }) {
+      const def = db.map.smokeDrawDefaults || { preset: 'tactical', radiusM: 5.5, durationSec: 0, color: '#cbd5e1' };
+      const spec = SMOKE_DENSITY_PRESETS[def.preset] || SMOKE_DENSITY_PRESETS.tactical;
+      if (!Array.isArray(db.map.smokeClouds)) db.map.smokeClouds = [];
+      const newSmk = {
+        id: 'smk_gm_' + Date.now(),
+        label: 'GM Smoke',
+        xM,
+        yM,
+        zM: 0,
+        preset: def.preset || 'tactical',
+        baseRadiusM: Number.isFinite(def.radiusM) ? def.radiusM : 5.5,
+        peakDensity: spec.kappa,
+        durationSec: Number.isFinite(def.durationSec) && def.durationSec > 0 ? def.durationSec : 0,
+        ageSec: 0,
+        fadeOutSec: 12,
+        rampUpSec: 0.1,
+        color: def.color || '#cbd5e1',
+        isGmManual: true
+      };
+      db.map.smokeClouds.push(newSmk);
+      db.map.selectedSmokeId = newSmk.id;
+      db.map.selectedObstacleId = null;
+      db.map.tool = 'select';
+      saveDatabase(db);
+      refreshBallisticsView();
+    },
+    onMoveSmoke(sid, xM, yM) {
+      const smk = (db.map?.smokeClouds || []).find((s) => s.id === sid);
+      if (!smk) return;
+      smk.xM = xM;
+      smk.yM = yM;
       drawMap();
     },
     onAddObstacle({ x1M, y1M, x2M, y2M }) {
@@ -1494,6 +1661,101 @@ function bindEvents() {
     db.map.tool = 'wall';
     saveDatabase(db);
     drawMap();
+  });
+  document.getElementById('btn-map-tool-smoke')?.addEventListener('click', () => {
+    db.map.tool = db.map.tool === 'smoke' ? 'select' : 'smoke';
+    const def = db.map.smokeDrawDefaults || { preset: 'tactical', radiusM: 5.5, durationSec: 0, color: '#cbd5e1' };
+    const preEl = document.getElementById('map-smoke-draw-preset');
+    const radEl = document.getElementById('map-smoke-draw-radius');
+    const durEl = document.getElementById('map-smoke-draw-duration');
+    const colEl = document.getElementById('map-smoke-draw-color');
+    if (preEl) preEl.value = def.preset || 'tactical';
+    if (radEl) radEl.value = def.radiusM ?? 5.5;
+    if (durEl) durEl.value = def.durationSec ?? 0;
+    if (colEl) colEl.value = def.color || '#cbd5e1';
+    saveDatabase(db);
+    drawMap();
+  });
+  document.getElementById('btn-map-clear-smoke')?.addEventListener('click', () => {
+    db.map.smokeClouds = [];
+    db.map.selectedSmokeId = null;
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
+
+  document.getElementById('map-smoke-draw-preset')?.addEventListener('change', (e) => {
+    db.map.smokeDrawDefaults.preset = e.target.value;
+    const spec = SMOKE_DENSITY_PRESETS[e.target.value];
+    if (spec) {
+      db.map.smokeDrawDefaults.radiusM = spec.defaultRadiusM;
+      const radEl = document.getElementById('map-smoke-draw-radius');
+      if (radEl) radEl.value = spec.defaultRadiusM;
+    }
+    saveDatabase(db);
+  });
+  document.getElementById('map-smoke-draw-radius')?.addEventListener('input', (e) => {
+    const val = parseFloat(e.target.value);
+    if (Number.isFinite(val) && val >= 1.5) {
+      db.map.smokeDrawDefaults.radiusM = Math.min(25, val);
+      saveDatabase(db);
+    }
+  });
+  document.getElementById('map-smoke-draw-duration')?.addEventListener('input', (e) => {
+    const val = parseFloat(e.target.value);
+    db.map.smokeDrawDefaults.durationSec = Number.isFinite(val) && val > 0 ? val : 0;
+    saveDatabase(db);
+  });
+  document.getElementById('map-smoke-draw-color')?.addEventListener('change', (e) => {
+    db.map.smokeDrawDefaults.color = e.target.value;
+    saveDatabase(db);
+  });
+
+  const getSelectedSmoke = () => (db.map?.smokeClouds || []).find((s) => s.id === db.map?.selectedSmokeId) || null;
+  document.getElementById('map-smk-label')?.addEventListener('input', (e) => {
+    const smk = getSelectedSmoke();
+    if (!smk) return;
+    smk.label = e.target.value;
+    saveDatabase(db);
+    drawMap();
+  });
+  document.getElementById('map-smk-preset')?.addEventListener('change', (e) => {
+    const smk = getSelectedSmoke();
+    if (!smk) return;
+    smk.preset = e.target.value;
+    smk.peakDensity = (SMOKE_DENSITY_PRESETS[smk.preset] || SMOKE_DENSITY_PRESETS.tactical).kappa;
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
+  document.getElementById('map-smk-radius')?.addEventListener('input', (e) => {
+    const smk = getSelectedSmoke();
+    const val = parseFloat(e.target.value);
+    if (!smk || !Number.isFinite(val) || val < 1.5) return;
+    smk.baseRadiusM = Math.min(25, val);
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
+  document.getElementById('map-smk-duration')?.addEventListener('input', (e) => {
+    const smk = getSelectedSmoke();
+    if (!smk) return;
+    const val = parseFloat(e.target.value);
+    smk.durationSec = Number.isFinite(val) && val > 0 ? val : 0;
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
+  document.getElementById('map-smk-color')?.addEventListener('change', (e) => {
+    const smk = getSelectedSmoke();
+    if (!smk) return;
+    smk.color = e.target.value;
+    saveDatabase(db);
+    drawMap();
+  });
+  document.getElementById('btn-map-smk-delete')?.addEventListener('click', () => {
+    const id = db.map?.selectedSmokeId;
+    if (!id) return;
+    db.map.smokeClouds = (db.map.smokeClouds || []).filter((s) => s.id !== id);
+    db.map.selectedSmokeId = null;
+    saveDatabase(db);
+    refreshBallisticsView();
   });
 
   document.getElementById('map-draw-material')?.addEventListener('change', (e) => {
@@ -1658,6 +1920,23 @@ function bindEvents() {
   });
   document.getElementById('env-preset-select').addEventListener('change', (e) => {
     if (e.target.value) applyEnvironmentPreset(e.target.value);
+  });
+  ['sim-temp', 'sim-pressure', 'sim-humidity', 'sim-wind-speed', 'sim-wind-dir', 'sim-latitude', 'sim-visibility']
+    .forEach((id) => {
+      document.getElementById(id)?.addEventListener('input', () => {
+        syncEnvDomToState('sim-visibility');
+        saveDatabase(db);
+        if (db.simMode === 'melee' || db.simMode === 'explosive' || (db.map?.smokeClouds || []).length > 0) {
+          refreshBallisticsView();
+        } else {
+          drawMap();
+        }
+      });
+    });
+  document.getElementById('melee-vis-input')?.addEventListener('input', () => {
+    syncEnvDomToState('melee-vis-input');
+    saveDatabase(db);
+    refreshBallisticsView();
   });
 
   document.getElementById('btn-sim-mode-full')?.addEventListener('click', () => {
@@ -1847,6 +2126,9 @@ function bindEvents() {
 
   document.getElementById('btn-exp-clear-all')?.addEventListener('click', () => {
     db.map.activeExplosives = [];
+    if (Array.isArray(db.map?.smokeClouds)) {
+      db.map.smokeClouds = db.map.smokeClouds.filter((sc) => !sc.sourceExplosiveId);
+    }
     selectedDetonationId = null;
     inspectedVictimId = null;
     persistAndRefresh();
@@ -1872,6 +2154,9 @@ function bindEvents() {
         category: explosive.category || 'frag',
         splashRadiusM: explosive.splashRadiusM || 0,
         burnDurationSec: explosive.burnDurationSec || 0,
+        smokeRadiusM: explosive.smokeRadiusM || 5.5,
+        smokeDurationSec: explosive.smokeDurationSec || 60,
+        smokeColor: explosive.smokeColor || '#cbd5e1',
         name: explosive.name,
         thrownAtClock: db.clock,
         elapsedSec: explosive.fuseSec,
@@ -1884,6 +2169,7 @@ function bindEvents() {
       };
       db.map.activeExplosives.push(placedExp);
       igniteMolotovEffects(placedExp);
+      igniteSmokeEffects(placedExp);
       selectedDetonationId = newExpId;
       inspectedVictimId = null;
       selectedBurstShotIdx = 0;
@@ -1915,6 +2201,9 @@ function bindEvents() {
         category: explosive.category || 'frag',
         splashRadiusM: explosive.splashRadiusM || 0,
         burnDurationSec: explosive.burnDurationSec || 0,
+        smokeRadiusM: explosive.smokeRadiusM || 5.5,
+        smokeDurationSec: explosive.smokeDurationSec || 60,
+        smokeColor: explosive.smokeColor || '#cbd5e1',
         name: explosive.name,
         throwerId: thrower.id,
         throwerName: thrower.name,
@@ -2425,6 +2714,7 @@ function bindEvents() {
     document.getElementById('medical-modal')?.classList.add('hidden');
     dmSelectedId = db.combatants.at(0) ? db.combatants.at(0).id : null;
     resetSimulatorInputs();
+    syncEnvStateToDom();
     syncTargetControls();
     persistAndRefresh();
     refreshBallisticsView();
@@ -2435,6 +2725,7 @@ function bindEvents() {
     try {
       db = await importDatabaseFromFile(file);
       lastSimResult = null;
+      syncEnvStateToDom();
       syncTargetControls();
       persistAndRefresh();
       refreshBallisticsView();
@@ -2455,6 +2746,7 @@ async function init() {
   ]);
 
   bindEvents();
+  syncEnvStateToDom();
   persistAndRefresh();
   await refreshBallisticsView();
 }

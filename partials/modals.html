@@ -169,18 +169,22 @@
       <option value="frag">Fragmentation</option>
       <option value="concussion">Offensive Concussion / Blast</option>
       <option value="incendiary">Incendiary (Molotov / Fire)</option>
+      <option value="smoke">Smoke Screen (Obscurant)</option>
     </select>
   </div>
   <div class="form-row"><label>Total Mass (g)</label><input type="number" min="50" max="20000" step="1" name="totalMassG" required /></div>
   <div class="form-row"><label>Explosive Filler (g)</label><input type="number" min="10" max="15000" step="1" name="fillerMassG" required /></div>
-  <div class="form-row"><label>TNT Equivalence (RE)</label><input type="number" min="0.4" max="2.0" step="0.05" name="tntEquiv" required /></div>
+  <div class="form-row"><label>TNT Equivalence (RE)</label><input type="number" min="0" max="2.0" step="0.05" name="tntEquiv" required /></div>
   <div class="form-row"><label>Casing Mass (g)</label><input type="number" min="0" max="15000" step="1" name="caseMassG" required /></div>
   <div class="form-row"><label>Fragment Count</label><input type="number" min="0" max="10000" step="10" name="fragCount" required /></div>
   <div class="form-row"><label>Mean Frag Mass (gr)</label><input type="number" min="0" max="500" step="0.1" name="fragMeanGrains" required /></div>
-  <div class="form-row"><label>Gurney Const (m/s)</label><input type="number" min="1000" max="3500" step="10" name="gurneyConstMs" required /></div>
+  <div class="form-row"><label>Gurney Const (m/s)</label><input type="number" min="0" max="3500" step="10" name="gurneyConstMs" required /></div>
   <div class="form-row"><label>Fuse Delay (s)</label><input type="number" min="0.5" max="30" step="0.1" name="fuseSec" required /></div>
   <div class="form-row"><label>Body Diameter (mm)</label><input type="number" min="20" max="250" step="1" name="diameterMm" required /></div>
   <div class="form-row"><label>Bounce Restitution</label><input type="number" min="0.05" max="0.8" step="0.01" name="restitution" required /></div>
+  <div class="form-row"><label>Smoke Base Radius (m)</label><input type="number" min="1.5" max="25" step="0.5" name="smokeRadiusM" /></div>
+  <div class="form-row"><label>Smoke Burn Time (s)</label><input type="number" min="5" max="600" step="5" name="smokeDurationSec" /></div>
+  <div class="form-row"><label>Smoke Density (κ m⁻¹)</label><input type="number" min="0.1" max="3" step="0.05" name="smokeDensity" /></div>
 </template>
 
 <template id="tpl-form-environments">
@@ -191,6 +195,7 @@
   <div class="form-row"><label>Wind Speed (m/s)</label><input type="number" step="0.1" name="windSpeedMs" required /></div>
   <div class="form-row"><label>Wind Dir (° From)</label><input type="number" step="1" name="windDirDeg" required /></div>
   <div class="form-row"><label>Latitude (°)</label><input type="number" step="0.5" name="latitudeDeg" required /></div>
+  <div class="form-row"><label>Visibility (m)</label><input type="number" min="1" max="10000" step="10" name="visibilityM" required /></div>
 </template>
 
 <template id="tpl-form-meleeWeapons">

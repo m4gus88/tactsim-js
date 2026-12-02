@@ -36,7 +36,7 @@
     </div>
 
     <div class="input-group-box">
-      <h3>Atmosphere &amp; Wind</h3>
+      <h3>Atmosphere, Wind &amp; Visibility</h3>
       <div class="form-row">
         <label for="sim-temp">Temp (°C)</label>
         <input type="number" id="sim-temp" value="18" min="-60" max="60" step="0.5" />
@@ -55,6 +55,10 @@
           <input type="number" id="sim-wind-speed" value="4.2" min="0" max="60" step="0.1" />
           <input type="number" id="sim-wind-dir" value="270" min="0" max="359" step="1" />
         </div>
+      </div>
+      <div class="form-row">
+        <label for="sim-visibility" title="Ambient Meteorological Visibility (m); combined with map smoke plumes along sightline">Visibility (m)</label>
+        <input type="number" id="sim-visibility" value="5000" min="1" max="10000" step="10" />
       </div>
     </div>
   </div>
@@ -388,6 +392,11 @@
         <label for="melee-telegraph">Telegraph / Commitment <strong id="melee-telegraph-val">35%</strong></label>
         <input type="range" id="melee-telegraph" min="0" max="100" step="5" value="35" />
       </div>
+      <div class="melee-vis-row">
+        <label for="melee-vis-input" title="Environment Visibility (m) synced with Atmosphere settings">Env Visibility (m)</label>
+        <input type="number" id="melee-vis-input" min="1" max="10000" step="1" value="5000" />
+        <span class="melee-vis-badge" id="melee-vis-badge">Clear • 100% Contrast</span>
+      </div>
       <div class="melee-prep-status hidden" id="melee-prep-status"></div>
       <div class="melee-preview-bar" id="melee-preview-note">Hit —% • Defense —% • Wind-up —s • — J</div>
     </div>
@@ -445,6 +454,7 @@
           <tr><td>Impact Energy</td><td id="res-energy">—</td></tr>
           <tr><td>Vertical Drop</td><td id="res-drop">—</td></tr>
           <tr><td>Windage Drift</td><td id="res-wind">—</td></tr>
+          <tr><td>Visibility / Contrast</td><td id="res-vis-contrast">—</td></tr>
           <tr><td>Coriolis Drift (H / V)</td><td id="res-coriolis">—</td></tr>
           <tr><td>Spin Drift (Gyro)</td><td id="res-spin">—</td></tr>
           <tr><td>Terminal Mach</td><td id="res-mach">—</td></tr>
