@@ -14,7 +14,7 @@ export { normalizeInventoryList, computeCombatantInventorySummary, normalizeMove
 const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 22,
+  schemaVersion: 23,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -153,6 +153,7 @@ export const DEFAULT_DATABASE = {
       canShoot: true,
       weaponId: 'wpn_m110',
       ammoId: 'ammo_m118lr',
+      ammoInMag: 20,
       meleeWeaponId: 'mwpn_combat_knife',
       shieldId: 'shd_none',
       posture: 'Prone',
@@ -191,6 +192,7 @@ export const DEFAULT_DATABASE = {
       canShoot: true,
       weaponId: 'wpn_ak74m',
       ammoId: 'ammo_7n6',
+      ammoInMag: 30,
       meleeWeaponId: 'mwpn_machete',
       shieldId: 'shd_none',
       posture: 'Standing',
@@ -227,6 +229,7 @@ export const DEFAULT_DATABASE = {
       canShoot: true,
       weaponId: 'wpn_benelli_m4',
       ammoId: 'ammo_12ga_00buck',
+      ammoInMag: 7,
       meleeWeaponId: 'mwpn_tomahawk',
       shieldId: 'shd_none',
       posture: 'Crouched',
@@ -264,7 +267,8 @@ export const DEFAULT_DATABASE = {
       twistDirection: 'right',
       accuracyMoa: 2.0,
       massKg: 3.1,
-      cyclicRpm: 800
+      cyclicRpm: 800,
+      magCapacity: 30
     },
     {
       id: 'wpn_ak74m',
@@ -275,7 +279,8 @@ export const DEFAULT_DATABASE = {
       twistDirection: 'right',
       accuracyMoa: 3.0,
       massKg: 3.4,
-      cyclicRpm: 650
+      cyclicRpm: 650,
+      magCapacity: 30
     },
     {
       id: 'wpn_akm',
@@ -286,7 +291,8 @@ export const DEFAULT_DATABASE = {
       twistDirection: 'right',
       accuracyMoa: 3.8,
       massKg: 3.3,
-      cyclicRpm: 600
+      cyclicRpm: 600,
+      magCapacity: 30
     },
     // --- Sniper & DMR Rifles (NATO & Eastern) ---
     {
@@ -298,7 +304,8 @@ export const DEFAULT_DATABASE = {
       twistDirection: 'right',
       accuracyMoa: 1.0,
       massKg: 4.5,
-      cyclicRpm: 240
+      cyclicRpm: 240,
+      magCapacity: 20
     },
     {
       id: 'wpn_m2010',
@@ -309,7 +316,8 @@ export const DEFAULT_DATABASE = {
       twistDirection: 'right',
       accuracyMoa: 0.5,
       massKg: 5.5,
-      cyclicRpm: 45
+      cyclicRpm: 45,
+      magCapacity: 5
     },
     {
       id: 'wpn_svd',
@@ -320,7 +328,8 @@ export const DEFAULT_DATABASE = {
       twistDirection: 'right',
       accuracyMoa: 1.5,
       massKg: 4.3,
-      cyclicRpm: 180
+      cyclicRpm: 180,
+      magCapacity: 10
     },
     // --- Military Sidearms (NATO & Eastern) ---
     {
@@ -332,7 +341,8 @@ export const DEFAULT_DATABASE = {
       twistDirection: 'right',
       accuracyMoa: 5.5,
       massKg: 0.84,
-      cyclicRpm: 300
+      cyclicRpm: 300,
+      magCapacity: 17
     },
     {
       id: 'wpn_makarov',
@@ -343,7 +353,8 @@ export const DEFAULT_DATABASE = {
       twistDirection: 'right',
       accuracyMoa: 7.5,
       massKg: 0.73,
-      cyclicRpm: 240
+      cyclicRpm: 240,
+      magCapacity: 8
     },
     {
       id: 'wpn_1911',
@@ -354,7 +365,8 @@ export const DEFAULT_DATABASE = {
       twistDirection: 'left',
       accuracyMoa: 5.5,
       massKg: 1.1,
-      cyclicRpm: 240
+      cyclicRpm: 240,
+      magCapacity: 7
     },
     // --- Civilian Rifles & Handguns ---
     {
@@ -366,7 +378,8 @@ export const DEFAULT_DATABASE = {
       twistDirection: 'right',
       accuracyMoa: 1.5,
       massKg: 3.0,
-      cyclicRpm: 240
+      cyclicRpm: 240,
+      magCapacity: 30
     },
     {
       id: 'wpn_rem700',
@@ -377,7 +390,8 @@ export const DEFAULT_DATABASE = {
       twistDirection: 'right',
       accuracyMoa: 0.8,
       massKg: 3.7,
-      cyclicRpm: 45
+      cyclicRpm: 45,
+      magCapacity: 4
     },
     {
       id: 'wpn_ruger1022',
@@ -388,7 +402,8 @@ export const DEFAULT_DATABASE = {
       twistDirection: 'right',
       accuracyMoa: 2.5,
       massKg: 2.3,
-      cyclicRpm: 240
+      cyclicRpm: 240,
+      magCapacity: 10
     },
     {
       id: 'wpn_sw686',
@@ -399,7 +414,8 @@ export const DEFAULT_DATABASE = {
       twistDirection: 'right',
       accuracyMoa: 5.0,
       massKg: 1.13,
-      cyclicRpm: 180
+      cyclicRpm: 180,
+      magCapacity: 6
     },
     // --- Shotguns (NATO, Eastern & Civilian) ---
     {
@@ -411,7 +427,8 @@ export const DEFAULT_DATABASE = {
       twistDirection: 'right',
       accuracyMoa: 4.5,
       massKg: 3.8,
-      cyclicRpm: 240
+      cyclicRpm: 240,
+      magCapacity: 7
     },
     {
       id: 'wpn_saiga12',
@@ -422,7 +439,8 @@ export const DEFAULT_DATABASE = {
       twistDirection: 'right',
       accuracyMoa: 5.0,
       massKg: 3.6,
-      cyclicRpm: 300
+      cyclicRpm: 300,
+      magCapacity: 8
     },
     {
       id: 'wpn_rem870_field',
@@ -433,7 +451,8 @@ export const DEFAULT_DATABASE = {
       twistDirection: 'right',
       accuracyMoa: 4.0,
       massKg: 3.4,
-      cyclicRpm: 120
+      cyclicRpm: 120,
+      magCapacity: 4
     }
   ],
   ammo: [
@@ -1575,6 +1594,15 @@ function normalizeDatabase(parsed) {
       zeroRangeM: Number.isFinite(c.zeroRangeM) ? c.zeroRangeM : 50,
       weaponId: canShoot ? (c.weaponId || null) : null,
       ammoId: canShoot ? (c.ammoId || null) : null,
+      ammoInMag: (() => {
+        const wId = canShoot ? (c.weaponId || null) : null;
+        if (!canShoot || !wId) return null;
+        if (Number.isFinite(c.ammoInMag)) return Math.max(0, Math.round(c.ammoInMag));
+        const wpn = (merged.weapons || []).find((w) => w.id === wId);
+        if (wpn && Number.isFinite(wpn.magCapacity)) return Math.max(0, Math.round(wpn.magCapacity));
+        const defChar = DEFAULT_DATABASE.combatants.find((dc) => dc.id === c.id);
+        return defChar && Number.isFinite(defChar.ammoInMag) ? defChar.ammoInMag : 30;
+      })(),
       meleeWeaponId: c.meleeWeaponId || spSpec.defaultMeleeWeaponId || 'mwpn_combat_knife',
       shieldId: spSpec.canUseShield ? (c.shieldId || 'shd_none') : 'shd_none',
       muzzleDevice: canShoot ? (c.muzzleDevice || 'none') : 'none',
@@ -1698,7 +1726,8 @@ function normalizeDatabase(parsed) {
       accuracyMoa: Number.isFinite(w.accuracyMoa) ? w.accuracyMoa : 2.0,
       barrelLengthMm: Number.isFinite(w.barrelLengthMm) ? w.barrelLengthMm : 508,
       massKg: Number.isFinite(w.massKg) ? w.massKg : 3.8,
-      cyclicRpm: Number.isFinite(w.cyclicRpm) ? w.cyclicRpm : 600
+      cyclicRpm: Number.isFinite(w.cyclicRpm) ? w.cyclicRpm : 600,
+      magCapacity: Number.isFinite(w.magCapacity) && w.magCapacity >= 0 ? Math.round(w.magCapacity) : 30
     });
     delete clean.muzzleDevice;
     delete clean.choke;

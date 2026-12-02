@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 22,
+  "schemaVersion": 23,
   "exportKind": "equipment_pack",
   "packName": "1800s, Napoleonic & Wild West Equipment",
   "weapons": [
@@ -12,7 +12,8 @@
       "twistDirection": "right",
       "accuracyMoa": 18.0,
       "massKg": 4.7,
-      "cyclicRpm": 30
+      "cyclicRpm": 30,
+      "magCapacity": 1
     },
     {
       "id": "wpn_1800s_charleville_1777",
@@ -23,7 +24,8 @@
       "twistDirection": "right",
       "accuracyMoa": 17.0,
       "massKg": 4.5,
-      "cyclicRpm": 30
+      "cyclicRpm": 30,
+      "magCapacity": 1
     },
     {
       "id": "wpn_1800s_springfield_1861",
@@ -34,7 +36,8 @@
       "twistDirection": "right",
       "accuracyMoa": 4.5,
       "massKg": 4.1,
-      "cyclicRpm": 30
+      "cyclicRpm": 30,
+      "magCapacity": 1
     },
     {
       "id": "wpn_1800s_enfield_1853",
@@ -45,7 +48,8 @@
       "twistDirection": "right",
       "accuracyMoa": 4.2,
       "massKg": 4.3,
-      "cyclicRpm": 30
+      "cyclicRpm": 30,
+      "magCapacity": 1
     },
     {
       "id": "wpn_1800s_sharps_1859",
@@ -56,7 +60,8 @@
       "twistDirection": "right",
       "accuracyMoa": 3.8,
       "massKg": 3.5,
-      "cyclicRpm": 30
+      "cyclicRpm": 30,
+      "magCapacity": 1
     },
     {
       "id": "wpn_1800s_springfield_1873",
@@ -67,7 +72,8 @@
       "twistDirection": "right",
       "accuracyMoa": 3.0,
       "massKg": 4.1,
-      "cyclicRpm": 30
+      "cyclicRpm": 30,
+      "magCapacity": 1
     },
     {
       "id": "wpn_1800s_winchester_1873",
@@ -78,7 +84,8 @@
       "twistDirection": "right",
       "accuracyMoa": 3.8,
       "massKg": 4.3,
-      "cyclicRpm": 90
+      "cyclicRpm": 90,
+      "magCapacity": 15
     },
     {
       "id": "wpn_1800s_colt_1851_navy",
@@ -89,7 +96,8 @@
       "twistDirection": "left",
       "accuracyMoa": 6.5,
       "massKg": 1.2,
-      "cyclicRpm": 75
+      "cyclicRpm": 75,
+      "magCapacity": 6
     },
     {
       "id": "wpn_1800s_colt_1860_army",
@@ -100,7 +108,8 @@
       "twistDirection": "left",
       "accuracyMoa": 6.2,
       "massKg": 1.2,
-      "cyclicRpm": 75
+      "cyclicRpm": 75,
+      "magCapacity": 6
     },
     {
       "id": "wpn_1800s_colt_saa_1873",
@@ -111,7 +120,8 @@
       "twistDirection": "left",
       "accuracyMoa": 5.0,
       "massKg": 1.1,
-      "cyclicRpm": 80
+      "cyclicRpm": 80,
+      "magCapacity": 6
     },
     {
       "id": "wpn_1800s_coach_gun",
@@ -122,7 +132,8 @@
       "twistDirection": "right",
       "accuracyMoa": 5.5,
       "massKg": 3.2,
-      "cyclicRpm": 120
+      "cyclicRpm": 120,
+      "magCapacity": 2
     }
   ],
   "ammo": [

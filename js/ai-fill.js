@@ -57,7 +57,7 @@ export function clearAiKey() {
 function buildWeaponSchema() {
   return {
     type: 'OBJECT',
-    required: ['name', 'sightHeightMm', 'barrelLengthMm', 'barrelTwistInches', 'twistDirection', 'accuracyMoa', 'massKg', 'cyclicRpm'],
+    required: ['name', 'sightHeightMm', 'barrelLengthMm', 'barrelTwistInches', 'twistDirection', 'accuracyMoa', 'massKg', 'cyclicRpm', 'magCapacity'],
     properties: {
       name: { type: 'STRING', description: 'Concise weapon name including caliber/action, e.g. M1918A2 BAR (US .30-06 LMG)' },
       sightHeightMm: { type: 'NUMBER', description: 'Height of sights above bore centerline in mm (iron sights 12-30mm, AR/optic 45-70mm)' },
@@ -66,7 +66,8 @@ function buildWeaponSchema() {
       twistDirection: { type: 'STRING', enum: ['right', 'left'] },
       accuracyMoa: { type: 'NUMBER', description: 'Mechanical dispersion in MOA (0.5 match rifle, 1.5-3.5 service rifle, 4-8 pistol, 15-20 smoothbore musket)' },
       massKg: { type: 'NUMBER', description: 'Loaded/fighting weapon mass in kilograms (0.4 to 50)' },
-      cyclicRpm: { type: 'NUMBER', description: 'Cyclic rate in RPM (30-60 bolt/single-shot/musket, 180-240 semi-auto, 450-1200 full-auto)' }
+      cyclicRpm: { type: 'NUMBER', description: 'Cyclic rate in RPM (30-60 bolt/single-shot/musket, 180-240 semi-auto, 450-1200 full-auto)' },
+      magCapacity: { type: 'INTEGER', description: 'Standard magazine, tube, cylinder, or breech capacity in rounds (1 for single-shot/musket, 6 revolver, 20-30 box mag, 100-200 belt)' }
     }
   };
 }
@@ -382,7 +383,8 @@ export function sanitizeAiEntry(tab, raw) {
       twistDirection: cleanEnum(raw.twistDirection, ['right', 'left'], 'right'),
       accuracyMoa: cleanNum(raw.accuracyMoa, 0.1, 30, 2.0, 2),
       massKg: cleanNum(raw.massKg, 0.4, 50, 3.5, 2),
-      cyclicRpm: cleanNum(raw.cyclicRpm, 30, 2000, 600, 0)
+      cyclicRpm: cleanNum(raw.cyclicRpm, 30, 2000, 600, 0),
+      magCapacity: cleanNum(raw.magCapacity, 0, 1000, 30, 0)
     };
   }
   if (tab === 'ammo') {

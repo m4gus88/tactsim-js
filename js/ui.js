@@ -208,6 +208,43 @@ export function renderCombatantTracker(db, callbacks) {
     }
     card.querySelector('.btn-open-inv')?.addEventListener('click', () => callbacks.onOpenInventoryModal?.(char.id));
 
+    const ammoBar = card.querySelector('.card-ammo-bar');
+    if (ammoBar) {
+      const weapon = char.weaponId ? (db.weapons || []).find((w) => w.id === char.weaponId) : null;
+      if (spSpec.canShoot && weapon) {
+        const magCap = Number.isFinite(weapon.magCapacity) && weapon.magCapacity >= 0
+          ? Math.round(weapon.magCapacity)
+          : 30;
+        const magRem = Number.isFinite(char.ammoInMag)
+          ? Math.max(0, Math.round(char.ammoInMag))
+          : magCap;
+        const badge = ammoBar.querySelector('.card-ammo-badge');
+        if (badge) {
+          badge.classList.remove('is-full', 'is-low', 'is-empty');
+          if (magRem <= 0) badge.classList.add('is-empty');
+          else if (magCap > 0 && magRem <= Math.max(1, Math.floor(magCap * 0.25))) badge.classList.add('is-low');
+          else badge.classList.add('is-full');
+          badge.textContent = `MAG ${magRem} / ${magCap}`;
+        }
+        const txt = ammoBar.querySelector('.card-ammo-text');
+        if (txt) txt.textContent = magRem <= 0 ? 'EMPTY' : 'rds';
+        const input = ammoBar.querySelector('.card-ammo-input');
+        if (input) {
+          if (document.activeElement !== input) input.value = String(magRem);
+          input.addEventListener('change', (e) => {
+            const val = parseInt(e.target.value, 10);
+            callbacks.onSetMagAmmo?.(char.id, Number.isFinite(val) ? Math.max(0, val) : magRem);
+          });
+        }
+        ammoBar.querySelector('.btn-reload-mag')?.addEventListener('click', () => {
+          callbacks.onReloadMag?.(char.id);
+        });
+        ammoBar.classList.remove('hidden');
+      } else {
+        ammoBar.classList.add('hidden');
+      }
+    }
+
     const burnBar = card.querySelector('.card-burn-bar');
     if (burnBar) {
       const activeBurns = med.consciousness !== 'dead' ? (med.activeBurns || []) : [];
@@ -3199,9 +3236,10 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
     populateVisionOpticSelect(opticSel);
   }
 
+  const firstWeapon = db.weapons.at(0) || null;
   const defaults = {
-    characters: { name: '', species: 'human', stance: 'auto', weaponId: db.weapons.at(0)?.id ?? '', ammoId: db.ammo.at(0)?.id ?? '', meleeWeaponId: db.meleeWeapons?.find((m) => m.id !== 'mwpn_unarmed' && m.era !== 'natural')?.id || 'mwpn_unarmed', shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, meleeSkill: 5, throwSkill: 5, strength: 5, agility: 5, muzzleDevice: 'none', choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none' },
-    weapons: { name: '', sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0, massKg: 3.8, cyclicRpm: 600 },
+    characters: { name: '', species: 'human', stance: 'auto', weaponId: firstWeapon?.id ?? '', ammoId: db.ammo.at(0)?.id ?? '', ammoInMag: firstWeapon ? (Number.isFinite(firstWeapon.magCapacity) ? firstWeapon.magCapacity : 30) : '', meleeWeaponId: db.meleeWeapons?.find((m) => m.id !== 'mwpn_unarmed' && m.era !== 'natural')?.id || 'mwpn_unarmed', shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, meleeSkill: 5, throwSkill: 5, strength: 5, agility: 5, muzzleDevice: 'none', choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none' },
+    weapons: { name: '', sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0, massKg: 3.8, cyclicRpm: 600, magCapacity: 30 },
     ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, pelletCount: 1, boreDiameterMm: 0, wadMassGrains: 0, patternModifier: 1.0, ballisticCoefficient: 0.505, dragModel: 'G1', bulletType: 'FMJ', caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
     meleeWeapons: { name: '', era: 'modern', grip: '1h', massKg: 0.5, lengthM: 0.45, balancePct: 0.5, reachMinM: 0.25, reachMaxM: 1.25, parryRating: 0.65, swingDamageType: 'cut', swingContactLenCm: 8.5, thrustDamageType: 'pierce', thrustTipAreaMm2: 5.5 },
     shields: { name: '', era: 'modern', widthCm: 48, heightCm: 76, massKg: 3.2, parryBonus: 0.28, passiveCoverFrac: 0.40, cutDefeatJ: 600, pierceDefeatJ: 400, bluntDamping: 0.65 },

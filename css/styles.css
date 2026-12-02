@@ -2303,6 +2303,63 @@ input:focus, select:focus {
   text-overflow: ellipsis;
 }
 
+/* Magazine / Ammo Tracking Bar */
+.card-ammo-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  margin-bottom: 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+}
+
+.ammo-summary-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.card-ammo-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  color: #cbd5e1;
+}
+
+.card-ammo-badge.is-full { color: #3fb950; }
+.card-ammo-badge.is-low { color: #f0ad4e; border-color: rgba(240, 173, 78, 0.55); }
+.card-ammo-badge.is-empty { color: #ff807c; border-color: rgba(255, 128, 124, 0.7); background: rgba(217, 83, 79, 0.14); }
+
+.card-ammo-text {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.ammo-controls-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.card-ammo-input {
+  width: 50px;
+  padding: 2px 4px;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  text-align: center;
+  background: var(--bg-panel);
+  color: var(--text-main);
+  border: 1px solid var(--border-color);
+  border-radius: 3px;
+}
+
 .modal-window.modal-inventory {
   max-width: 760px;
   max-height: 90vh;

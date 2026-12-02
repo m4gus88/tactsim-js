@@ -356,6 +356,26 @@ function fitMapToCombatants() {
   db.map.viewWidthM = Math.min(300, Math.max(16, Math.round(Math.max(spanX, spanY))));
 }
 
+function getWeaponMagCapacity(weaponId) {
+  if (!weaponId) return 0;
+  const wpn = (db.weapons || []).find((w) => w.id === weaponId);
+  return wpn && Number.isFinite(wpn.magCapacity) && wpn.magCapacity >= 0
+    ? Math.round(wpn.magCapacity)
+    : 30;
+}
+
+function getCombatantMagAmmo(char) {
+  if (!char || !canCombatantShoot(char) || !char.weaponId) return 0;
+  if (Number.isFinite(char.ammoInMag)) return Math.max(0, Math.round(char.ammoInMag));
+  return getWeaponMagCapacity(char.weaponId);
+}
+
+function reloadCombatantMag(char) {
+  if (!char || !canCombatantShoot(char) || !char.weaponId) return false;
+  char.ammoInMag = getWeaponMagCapacity(char.weaponId);
+  return true;
+}
+
 function persistAndRefresh() {
   saveDatabase(db);
   document.getElementById('encounter-clock').textContent = formatClock(db.clock);
@@ -410,6 +430,19 @@ function persistAndRefresh() {
       char.decision = null;
       persistAndRefresh();
       if (db.simMode === 'full' || db.simMode === 'melee') refreshBallisticsView();
+    },
+    onSetMagAmmo(charId, count) {
+      const char = db.combatants.find((c) => c.id === charId);
+      if (!char || !canCombatantShoot(char) || !char.weaponId) return;
+      char.ammoInMag = Math.max(0, Math.round(Number(count) || 0));
+      persistAndRefresh();
+      syncFireModeControls();
+    },
+    onReloadMag(charId) {
+      const char = db.combatants.find((c) => c.id === charId);
+      if (!reloadCombatantMag(char)) return;
+      persistAndRefresh();
+      syncFireModeControls();
     }
   });
 
@@ -909,6 +942,8 @@ function advanceClock(deltaSeconds) {
           } else if (current.meleeOrder) {
             executeMeleeOrder(current.meleeOrder);
             meleeCompleted = true;
+          } else if (typeof current.label === 'string' && current.label.trim().toLowerCase().startsWith('reload')) {
+            reloadCombatantMag(char);
           }
         } else {
           current.elapsed = Math.round((current.elapsed + realTimeLeft * speedMult) * 1000) / 1000;
@@ -1215,6 +1250,14 @@ function syncFireModeControls() {
     if (lblEl) lblEl.textContent = 'Equip Gear to Simulate';
     return;
   }
+  const magRem = getCombatantMagAmmo(shooter);
+  if (magRem <= 0) {
+    simBtn.disabled = true;
+    shotsEl.disabled = true;
+    if (lblEl) lblEl.textContent = 'Magazine Empty (0 rds)';
+    simBtn.textContent = 'Magazine Empty — Reload Required';
+    return;
+  }
   simBtn.disabled = false;
   const pellets = ammo && Number.isFinite(ammo.pelletCount) ? Math.max(1, Math.round(ammo.pelletCount)) : 1;
   const pelletTag = pellets > 1 ? ' (' + pellets + ' pellets)' : '';
@@ -1227,7 +1270,8 @@ function syncFireModeControls() {
     if (lblEl) lblEl.textContent = pellets > 1 ? 'Shell Count (Single)' : 'Shot Count (Single)';
     simBtn.textContent = pellets > 1 ? 'Simulate Shell' + pelletTag : 'Simulate Shot';
   } else if (mode === 'auto_05') {
-    const autoCount = computeBurstShotCount(weapon, 'auto_05', 1, 0.5);
+    const rawAutoCount = computeBurstShotCount(weapon, 'auto_05', 1, 0.5);
+    const autoCount = Math.min(magRem, rawAutoCount);
     shotsEl.disabled = true;
     shotsEl.value = autoCount;
     if (lblEl) lblEl.textContent = '0.5s Auto (' + rpm + ' RPM)';
@@ -1239,7 +1283,8 @@ function syncFireModeControls() {
     if (document.activeElement !== shotsEl) {
       shotsEl.value = customBurstShots;
     }
-    const count = Math.min(30, Math.max(1, parseInt(shotsEl.value, 10) || customBurstShots));
+    const reqCount = Math.min(30, Math.max(1, parseInt(shotsEl.value, 10) || customBurstShots));
+    const count = Math.min(magRem, reqCount);
     if (lblEl) lblEl.textContent = 'Shot Count (' + rpm + ' RPM)';
     simBtn.textContent = pellets > 1
       ? 'Simulate ' + count + '-Shell Burst (' + (count * pellets) + ' pellets)'
@@ -1503,11 +1548,23 @@ function runBallistics() {
     clockHour: clockVal !== 'random' && Number.isFinite(parsedClock) ? parsedClock : null
   };
 
+  const magRem = getCombatantMagAmmo(shooter);
+  if (magRem <= 0) {
+    const zoneEl = document.getElementById('res-hit-zone');
+    if (zoneEl) {
+      zoneEl.textContent = 'Magazine empty — reload before firing';
+      zoneEl.style.color = '#ff807c';
+    }
+    syncFireModeControls();
+    return;
+  }
+
   const fireMode = document.getElementById('sim-fire-mode')?.value || 'single';
   const rawBurstCount = parseInt(document.getElementById('sim-burst-shots')?.value, 10);
-  const shotCount = fireMode === 'custom'
+  const reqShotCount = fireMode === 'custom'
     ? (Number.isFinite(rawBurstCount) ? Math.min(30, Math.max(1, rawBurstCount)) : customBurstShots)
     : computeBurstShotCount(weapon, fireMode, 1, 0.5);
+  const shotCount = Math.min(magRem, reqShotCount);
 
   selectedBurstShotIdx = 0;
   inspectedVictimId = null;
@@ -1531,6 +1588,8 @@ function runBallistics() {
     shotCount,
     burstWindowSec: 0.5
   });
+
+  shooter.ammoInMag = Math.max(0, magRem - shotCount);
 
   const shots = Array.isArray(simResult?.shots) ? simResult.shots : [];
   const maxTofSec = shots.reduce((mx, s) => Math.max(mx, s.timeOfFlight || 0), 0);
@@ -1564,6 +1623,7 @@ function runBallistics() {
   }
 
   lastSimResult = simResult;
+  persistAndRefresh();
   return refreshBallisticsView();
 }
 
@@ -1845,6 +1905,7 @@ function parseDataManagerFormEntry(targetKey, id, formData, prev = null, cloneFr
       entry.stance = 'auto';
       entry.weaponId = null;
       entry.ammoId = null;
+      entry.ammoInMag = null;
       entry.shieldId = 'shd_none';
       entry.helmet = 'none';
       entry.visionOptic = 'none';
@@ -1852,6 +1913,15 @@ function parseDataManagerFormEntry(targetKey, id, formData, prev = null, cloneFr
       entry.stance = entry.stance || 'auto';
       entry.weaponId = entry.weaponId || null;
       entry.ammoId = entry.ammoId || null;
+      if (!entry.weaponId) {
+        entry.ammoInMag = null;
+      } else if (prev && prev.weaponId !== entry.weaponId && (!Number.isFinite(entry.ammoInMag) || entry.ammoInMag === prev.ammoInMag)) {
+        entry.ammoInMag = getWeaponMagCapacity(entry.weaponId);
+      } else if (Number.isFinite(entry.ammoInMag)) {
+        entry.ammoInMag = Math.max(0, Math.round(entry.ammoInMag));
+      } else {
+        entry.ammoInMag = getWeaponMagCapacity(entry.weaponId);
+      }
     }
     if (prev) {
       entry.actionQueue = prev.actionQueue;
@@ -1890,7 +1960,10 @@ function cleanupDeletedDataReferences(targetKey, deletedIds) {
   if (!deletedIds || deletedIds.size === 0) return;
   if (targetKey === 'weapons') {
     db.combatants.forEach((c) => {
-      if (deletedIds.has(c.weaponId)) c.weaponId = null;
+      if (deletedIds.has(c.weaponId)) {
+        c.weaponId = null;
+        c.ammoInMag = null;
+      }
     });
   } else if (targetKey === 'ammo') {
     db.combatants.forEach((c) => {
@@ -2189,7 +2262,15 @@ function refreshInventoryModalView() {
       if (!char) return;
       const allowedFields = new Set(['weaponId', 'meleeWeaponId', 'shieldId', 'bodyArmor', 'helmet', 'visionOptic']);
       if (!allowedFields.has(field)) return;
+      const prevWeaponId = char.weaponId;
       char[field] = field === 'weaponId' && !value ? null : value;
+      if (field === 'weaponId') {
+        if (!char.weaponId) {
+          char.ammoInMag = null;
+        } else if (char.weaponId !== prevWeaponId) {
+          char.ammoInMag = getWeaponMagCapacity(char.weaponId);
+        }
+      }
       if (charId === db.shooterId || charId === db.targetId) {
         clearSimState();
       }

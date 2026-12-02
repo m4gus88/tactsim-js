@@ -1,5 +1,4 @@
 ### Planned
-* Ammo tracking
 * Bows and crossbows
 * Terrain features
 * Fatigue and adrenaline simulation
