@@ -1311,8 +1311,11 @@ function syncExplosiveControls() {
       const strLbl = throwerCaps.effectiveStrength < throwerCaps.baseStrength
         ? `Str ${throwerCaps.effectiveStrength}/${throwerCaps.baseStrength} [Impaired]`
         : `Str ${throwerCaps.baseStrength}`;
+      const thrLbl = throwerCaps.effectiveThrowSkill < throwerCaps.baseThrowSkill
+        ? `Throw ${throwerCaps.effectiveThrowSkill}/${throwerCaps.baseThrowSkill}`
+        : `Throw ${throwerCaps.baseThrowSkill}`;
       reachEl.textContent =
-        strLbl + ' (' + thrower.posture + ') • Dist ' + dist.toFixed(1) + ' / Max ' + maxRangeM.toFixed(1) + ' m';
+        strLbl + ' • ' + thrLbl + ' (' + thrower.posture + ') • Dist ' + dist.toFixed(1) + ' / Max ' + maxRangeM.toFixed(1) + ' m';
       reachEl.title = throwerCaps.deltaSummary || '';
       reachEl.style.color = overMax ? '#f0ad4e' : '';
     }
@@ -3114,6 +3117,7 @@ function bindEvents() {
       zeroRangeM: 50,
       skill: sp.defaultSkill,
       meleeSkill: sp.defaultMeleeSkill,
+      throwSkill: sp.defaultThrowSkill ?? 1,
       strength: sp.defaultStrength,
       agility: sp.defaultAgility ?? 5,
       muzzleDevice: 'none',

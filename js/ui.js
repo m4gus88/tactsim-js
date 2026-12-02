@@ -167,9 +167,9 @@ export function renderCombatantTracker(db, callbacks) {
         capsLine.textContent = caps.deltaSummary;
         capsLine.title = caps.deltaSummary;
         capsLine.classList.remove('hidden');
-      } else if (caps.isImpaired && (caps.drivers.length > 0 || caps.effectiveSkill < caps.baseSkill || caps.effectiveMeleeSkill < caps.baseMeleeSkill || caps.effectiveStrength < caps.baseStrength)) {
+      } else if (caps.isImpaired && (caps.drivers.length > 0 || caps.effectiveSkill < caps.baseSkill || caps.effectiveThrowSkill < caps.baseThrowSkill || caps.effectiveMeleeSkill < caps.baseMeleeSkill || caps.effectiveStrength < caps.baseStrength)) {
         const extraTag = med.paralyzed || med.legsDisabled ? ' • Prone' : (med.armsDisabled ? ' • Arm Dis.' : '');
-        const shootPart = spSpec.canShoot ? `Shoot ${caps.baseSkill}→${caps.effectiveSkill} • ` : '';
+        const shootPart = spSpec.canShoot ? `Shoot ${caps.baseSkill}→${caps.effectiveSkill} • Throw ${caps.baseThrowSkill}→${caps.effectiveThrowSkill} • ` : '';
         capsLine.textContent =
           `${shootPart}Melee ${caps.baseMeleeSkill}→${caps.effectiveMeleeSkill} • Str ${caps.baseStrength}→${caps.effectiveStrength} • Agi ${caps.baseAgility}→${caps.effectiveAgility} • Spd ${Math.round(caps.actionSpeedMult * 100)}%${extraTag}`;
         capsLine.title = caps.deltaSummary;
@@ -193,7 +193,7 @@ export function renderCombatantTracker(db, callbacks) {
         ? `Load: ${invSummary.totalCarriedKg.toFixed(1)} kg • ${enc.band} (${enc.loadRatio.toFixed(2)}× BL)`
         : `Load: ${invSummary.totalCarriedKg.toFixed(1)} kg`;
       invBadge.title = enc
-        ? `Base Load ${enc.baseLoadKg.toFixed(1)} kg • Shoot Spd ${Math.round(caps.speedByDomain.shooting * 100)}% • Melee Spd ${Math.round(caps.speedByDomain.melee * 100)}% • Move Spd ${Math.round(caps.speedByDomain.movement * 100)}%`
+        ? `Base Load ${enc.baseLoadKg.toFixed(1)} kg • Shoot Spd ${Math.round(caps.speedByDomain.shooting * 100)}% • Throw Spd ${Math.round(caps.speedByDomain.throwing * 100)}% • Melee Spd ${Math.round(caps.speedByDomain.melee * 100)}% • Move Spd ${Math.round(caps.speedByDomain.movement * 100)}%`
         : '';
     }
     if (invText) {
@@ -3225,6 +3225,7 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
         setF('strength', spSpec.defaultStrength);
         setF('agility', spSpec.defaultAgility ?? 5);
         setF('meleeSkill', spSpec.defaultMeleeSkill);
+        setF('throwSkill', spSpec.defaultThrowSkill ?? 5);
         setF('skill', spSpec.defaultSkill);
         setF('meleeWeaponId', spSpec.defaultMeleeWeaponId);
         if (spSpec.isAnimal) {
@@ -4065,6 +4066,7 @@ export function renderMedicalModal(db, combatantId, callbacks) {
       const notes = [];
       notes.push('Shoot ' + caps.baseSkill + ' → ' + caps.effectiveSkill);
       notes.push('Melee ' + caps.baseMeleeSkill + ' → ' + caps.effectiveMeleeSkill);
+      notes.push('Throw ' + caps.baseThrowSkill + ' → ' + caps.effectiveThrowSkill);
       notes.push('Str ' + caps.baseStrength + ' → ' + caps.effectiveStrength);
       notes.push('Sway ' + caps.extraSwayMult.toFixed(2) + 'x');
       notes.push('Speed ' + Math.round(caps.actionSpeedMult * 100) + '%');
@@ -4087,6 +4089,7 @@ export function renderMedicalModal(db, combatantId, callbacks) {
       };
       setMod('med-mod-shoot', `${caps.baseSkill} → ${caps.effectiveSkill}`, caps.effectiveSkill < caps.baseSkill);
       setMod('med-mod-melee', `${caps.baseMeleeSkill} → ${caps.effectiveMeleeSkill}`, caps.effectiveMeleeSkill < caps.baseMeleeSkill);
+      setMod('med-mod-throw', `${caps.baseThrowSkill} → ${caps.effectiveThrowSkill}`, caps.effectiveThrowSkill < caps.baseThrowSkill);
       setMod('med-mod-str', `${caps.baseStrength} → ${caps.effectiveStrength}`, caps.effectiveStrength < caps.baseStrength);
       setMod('med-mod-agi', `${caps.baseAgility} → ${caps.effectiveAgility}`, caps.effectiveAgility < caps.baseAgility);
       setMod('med-mod-sway', `${caps.extraSwayMult.toFixed(2)}x`, caps.extraSwayMult > 1.02);
@@ -4094,7 +4097,7 @@ export function renderMedicalModal(db, combatantId, callbacks) {
       setMod('med-mod-speed', `${Math.round(caps.actionSpeedMult * 100)}%`, caps.actionSpeedMult < 0.98);
       const speedEl = document.getElementById('med-mod-speed');
       if (speedEl && caps.speedByDomain) {
-        speedEl.title = `Shoot ${Math.round(caps.speedByDomain.shooting * 100)}% • Melee ${Math.round(caps.speedByDomain.melee * 100)}% • Move ${Math.round(caps.speedByDomain.movement * 100)}%`;
+        speedEl.title = `Shoot ${Math.round(caps.speedByDomain.shooting * 100)}% • Throw ${Math.round(caps.speedByDomain.throwing * 100)}% • Melee ${Math.round(caps.speedByDomain.melee * 100)}% • Move ${Math.round(caps.speedByDomain.movement * 100)}%`;
       }
       setMod('med-mod-react', caps.reactDelayAddSec > 0 ? `+${caps.reactDelayAddSec.toFixed(2)}s` : '+0.00s', caps.reactDelayAddSec >= 0.01);
       setMod('med-mod-posture', caps.maxPosture + (caps.canMove ? '' : ' (Locked)'), caps.maxPosture !== 'Standing' || !caps.canMove);

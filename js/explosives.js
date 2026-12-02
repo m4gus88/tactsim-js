@@ -260,8 +260,10 @@ export function simulateGrenadeThrow({
   const launchSpeedNominal = Math.min(vMax, Math.max(1.5, reqSpeedDrag));
   const outOfRange = reqSpeedDrag > vMax;
 
-  // Player d100 roll + clock dispersion (same Rayleigh quantile mechanic as firearm shots)
-  const rawSkill = thrower && Number.isFinite(thrower.skill) ? thrower.skill : 5;
+  // Player d100 roll + clock dispersion (uses Throw Skill, falling back to base skill if omitted)
+  const rawSkill = thrower && Number.isFinite(thrower.throwSkill)
+    ? thrower.throwSkill
+    : (thrower && Number.isFinite(thrower.skill) ? thrower.skill : 5);
   const skill = Math.min(10, Math.max(1, rawSkill));
   const sFactor = (skill - 1) / 9;
   const reachFrac = Math.min(1.5, distM / Math.max(5, maxLobRangeM));

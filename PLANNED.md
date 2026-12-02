@@ -1,4 +1,6 @@
 ### Planned
+* Default data separation
+* AI search for adding new data
 * Ammo tracking
 * Bows and crossbows
 * Fatigue and adrenaline simulation

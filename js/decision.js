@@ -64,9 +64,10 @@ export function computePlanComplexityAndSkill(combatant, actionQueue = [], moveQ
   const c = caps || computeEffectiveCapabilities(combatant);
 
   const shootSkill = clamp(c.effectiveSkill ?? 5, 1, 10);
+  const throwSkill = clamp(c.effectiveThrowSkill ?? c.effectiveSkill ?? 5, 1, 10);
   const meleeSkill = clamp(c.effectiveMeleeSkill ?? 5, 1, 10);
   const agi = clamp(c.effectiveAgility ?? 5, 1, 10);
-  const tacticalSkill = Math.max(shootSkill, meleeSkill);
+  const tacticalSkill = Math.max(shootSkill, meleeSkill, throwSkill);
   const moveSkill = Math.round((tacticalSkill * 0.70 + agi * 0.30) * 10) / 10;
 
   let complexity = 0;
@@ -80,7 +81,13 @@ export function computePlanComplexityAndSkill(combatant, actionQueue = [], moveQ
     domainsSeen.add(dom);
     const sameRepeat = idx > 0 && dom === prevDom;
     let chunkMult = sameRepeat ? 0.50 : 1.0;
-    const itemSkill = dom === 'shooting' ? shootSkill : dom === 'melee' ? meleeSkill : tacticalSkill;
+    const itemSkill = dom === 'shooting'
+      ? shootSkill
+      : dom === 'throwing'
+        ? throwSkill
+        : dom === 'melee'
+          ? meleeSkill
+          : tacticalSkill;
     if (sameRepeat && itemSkill >= 7) chunkMult *= 0.80;
     const w = (dom === 'medical' ? 1.15 : 1.0) * chunkMult;
     complexity += w;
@@ -113,6 +120,7 @@ export function computePlanComplexityAndSkill(combatant, actionQueue = [], moveQ
 
   const labelParts = [];
   if (domainsSeen.has('shooting')) labelParts.push('Shoot');
+  if (domainsSeen.has('throwing')) labelParts.push('Throw');
   if (domainsSeen.has('melee')) labelParts.push('Melee');
   if (domainsSeen.has('medical')) labelParts.push('Medical');
   if (domainsSeen.has('general')) labelParts.push('Action');

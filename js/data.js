@@ -14,7 +14,7 @@ export { normalizeInventoryList, computeCombatantInventorySummary, normalizeMove
 const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 20,
+  schemaVersion: 21,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -161,6 +161,7 @@ export const DEFAULT_DATABASE = {
       zeroRangeM: 50,
       skill: 8,
       meleeSkill: 7,
+      throwSkill: 6,
       strength: 6,
       agility: 6,
       muzzleDevice: 'flash_hider',
@@ -198,6 +199,7 @@ export const DEFAULT_DATABASE = {
       zeroRangeM: 50,
       skill: 4,
       meleeSkill: 5,
+      throwSkill: 5,
       strength: 5,
       agility: 5,
       muzzleDevice: 'brake',
@@ -233,6 +235,7 @@ export const DEFAULT_DATABASE = {
       zeroRangeM: 50,
       skill: 6,
       meleeSkill: 7,
+      throwSkill: 7,
       strength: 7,
       agility: 6.5,
       muzzleDevice: 'none',
@@ -1730,6 +1733,7 @@ function normalizeDatabase(parsed) {
       massKg: Number.isFinite(c.massKg) && c.massKg > 0 ? c.massKg : spSpec.defaultMassKg,
       skill: Number.isFinite(c.skill) ? c.skill : spSpec.defaultSkill,
       meleeSkill: Number.isFinite(c.meleeSkill) ? c.meleeSkill : (Number.isFinite(c.skill) ? c.skill : spSpec.defaultMeleeSkill),
+      throwSkill: Number.isFinite(c.throwSkill) ? c.throwSkill : (DEFAULT_DATABASE.combatants.find((dc) => dc.id === c.id)?.throwSkill ?? (spSpec.isAnimal ? (spSpec.defaultThrowSkill ?? 1) : (Number.isFinite(c.skill) ? c.skill : (spSpec.defaultThrowSkill ?? 5)))),
       strength: Number.isFinite(c.strength) ? c.strength : spSpec.defaultStrength,
       agility: Number.isFinite(c.agility) ? c.agility : (DEFAULT_DATABASE.combatants.find((dc) => dc.id === c.id)?.agility ?? spSpec.defaultAgility ?? 5),
       zeroRangeM: Number.isFinite(c.zeroRangeM) ? c.zeroRangeM : 50,
