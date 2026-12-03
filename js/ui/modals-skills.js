@@ -270,6 +270,7 @@ export function readLockpickingModalInputs(prevState = null, { presetChanged = f
     const p = LOCK_PRESET_PROFILES[chosenPreset];
     return normalizeLockpickingState(Object.assign({}, base, {
       lockPreset: p.key,
+      lockName: p.label,
       mechanism: p.mechanism,
       pinCount: p.pinCount,
       securityPins: p.securityPins,
@@ -278,6 +279,7 @@ export function readLockpickingModalInputs(prevState = null, { presetChanged = f
       bitting: p.bitting,
       condition: p.condition,
       shielding: p.shielding,
+      notes: '',
       progressPct: 0,
       attempts: 0,
       elapsedTotalSec: 0,
@@ -290,6 +292,7 @@ export function readLockpickingModalInputs(prevState = null, { presetChanged = f
 
   const next = normalizeLockpickingState(Object.assign({}, base, {
     lockPreset: chosenPreset,
+    lockName: valStr('lock-name', base.lockName),
     mechanism: valStr('lock-mechanism', base.mechanism),
     pinCount: valNum('lock-pin-count', base.pinCount),
     securityPins: valStr('lock-security-pins', base.securityPins),
@@ -326,6 +329,26 @@ export function readLockpickingModalInputs(prevState = null, { presetChanged = f
   return next;
 }
 
+export function renderLockpickingAiState({ hasKey, model, statusMsg = '', statusKind = '', busy = false }) {
+  const badge = document.getElementById('lock-ai-key-status');
+  if (badge) {
+    badge.textContent = hasKey ? `Key Ready (${model || 'gemini'})` : 'API Key Needed';
+    badge.classList.toggle('is-ready', Boolean(hasKey));
+  }
+  const btnFill = document.getElementById('btn-lock-ai-fill');
+  if (btnFill) {
+    btnFill.disabled = Boolean(busy);
+    btnFill.textContent = busy ? 'Analyzing...' : 'Autofill Lock';
+  }
+  const statusEl = document.getElementById('lock-ai-status');
+  if (statusEl) {
+    statusEl.textContent = statusMsg || '';
+    statusEl.classList.toggle('hidden', !statusMsg);
+    statusEl.classList.toggle('is-ok', statusKind === 'ok');
+    statusEl.classList.toggle('is-err', statusKind === 'err');
+  }
+}
+
 export function renderLockpickingModal(lockState) {
   const modal = document.getElementById('lockpicking-modal');
   if (!modal) return null;
@@ -340,6 +363,7 @@ export function renderLockpickingModal(lockState) {
   };
 
   setField('lock-preset', s.lockPreset);
+  setField('lock-name', s.lockName);
   setField('lock-mechanism', s.mechanism);
   const pinInput = document.getElementById('lock-pin-count');
   if (pinInput) pinInput.max = String(mechSpec.maxPins || 8);
@@ -376,7 +400,11 @@ export function renderLockpickingModal(lockState) {
   const progLbl = document.getElementById('lock-prog-label');
   if (progLbl) {
     progLbl.textContent =
-      `Progress: ${s.progressPct}% • Attempt #${s.attempts} • Total Elapsed ${s.elapsedTotalSec.toFixed(1)}s`;
+      `${s.lockName} • Progress: ${s.progressPct}% • Attempt #${s.attempts} • Elapsed ${s.elapsedTotalSec.toFixed(1)}s`;
+  }
+  const specNoteEl = document.getElementById('lock-spec-note');
+  if (specNoteEl) {
+    specNoteEl.textContent = s.notes || out.summaryNote || '—';
   }
   const progFlags = document.getElementById('lock-prog-flags');
   if (progFlags) {

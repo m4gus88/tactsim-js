@@ -38,19 +38,12 @@ import {
   renderMedicalModal,
   renderInventoryModal,
   renderDetectionModal,
-  readDetectionModalInputs,
-  renderLockpickingModal,
-  readLockpickingModalInputs
+  readDetectionModalInputs
 } from '../ui.js';
 import {
   createDefaultDetectionState,
   normalizeDetectionState
 } from '../detection.js';
-import {
-  createDefaultLockpickingState,
-  normalizeLockpickingState,
-  applyLockpickingRoll
-} from '../lockpicking.js';
 import { computeCalcSolutionDurationSec } from '../marksmanship.js';
 import {
   appHooks,
@@ -548,88 +541,6 @@ export function bindCharModalsEvents() {
   document.getElementById('detection-modal')?.querySelectorAll('input, select').forEach((el) => {
     const ev = el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input';
     el.addEventListener(ev, updateDetectionFromModal);
-  });
-
-  const openLockpickingModal = () => {
-    db.lockpickingCalc = normalizeLockpickingState(db.lockpickingCalc);
-    renderLockpickingModal(db.lockpickingCalc);
-    document.getElementById('lockpicking-modal')?.classList.remove('hidden');
-  };
-  const closeLockpickingModal = () => {
-    document.getElementById('lockpicking-modal')?.classList.add('hidden');
-  };
-  const updateLockpickingFromModal = (presetChanged = false) => {
-    db.lockpickingCalc = readLockpickingModalInputs(db.lockpickingCalc, { presetChanged });
-    saveDatabase(db);
-    renderLockpickingModal(db.lockpickingCalc);
-  };
-  document.getElementById('btn-open-lockpicking')?.addEventListener('click', openLockpickingModal);
-  document.getElementById('btn-close-lockpicking')?.addEventListener('click', closeLockpickingModal);
-  document.getElementById('btn-done-lockpicking')?.addEventListener('click', closeLockpickingModal);
-  document.getElementById('btn-lock-reset-all')?.addEventListener('click', () => {
-    db.lockpickingCalc = createDefaultLockpickingState();
-    saveDatabase(db);
-    renderLockpickingModal(db.lockpickingCalc);
-  });
-  document.getElementById('btn-lock-reset-attempt')?.addEventListener('click', () => {
-    db.lockpickingCalc = Object.assign(normalizeLockpickingState(db.lockpickingCalc), {
-      progressPct: 0,
-      attempts: 0,
-      elapsedTotalSec: 0,
-      falseSetActive: false,
-      jammed: false,
-      opened: false,
-      d100Roll: null,
-      lastRollOutcome: null
-    });
-    saveDatabase(db);
-    renderLockpickingModal(db.lockpickingCalc);
-  });
-  document.getElementById('btn-lock-clear-jam')?.addEventListener('click', () => {
-    db.lockpickingCalc = Object.assign(normalizeLockpickingState(db.lockpickingCalc), {
-      jammed: false,
-      lastRollOutcome: null
-    });
-    saveDatabase(db);
-    renderLockpickingModal(db.lockpickingCalc);
-  });
-  document.getElementById('btn-lock-roll')?.addEventListener('click', () => {
-    const manualIn = document.getElementById('lock-d100-input');
-    const rawVal = parseFloat(manualIn?.value);
-    const explicitRoll = Number.isFinite(rawVal) && rawVal >= 1 && rawVal <= 100 ? Math.round(rawVal) : null;
-    db.lockpickingCalc = readLockpickingModalInputs(db.lockpickingCalc);
-    const res = applyLockpickingRoll(db.lockpickingCalc, explicitRoll);
-    db.lockpickingCalc = res.nextState;
-    if (manualIn) manualIn.value = '';
-    saveDatabase(db);
-    renderLockpickingModal(db.lockpickingCalc);
-  });
-  document.getElementById('btn-lock-pull-operator')?.addEventListener('click', () => {
-    const cid = db.map?.selectedCombatantId || db.shooterId || db.combatants.at(0)?.id;
-    const char = db.combatants.find((c) => c.id === cid) || null;
-    const cur = normalizeLockpickingState(db.lockpickingCalc);
-    if (char) {
-      const caps = computeEffectiveCapabilities(char, db);
-      const med = normalizeMedicalState(char.medical, char);
-      cur.operatorSkill = Math.min(10, Math.max(1, Math.round((caps.effectiveSkill || char.skill || 5) * 2) / 2));
-      if ((caps.lostArms?.length || 0) >= 1 || med.armsDisabled) {
-        cur.stress = 'one_hand';
-      } else if ((med.fatigue?.adrenalinePct || 0) >= 40 || med.painLoad >= 30) {
-        cur.stress = 'adrenaline';
-      } else {
-        cur.stress = 'calm';
-      }
-    }
-    const amb = db.environment?.ambientLight || 'daylight';
-    cur.access = amb === 'pitch_dark' ? 'blind_dark' : 'comfortable';
-    db.lockpickingCalc = normalizeLockpickingState(cur);
-    saveDatabase(db);
-    renderLockpickingModal(db.lockpickingCalc);
-  });
-  document.getElementById('lockpicking-modal')?.querySelectorAll('input, select').forEach((el) => {
-    if (el.id === 'lock-d100-input') return;
-    const ev = el.tagName === 'SELECT' ? 'change' : 'input';
-    el.addEventListener(ev, () => updateLockpickingFromModal(el.id === 'lock-preset'));
   });
 
   document.getElementById('btn-close-action').addEventListener('click', () => {

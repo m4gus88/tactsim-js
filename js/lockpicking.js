@@ -227,6 +227,7 @@ export const LOCK_STRESS_PRESETS = {
 export function createDefaultLockpickingState() {
   return {
     lockPreset: 'residential_door',
+    lockName: 'Residential Deadbolt (5-Pin, Spools)',
     mechanism: 'pin_tumbler',
     pinCount: 5,
     securityPins: 'spools',
@@ -235,6 +236,7 @@ export function createDefaultLockpickingState() {
     bitting: 'varied',
     condition: 'clean',
     shielding: 'deadbolt',
+    notes: '',
     method: 'spp',
     toolQuality: 'pocket_kit',
     operatorSkill: 5,
@@ -258,8 +260,11 @@ export function normalizeLockpickingState(raw) {
   if (!raw || typeof raw !== 'object') return def;
   const mech = LOCK_MECHANISM_PRESETS[raw.mechanism] ? raw.mechanism : def.mechanism;
   const maxPins = LOCK_MECHANISM_PRESETS[mech]?.maxPins || 8;
+  const presetKey = LOCK_PRESET_PROFILES[raw.lockPreset] ? raw.lockPreset : 'custom';
+  const defaultName = LOCK_PRESET_PROFILES[presetKey]?.label || def.lockName;
   return {
-    lockPreset: LOCK_PRESET_PROFILES[raw.lockPreset] ? raw.lockPreset : 'custom',
+    lockPreset: presetKey,
+    lockName: typeof raw.lockName === 'string' && raw.lockName.trim() ? raw.lockName.trim() : defaultName,
     mechanism: mech,
     pinCount: Number.isFinite(Number(raw.pinCount)) ? clamp(Math.round(Number(raw.pinCount)), 1, maxPins) : def.pinCount,
     securityPins: LOCK_SECURITY_PRESETS[raw.securityPins] ? raw.securityPins : def.securityPins,
@@ -268,6 +273,7 @@ export function normalizeLockpickingState(raw) {
     bitting: LOCK_BITTING_PRESETS[raw.bitting] ? raw.bitting : def.bitting,
     condition: LOCK_CONDITION_PRESETS[raw.condition] ? raw.condition : def.condition,
     shielding: LOCK_SHIELD_PRESETS[raw.shielding] ? raw.shielding : def.shielding,
+    notes: typeof raw.notes === 'string' ? raw.notes.trim() : '',
     method: LOCK_METHOD_PRESETS[raw.method] ? raw.method : def.method,
     toolQuality: LOCK_TOOL_PRESETS[raw.toolQuality] ? raw.toolQuality : def.toolQuality,
     operatorSkill: Number.isFinite(Number(raw.operatorSkill)) ? clamp(Number(raw.operatorSkill), 1, 10) : def.operatorSkill,

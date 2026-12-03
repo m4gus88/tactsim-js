@@ -19,6 +19,7 @@ import {
 import { normalizeTerrainFeaturesList, TERRAIN_PRESETS } from './terrain.js';
 import { createDefaultDetectionState, normalizeDetectionState } from './detection.js';
 import { createDefaultLockpickingState, normalizeLockpickingState } from './lockpicking.js';
+import { normalizeHotwiringState } from './hotwiring.js';
 
 export { normalizeInventoryList, computeCombatantInventorySummary, normalizeMoveQueue, normalizeDecisionState };
 
@@ -453,6 +454,7 @@ function normalizeDatabase(parsed) {
   merged.terminalOverridesByCombatant = normOvMap;
   merged.detectionCalc = normalizeDetectionState(merged.detectionCalc);
   merged.lockpickingCalc = normalizeLockpickingState(merged.lockpickingCalc);
+  merged.hotwiringCalc = normalizeHotwiringState(merged.hotwiringCalc);
   const prevVersion = Number(parsed && parsed.schemaVersion) || 1;
   if (prevVersion < 27) {
     merged.uiPanels = structuredClone(defUi);

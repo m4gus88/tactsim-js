@@ -33,5 +33,11 @@ export {
   readDetectionModalInputs,
   renderDetectionModal,
   readLockpickingModalInputs,
-  renderLockpickingModal
+  renderLockpickingModal,
+  renderLockpickingAiState
 } from './ui/modals-skills.js';
+export {
+  readHotwiringModalInputs,
+  renderHotwiringModal,
+  renderHotwiringAiState
+} from './ui/modals-hotwiring.js';

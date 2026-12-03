@@ -6,6 +6,8 @@ import { bindMapPanelEvents } from './app/map-events.js';
 import { bindWorkbenchEvents, syncEnvStateToDom, syncTargetControls, refreshBallisticsView } from './app/workbench.js';
 import { bindCombatWorkbenchEvents } from './app/workbench-combat.js';
 import { bindCharModalsEvents } from './app/modals-char.js';
+import { bindLockpickingModalEvents } from './app/modals-lockpicking.js';
+import { bindHotwiringModalEvents } from './app/modals-hotwiring.js';
 import { bindDataModalsEvents } from './app/modals-data.js';
 
 function bindTopbarShellEvents() {
@@ -89,7 +91,8 @@ async function init() {
         'partials/modals/inventory.html',
         'partials/modals/atmosphere.html',
         'partials/modals/skills/detection.html',
-        'partials/modals/skills/lockpicking.html'
+        'partials/modals/skills/lockpicking.html',
+        'partials/modals/skills/hotwiring.html'
       ]
     }
   ]);
@@ -100,6 +103,8 @@ async function init() {
   bindWorkbenchEvents();
   bindCombatWorkbenchEvents();
   bindCharModalsEvents();
+  bindLockpickingModalEvents();
+  bindHotwiringModalEvents();
   bindDataModalsEvents();
   syncEnvStateToDom();
   syncTargetControls();

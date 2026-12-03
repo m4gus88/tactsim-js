@@ -577,3 +577,288 @@ export async function queryGeminiForTab({
     model: chosenModel
   };
 }
+
+/**
+ * Call Gemini generateContent REST API with strict JSON schema to populate vehicle
+ * ignition, steering lock, immobilizer, alarm, and telematics specs for Hotwiring.
+ */
+export async function queryGeminiForVehicle({
+  apiKey,
+  model = DEFAULT_AI_MODEL,
+  query = '',
+  fetchImpl = fetch
+} = {}) {
+  const cleanKey = String(apiKey || '').trim();
+  const cleanQuery = String(query || '').trim();
+  if (!cleanKey) {
+    throw new Error('Gemini API key is required.');
+  }
+  if (!cleanQuery) {
+    throw new Error('Enter a vehicle make, model, and year/trim (e.g. "2004 Toyota Corolla" or "2022 Ford F-150").');
+  }
+
+  const chosenModel = String(model || DEFAULT_AI_MODEL).trim() || DEFAULT_AI_MODEL;
+  const schema = {
+    type: 'OBJECT',
+    required: [
+      'vehicleName', 'immobilizer', 'steeringLock', 'shroudAccess',
+      'wiringCondition', 'alarmType', 'hiddenKillSwitch', 'telematicsGps', 'notes'
+    ],
+    properties: {
+      vehicleName: { type: 'STRING', description: 'Concise year, make, model, and trim (e.g. "2015 Kia Optima LX (Base Key-Turn)")' },
+      immobilizer: {
+        type: 'STRING',
+        enum: ['none', 'resistor_vats', 'rf_transponder', 'smart_can', 'hardened_uwb_sgw'],
+        description: 'none=pre-1995/military/tractors/unprotected non-immo trims; resistor_vats=late 80s-90s GM VATS/PassKey; rf_transponder=1996-2012 passive RFID chip key; smart_can=2012-2019 push-to-start rolling crypto / unsegmented CAN; hardened_uwb_sgw=2020+ SGW firewall, authenticated CAN-FD, or UWB key'
+      },
+      steeringLock: {
+        type: 'STRING',
+        enum: ['none', 'mech_pin', 'mech_club', 'escl_elec'],
+        description: 'none=pre-1969/tractor/HMMWV; mech_pin=mechanical ignition steering pin; escl_elec=electronic steering column lock (push-to-start); mech_club=only if user mentions a steering wheel bar/club'
+      },
+      shroudAccess: {
+        type: 'STRING',
+        enum: ['exposed', 'plastic', 'armored'],
+        description: 'exposed=old tractor/HMMWV/open under-dash; plastic=standard plastic column shroud; armored=recessed/armored column or shear-head bolts on modern/luxury/armored vehicles'
+      },
+      wiringCondition: {
+        type: 'STRING',
+        enum: ['color_coded', 'monochrome', 'corroded'],
+        description: 'color_coded=classic/older direct looms; monochrome=modern multiplexed/unmarked harness; corroded=only if user mentions rust, beat-up, or derelict condition'
+      },
+      alarmType: {
+        type: 'STRING',
+        enum: ['none', 'factory_horn', 'tilt_backup'],
+        description: 'none=old/utility/base without alarm; factory_horn=standard factory perimeter/ignition horn alarm; tilt_backup=luxury/modern/aftermarket tilt/glass/backup-battery siren'
+      },
+      hiddenKillSwitch: { type: 'BOOLEAN', description: 'True ONLY if user mentions an aftermarket/hidden kill switch or custom security.' },
+      telematicsGps: { type: 'BOOLEAN', description: 'True for modern connected/fleet/EV/luxury vehicles with factory cellular telematics or GPS tracking (OnStar, FordPass, Tesla, etc.).' },
+      notes: { type: 'STRING', description: 'Brief 1-2 sentence factual engineering summary of this exact vehicle\'s ignition, steering lock, and immobilizer architecture.' }
+    }
+  };
+
+  const systemText = [
+    'You are an automotive electrical and physical-security historian populating a tabletop RPG vehicle-security simulation.',
+    'Given a vehicle year, make, model, trim, or condition, classify its real-world factory ignition immobilizer generation, steering column lock, column shroud access, wiring architecture, alarm, and factory telematics.',
+    'Be historically accurate about regional/model exceptions (e.g., pre-1969 cars lacking steering locks, 1986-2002 GM VATS resistor keys, US-market 2011-2021 base key-turn Kia/Hyundai lacking immobilizers, 2018+ FCA/Stellantis SGW, 2020+ UWB smart keys, military HMMWV toggle-start).',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(chosenModel)}:generateContent`;
+  const resp = await fetchImpl(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': cleanKey
+    },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemText }] },
+      contents: [{ role: 'user', parts: [{ text: cleanQuery }] }],
+      generationConfig: {
+        temperature: 0.2,
+        responseMimeType: 'application/json',
+        responseSchema: schema
+      }
+    })
+  });
+
+  let payload = null;
+  try {
+    payload = await resp.json();
+  } catch {
+    throw new Error(`Gemini API HTTP ${resp.status} (non-JSON response)`);
+  }
+  if (!resp.ok) {
+    const apiMsg = payload?.error?.message || `HTTP ${resp.status}`;
+    throw new Error(`Gemini API error: ${apiMsg}`);
+  }
+
+  const rawText = payload?.candidates?.[0]?.content?.parts
+    ?.map((p) => p?.text || '')
+    .join('')
+    .trim();
+  if (!rawText) {
+    throw new Error('Gemini returned an empty response.');
+  }
+
+  let parsed = null;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim();
+    parsed = JSON.parse(cleaned);
+  }
+
+  return {
+    vehicle: {
+      vehiclePreset: 'custom',
+      vehicleName: String(parsed?.vehicleName || cleanQuery).trim(),
+      immobilizer: cleanEnum(parsed?.immobilizer, ['none', 'resistor_vats', 'rf_transponder', 'smart_can', 'hardened_uwb_sgw'], 'rf_transponder'),
+      steeringLock: cleanEnum(parsed?.steeringLock, ['none', 'mech_pin', 'mech_club', 'escl_elec'], 'mech_pin'),
+      shroudAccess: cleanEnum(parsed?.shroudAccess, ['exposed', 'plastic', 'armored'], 'plastic'),
+      wiringCondition: cleanEnum(parsed?.wiringCondition, ['color_coded', 'monochrome', 'corroded'], 'monochrome'),
+      alarmType: cleanEnum(parsed?.alarmType, ['none', 'factory_horn', 'tilt_backup'], 'factory_horn'),
+      hiddenKillSwitch: Boolean(parsed?.hiddenKillSwitch),
+      telematicsGps: Boolean(parsed?.telematicsGps),
+      notes: String(parsed?.notes || '').trim()
+    },
+    notes: String(parsed?.notes || '').trim(),
+    model: chosenModel
+  };
+}
+
+/**
+ * Call Gemini generateContent REST API with strict JSON schema to populate lock
+ * mechanism, pin count, security pins, tolerances, keyway, condition, and housing armor.
+ */
+export async function queryGeminiForLock({
+  apiKey,
+  model = DEFAULT_AI_MODEL,
+  query = '',
+  fetchImpl = fetch
+} = {}) {
+  const cleanKey = String(apiKey || '').trim();
+  const cleanQuery = String(query || '').trim();
+  if (!cleanKey) {
+    throw new Error('Gemini API key is required.');
+  }
+  if (!cleanQuery) {
+    throw new Error('Enter a lock make, model, or description (e.g. "Master Lock No. 3", "Abloy Protec2", "1880s Chubb safe").');
+  }
+
+  const chosenModel = String(model || DEFAULT_AI_MODEL).trim() || DEFAULT_AI_MODEL;
+  const schema = {
+    type: 'OBJECT',
+    required: [
+      'lockName', 'mechanism', 'pinCount', 'securityPins',
+      'tolerance', 'keyway', 'bitting', 'condition', 'shielding', 'notes'
+    ],
+    properties: {
+      lockName: { type: 'STRING', description: 'Concise real-world lock name/model (e.g. "ABUS Granit 37/55", "Master Lock No. 3", "Schlage B60 Deadbolt")' },
+      mechanism: {
+        type: 'STRING',
+        enum: ['warded', 'lever_tumbler', 'pin_tumbler', 'wafer', 'dimple', 'disc_detainer', 'tubular', 'safe_dial'],
+        description: 'Core locking mechanism family'
+      },
+      pinCount: { type: 'INTEGER', description: 'Number of pins, levers, wafers, discs, wards, or safe wheels (1-11, e.g. 4-6 pin-tumbler, 5-7 lever, 9-11 Abloy discs, 3-4 safe wheels)' },
+      securityPins: {
+        type: 'STRING',
+        enum: ['none', 'spools', 'serrated', 'serrated_spool', 'sidebar'],
+        description: 'none=standard/tapered only; spools=spool pins/false gates; serrated=serrated/anti-pick notches; serrated_spool=spools+serrated+trap pins; sidebar=active sidebar/interactive element (Medeco, Mul-T-Lock interactive, Abloy, ASSA Twin, Schlage Primus)'
+      },
+      tolerance: {
+        type: 'STRING',
+        enum: ['loose', 'commercial', 'tight', 'high_sec'],
+        description: 'loose=cheap/crude hardware (Master Lock #3, medieval iron); commercial=standard residential/commercial; tight=precision/master core (American 1100, ABUS); high_sec=high-security/anti-drill precision (Abloy, Medeco, Mul-T-Lock, S&G Group 2M/1)'
+      },
+      keyway: {
+        type: 'STRING',
+        enum: ['open_kw', 'medium_kw', 'paracentric'],
+        description: 'open_kw=wide open keyway; medium_kw=standard warded profile; paracentric=tight paracentric/curtain shield'
+      },
+      bitting: {
+        type: 'STRING',
+        enum: ['mild', 'varied', 'extreme'],
+        description: 'Typical key bitting complexity for this lock class (mild, varied, extreme)'
+      },
+      condition: {
+        type: 'STRING',
+        enum: ['clean', 'dusty', 'corroded', 'bound_frame'],
+        description: 'clean by default; dusty/corroded/bound_frame only if user mentions age, outdoor weathering, rust, or warped door'
+      },
+      shielding: {
+        type: 'STRING',
+        enum: ['unshielded', 'deadbolt', 'shrouded_armor', 'vault_relocker'],
+        description: 'unshielded=spring latch or unshielded/shimmable padlock shackle; deadbolt=standard deadbolt/guarded shackle; shrouded_armor=shrouded hardened steel + anti-drill plates; vault_relocker=safe hardplate + thermal/drill relocker'
+      },
+      notes: { type: 'STRING', description: 'Brief 1-2 sentence factual locksport/security summary of this lock\'s internals and vulnerabilities.' }
+    }
+  };
+
+  const systemText = [
+    'You are a physical-security engineer and locksport historian populating a realistic tabletop RPG lockpicking simulation.',
+    'Given a lock make, model, era, or description, classify its real-world locking mechanism, pin/disc/lever/wheel count, security pins/sidebars, machining tolerance, keyway, typical bitting, condition, and housing shielding.',
+    'Be accurate about real locks (e.g., Master Lock No. 3 = 4-pin loose no security pins unshielded; American Lock 1100 = 5-pin serrated_spool tight deadbolt; Abloy Protec2 = 11-disc sidebar high_sec shrouded_armor; Medeco = 6-pin sidebar high_sec; Chubb detector = lever_tumbler; Sargent & Greenleaf 6730 = 3-wheel safe_dial).',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(chosenModel)}:generateContent`;
+  const resp = await fetchImpl(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': cleanKey
+    },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemText }] },
+      contents: [{ role: 'user', parts: [{ text: cleanQuery }] }],
+      generationConfig: {
+        temperature: 0.2,
+        responseMimeType: 'application/json',
+        responseSchema: schema
+      }
+    })
+  });
+
+  let payload = null;
+  try {
+    payload = await resp.json();
+  } catch {
+    throw new Error(`Gemini API HTTP ${resp.status} (non-JSON response)`);
+  }
+  if (!resp.ok) {
+    const apiMsg = payload?.error?.message || `HTTP ${resp.status}`;
+    throw new Error(`Gemini API error: ${apiMsg}`);
+  }
+
+  const rawText = payload?.candidates?.[0]?.content?.parts
+    ?.map((p) => p?.text || '')
+    .join('')
+    .trim();
+  if (!rawText) {
+    throw new Error('Gemini returned an empty response.');
+  }
+
+  let parsed = null;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim();
+    parsed = JSON.parse(cleaned);
+  }
+
+  const mechanism = cleanEnum(
+    parsed?.mechanism,
+    ['warded', 'lever_tumbler', 'pin_tumbler', 'wafer', 'dimple', 'disc_detainer', 'tubular', 'safe_dial'],
+    'pin_tumbler'
+  );
+  const maxByMech = {
+    warded: 5,
+    lever_tumbler: 8,
+    pin_tumbler: 7,
+    wafer: 6,
+    dimple: 8,
+    disc_detainer: 11,
+    tubular: 8,
+    safe_dial: 4
+  };
+  const pinCount = cleanNum(parsed?.pinCount, 1, maxByMech[mechanism] || 8, mechanism === 'safe_dial' ? 3 : 5, 0);
+
+  return {
+    lock: {
+      lockPreset: 'custom',
+      lockName: String(parsed?.lockName || cleanQuery).trim(),
+      mechanism,
+      pinCount,
+      securityPins: cleanEnum(parsed?.securityPins, ['none', 'spools', 'serrated', 'serrated_spool', 'sidebar'], 'none'),
+      tolerance: cleanEnum(parsed?.tolerance, ['loose', 'commercial', 'tight', 'high_sec'], 'commercial'),
+      keyway: cleanEnum(parsed?.keyway, ['open_kw', 'medium_kw', 'paracentric'], 'medium_kw'),
+      bitting: cleanEnum(parsed?.bitting, ['mild', 'varied', 'extreme'], 'varied'),
+      condition: cleanEnum(parsed?.condition, ['clean', 'dusty', 'corroded', 'bound_frame'], 'clean'),
+      shielding: cleanEnum(parsed?.shielding, ['unshielded', 'deadbolt', 'shrouded_armor', 'vault_relocker'], 'deadbolt'),
+      notes: String(parsed?.notes || '').trim()
+    },
+    notes: String(parsed?.notes || '').trim(),
+    model: chosenModel
+  };
+}
