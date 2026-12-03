@@ -430,7 +430,8 @@ export function renderCombatantTracker(db, callbacks) {
       ? currentAct.label + ': ' + remaining.toFixed(1) + 's remaining' + (actPaused ? ' [Paused: Sprint]' : '') + decWaitSuffix
       : 'Ready / Idle';
     card.querySelector('.queued-count').textContent = char.actionQueue.length > 1 ? '+' + (char.actionQueue.length - 1) + ' queued' : '';
-    card.querySelector('.progress-fill').style.width = pct + '%';
+    const actFill = card.querySelector('.action-progress-fill') || card.querySelector('.card-action-status + .progress-track .progress-fill');
+    if (actFill) actFill.style.width = pct + '%';
 
     const mvBar = card.querySelector('.card-move-status');
     const mvText = card.querySelector('.move-status-text');
