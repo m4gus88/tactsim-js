@@ -24,32 +24,51 @@ tactsim-js/
 │   ├── tracker.html              # Hideable Combatant Tracker right-dock panel + card template
 │   ├── ballistics.html           # Workbench inputs (Full / Direct / Explosive / Melee), Readout & Terminal panel
 │   ├── timeline.html             # Collapsible Action Timeline drawer + swimlane/chip templates
-│   └── modals.html               # Data Manager & Queue Action modals + form <template>s
+│   └── modals/                   # Modular modal partials + skills/ standalone skill-solver modals + form <template>s
+│       ├── data-manager.html     # Data Manager modal & entity form <template>s
+│       ├── action-queue.html     # Action & Move queue modal
+│       ├── medical.html          # Medical trauma & vitals modal
+│       ├── transfer.html         # Selective JSON Export & Import modals
+│       ├── inventory.html        # Equipment Weight & Inventory modal
+│       ├── atmosphere.html       # Environment & Atmosphere modal
+│       └── skills/               # Standalone skill-solver modals (detection.html, lockpicking.html)
 ├── assets/
 │   └── silhouettes/              # Subdirectories by species (human/, canine/, feline/, boar/, bear/, deer/, horse/) with 8 directional SVGs per pose (shooter, melee-1h/2h/shield, crouched-melee, standing, prone, reared)
-├── css/
-│   └── styles.css                # Dark tactical theme (#12161b bg, #1b2128 panels, #d99b38 amber, #d9534f danger)
+├── css/                          # Modular dark tactical stylesheets (#12161b bg, #1b2128 panels, #d99b38 amber)
+│   ├── base.css                  # Theme tokens, layout shell, top bar, buttons & forms
+│   ├── map.css                   # 2D SVG map viewport, toolbar & selection bar
+│   ├── tracker.css               # Combatant tracker dock & cards
+│   ├── workbench.css             # Ballistics/Explosives/Melee workbench, readouts & terminal panels
+│   ├── timeline.css              # Collapsible Action Timeline drawer & swimlanes
+│   ├── modals.css                # Shared modal chrome, Data Manager, Medical, Inventory & Transfer modals
+│   └── skills.css                # Standalone skill-solver modal styling
 └── js/
     ├── loader.js                 # Async loader for HTML partials + cached subdirectory SVG silhouette loader
     ├── species.js                # Species catalog (human + 6 animals), melee stance resolution & posture bounds
-    ├── data.js                   # Default presets, schemaVersion migration, localStorage & JSON I/O
-    ├── map.js                    # 2D overhead SVG map, posture/facing tokens, pan/zoom & geo sync
+    ├── data.js                   # schemaVersion migration, localStorage & JSON I/O (imports js/data/defaults.js)
+    ├── data/                     # Extracted default database catalog (defaults.js)
+    ├── map.js                    # Barrel re-exporting 2D overhead map modules (js/map/*.js)
+    ├── map/                      # Split map geometry/raytracing (geometry.js), shared SVG state (state.js), renderer (render.js) & pointer controls (interactions.js)
     ├── internal-ballistics.js    # Nobel–Abel + Vieille + Lagrange RK4 chamber/barrel solver (zero DOM)
     ├── ballistics.js             # External RK4 solver (G1/G7/SPHERE), dispersion, recoil & shotgun patterns
     ├── explosives.js             # 3D grenade throw/bounce, Kinney–Graham blast, Gurney frags & Molotov incendiary solver
     ├── visibility.js             # Beer–Lambert sightline/melee visibility, smoke grenades & wind-drifted Gaussian plumes
     ├── melee.js                  # Swing/thrust kinematics, hit vs parry/shield/dodge d100 & Cut/Pierce/Blunt solver
     ├── burns.js                  # Stoll–Chianta/Henriques thermal burn dose, TBSA %, Parkland leak & Modified Baux solver
+    ├── detection.js              # Standalone Stealth / Spotting & Acoustic Detection solver
+    ├── lockpicking.js            # Standalone Lockpicking & Mechanical Bypass solver
     ├── terminal.js               # Cover/Armor/Poncelet tissue solver, wound profile & medical prognosis
     ├── medical.js                # Persistent wounds, ATLS/Parkland hemorrhage/HR/BP/SpO2 physiology, roll-under & care
-    ├── ui.js                     # Template cloning, SVG target/wound mounting, isPointInFill & forms
-    └── app.js                    # State controller, encounter clock loop, event binding & init()
+    ├── ui.js                     # Barrel re-exporting modular UI renderers & template cloners (js/ui/*.js)
+    ├── ui/                       # Split UI modules (tracker, timeline, target-svg, terminal-panel, workbench-*, modals-*)
+    ├── app.js                    # Slim startup shell, top-bar chrome & partial bootstrapper orchestrating js/app/*.js
+    └── app/                      # Split controller modules (state, clock, workbench, workbench-combat, map-events, modals-char, modals-data)
 ```
 
 ## SVG Hit-Zone & Anatomy Contract (`assets/silhouettes/*.svg`)
 * External silhouette shapes carry `data-zone` plus `data-depth-cm`, `data-skin-cm`, and `data-fill-tissue` (default tissue depth and surface/fill layer when no deep organ intersects the ray).
 * Internal anatomy shapes live inside `<g data-layer="anatomy">` and carry `data-organ`, `data-tissue`, and `data-z-ranges` (normalized `0.0–1.0` depth intervals along the shot ray, scaled by zone depth and `getCombatantScale(target)` = `target.heightCm / species.refHeightCm`).
-* `js/ui.js` queries hits via `shape.isPointInFill(new DOMPoint(unscaledX, unscaledY))` and passes the resolved `zoneProfile` and `anatomyHits` to `js/terminal.js` (`buildTissueStack()`). Keep `const SVG_NS = 'http://www.w3.org/2000/svg'` as a plain string literal in `js/ui.js`.
+* `js/ui/target-svg.js` (re-exported via `js/ui.js`) queries hits via `shape.isPointInFill(new DOMPoint(unscaledX, unscaledY))` and passes the resolved `zoneProfile` and `anatomyHits` to `js/terminal.js` (`buildTissueStack()`). Keep `const SVG_NS = 'http://www.w3.org/2000/svg'` as a plain string literal in `js/ui/target-svg.js` (and `js/map/state.js`).
 
 ## Domain & Physics Conventions
 * **Internal Units:** Physics modules (`js/internal-ballistics.js`, `js/ballistics.js`, `js/explosives.js`, `js/terminal.js`) operate in metric SI (`m`, `m/s`, `kg`, `Pa`, `N·s`, `J`, `rad`) and convert shooter/cartridge units (`grains`, `mm`, `inches`, `hPa`, `°C`, `MOA`) at solver boundaries.

@@ -1,0 +1,537 @@
+import { computeCombatantInventorySummary } from '../inventory.js';
+import {
+  MUZZLE_DEVICE_PRESETS,
+  WEAPON_OPTIC_PRESETS,
+  STOCK_PRESETS,
+  GRIP_PRESETS,
+  UNDERBARREL_PRESETS
+} from '../attachments.js';
+import { getSpeciesLimbs, getLimbLabel } from '../species.js';
+import { VISION_OPTIC_PRESETS } from '../visibility.js';
+import {
+  TREATMENT_CATALOG,
+  normalizeMedicalState,
+  computeEffectiveCapabilities,
+  computeAggregateWoundPrognosis,
+  formatMedDuration
+} from '../medical.js';
+import { BODY_ARMOR_PRESETS, HELMET_PRESETS } from '../terminal.js';
+import { renderWoundProfileSVG } from './target-svg.js';
+import { setSurvivalCard } from './terminal-panel.js';
+
+export function renderMedicalModal(db, combatantId, callbacks) {
+  const modal = document.getElementById('medical-modal');
+  const char = db.combatants.find((c) => c.id === combatantId);
+  if (!modal || !char) return;
+
+  const med = normalizeMedicalState(char.medical, char);
+  const caps = computeEffectiveCapabilities(char, db);
+  const v = med.vitals;
+
+  document.getElementById('med-modal-title').textContent = 'Medical Status — ' + char.name;
+  const badge = document.getElementById('med-modal-cond-badge');
+  if (badge) {
+    badge.className = 'badge med-cond-badge';
+    if (med.consciousness === 'dead') {
+      badge.textContent = 'Dead (KIA)';
+      badge.classList.add('is-dead');
+    } else if (med.consciousness === 'unconscious') {
+      badge.textContent = 'Unconscious';
+      badge.classList.add('is-unconscious');
+    } else if (med.consciousness === 'stunned') {
+      badge.textContent = 'Stunned (' + (med.stunRemainingSec || 0).toFixed(1) + 's)';
+      badge.classList.add('is-stunned');
+    } else if (caps.isImpaired) {
+      badge.textContent = med.paralyzed ? 'Paralyzed' : med.legsDisabled ? 'Downed' : 'Conscious (Impaired)';
+      badge.classList.add('is-impaired');
+    } else {
+      badge.textContent = 'Healthy';
+      badge.classList.add('is-healthy');
+    }
+  }
+
+  const curVol = Math.max(0, Math.round(med.bloodVolumeMaxMl - med.bloodLossMl));
+  const lossPct = Math.round((med.bloodLossMl / Math.max(1000, med.bloodVolumeMaxMl)) * 100);
+  document.getElementById('med-blood-vol').textContent = curVol + ' / ' + med.bloodVolumeMaxMl + ' mL (-' + lossPct + '%)';
+  document.getElementById('med-bleed-rate').textContent = v.bleedRateMlSec.toFixed(2) + ' mL/s';
+  document.getElementById('med-hr').textContent = v.hrBpm + ' bpm';
+  document.getElementById('med-bp').textContent = v.sbpMmHg + '/' + v.dbpMmHg + ' (MAP ' + v.mapMmHg + ')';
+  document.getElementById('med-spo2').textContent = v.spO2Pct + '% (DO2 ' + v.cerebralDO2Pct + '%)';
+  const shockNames = ['None (0)', 'Class I (Compensated)', 'Class II (Mild Shock)', 'Class III (Decompensating)', 'Class IV (Critical)'];
+  document.getElementById('med-shock-class').textContent = shockNames[v.shockClass] || 'Class 0';
+
+  const fat = caps.fatigue?.fatigue || med.fatigue || { aerobicFatiguePct: 0, anaerobicReservePct: 100, oxygenDebtPct: 0, adrenalinePct: 0, adrenalineCrashPct: 0, intensityTag: 'Rested' };
+  const fatTagEl = document.getElementById('med-fat-tag');
+  const aeroValEl = document.getElementById('med-fat-aero-val');
+  const anaValEl = document.getElementById('med-fat-ana-val');
+  const adrValEl = document.getElementById('med-fat-adr-val');
+  const aeroInEl = document.getElementById('med-fat-aero-input');
+  const anaInEl = document.getElementById('med-fat-ana-input');
+  const adrInEl = document.getElementById('med-fat-adr-input');
+  const debtTxtEl = document.getElementById('med-fat-debt-text');
+  const isDead = med.consciousness === 'dead';
+  if (fatTagEl) {
+    fatTagEl.textContent = isDead ? 'Dead' : (fat.intensityTag || 'Rested');
+  }
+  if (aeroValEl) aeroValEl.textContent = `${Math.round(fat.aerobicFatiguePct)}% (${Math.max(0, Math.round(100 - fat.aerobicFatiguePct))}% Stam)`;
+  if (anaValEl) anaValEl.textContent = `${Math.round(fat.anaerobicReservePct)}%`;
+  if (adrValEl) adrValEl.textContent = `${Math.round(fat.adrenalinePct)}%`;
+  if (aeroInEl) {
+    aeroInEl.disabled = isDead;
+    if (document.activeElement !== aeroInEl) aeroInEl.value = Math.round(fat.aerobicFatiguePct);
+  }
+  if (anaInEl) {
+    anaInEl.disabled = isDead;
+    if (document.activeElement !== anaInEl) anaInEl.value = Math.round(fat.anaerobicReservePct);
+  }
+  if (adrInEl) {
+    adrInEl.disabled = isDead;
+    if (document.activeElement !== adrInEl) adrInEl.value = Math.round(fat.adrenalinePct);
+  }
+  if (debtTxtEl) {
+    debtTxtEl.textContent = `O2 Debt: ${Math.round(fat.oxygenDebtPct || 0)}% • Rebound Crash: ${Math.round(fat.adrenalineCrashPct || 0)}% • Endurance: ${caps.baseEndurance ?? (char.endurance || 5)}`;
+  }
+  document.querySelectorAll('[data-fatigue-preset]').forEach((btn) => { btn.disabled = isDead; });
+  const surgeBtn = document.getElementById('btn-med-adr-surge');
+  if (surgeBtn) surgeBtn.disabled = isDead;
+
+  const agg = computeAggregateWoundPrognosis(med);
+  const critEl = document.getElementById('med-comb-crit');
+  const stabEl = document.getElementById('med-comb-stab');
+  const rollOutEl = document.getElementById('med-comb-roll-outcome');
+  const rollNoteEl = document.getElementById('med-comb-roll-note');
+  if (critEl) {
+    critEl.textContent = agg.criticalTimeLabel;
+    critEl.style.color = agg.criticalExpired ? '#ff4d4d' : (Number.isFinite(agg.criticalRemainingSec) && agg.criticalRemainingSec <= 300 ? '#ff6b6b' : '');
+  }
+  if (stabEl) {
+    stabEl.textContent = agg.criticalRateNote ? agg.criticalRateNote + ' • ' + agg.stabilizationNote : agg.stabilizationNote;
+  }
+  if (rollOutEl && rollNoteEl) {
+    if (med.lastSurvivalRoll) {
+      rollOutEl.textContent = med.lastSurvivalRoll.label;
+      rollOutEl.style.color = med.lastSurvivalRoll.survived ? '#3fb950' : '#ff6b6b';
+      rollNoteEl.textContent = 'Survival roll resolved';
+    } else if (med.lastRollSummary) {
+      rollOutEl.textContent = 'Incap Roll ' + med.lastRollSummary.roll + ' → ' + med.lastRollSummary.label;
+      rollOutEl.style.color = med.lastRollSummary.outcome === 'conscious' ? '#3fb950' : '#fde047';
+      rollNoteEl.textContent = agg.criticalExpired ? 'Critical window expired — Roll Survival!' : 'Roll <= tier % for survival check';
+    } else {
+      rollOutEl.textContent = '—';
+      rollOutEl.style.color = '';
+      rollNoteEl.textContent = 'Roll <= tier % for survival check';
+    }
+  }
+  setSurvivalCard('med-surv-current', 'med-bar-current', agg.survivalRates.currentPct);
+  setSurvivalCard('med-surv-aidstation', 'med-bar-aidstation', agg.survivalRates.aidStationPct);
+  setSurvivalCard('med-surv-hospital', 'med-bar-hospital', agg.survivalRates.hospitalPct);
+
+  const rollSurvBtn = document.getElementById('btn-med-roll-survival');
+  if (rollSurvBtn) rollSurvBtn.disabled = med.wounds.length === 0 || med.consciousness === 'dead';
+
+  const capsEl = document.getElementById('med-caps-banner');
+  if (capsEl) {
+    capsEl.title = caps.deltaSummary || '';
+    if (med.consciousness === 'dead') {
+      capsEl.textContent = 'Eliminated (Cardiac / Brain Death) — Actions Halted';
+    } else if (!caps.canAct) {
+      capsEl.textContent = med.consciousness === 'unconscious'
+        ? 'Unconscious — Dropped Prone, Actions Halted until Resuscitated'
+        : 'Stunned (' + (med.stunRemainingSec || 0).toFixed(1) + 's remaining) — Shocked / Unable to Act';
+    } else {
+      const notes = [];
+      notes.push('Shoot ' + caps.baseSkill + ' → ' + caps.effectiveSkill);
+      notes.push('Arch ' + caps.baseArcherySkill + ' → ' + caps.effectiveArcherySkill);
+      notes.push('Melee ' + caps.baseMeleeSkill + ' → ' + caps.effectiveMeleeSkill);
+      notes.push('Throw ' + caps.baseThrowSkill + ' → ' + caps.effectiveThrowSkill);
+      notes.push('Str ' + caps.baseStrength + ' → ' + caps.effectiveStrength);
+      notes.push('Sway ' + caps.extraSwayMult.toFixed(2) + 'x');
+      notes.push('Speed ' + Math.round(caps.actionSpeedMult * 100) + '%');
+      if (med.legsDisabled || med.paralyzed) notes.push('Forced Prone');
+      if (caps.amputatedLimbs?.length > 0) notes.push(caps.amputatedLimbs.map((k) => getLimbLabel(k)).join(' + ') + ' Amputated');
+      else if (med.armsDisabled) notes.push('Arm Trauma');
+      capsEl.textContent = 'Active Capabilities: ' + notes.join(' • ');
+    }
+  }
+
+  const limbsBox = document.getElementById('med-limbs-box');
+  const limbsList = document.getElementById('med-limbs-list');
+  const limbTpl = document.getElementById('tpl-med-limb');
+  if (limbsBox && limbsList && limbTpl) {
+    const limbsSpec = getSpeciesLimbs(char);
+    const ampSet = new Set(med.amputatedLimbs || []);
+    const brokenZones = new Set(
+      (med.wounds || [])
+        .filter((w) => !w.healed && w.fracture)
+        .map((w) => String(w.hitZone || ''))
+    );
+    limbsList.replaceChildren();
+    limbsSpec.forEach((limb) => {
+      const frag = limbTpl.content.cloneNode(true);
+      const chip = frag.querySelector('.med-limb-chip');
+      const isAmp = ampSet.has(limb.key);
+      const isBroken = !isAmp && [...brokenZones].some((z) => z === limb.label || z.toLowerCase().includes(limb.label.toLowerCase()));
+      chip.classList.toggle('is-amputated', isAmp);
+      chip.classList.toggle('is-broken', isBroken);
+      frag.querySelector('.med-limb-name').textContent = limb.label;
+      frag.querySelector('.med-limb-status').textContent = isAmp
+        ? 'AMPUTATED'
+        : isBroken
+          ? 'Bone Fracture / Trauma'
+          : 'Intact';
+      const toggleBtn = frag.querySelector('.med-limb-toggle');
+      if (toggleBtn) {
+        toggleBtn.textContent = isAmp ? 'Restore' : 'Amputate';
+        toggleBtn.addEventListener('click', () => callbacks.onToggleLimb?.(char.id, limb.key, !isAmp));
+      }
+      limbsList.appendChild(frag);
+    });
+  }
+
+  const brkBox = document.getElementById('med-caps-breakdown');
+  if (brkBox) {
+    const showBrk = !caps.canAct || caps.isImpaired || caps.drivers.length > 0;
+    brkBox.classList.toggle('hidden', !showBrk);
+    if (showBrk) {
+      const setMod = (id, text, penalized) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.textContent = text;
+        el.style.color = !caps.canAct ? '#ff807c' : penalized ? '#fde047' : '#9be9a8';
+      };
+      setMod('med-mod-shoot', `${caps.baseSkill} → ${caps.effectiveSkill}`, caps.effectiveSkill < caps.baseSkill);
+      setMod('med-mod-marksmanship', `${caps.baseMarksmanship} → ${caps.effectiveMarksmanship}`, caps.effectiveMarksmanship < caps.baseMarksmanship);
+      setMod('med-mod-archery', `${caps.baseArcherySkill} → ${caps.effectiveArcherySkill}`, caps.effectiveArcherySkill < caps.baseArcherySkill);
+      setMod('med-mod-melee', `${caps.baseMeleeSkill} → ${caps.effectiveMeleeSkill}`, caps.effectiveMeleeSkill < caps.baseMeleeSkill);
+      setMod('med-mod-throw', `${caps.baseThrowSkill} → ${caps.effectiveThrowSkill}`, caps.effectiveThrowSkill < caps.baseThrowSkill);
+      setMod('med-mod-str', `${caps.baseStrength} → ${caps.effectiveStrength}`, caps.effectiveStrength < caps.baseStrength);
+      setMod('med-mod-agi', `${caps.baseAgility} → ${caps.effectiveAgility}`, caps.effectiveAgility < caps.baseAgility);
+      setMod('med-mod-sway', `${caps.extraSwayMult.toFixed(2)}x`, caps.extraSwayMult > 1.02);
+      setMod('med-mod-recoil', `${Math.round(caps.recoilRecoveryMult * 100)}%`, caps.recoilRecoveryMult < 0.98);
+      setMod('med-mod-speed', `${Math.round(caps.actionSpeedMult * 100)}%`, caps.actionSpeedMult < 0.98);
+      const speedEl = document.getElementById('med-mod-speed');
+      if (speedEl && caps.speedByDomain) {
+        speedEl.title = `Shoot ${Math.round(caps.speedByDomain.shooting * 100)}% • Arch ${Math.round((caps.speedByDomain.archery ?? caps.speedByDomain.shooting) * 100)}% • Throw ${Math.round(caps.speedByDomain.throwing * 100)}% • Melee ${Math.round(caps.speedByDomain.melee * 100)}% • Move ${Math.round(caps.speedByDomain.movement * 100)}%`;
+      }
+      setMod('med-mod-react', caps.reactDelayAddSec > 0 ? `+${caps.reactDelayAddSec.toFixed(2)}s` : '+0.00s', caps.reactDelayAddSec >= 0.01);
+      setMod('med-mod-posture', caps.maxPosture + (caps.canMove ? '' : ' (Locked)'), caps.maxPosture !== 'Standing' || !caps.canMove);
+
+      const drvList = document.getElementById('med-caps-drivers');
+      const drvTpl = document.getElementById('tpl-med-driver');
+      if (drvList && drvTpl) {
+        drvList.replaceChildren();
+        caps.drivers.forEach((d) => {
+          const frag = drvTpl.content.cloneNode(true);
+          frag.querySelector('.med-drv-name').textContent = `${d.label} (${d.valueText})`;
+          frag.querySelector('.med-drv-detail').textContent = d.detail;
+          drvList.appendChild(frag);
+        });
+      }
+    }
+  }
+
+  const burnsBox = document.getElementById('med-active-burns-box');
+  const burnsList = document.getElementById('med-active-burns-list');
+  const burnTpl = document.getElementById('tpl-med-active-burn');
+  const activeBurns = med.consciousness !== 'dead' ? (med.activeBurns || []) : [];
+  if (burnsBox && burnsList && burnTpl) {
+    burnsBox.classList.toggle('hidden', activeBurns.length === 0);
+    burnsList.replaceChildren();
+    activeBurns.forEach((ab) => {
+      const frag = burnTpl.content.cloneNode(true);
+      frag.querySelector('.med-burn-label').textContent = `${ab.label} (${ab.hitZone})`;
+      frag.querySelector('.med-burn-meta').textContent =
+        `${ab.elapsedSec.toFixed(1)}s • ${Math.round(ab.lastEffFluxKwM2 || ab.heatFluxKwM2)} kW/m² • ${ab.netDoseKjM2 || 0} kJ/m² • ${ab.lastDegree || 0}° (${(ab.burnTbsaPct || 0).toFixed(1)}% TBSA)`;
+      frag.querySelector('.btn-burn-stop')?.addEventListener('click', () => callbacks.onStopBurn?.(char.id, ab.id));
+      burnsList.appendChild(frag);
+    });
+    const extAllBtn = document.getElementById('btn-med-extinguish-all');
+    if (extAllBtn) extAllBtn.onclick = () => callbacks.onStopBurn?.(char.id, null);
+    const qExtBtn = document.getElementById('btn-med-queue-extinguish');
+    if (qExtBtn) qExtBtn.onclick = () => callbacks.onQueueExtinguish?.(char.id);
+  }
+
+  const provSel = document.getElementById('med-provider-select');
+  if (provSel) {
+    const prevVal = provSel.value;
+    provSel.replaceChildren();
+    db.combatants.forEach((c) => {
+      const cCaps = computeEffectiveCapabilities(c, db);
+      if (cCaps.canAct || c.id === char.id) {
+        const lbl = c.id === char.id ? c.name + ' (Self)' : c.name;
+        provSel.add(new Option(lbl, c.id));
+      }
+    });
+    if (prevVal && [...provSel.options].some((o) => o.value === prevVal)) {
+      provSel.value = prevVal;
+    } else {
+      const firstAbleOther = db.combatants.find((c) => c.id !== char.id && computeEffectiveCapabilities(c, db).canAct);
+      provSel.value = firstAbleOther ? firstAbleOther.id : char.id;
+    }
+  }
+
+  const trList = document.getElementById('med-treatment-list');
+  const trTpl = document.getElementById('tpl-med-treatment');
+  if (trList && trTpl) {
+    trList.replaceChildren();
+    TREATMENT_CATALOG.forEach((t) => {
+      const isApplied = Boolean(med.treatments[t.key]);
+      const frag = trTpl.content.cloneNode(true);
+      frag.querySelector('.med-tr-name').textContent = t.label + (isApplied ? ' [ACTIVE]' : '');
+      frag.querySelector('.med-tr-desc').textContent = t.effectSummary;
+      const instBtn = frag.querySelector('.btn-tr-instant');
+      instBtn.textContent = isApplied ? 'Remove' : 'Apply Now';
+      instBtn.classList.toggle('btn-primary', isApplied);
+      instBtn.addEventListener('click', () => callbacks.onToggleTreatment?.(char.id, t.key, !isApplied));
+
+      const qBtn = frag.querySelector('.btn-tr-queue');
+      qBtn.textContent = 'Queue (' + t.durationSec.toFixed(0) + 's)';
+      qBtn.disabled = isApplied;
+      qBtn.addEventListener('click', () => {
+        const provId = provSel ? provSel.value : char.id;
+        callbacks.onQueueTreatment?.(provId, char.id, t);
+      });
+      trList.appendChild(frag);
+    });
+  }
+
+  const wList = document.getElementById('med-wound-list');
+  const wTpl = document.getElementById('tpl-med-wound');
+  const selWoundId = callbacks.selectedWoundId;
+  const activeWound =
+    (selWoundId ? med.wounds.find((w) => w.id === selWoundId) : null) ||
+    med.wounds[med.wounds.length - 1] ||
+    null;
+
+  if (wList && wTpl) {
+    wList.replaceChildren();
+    if (med.wounds.length === 0) {
+      const empty = document.createElement('span');
+      empty.className = 'muted-text';
+      empty.textContent = 'No wounds applied yet.';
+      wList.appendChild(empty);
+    } else {
+      med.wounds.forEach((w) => {
+        const frag = wTpl.content.cloneNode(true);
+        const row = frag.querySelector('.med-wound-row');
+        if (activeWound && w.id === activeWound.id) row.classList.add('is-selected');
+        row.addEventListener('click', () => callbacks.onSelectWound?.(w.id));
+        frag.querySelector('.med-wnd-title').textContent = w.label + ' (' + w.hitZone + ')';
+        frag.querySelector('.med-wnd-bleed').textContent = '+' + (w.totalBleedMlSec || 0).toFixed(2) + ' mL/s';
+        frag.querySelector('.btn-wnd-heal')?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          callbacks.onHealWound?.(char.id, w.id);
+        });
+
+        const sr = w.survivalRates || {};
+        const extKeys = Object.keys(w.extendedBy || {});
+        const critRemTxt = Number.isFinite(w.criticalRemainingSec)
+          ? 'Crit ' + formatMedDuration(w.criticalRemainingSec) + (extKeys.length > 0 ? ' (Ext)' : '')
+          : 'Non-Crit';
+        const survTxt = (sr.untreatedPct ?? '—') + '/' + (sr.firstAidPct ?? '—') + '/' + (sr.aidStationPct ?? '—') + '/' + (sr.hospitalPct ?? '—') + '%';
+        frag.querySelector('.med-wnd-meta').textContent = critRemTxt + ' • Base Surv ' + survTxt + (w.healingLabel ? ' • Heal ' + w.healingLabel : '');
+
+        const rr = w.rollResult;
+        const flagStr = (w.flags || []).length > 0 ? w.flags.join(', ') : 'Soft tissue trauma';
+        const rollStr = rr ? ' • Roll ' + rr.roll + ': ' + rr.label : '';
+        frag.querySelector('.med-wnd-roll').textContent = flagStr + rollStr;
+        wList.appendChild(frag);
+      });
+    }
+  }
+
+  const detailBox = document.getElementById('med-wound-detail-box');
+  if (detailBox) {
+    if (!activeWound) {
+      detailBox.classList.add('hidden');
+    } else {
+      detailBox.classList.remove('hidden');
+      document.getElementById('med-detail-title').textContent = activeWound.label + ' (' + activeWound.hitZone + ')';
+      const dBadge = document.getElementById('med-detail-badge');
+      dBadge.textContent = activeWound.incapacitationTitle || 'Trauma';
+      dBadge.style.color = activeWound.stoppedBy === 'armor' ? '#3fb950' : '#ff807c';
+
+      document.getElementById('med-detail-pen').textContent = activeWound.stoppedBy === 'armor'
+        ? '0.0 / ' + (activeWound.totalDepthCm || 0).toFixed(1) + ' cm (Armor Stop)'
+        : activeWound.totalDepthCm > 0
+          ? (activeWound.penetrationCm || 0).toFixed(1) + ' / ' + activeWound.totalDepthCm.toFixed(1) + ' cm' +
+            (activeWound.exited ? ' (Exit)' : (activeWound.incapacitationTitle?.includes('Cut') || activeWound.flags?.includes('Deep Laceration') || activeWound.flags?.includes('Blunt Concussion') ? ' (Melee)' : ' (Lodged)'))
+          : (activeWound.blastKpa ? Math.round(activeWound.blastKpa) + ' kPa Blast' : '—');
+      document.getElementById('med-detail-energy').textContent =
+        Math.round(activeWound.totalEnergyDepositedJ || 0) + ' J' + (activeWound.exited ? ' (Exit ' + Math.round(activeWound.exitEnergyJ || 0) + ' J)' : '');
+      document.getElementById('med-detail-cavity').textContent =
+        (activeWound.totalCrushCm3 || 0).toFixed(1) + ' cm³ / ' + (activeWound.maxTempCavityCm || 0).toFixed(1) + ' cm';
+      const dCrit = Number.isFinite(activeWound.criticalRemainingSec) ? formatMedDuration(activeWound.criticalRemainingSec) : (activeWound.criticalTimeLabel || 'Non-Critical');
+      document.getElementById('med-detail-crit-heal').textContent = dCrit + ' / ' + (activeWound.healingLabel || '—');
+
+      const dFlags = document.getElementById('med-detail-flags');
+      dFlags.replaceChildren();
+      (activeWound.flags || []).forEach((flag) => {
+        const chip = document.createElement('span');
+        chip.className = 'term-flag-chip';
+        chip.textContent = flag;
+        dFlags.appendChild(chip);
+      });
+
+      renderWoundProfileSVG(
+        activeWound.layerResults && activeWound.layerResults.length > 0 ? activeWound : null,
+        activeWound.hitZone,
+        'med-wound-detail-svg'
+      );
+
+      const dTbody = document.getElementById('med-detail-layer-rows');
+      const rowTpl = document.getElementById('tpl-terminal-layer-row');
+      if (dTbody && rowTpl) {
+        dTbody.replaceChildren();
+        (activeWound.layerResults || []).forEach((layer) => {
+          const frag = rowTpl.content.cloneNode(true);
+          frag.querySelector('.tl-tissue').textContent = layer.label;
+          frag.querySelector('.tl-depth').textContent = layer.startDepthCm.toFixed(1) + '–' + layer.endDepthCm.toFixed(1) + ' cm';
+          frag.querySelector('.tl-energy').textContent = Math.round(layer.energyDepositedJ) + ' J';
+          frag.querySelector('.tl-cavity').textContent = layer.crushVolCm3.toFixed(1) + ' cm³ / ' + layer.tempCavityPeakCm.toFixed(1) + ' cm';
+          frag.querySelector('.tl-status').textContent = layer.status;
+          dTbody.appendChild(frag);
+        });
+      }
+    }
+  }
+}
+
+
+export function renderInventoryModal(db, combatantId, callbacks) {
+  const char = db.combatants.find((c) => c.id === combatantId);
+  if (!char) return;
+
+  const summary = computeCombatantInventorySummary(char, db);
+  const caps = computeEffectiveCapabilities(char, summary.totalCarriedKg);
+  const enc = caps.encumbrance;
+  const bodyMass = Number.isFinite(char.massKg) && char.massKg > 0 ? char.massKg : 78;
+  const bwPct = Math.round((summary.totalCarriedKg / bodyMass) * 1000) / 10;
+
+  const titleEl = document.getElementById('inv-modal-title');
+  const bwBadge = document.getElementById('inv-modal-bw-badge');
+  const eqTotalEl = document.getElementById('inv-equipped-total');
+  const carTotalEl = document.getElementById('inv-carried-total');
+  const grandTotalEl = document.getElementById('inv-grand-total');
+  if (titleEl) titleEl.textContent = 'Inventory & Load — ' + char.name;
+  if (bwBadge) {
+    const mvPct = Math.round((caps.speedByDomain?.movement ?? 1) * 100);
+    const shPct = Math.round((caps.speedByDomain?.shooting ?? 1) * 100);
+    const mlPct = Math.round((caps.speedByDomain?.melee ?? 1) * 100);
+    bwBadge.className = 'badge inv-load-badge ' + (enc?.badgeClass || '');
+    bwBadge.textContent = `${bodyMass.toFixed(0)}kg BW (${bwPct.toFixed(1)}%) • ${enc.band} (${enc.loadRatio.toFixed(2)}× BL) • Move ${mvPct}% • Shoot ${shPct}% • Melee ${mlPct}%`;
+  }
+  if (eqTotalEl) eqTotalEl.textContent = summary.equippedMassKg.toFixed(2) + ' kg';
+  if (carTotalEl) carTotalEl.textContent = summary.carriedMassKg.toFixed(2) + ' kg';
+  if (grandTotalEl) grandTotalEl.textContent = summary.totalCarriedKg.toFixed(2) + ' kg';
+
+  const eqListEl = document.getElementById('inv-equipped-list');
+  const eqTpl = document.getElementById('tpl-inv-equipped-row');
+  if (eqListEl && eqTpl) {
+    eqListEl.replaceChildren();
+    summary.equippedSlots.forEach((eq) => {
+      const frag = eqTpl.content.cloneNode(true);
+      frag.querySelector('.inv-eq-slot').textContent = eq.slot;
+      const sel = frag.querySelector('.inv-eq-select');
+      if (sel) {
+        if (eq.field === 'weaponId') {
+          sel.add(new Option('None (No Firearm)', ''));
+          (db.weapons || []).forEach((w) => {
+            const m = Number.isFinite(w.massKg) ? w.massKg : 0;
+            sel.add(new Option(`${w.name} (${m.toFixed(1)} kg)`, w.id));
+          });
+        } else if (eq.field === 'meleeWeaponId') {
+          (db.meleeWeapons || []).forEach((mw) => {
+            const isNat = mw.category === 'natural' || mw.era === 'natural' || mw.id === 'mwpn_unarmed';
+            const m = !isNat && Number.isFinite(mw.massKg) ? mw.massKg : 0;
+            sel.add(new Option(m > 0 ? `${mw.name} (${m.toFixed(1)} kg)` : mw.name, mw.id));
+          });
+        } else if (eq.field === 'shieldId') {
+          (db.shields || []).forEach((sh) => {
+            const m = Number.isFinite(sh.massKg) ? sh.massKg : 0;
+            sel.add(new Option(m > 0 ? `${sh.name} (${m.toFixed(1)} kg)` : sh.name, sh.id));
+          });
+        } else if (eq.field === 'bodyArmor') {
+          Object.entries(BODY_ARMOR_PRESETS).forEach(([k, a]) => {
+            const m = Number.isFinite(a.massKg) ? a.massKg : 0;
+            sel.add(new Option(m > 0 ? `${a.label} (${m.toFixed(1)} kg)` : a.label, k));
+          });
+        } else if (eq.field === 'helmet') {
+          Object.entries(HELMET_PRESETS).forEach(([k, h]) => {
+            const m = Number.isFinite(h.massKg) ? h.massKg : 0;
+            sel.add(new Option(m > 0 ? `${h.label} (${m.toFixed(1)} kg)` : h.label, k));
+          });
+        } else if (eq.field === 'visionOptic') {
+          Object.values(VISION_OPTIC_PRESETS).forEach((o) => {
+            const m = Number.isFinite(o.massKg) ? o.massKg : 0;
+            sel.add(new Option(m > 0 ? `${o.label} (${m.toFixed(2)} kg)` : o.label, o.key));
+          });
+        } else if (['weaponOptic', 'stockMod', 'gripMod', 'underbarrel', 'muzzleDevice'].includes(eq.field)) {
+          const catMap = {
+            weaponOptic: WEAPON_OPTIC_PRESETS,
+            stockMod: STOCK_PRESETS,
+            gripMod: GRIP_PRESETS,
+            underbarrel: UNDERBARREL_PRESETS,
+            muzzleDevice: MUZZLE_DEVICE_PRESETS
+          }[eq.field];
+          Object.values(catMap).forEach((item) => {
+            const m = Number.isFinite(item.massKg) ? item.massKg : 0;
+            const signM = m > 0 ? `+${m.toFixed(2)}` : `${m.toFixed(2)}`;
+            sel.add(new Option(Math.abs(m) > 0.001 ? `${item.label} (${signM} kg)` : item.label, item.key));
+          });
+        }
+        sel.value = eq.itemId ?? '';
+        sel.addEventListener('change', () => {
+          callbacks?.onChangeEquipped?.(char.id, eq.field, sel.value);
+        });
+      }
+      frag.querySelector('.inv-eq-mass').textContent = eq.massKg.toFixed(2) + ' kg';
+      eqListEl.appendChild(frag);
+    });
+  }
+
+  const carListEl = document.getElementById('inv-carried-list');
+  const carTpl = document.getElementById('tpl-inv-carried-row');
+  if (carListEl && carTpl) {
+    carListEl.replaceChildren();
+    if (summary.carriedItems.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'muted-text';
+      empty.style.fontSize = '0.78rem';
+      empty.textContent = 'No carried items added yet. Use the form above to add magazines, packs, tools, or rations.';
+      carListEl.appendChild(empty);
+    } else {
+      summary.carriedItems.forEach((item) => {
+        const frag = carTpl.content.cloneNode(true);
+        const nameIn = frag.querySelector('.inv-row-name');
+        const qtyIn = frag.querySelector('.inv-row-qty');
+        const wtIn = frag.querySelector('.inv-row-weight');
+        const subEl = frag.querySelector('.inv-row-subtotal');
+        const rmBtn = frag.querySelector('.inv-row-remove');
+
+        nameIn.value = item.name;
+        qtyIn.value = item.qty;
+        wtIn.value = item.unitWeightKg.toFixed(2);
+        subEl.textContent = item.totalWeightKg.toFixed(2) + ' kg';
+
+        const commitEdit = () => {
+          const nextName = nameIn.value.trim();
+          const nextQty = parseFloat(qtyIn.value);
+          const nextWt = parseFloat(wtIn.value);
+          callbacks?.onUpdateItem?.(char.id, item.id, {
+            name: nextName || item.name,
+            qty: Number.isFinite(nextQty) && nextQty > 0 ? nextQty : item.qty,
+            weightKg: Number.isFinite(nextWt) && nextWt >= 0 ? nextWt : item.unitWeightKg
+          });
+        };
+
+        nameIn.addEventListener('change', commitEdit);
+        qtyIn.addEventListener('change', commitEdit);
+        wtIn.addEventListener('change', commitEdit);
+        rmBtn.addEventListener('click', () => callbacks?.onRemoveItem?.(char.id, item.id));
+        carListEl.appendChild(frag);
+      });
+    }
+  }
+}
+

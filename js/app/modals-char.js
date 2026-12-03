@@ -1,0 +1,947 @@
+import {
+  saveDatabase,
+  normalizeInventoryList
+} from '../data.js';
+import { isArcheryWeapon } from '../archery.js';
+import {
+  resolveCombatantLauncherSetup,
+  UNDERBARREL_PRESETS
+} from '../attachments.js';
+import { MELEE_PREP_PRESETS } from '../melee.js';
+import { getSpeciesSpec } from '../species.js';
+import {
+  normalizeMedicalState,
+  buildCombinedWoundSpec,
+  applyWoundSpecToCombatant,
+  applyMedicalTreatment,
+  resetCombatantMedical,
+  applyCombatantFatiguePreset,
+  setCombatantFatigueValues,
+  triggerCombatantAdrenaline,
+  healSingleWound,
+  resolveSurvivalRoll,
+  computeEffectiveCapabilities,
+  buildEffectiveCombatant,
+  stopActiveBurnOnCombatant,
+  toggleLimbAmputation
+} from '../medical.js';
+import { classifyActionDomain } from '../inventory.js';
+import {
+  DECISION_CONTEXT_PRESETS,
+  computeDecisionTimeSpec
+} from '../decision.js';
+import {
+  MOVE_PACE_PRESETS,
+  computeCombatantMoveSpeedMs
+} from '../movement.js';
+import {
+  renderMedicalModal,
+  renderInventoryModal,
+  renderDetectionModal,
+  readDetectionModalInputs,
+  renderLockpickingModal,
+  readLockpickingModalInputs
+} from '../ui.js';
+import {
+  createDefaultDetectionState,
+  normalizeDetectionState
+} from '../detection.js';
+import {
+  createDefaultLockpickingState,
+  normalizeLockpickingState,
+  applyLockpickingRoll
+} from '../lockpicking.js';
+import { computeCalcSolutionDurationSec } from '../marksmanship.js';
+import {
+  appHooks,
+  appState,
+  clearSimState,
+  db,
+  drawMap,
+  getWeaponMagCapacity,
+  persistAndRefresh
+} from './state.js';
+
+export function getCombatantOrderSnapshot(char) {
+  if (!char) return null;
+  const actLen = Array.isArray(char.actionQueue) ? char.actionQueue.length : 0;
+  const movLen = Array.isArray(char.moveQueue) ? char.moveQueue.length : 0;
+  return {
+    hadDecision: Boolean(char.decision),
+    decStarted: Boolean(char.decision && (char.decision.elapsed || 0) > 0.001),
+    wasActionIdle: actLen === 0,
+    wasMoveIdle: movLen === 0,
+    wasFullyIdle: actLen === 0 && movLen === 0
+  };
+}
+
+export function getDefaultDecisionContext() {
+  const key = db?.map?.decisionContext;
+  return DECISION_CONTEXT_PRESETS[key] ? key : 'replan';
+}
+
+export function applyDecisionForQueuedOrder(char, prevSnap, contextKey = null) {
+  if (!char) return;
+  const ctx = DECISION_CONTEXT_PRESETS[contextKey] ? contextKey : getDefaultDecisionContext();
+  if (ctx === 'none') return;
+  if (prevSnap?.hadDecision && !prevSnap.decStarted) {
+    char.decision = computeDecisionTimeSpec({
+      combatant: char,
+      actionQueue: char.actionQueue,
+      moveQueue: char.moveQueue,
+      context: ctx,
+      environment: db.environment,
+      db
+    });
+    return;
+  }
+  char.decision = computeDecisionTimeSpec({
+    combatant: char,
+    actionQueue: char.actionQueue,
+    moveQueue: char.moveQueue,
+    context: ctx,
+    environment: db.environment,
+    db
+  });
+}
+
+export function reconcileDecisionAfterCancel(char) {
+  if (!char) return;
+  const actLen = Array.isArray(char.actionQueue) ? char.actionQueue.length : 0;
+  const movLen = Array.isArray(char.moveQueue) ? char.moveQueue.length : 0;
+  if (actLen === 0 && movLen === 0) {
+    char.decision = null;
+    return;
+  }
+  if (char.decision && (char.decision.elapsed || 0) < 0.001) {
+    char.decision = computeDecisionTimeSpec({
+      combatant: char,
+      actionQueue: char.actionQueue,
+      moveQueue: char.moveQueue,
+      context: char.decision.context || getDefaultDecisionContext(),
+      environment: db.environment,
+      db
+    });
+  }
+}
+
+export function queueMoveWaypointForCombatant(charId, xM, yM, opts = {}) {
+  const char = db.combatants.find((c) => c.id === charId);
+  if (!char || !Number.isFinite(xM) || !Number.isFinite(yM)) return;
+  if (!Array.isArray(char.moveQueue)) char.moveQueue = [];
+  const prevSnap = opts.skipDecision ? null : getCombatantOrderSnapshot(char);
+  const prevWp = [...char.moveQueue].reverse().find((m) => m && m.type === 'waypoint');
+  const startX = prevWp ? prevWp.targetX : (char.pos?.xM || 0);
+  const startY = prevWp ? prevWp.targetY : (char.pos?.yM || 0);
+  const distM = Math.max(0.05, Math.hypot(xM - startX, yM - startY));
+  const pace = MOVE_PACE_PRESETS[opts.pace] ? opts.pace : (db.map?.movePace || 'tactical');
+  const autoFace = opts.autoFace !== undefined ? Boolean(opts.autoFace) : (db.map?.moveAutoFace !== false);
+  char.moveQueue.push({
+    id: 'mov_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+    type: 'waypoint',
+    label: (MOVE_PACE_PRESETS[pace]?.shortLabel || 'Move') + ' → (' + xM.toFixed(1) + ', ' + yM.toFixed(1) + ')',
+    pace,
+    targetX: Math.round(xM * 10) / 10,
+    targetY: Math.round(yM * 10) / 10,
+    totalDistM: Math.round(distM * 100) / 100,
+    coveredM: 0,
+    autoFace
+  });
+  if (!opts.skipDecision) {
+    applyDecisionForQueuedOrder(char, prevSnap, opts.decisionContext || null);
+  }
+  if (char.id === db.shooterId || char.id === db.targetId) {
+    clearSimState();
+  }
+  persistAndRefresh();
+  if (db.simMode === 'full' || db.simMode === 'melee') {
+    appHooks.refreshBallisticsView();
+  }
+}
+
+export function resolveCharActionDomain(char, item) {
+  const dom = classifyActionDomain(item);
+  if (dom === 'shooting' && char?.weaponId) {
+    const eqWpn = db.weapons.find((w) => w.id === char.weaponId);
+    if (isArcheryWeapon(eqWpn)) return 'archery';
+  }
+  return dom;
+}
+
+export function syncActionModalFields() {
+  const charId = document.getElementById('action-combatant-id')?.value;
+  const char = db.combatants.find((c) => c.id === charId) || null;
+  const track = document.getElementById('action-track-select')?.value || 'action';
+  const actFields = document.getElementById('action-track-fields');
+  const mvFields = document.getElementById('move-track-fields');
+  actFields?.classList.toggle('hidden', track !== 'action');
+  mvFields?.classList.toggle('hidden', track !== 'move');
+  actFields?.querySelectorAll('input, select').forEach((el) => {
+    el.disabled = track !== 'action';
+  });
+  mvFields?.querySelectorAll('input, select').forEach((el) => {
+    el.disabled = track !== 'move';
+  });
+
+  const previewActions = Array.isArray(char?.actionQueue) ? [...char.actionQueue] : [];
+  const previewMoves = Array.isArray(char?.moveQueue) ? [...char.moveQueue] : [];
+
+  if (track === 'move') {
+    const kind = document.getElementById('move-kind-select')?.value || 'waypoint';
+    const wpFields = document.getElementById('move-waypoint-fields');
+    const posFields = document.getElementById('move-posture-fields');
+    const trnFields = document.getElementById('move-turn-fields');
+    wpFields?.classList.toggle('hidden', kind !== 'waypoint');
+    posFields?.classList.toggle('hidden', kind !== 'posture');
+    trnFields?.classList.toggle('hidden', kind !== 'turn');
+    wpFields?.querySelectorAll('input, select').forEach((el) => { el.disabled = kind !== 'waypoint'; });
+    posFields?.querySelectorAll('input, select').forEach((el) => { el.disabled = kind !== 'posture'; });
+    trnFields?.querySelectorAll('input, select').forEach((el) => { el.disabled = kind !== 'turn'; });
+
+    const pace = document.getElementById('move-pace-select')?.value || 'tactical';
+    if (kind === 'waypoint') {
+      const tx = parseFloat(document.getElementById('move-target-x')?.value);
+      const ty = parseFloat(document.getElementById('move-target-y')?.value);
+      previewMoves.push({ type: 'waypoint', pace, label: 'Move' });
+      const etaEl = document.getElementById('move-eta-preview');
+      if (etaEl && char) {
+        const prevWp = [...(char.moveQueue || [])].reverse().find((m) => m && m.type === 'waypoint');
+        const sx = prevWp ? prevWp.targetX : (char.pos?.xM || 0);
+        const sy = prevWp ? prevWp.targetY : (char.pos?.yM || 0);
+        const dist = Number.isFinite(tx) && Number.isFinite(ty) ? Math.hypot(tx - sx, ty - sy) : 0;
+        const spd = computeCombatantMoveSpeedMs(char, pace, db);
+        etaEl.textContent = spd > 0.05
+          ? `Speed: ${spd.toFixed(2)} m/s (${char.posture}) • Distance: ${dist.toFixed(1)} m • ETA: ${(dist / spd).toFixed(2)} s`
+          : 'Combatant cannot translate (immobilized / unconscious)';
+      }
+    } else {
+      previewMoves.push({ type: kind, label: kind === 'posture' ? 'Posture' : 'Turn' });
+      const etaEl = document.getElementById('move-eta-preview');
+      if (etaEl && char) {
+        const caps = computeEffectiveCapabilities(char, db);
+        const mvSpd = caps.speedByDomain?.movement ?? 1.0;
+        etaEl.textContent = `Movement speed multiplier: ${Math.round(mvSpd * 100)}% (Agility + Load)`;
+      }
+    }
+  } else {
+    const lbl = document.getElementById('action-label')?.value.trim() || 'Action';
+    const domVal = document.getElementById('action-domain')?.value || 'auto';
+    const formEl = document.getElementById('action-form');
+    const prepType = formEl?.dataset?.prepType && lbl.toLowerCase().includes('melee prep') ? formEl.dataset.prepType : null;
+    const item = { label: lbl, duration: parseFloat(document.getElementById('action-duration')?.value) || 1.0 };
+    if (prepType) item.meleePrepType = prepType;
+    item.domain = (domVal && domVal !== 'auto') ? domVal : resolveCharActionDomain(char, item);
+    previewActions.push(item);
+  }
+
+  const decEl = document.getElementById('decision-time-preview');
+  if (decEl && char) {
+    const ctxKey = document.getElementById('action-decision-context')?.value || getDefaultDecisionContext();
+    if (ctxKey === 'none') {
+      decEl.textContent = 'OODA Decision Time: 0.00 s (Instant / GM Bypass)';
+    } else {
+      const spec = computeDecisionTimeSpec({
+        combatant: char,
+        actionQueue: previewActions,
+        moveQueue: previewMoves,
+        context: ctxKey,
+        environment: db.environment,
+        db
+      });
+      decEl.textContent = spec
+        ? `OODA Decision Time: ${spec.duration.toFixed(2)} s (${spec.domainLabel} • Skill ${spec.skillUsed.toFixed(1)}${spec.isDualTrack ? ' • Dual-Track' : ''})`
+        : 'OODA Decision Time: 0.00 s';
+    }
+  }
+}
+
+export function openActionModal(charId, initialTrack = 'action') {
+  const char = db.combatants.find((c) => c.id === charId);
+  if (!char) return;
+  document.getElementById('action-modal-title').textContent = 'Queue Action — ' + char.name;
+  document.getElementById('action-combatant-id').value = charId;
+  const trackSel = document.getElementById('action-track-select');
+  if (trackSel) trackSel.value = initialTrack === 'move' ? 'move' : 'action';
+  document.getElementById('action-preset').value = '';
+  const lblIn = document.getElementById('action-label');
+  if (lblIn) {
+    lblIn.value = '';
+    lblIn.setCustomValidity('');
+  }
+  const domSel = document.getElementById('action-domain');
+  if (domSel) domSel.value = 'auto';
+  document.getElementById('action-duration').value = '1.0';
+
+  const prevWp = [...(char.moveQueue || [])].reverse().find((m) => m && m.type === 'waypoint');
+  const refX = prevWp ? prevWp.targetX : (char.pos?.xM || 0);
+  const refY = prevWp ? prevWp.targetY : (char.pos?.yM || 0);
+  const txEl = document.getElementById('move-target-x');
+  const tyEl = document.getElementById('move-target-y');
+  const paceEl = document.getElementById('move-pace-select');
+  const afEl = document.getElementById('move-auto-face-chk');
+  const posSel = document.getElementById('move-posture-target');
+  const facEl = document.getElementById('move-turn-facing');
+  if (txEl) txEl.value = (refX + 3).toFixed(1);
+  if (tyEl) tyEl.value = refY.toFixed(1);
+  if (paceEl) paceEl.value = db.map?.movePace || 'tactical';
+  if (afEl) afEl.checked = db.map?.moveAutoFace !== false;
+  if (posSel) {
+    const spSpec = getSpeciesSpec(char);
+    const caps = computeEffectiveCapabilities(char, db);
+    const usable = Array.isArray(caps.usablePostures) ? caps.usablePostures : spSpec.postures;
+    [...posSel.options].forEach((opt) => {
+      const ok = usable.includes(opt.value);
+      opt.hidden = !ok;
+      opt.disabled = !ok;
+    });
+    posSel.value = usable.find((p) => p !== char.posture) || usable[0] || char.posture;
+  }
+  if (facEl) facEl.value = Math.round(char.pos?.facingDeg || 0);
+  const decCtxEl = document.getElementById('action-decision-context');
+  if (decCtxEl) decCtxEl.value = getDefaultDecisionContext();
+
+  syncActionModalFields();
+  document.getElementById('action-modal').classList.remove('hidden');
+}
+
+
+export function refreshMedicalModalView() {
+  if (!appState.medModalCharId) return;
+  renderMedicalModal(db, appState.medModalCharId, {
+    selectedWoundId: appState.selectedMedWoundId,
+    onSelectWound(woundId) {
+      appState.selectedMedWoundId = woundId;
+      refreshMedicalModalView();
+    },
+    onHealWound(charId, woundId) {
+      const char = db.combatants.find((c) => c.id === charId);
+      if (!char) return;
+      healSingleWound(char, woundId);
+      if (appState.selectedMedWoundId === woundId) {
+        const rem = char.medical?.wounds || [];
+        appState.selectedMedWoundId = rem.length > 0 ? rem[rem.length - 1].id : null;
+      }
+      persistAndRefresh();
+      drawMap();
+    },
+    onToggleTreatment(charId, treatmentKey, active) {
+      const char = db.combatants.find((c) => c.id === charId);
+      if (!char) return;
+      applyMedicalTreatment(char, treatmentKey, active);
+      persistAndRefresh();
+      drawMap();
+    },
+    onQueueTreatment(providerId, targetId, tSpec) {
+      const provider = db.combatants.find((c) => c.id === providerId);
+      const tgt = db.combatants.find((c) => c.id === targetId);
+      if (!provider || !tgt || !tSpec) return;
+      const prevSnap = getCombatantOrderSnapshot(provider);
+      const suffix = providerId !== targetId ? ' → ' + tgt.name : '';
+      provider.actionQueue.push({
+        id: 'act_med_' + Date.now(),
+        label: tSpec.label + suffix,
+        duration: tSpec.durationSec,
+        elapsed: 0.0,
+        domain: 'medical',
+        treatmentKey: tSpec.key,
+        medicalTargetId: targetId
+      });
+      applyDecisionForQueuedOrder(provider, prevSnap);
+      persistAndRefresh();
+    },
+    onStopBurn(charId, burnId = null) {
+      const char = db.combatants.find((c) => c.id === charId);
+      if (!char) return;
+      stopActiveBurnOnCombatant(char, burnId);
+      persistAndRefresh();
+      refreshMedicalModalView();
+      if (db.simMode === 'direct' || db.simMode === 'explosive') appHooks.refreshBallisticsView();
+    },
+    onQueueExtinguish(charId) {
+      const char = db.combatants.find((c) => c.id === charId);
+      if (!char) return;
+      const prevSnap = getCombatantOrderSnapshot(char);
+      char.actionQueue.push({
+        id: 'act_ext_' + Date.now(),
+        label: 'Drop & Roll (Extinguish)',
+        duration: 4.0,
+        elapsed: 0.0,
+        domain: 'medical',
+        extinguishTargetId: charId
+      });
+      applyDecisionForQueuedOrder(char, prevSnap);
+      persistAndRefresh();
+      refreshMedicalModalView();
+    },
+    onToggleLimb(charId, limbKey, amputate) {
+      const char = db.combatants.find((c) => c.id === charId);
+      if (!char) return;
+      toggleLimbAmputation(char, limbKey, amputate);
+      if (charId === db.shooterId || charId === db.targetId) clearSimState();
+      persistAndRefresh();
+      drawMap();
+      refreshMedicalModalView();
+      appHooks.refreshBallisticsView();
+    }
+  });
+}
+
+export function openMedicalModal(charId) {
+  const char = db.combatants.find((c) => c.id === charId);
+  if (!char) return;
+  appState.medModalCharId = charId;
+  const wounds = char.medical?.wounds || [];
+  appState.selectedMedWoundId = wounds.length > 0 ? wounds[wounds.length - 1].id : null;
+  refreshMedicalModalView();
+  document.getElementById('medical-modal')?.classList.remove('hidden');
+}
+
+export function refreshInventoryModalView() {
+  if (!appState.invModalCharId) return;
+  renderInventoryModal(db, appState.invModalCharId, {
+    onChangeEquipped(charId, field, value) {
+      const char = db.combatants.find((c) => c.id === charId);
+      if (!char) return;
+      const allowedFields = new Set([
+        'weaponId', 'meleeWeaponId', 'shieldId', 'bodyArmor', 'helmet', 'visionOptic',
+        'weaponOptic', 'stockMod', 'gripMod', 'underbarrel', 'muzzleDevice'
+      ]);
+      if (!allowedFields.has(field)) return;
+      const prevWeaponId = char.weaponId;
+      char[field] = field === 'weaponId' && !value ? null : value;
+      if (field === 'weaponId') {
+        if (!char.weaponId) {
+          char.ammoInMag = null;
+        } else if (char.weaponId !== prevWeaponId) {
+          char.ammoInMag = getWeaponMagCapacity(char.weaponId);
+          const newW = (db.weapons || []).find((w) => w.id === char.weaponId);
+          if (newW?.weaponCategory === 'launcher') {
+            char.glAmmoId = newW.launcherCaliber === 'vog25' ? 'exp_vog25' : 'exp_40mm_he';
+          }
+        }
+      }
+      if (field === 'underbarrel') {
+        const ub = UNDERBARREL_PRESETS[value];
+        if (ub && ub.glSpec) {
+          char.glRoundsLeft = ub.glSpec.magCapacity || 1;
+          char.glAmmoId = ub.glSpec.caliber === 'vog25' ? 'exp_vog25' : 'exp_40mm_he';
+        }
+      }
+      if (charId === db.shooterId || charId === db.targetId) {
+        clearSimState();
+      }
+      appHooks.syncTargetControls();
+      persistAndRefresh();
+      appHooks.refreshBallisticsView();
+    },
+    onUpdateItem(charId, itemId, patch) {
+      const char = db.combatants.find((c) => c.id === charId);
+      if (!char) return;
+      char.inventory = normalizeInventoryList(char.inventory);
+      const item = char.inventory.find((it) => it.id === itemId);
+      if (!item) return;
+      if (patch.name !== undefined) item.name = String(patch.name).trim() || item.name;
+      if (Number.isFinite(patch.qty) && patch.qty > 0) item.qty = Math.round(patch.qty * 100) / 100;
+      if (Number.isFinite(patch.weightKg) && patch.weightKg >= 0) item.weightKg = Math.round(patch.weightKg * 1000) / 1000;
+      persistAndRefresh();
+    },
+    onRemoveItem(charId, itemId) {
+      const char = db.combatants.find((c) => c.id === charId);
+      if (!char) return;
+      char.inventory = normalizeInventoryList(char.inventory).filter((it) => it.id !== itemId);
+      persistAndRefresh();
+    }
+  });
+}
+
+export function openInventoryModal(charId) {
+  const char = db.combatants.find((c) => c.id === charId);
+  if (!char) return;
+  appState.invModalCharId = charId;
+  refreshInventoryModalView();
+  document.getElementById('inventory-modal')?.classList.remove('hidden');
+}
+
+
+export function bindCharModalsEvents() {
+  const openAtmosphereModal = () => {
+    appHooks.syncEnvStateToDom();
+    document.getElementById('atmosphere-modal')?.classList.remove('hidden');
+  };
+  const closeAtmosphereModal = () => {
+    document.getElementById('atmosphere-modal')?.classList.add('hidden');
+  };
+  document.getElementById('btn-open-atmosphere')?.addEventListener('click', openAtmosphereModal);
+  document.getElementById('btn-close-atmosphere')?.addEventListener('click', closeAtmosphereModal);
+  document.getElementById('btn-done-atmosphere')?.addEventListener('click', closeAtmosphereModal);
+
+  const openDetectionModal = () => {
+    db.detectionCalc = normalizeDetectionState(db.detectionCalc);
+    renderDetectionModal(db.detectionCalc);
+    document.getElementById('detection-modal')?.classList.remove('hidden');
+  };
+  const closeDetectionModal = () => {
+    document.getElementById('detection-modal')?.classList.add('hidden');
+  };
+  const updateDetectionFromModal = () => {
+    db.detectionCalc = readDetectionModalInputs(db.detectionCalc);
+    saveDatabase(db);
+    renderDetectionModal(db.detectionCalc);
+  };
+  document.getElementById('btn-open-detection')?.addEventListener('click', openDetectionModal);
+  document.getElementById('btn-close-detection')?.addEventListener('click', closeDetectionModal);
+  document.getElementById('btn-done-detection')?.addEventListener('click', closeDetectionModal);
+  document.getElementById('btn-det-reset')?.addEventListener('click', () => {
+    db.detectionCalc = createDefaultDetectionState();
+    saveDatabase(db);
+    renderDetectionModal(db.detectionCalc);
+  });
+  document.getElementById('btn-det-roll')?.addEventListener('click', () => {
+    const roll = Math.floor(Math.random() * 100) + 1;
+    const rollIn = document.getElementById('det-d100-input');
+    if (rollIn) rollIn.value = String(roll);
+    db.detectionCalc = readDetectionModalInputs(db.detectionCalc);
+    db.detectionCalc.d100Roll = roll;
+    saveDatabase(db);
+    renderDetectionModal(db.detectionCalc);
+  });
+  document.getElementById('btn-det-pull-scene')?.addEventListener('click', () => {
+    const obs = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0) || null;
+    const subj = db.combatants.find((c) => c.id === db.targetId) || null;
+    const { geometry, environment } = appHooks.getWorkbenchGeometryAndEnv();
+    const cur = normalizeDetectionState(db.detectionCalc);
+    if (environment) {
+      cur.ambientLight = environment.ambientLight || cur.ambientLight;
+      cur.visibilityM = Number.isFinite(environment.visibilityM) ? environment.visibilityM : cur.visibilityM;
+      cur.tempC = Number.isFinite(environment.tempC) ? environment.tempC : cur.tempC;
+      cur.humidityPct = Number.isFinite(environment.humidityPct) ? environment.humidityPct : cur.humidityPct;
+    }
+    if (Number.isFinite(geometry?.rangeM)) cur.rangeM = Math.max(0.5, Math.round(geometry.rangeM));
+    if (obs) {
+      cur.visionOptic = obs.visionOptic || 'none';
+      cur.observerSpecies = ['canine', 'feline'].includes(obs.species) ? 'canine' : obs.species === 'deer' ? 'deer' : 'human';
+      cur.perceptionSkill = Number.isFinite(obs.marksmanship) ? obs.marksmanship : 5;
+    }
+    if (subj) {
+      if (subj.species === 'canine') cur.targetProfile = 'canine';
+      else if (subj.species === 'bear') cur.targetProfile = 'bear';
+      else if (subj.species === 'horse') cur.targetProfile = 'horse';
+      else cur.targetProfile = subj.posture === 'Prone' ? 'prone' : subj.posture === 'Crouched' ? 'crouched' : 'standing';
+      const mv = subj.moveQueue?.at(0);
+      cur.pace = mv?.type === 'waypoint' ? (mv.pace === 'sprint' ? 'sprint' : mv.pace === 'tactical' ? 'tactical' : 'walk') : 'stationary';
+      cur.heavyGearRattle = Boolean(subj.bodyArmor && subj.bodyArmor !== 'none' && subj.bodyArmor !== 'kevlar_iiia');
+      const subjLauncher = resolveCombatantLauncherSetup(subj, db.weapons);
+      if (subj.muzzleDevice === 'suppressor') {
+        cur.noiseSource = 'suppressed_super';
+      } else if (subjLauncher) {
+        cur.noiseSource = 'gl_launch';
+      } else if (cur.pace !== 'stationary') {
+        cur.noiseSource = 'footsteps';
+      } else {
+        cur.noiseSource = 'none';
+      }
+    }
+    db.detectionCalc = normalizeDetectionState(cur);
+    saveDatabase(db);
+    renderDetectionModal(db.detectionCalc);
+  });
+  document.getElementById('detection-modal')?.querySelectorAll('input, select').forEach((el) => {
+    const ev = el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input';
+    el.addEventListener(ev, updateDetectionFromModal);
+  });
+
+  const openLockpickingModal = () => {
+    db.lockpickingCalc = normalizeLockpickingState(db.lockpickingCalc);
+    renderLockpickingModal(db.lockpickingCalc);
+    document.getElementById('lockpicking-modal')?.classList.remove('hidden');
+  };
+  const closeLockpickingModal = () => {
+    document.getElementById('lockpicking-modal')?.classList.add('hidden');
+  };
+  const updateLockpickingFromModal = (presetChanged = false) => {
+    db.lockpickingCalc = readLockpickingModalInputs(db.lockpickingCalc, { presetChanged });
+    saveDatabase(db);
+    renderLockpickingModal(db.lockpickingCalc);
+  };
+  document.getElementById('btn-open-lockpicking')?.addEventListener('click', openLockpickingModal);
+  document.getElementById('btn-close-lockpicking')?.addEventListener('click', closeLockpickingModal);
+  document.getElementById('btn-done-lockpicking')?.addEventListener('click', closeLockpickingModal);
+  document.getElementById('btn-lock-reset-all')?.addEventListener('click', () => {
+    db.lockpickingCalc = createDefaultLockpickingState();
+    saveDatabase(db);
+    renderLockpickingModal(db.lockpickingCalc);
+  });
+  document.getElementById('btn-lock-reset-attempt')?.addEventListener('click', () => {
+    db.lockpickingCalc = Object.assign(normalizeLockpickingState(db.lockpickingCalc), {
+      progressPct: 0,
+      attempts: 0,
+      elapsedTotalSec: 0,
+      falseSetActive: false,
+      jammed: false,
+      opened: false,
+      d100Roll: null,
+      lastRollOutcome: null
+    });
+    saveDatabase(db);
+    renderLockpickingModal(db.lockpickingCalc);
+  });
+  document.getElementById('btn-lock-clear-jam')?.addEventListener('click', () => {
+    db.lockpickingCalc = Object.assign(normalizeLockpickingState(db.lockpickingCalc), {
+      jammed: false,
+      lastRollOutcome: null
+    });
+    saveDatabase(db);
+    renderLockpickingModal(db.lockpickingCalc);
+  });
+  document.getElementById('btn-lock-roll')?.addEventListener('click', () => {
+    const manualIn = document.getElementById('lock-d100-input');
+    const rawVal = parseFloat(manualIn?.value);
+    const explicitRoll = Number.isFinite(rawVal) && rawVal >= 1 && rawVal <= 100 ? Math.round(rawVal) : null;
+    db.lockpickingCalc = readLockpickingModalInputs(db.lockpickingCalc);
+    const res = applyLockpickingRoll(db.lockpickingCalc, explicitRoll);
+    db.lockpickingCalc = res.nextState;
+    if (manualIn) manualIn.value = '';
+    saveDatabase(db);
+    renderLockpickingModal(db.lockpickingCalc);
+  });
+  document.getElementById('btn-lock-pull-operator')?.addEventListener('click', () => {
+    const cid = db.map?.selectedCombatantId || db.shooterId || db.combatants.at(0)?.id;
+    const char = db.combatants.find((c) => c.id === cid) || null;
+    const cur = normalizeLockpickingState(db.lockpickingCalc);
+    if (char) {
+      const caps = computeEffectiveCapabilities(char, db);
+      const med = normalizeMedicalState(char.medical, char);
+      cur.operatorSkill = Math.min(10, Math.max(1, Math.round((caps.effectiveSkill || char.skill || 5) * 2) / 2));
+      if ((caps.lostArms?.length || 0) >= 1 || med.armsDisabled) {
+        cur.stress = 'one_hand';
+      } else if ((med.fatigue?.adrenalinePct || 0) >= 40 || med.painLoad >= 30) {
+        cur.stress = 'adrenaline';
+      } else {
+        cur.stress = 'calm';
+      }
+    }
+    const amb = db.environment?.ambientLight || 'daylight';
+    cur.access = amb === 'pitch_dark' ? 'blind_dark' : 'comfortable';
+    db.lockpickingCalc = normalizeLockpickingState(cur);
+    saveDatabase(db);
+    renderLockpickingModal(db.lockpickingCalc);
+  });
+  document.getElementById('lockpicking-modal')?.querySelectorAll('input, select').forEach((el) => {
+    if (el.id === 'lock-d100-input') return;
+    const ev = el.tagName === 'SELECT' ? 'change' : 'input';
+    el.addEventListener(ev, () => updateLockpickingFromModal(el.id === 'lock-preset'));
+  });
+
+  document.getElementById('btn-close-action').addEventListener('click', () => {
+    document.getElementById('action-modal').classList.add('hidden');
+  });
+
+  document.getElementById('btn-close-medical')?.addEventListener('click', () => {
+    appState.medModalCharId = null;
+    document.getElementById('medical-modal')?.classList.add('hidden');
+  });
+
+  document.getElementById('btn-close-inventory')?.addEventListener('click', () => {
+    appState.invModalCharId = null;
+    document.getElementById('inventory-modal')?.classList.add('hidden');
+  });
+
+  document.getElementById('inv-add-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const char = db.combatants.find((c) => c.id === appState.invModalCharId);
+    if (!char) return;
+    const nameEl = document.getElementById('inv-item-name');
+    const qtyEl = document.getElementById('inv-item-qty');
+    const wtEl = document.getElementById('inv-item-weight');
+    const name = nameEl?.value.trim();
+    const qty = parseFloat(qtyEl?.value);
+    const weightKg = parseFloat(wtEl?.value);
+    if (!name || !Number.isFinite(qty) || qty <= 0 || !Number.isFinite(weightKg) || weightKg < 0) return;
+    char.inventory = normalizeInventoryList(char.inventory);
+    char.inventory.push({
+      id: 'inv_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      name,
+      qty: Math.round(qty * 100) / 100,
+      weightKg: Math.round(weightKg * 1000) / 1000
+    });
+    if (nameEl) {
+      nameEl.value = '';
+      nameEl.focus();
+    }
+    if (qtyEl) qtyEl.value = '1';
+    persistAndRefresh();
+  });
+
+  document.getElementById('btn-med-reset-heal')?.addEventListener('click', () => {
+    const char = db.combatants.find((c) => c.id === appState.medModalCharId);
+    if (!char) return;
+    resetCombatantMedical(char);
+    appState.selectedMedWoundId = null;
+    persistAndRefresh();
+    drawMap();
+  });
+
+  const refreshAfterFatigueEdit = () => {
+    persistAndRefresh();
+    refreshMedicalModalView();
+    drawMap();
+    if (db.simMode === 'melee' || db.simMode === 'full') {
+      appHooks.refreshBallisticsView();
+    }
+  };
+  document.querySelectorAll('[data-fatigue-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const char = db.combatants.find((c) => c.id === appState.medModalCharId);
+      if (!char) return;
+      applyCombatantFatiguePreset(char, btn.dataset.fatiguePreset);
+      refreshAfterFatigueEdit();
+    });
+  });
+  document.getElementById('btn-med-adr-surge')?.addEventListener('click', () => {
+    const char = db.combatants.find((c) => c.id === appState.medModalCharId);
+    if (!char) return;
+    triggerCombatantAdrenaline(char, 40, 100);
+    refreshAfterFatigueEdit();
+  });
+  [
+    ['med-fat-aero-input', 'aerobicFatiguePct'],
+    ['med-fat-ana-input', 'anaerobicReservePct'],
+    ['med-fat-adr-input', 'adrenalinePct']
+  ].forEach(([elId, field]) => {
+    document.getElementById(elId)?.addEventListener('input', (e) => {
+      const char = db.combatants.find((c) => c.id === appState.medModalCharId);
+      const val = parseFloat(e.target.value);
+      if (!char || !Number.isFinite(val)) return;
+      setCombatantFatigueValues(char, { [field]: Math.min(100, Math.max(0, val)), intensityTag: 'GM Override' });
+      refreshAfterFatigueEdit();
+    });
+  });
+
+  document.getElementById('btn-med-roll-survival')?.addEventListener('click', () => {
+    const char = db.combatants.find((c) => c.id === appState.medModalCharId);
+    if (!char) return;
+    const tier = document.getElementById('med-survival-tier')?.value || 'currentPct';
+    const d100El = document.getElementById('med-survival-d100');
+    const raw = parseFloat(d100El?.value);
+    const customRoll = Number.isFinite(raw) && raw >= 1 && raw <= 100 ? raw : null;
+    resolveSurvivalRoll(char, tier, customRoll);
+    if (d100El) d100El.value = '';
+    persistAndRefresh();
+    drawMap();
+  });
+
+  document.getElementById('btn-apply-victim-wound')?.addEventListener('click', () => {
+    const eng = appState.lastMapEngagement;
+    const activeId = appState.inspectedVictimId || eng?.activeVictimId || db.targetId;
+    const vSum = (eng?.victimSummaries || []).find((v) => v.combatantId === activeId) || null;
+    const targetChar = db.combatants.find((c) => c.id === (vSum?.combatantId || activeId));
+    if (!targetChar) return;
+    const term = !vSum ? (eng?.primaryTerminalResults?.[appState.selectedBurstShotIdx] || eng?.primaryTerminalResults?.[0] || eng?.terminal || null) : null;
+    const spec = buildCombinedWoundSpec({ victimSummary: vSum, terminal: term, hitZone: term?.hitZone });
+    if (!spec) return;
+
+    const rollEl = document.getElementById('term-incap-roll');
+    const rawVal = parseFloat(rollEl?.value);
+    const customRoll = Number.isFinite(rawVal) && rawVal >= 1 && rawVal <= 100 ? rawVal : null;
+    const applied = applyWoundSpecToCombatant(targetChar, spec, customRoll, Math.random, db.clock);
+    if (applied && (!spec.stoppedBy || (spec.incapPct || 0) >= 8 || (spec.totalBleedMlSec || 0) > 0)) {
+      targetChar.meleePrep = null;
+    }
+    if (rollEl && applied?.rollResult) rollEl.value = '';
+
+    const resEl = document.getElementById('term-apply-result');
+    if (resEl && applied?.rollResult) {
+      const rr = applied.rollResult;
+      const cmp = rr.roll <= spec.incapPct ? '<= ' + spec.incapPct + '%' : '> ' + spec.incapPct + '%';
+      const ampParts = (rr.amputationRolls || []).map((ar) =>
+        ar.limbLabel + ' ' + (ar.severed ? 'AMPUTATED' : 'Intact') + ' (d100=' + ar.roll + ' vs <= ' + ar.riskPct + '%)'
+      );
+      resEl.textContent = 'Rolled d100=' + rr.roll + ' (' + cmp + ') → ' + rr.label + (ampParts.length > 0 ? ' • ' + ampParts.join('; ') : '');
+    }
+    persistAndRefresh();
+    drawMap();
+  });
+
+  document.getElementById('btn-apply-all-wounds')?.addEventListener('click', () => {
+    const victims = appState.lastMapEngagement?.victimSummaries || [];
+    let count = 0;
+    victims.forEach((vSum) => {
+      const char = db.combatants.find((c) => c.id === vSum.combatantId);
+      if (!char) return;
+      const spec = buildCombinedWoundSpec({ victimSummary: vSum });
+      if (!spec) return;
+      const applied = applyWoundSpecToCombatant(char, spec, null, Math.random, db.clock);
+      if (applied && (!spec.stoppedBy || (spec.incapPct || 0) >= 8 || (spec.totalBleedMlSec || 0) > 0)) {
+        char.meleePrep = null;
+      }
+      count++;
+    });
+    const resEl = document.getElementById('term-apply-result');
+    if (resEl && count > 0) {
+      resEl.textContent = 'Applied wounds & d100 rolls to ' + count + ' casualty(ies)';
+    }
+    persistAndRefresh();
+    drawMap();
+  });
+
+  ['action-track-select', 'action-label', 'action-duration', 'action-domain', 'action-decision-context', 'move-kind-select', 'move-pace-select', 'move-target-x', 'move-target-y']
+    .forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const ev = el.tagName === 'SELECT' ? 'change' : 'input';
+      el.addEventListener(ev, () => syncActionModalFields());
+    });
+
+  document.getElementById('action-preset').addEventListener('change', (e) => {
+    if (!e.target.value) return;
+    const parts = e.target.value.split('|');
+    const lblEl = document.getElementById('action-label');
+    if (lblEl) {
+      lblEl.value = parts.at(0);
+      lblEl.setCustomValidity('');
+    }
+    document.getElementById('action-duration').value = parts.at(1);
+    const formEl = document.getElementById('action-form');
+    if (formEl) formEl.dataset.prepType = parts.at(2) || '';
+    const domSel = document.getElementById('action-domain');
+    const charId = document.getElementById('action-combatant-id').value;
+    const char = db.combatants.find((c) => c.id === charId);
+    if (parts.at(0).toLowerCase().startsWith('reload') && char) {
+      const baseDur = parseFloat(parts.at(1));
+      const caps = computeEffectiveCapabilities(char, db);
+      if (Number.isFinite(baseDur) && caps.reloadTimeMult > 1.01) {
+        document.getElementById('action-duration').value = (baseDur * caps.reloadTimeMult).toFixed(1);
+      }
+    }
+    if (parts.at(0).toLowerCase().includes('firing solution') && char) {
+      const target = db.combatants.find((c) => c.id === db.targetId) || null;
+      const weapon = char.weaponId ? (db.weapons || []).find((w) => w.id === char.weaponId) : null;
+      const { geometry, environment } = appHooks.getWorkbenchGeometryAndEnv();
+      const effShooter = buildEffectiveCombatant(char, db);
+      const calcDur = computeCalcSolutionDurationSec({ shooter: effShooter, weapon, geometry, environment });
+      document.getElementById('action-duration').value = calcDur.toFixed(1);
+    }
+    if (domSel) {
+      domSel.value = resolveCharActionDomain(char, { label: parts.at(0), meleePrepType: parts.at(2) || null });
+    }
+    syncActionModalFields();
+  });
+
+  document.getElementById('action-label')?.addEventListener('input', (e) => {
+    e.currentTarget.setCustomValidity('');
+  });
+
+  document.getElementById('action-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const charId = document.getElementById('action-combatant-id').value;
+    const track = document.getElementById('action-track-select')?.value || 'action';
+    const ctxKey = document.getElementById('action-decision-context')?.value || getDefaultDecisionContext();
+    const char = db.combatants.find((c) => c.id === charId);
+    if (!char) return;
+
+    if (track === 'move') {
+      const kind = document.getElementById('move-kind-select')?.value || 'waypoint';
+      if (!Array.isArray(char.moveQueue)) char.moveQueue = [];
+      if (kind === 'waypoint') {
+        const tx = parseFloat(document.getElementById('move-target-x')?.value);
+        const ty = parseFloat(document.getElementById('move-target-y')?.value);
+        const pace = document.getElementById('move-pace-select')?.value || 'tactical';
+        const autoFace = Boolean(document.getElementById('move-auto-face-chk')?.checked);
+        if (!Number.isFinite(tx) || !Number.isFinite(ty)) return;
+        queueMoveWaypointForCombatant(charId, tx, ty, { pace, autoFace, decisionContext: ctxKey });
+      } else if (kind === 'posture') {
+        const prevSnap = getCombatantOrderSnapshot(char);
+        const caps = computeEffectiveCapabilities(char, db);
+        const usable = Array.isArray(caps.usablePostures) ? caps.usablePostures : ['Prone'];
+        const rawPosture = document.getElementById('move-posture-target')?.value || 'Crouched';
+        const targetPosture = usable.includes(rawPosture) ? rawPosture : (usable[0] || 'Prone');
+        const dur = parseFloat(document.getElementById('move-posture-duration')?.value);
+        char.moveQueue.push({
+          id: 'mov_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+          type: 'posture',
+          label: 'Posture → ' + targetPosture,
+          targetPosture,
+          duration: Number.isFinite(dur) && dur > 0 ? dur : 0.9,
+          elapsed: 0
+        });
+        applyDecisionForQueuedOrder(char, prevSnap, ctxKey);
+        persistAndRefresh();
+      } else {
+        const prevSnap = getCombatantOrderSnapshot(char);
+        const deg = parseFloat(document.getElementById('move-turn-facing')?.value);
+        const dur = parseFloat(document.getElementById('move-turn-duration')?.value);
+        const normDeg = Number.isFinite(deg) ? ((Math.round(deg) % 360) + 360) % 360 : 0;
+        char.moveQueue.push({
+          id: 'mov_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+          type: 'turn',
+          label: 'Turn → ' + normDeg + '°',
+          targetFacingDeg: normDeg,
+          duration: Number.isFinite(dur) && dur > 0 ? dur : 0.4,
+          elapsed: 0
+        });
+        applyDecisionForQueuedOrder(char, prevSnap, ctxKey);
+        persistAndRefresh();
+      }
+      document.getElementById('action-modal').classList.add('hidden');
+      appHooks.refreshBallisticsView();
+      return;
+    }
+
+    const labelEl = document.getElementById('action-label');
+    const label = labelEl.value.trim();
+    const duration = parseFloat(document.getElementById('action-duration').value);
+    const domainVal = document.getElementById('action-domain')?.value || 'auto';
+    const formEl = e.currentTarget;
+    const prepType = formEl.dataset.prepType && MELEE_PREP_PRESETS[formEl.dataset.prepType] && label.toLowerCase().includes('melee prep')
+      ? formEl.dataset.prepType
+      : null;
+    if (!label) {
+      labelEl.setCustomValidity('Enter an action name or select a Preset above.');
+      labelEl.reportValidity();
+      labelEl.focus();
+      return;
+    }
+    if (Number.isFinite(duration) && duration > 0) {
+      const prevSnap = getCombatantOrderSnapshot(char);
+      const item = {
+        id: 'act_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+        label: label,
+        duration: duration,
+        elapsed: 0.0
+      };
+      if (domainVal && domainVal !== 'auto') {
+        item.domain = domainVal;
+      } else if (prepType) {
+        item.domain = 'melee';
+      } else {
+        item.domain = resolveCharActionDomain(char, item);
+      }
+      if (prepType) {
+        item.meleePrepType = prepType;
+        item.meleePrepTargetId = prepType === 'tame' ? null : (char.id === db.targetId ? db.shooterId : db.targetId);
+      }
+      char.actionQueue.push(item);
+      applyDecisionForQueuedOrder(char, prevSnap, ctxKey);
+      formEl.dataset.prepType = '';
+      document.getElementById('action-modal').classList.add('hidden');
+      persistAndRefresh();
+      appHooks.refreshBallisticsView();
+    }
+  });
+
+
+  appHooks.openAtmosphereModal = openAtmosphereModal;
+}
+
+Object.assign(appHooks, {
+  getCombatantOrderSnapshot,
+  getDefaultDecisionContext,
+  applyDecisionForQueuedOrder,
+  reconcileDecisionAfterCancel,
+  queueMoveWaypointForCombatant,
+  openActionModal,
+  openMedicalModal,
+  openInventoryModal,
+  refreshMedicalModalView,
+  refreshInventoryModalView
+});

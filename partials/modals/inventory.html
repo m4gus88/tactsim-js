@@ -1,0 +1,65 @@
+<div class="modal-backdrop hidden" id="inventory-modal">
+  <div class="modal-window modal-inventory">
+    <div class="modal-header">
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <h2 id="inv-modal-title">Inventory &amp; Load</h2>
+        <span class="badge" id="inv-modal-bw-badge">Body 78 kg</span>
+      </div>
+      <button type="button" class="btn btn-sm" id="btn-close-inventory">✕ Close</button>
+    </div>
+    <div class="inventory-modal-body">
+      <div class="inv-summary-grid">
+        <div class="term-stat"><span class="term-label">Equipped Gear</span><span class="term-val" id="inv-equipped-total">0.00 kg</span></div>
+        <div class="term-stat"><span class="term-label">Carried Items</span><span class="term-val" id="inv-carried-total">0.00 kg</span></div>
+        <div class="term-stat inv-stat-total"><span class="term-label">Total Weight Carried</span><span class="term-val" id="inv-grand-total">0.00 kg</span></div>
+      </div>
+
+      <div class="input-group-box">
+        <div class="target-header" style="margin-bottom:6px;">
+          <h3>Equipped Gear (Weapons, Armor &amp; Optics)</h3>
+          <span class="muted-text" style="font-size:0.75rem;">Change gear here or in Character Profile</span>
+        </div>
+        <div class="inv-list" id="inv-equipped-list"></div>
+      </div>
+
+      <div class="input-group-box">
+        <div class="target-header" style="margin-bottom:8px;">
+          <h3>Carried Items</h3>
+          <span class="muted-text" style="font-size:0.75rem;">Ammunition, packs, rations, tools, etc.</span>
+        </div>
+        <form id="inv-add-form" class="inv-add-form">
+          <input type="text" id="inv-item-name" class="input-sm" placeholder="Item name (e.g., 30rd 5.56 Mag, Backpack)" required />
+          <input type="number" id="inv-item-qty" class="input-sm" min="1" max="999" step="1" value="1" title="Quantity" required />
+          <input type="number" id="inv-item-weight" class="input-sm" min="0" max="500" step="0.01" value="0.50" title="Unit weight (kg)" required />
+          <button type="submit" class="btn btn-sm btn-primary">+ Add Item</button>
+        </form>
+        <div class="inv-carried-header">
+          <span>Item Name</span>
+          <span>Qty</span>
+          <span>Unit (kg)</span>
+          <span>Subtotal</span>
+          <span></span>
+        </div>
+        <div class="inv-list" id="inv-carried-list"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<template id="tpl-inv-equipped-row">
+  <div class="inv-eq-row">
+    <span class="badge inv-eq-slot"></span>
+    <select class="input-sm inv-eq-select"></select>
+    <span class="inv-eq-mass"></span>
+  </div>
+</template>
+
+<template id="tpl-inv-carried-row">
+  <div class="inv-carried-row">
+    <input type="text" class="input-sm inv-row-name" title="Item name" />
+    <input type="number" class="input-sm inv-row-qty" min="1" max="999" step="1" title="Quantity" />
+    <input type="number" class="input-sm inv-row-weight" min="0" max="500" step="0.01" title="Unit weight (kg)" />
+    <span class="inv-row-subtotal"></span>
+    <button type="button" class="btn btn-sm btn-danger inv-row-remove" title="Remove item">×</button>
+  </div>
+</template>

@@ -1,0 +1,793 @@
+import { isProtectedDataEntry } from '../data.js';
+import {
+  WEAPON_OPTIC_PRESETS,
+  STOCK_PRESETS,
+  GRIP_PRESETS,
+  UNDERBARREL_PRESETS
+} from '../attachments.js';
+import {
+  SPECIES_CATALOG,
+  HUMAN_STANCE_PRESETS,
+  getSpeciesSpec,
+  normalizePostureForSpecies
+} from '../species.js';
+import { BODY_ARMOR_PRESETS, HELMET_PRESETS, coversArrayToMode } from '../terminal.js';
+import { populateVisionOpticSelect } from './tracker.js';
+
+const DM_TAB_LABELS = {
+  characters: 'Characters',
+  weapons: 'Firearms',
+  ammo: 'Ammunition',
+  meleeWeapons: 'Melee',
+  shields: 'Shields',
+  armors: 'Armors',
+  explosives: 'Explosives',
+  environments: 'Environments'
+};
+
+const dmListGroupOpenState = new Map();
+const dmFormSectionOpenState = new Map();
+let dmFilterTab = '';
+let dmFilterQuery = '';
+
+function classifyDataManagerEntry(activeTab, item) {
+  const name = String(item?.name || item?.label || '');
+  if (activeTab === 'characters') {
+    const spSpec = getSpeciesSpec(item?.species);
+    return !spSpec.isAnimal
+      ? { key: 'human', label: 'Human Combatants', order: 0 }
+      : { key: 'animal', label: 'Animals & Wildlife', order: 1 };
+  }
+  if (activeTab === 'weapons') {
+    const cat = item?.weaponCategory || 'firearm';
+    if (cat === 'launcher') {
+      return { key: 'launchers', label: 'Grenade Launchers', order: 4 };
+    }
+    if (cat === 'bow' || cat === 'crossbow') {
+      return { key: 'archery', label: 'Bows & Crossbows', order: 3 };
+    }
+    const isShotgun = item?.barrelTwistInches === 0 || /\b(12ga|20ga|410|shotgun|benelli|saiga|870)\b/i.test(name);
+    if (isShotgun) return { key: 'shotguns', label: 'Shotguns', order: 2 };
+    const isPistol = item?.hands === 1
+      || (item?.hands !== 2 && ((Number.isFinite(item?.barrelLengthMm) && item.barrelLengthMm <= 180)
+      || /\b(sidearm|pistol|revolver|makarov|m17|m1911|686|glock)\b/i.test(name)));
+    if (isPistol) return { key: 'pistols', label: 'Pistols & Revolvers', order: 1 };
+    return { key: 'rifles', label: 'Rifles, Carbines & DMRs', order: 0 };
+  }
+  if (activeTab === 'ammo') {
+    const dm = item?.dragModel || 'G1';
+    const bt = item?.bulletType || 'FMJ';
+    const pc = item?.propellantClass || 'medium_rifle';
+    if (dm === 'ARROW' || ['Broadhead', 'Bodkin', 'FieldPoint'].includes(bt)) {
+      return { key: 'arrows', label: 'Arrows & Bolts', order: 4 };
+    }
+    if (pc === 'shotgun_flake' || bt === 'Pellet' || bt === 'Slug' || dm === 'SPHERE') {
+      return { key: 'shotgun', label: 'Shotgun Shells', order: 3 };
+    }
+    if (pc === 'fast_pistol') {
+      return { key: 'pistol', label: 'Pistol & Rimfire', order: 0 };
+    }
+    if (pc === 'intermediate_rifle') {
+      return { key: 'intermediate', label: 'Intermediate Rifle', order: 1 };
+    }
+    if (pc === 'medium_rifle' || pc === 'slow_magnum') {
+      return { key: 'rifle_magnum', label: 'Full-Power & Magnum', order: 2 };
+    }
+    return { key: 'black_powder', label: 'Black Powder & Other', order: 5 };
+  }
+  if (activeTab === 'meleeWeapons') {
+    const era = item?.era || 'modern';
+    if (era === 'natural' || item?.category === 'natural' || item?.category === 'unarmed') {
+      return { key: 'natural', label: 'Unarmed & Natural', order: 2 };
+    }
+    if (era === 'modern' || era === 'ww2') {
+      return { key: 'modern', label: 'Modern & Tactical', order: 0 };
+    }
+    return { key: 'historical', label: 'Historical & Frontier', order: 1 };
+  }
+  if (activeTab === 'shields') {
+    const era = item?.era || 'modern';
+    if (era === 'modern' || era === 'ww2') {
+      return { key: 'modern', label: 'Modern & Tactical', order: 0 };
+    }
+    return { key: 'historical', label: 'Historical & Universal', order: 1 };
+  }
+  if (activeTab === 'armors') {
+    if (item?.id === 'none' || Number(item?.massKg) <= 0) {
+      return { key: 'none', label: 'Unarmored / None', order: 0 };
+    }
+    if (item?.slot === 'helmet') {
+      return { key: 'helmet', label: 'Helmets & Headgear', order: 3 };
+    }
+    const era = item?.era || 'modern';
+    if (era === 'modern' || era === 'ww2') {
+      return { key: 'body_modern', label: 'Body Armor — Modern', order: 1 };
+    }
+    return { key: 'body_hist', label: 'Body Armor — Historical & Hide', order: 2 };
+  }
+  if (activeTab === 'explosives') {
+    if (item?.delivery === 'launcher') {
+      return { key: 'launcher', label: '40mm Launcher Rounds', order: 2 };
+    }
+    const cat = item?.category || 'frag';
+    if (cat === 'smoke' || cat === 'incendiary') {
+      return { key: 'utility', label: 'Smoke & Incendiary', order: 1 };
+    }
+    return { key: 'lethal', label: 'Frag & Blast', order: 0 };
+  }
+  if (activeTab === 'environments') {
+    return (item?.ambientLight || 'daylight') === 'daylight'
+      ? { key: 'day', label: 'Daylight & Weather', order: 0 }
+      : { key: 'night', label: 'Twilight & Night', order: 1 };
+  }
+  return { key: 'all', label: DM_TAB_LABELS[activeTab] || 'Entries', order: 0 };
+}
+
+function syncDmListToggleButton(btn, container) {
+  if (!btn || !container) return;
+  const groups = [...container.querySelectorAll('details.dm-list-group')];
+  const anyClosed = groups.some((g) => !g.open);
+  btn.textContent = anyClosed ? '▾ All' : '▸ Collapse';
+  btn.title = anyClosed ? 'Expand all item categories' : 'Collapse all item categories';
+  btn.disabled = groups.length <= 1;
+}
+
+function syncDmSectionToggleButton(btn, formEl) {
+  if (!btn || !formEl) return;
+  const sections = [...formEl.querySelectorAll('details.dm-form-section')].filter((s) => !s.classList.contains('hidden'));
+  const anyClosed = sections.some((s) => !s.open);
+  btn.textContent = anyClosed ? 'Expand All' : 'Collapse All';
+  btn.title = anyClosed ? 'Open all editable field categories' : 'Collapse all editable field categories';
+}
+
+function syncConditionalFormVisibility(formEl, activeTab) {
+  if (!formEl) return;
+  if (activeTab === 'characters') {
+    const spKey = formEl.elements.namedItem('species')?.value || 'human';
+    const spSpec = getSpeciesSpec(spKey);
+    const ubKey = formEl.elements.namedItem('underbarrel')?.value || 'none';
+    const hasUbgl = !spSpec.isAnimal && Boolean(UNDERBARREL_PRESETS[ubKey]?.glSpec);
+    formEl.querySelectorAll('[data-human-only="true"]').forEach((el) => {
+      el.classList.toggle('hidden', spSpec.isAnimal);
+    });
+    formEl.querySelectorAll('[data-ubgl-only="true"]').forEach((el) => {
+      el.classList.toggle('hidden', spSpec.isAnimal || !hasUbgl);
+    });
+    const posSel = formEl.elements.namedItem('posture');
+    if (posSel) {
+      [...posSel.options].forEach((opt) => {
+        const ok = spSpec.postures.includes(opt.value);
+        opt.hidden = !ok;
+        opt.disabled = !ok;
+      });
+      posSel.value = normalizePostureForSpecies(spSpec.key, posSel.value);
+    }
+  } else if (activeTab === 'weapons') {
+    const cat = formEl.elements.namedItem('weaponCategory')?.value || 'firearm';
+    const isArch = cat === 'bow' || cat === 'crossbow';
+    const isLauncher = cat === 'launcher';
+    formEl.querySelectorAll('[data-archery-only="true"]').forEach((el) => el.classList.toggle('hidden', !isArch));
+    formEl.querySelectorAll('[data-firearm-only="true"]').forEach((el) => el.classList.toggle('hidden', isArch));
+    formEl.querySelectorAll('[data-launcher-only="true"]').forEach((el) => el.classList.toggle('hidden', !isLauncher));
+  } else if (activeTab === 'ammo') {
+    const dm = formEl.elements.namedItem('dragModel')?.value || 'G1';
+    const bt = formEl.elements.namedItem('bulletType')?.value || 'FMJ';
+    const isArr = dm === 'ARROW' || ['Broadhead', 'Bodkin', 'FieldPoint'].includes(bt);
+    formEl.querySelectorAll('[data-arrow-only="true"]').forEach((el) => el.classList.toggle('hidden', !isArr));
+    formEl.querySelectorAll('[data-firearm-ammo-only="true"]').forEach((el) => el.classList.toggle('hidden', isArr));
+  } else if (activeTab === 'explosives') {
+    const cat = formEl.elements.namedItem('category')?.value || 'frag';
+    const deliv = formEl.elements.namedItem('delivery')?.value || 'thrown';
+    const smokeSec = formEl.querySelector('details.dm-form-section[data-section="smoke"]');
+    if (smokeSec) {
+      smokeSec.classList.toggle('hidden', cat !== 'smoke');
+      if (cat === 'smoke') smokeSec.open = true;
+    }
+    const isLauncherExp = deliv === 'launcher';
+    formEl.querySelectorAll('[data-launcher-exp-only="true"]').forEach((el) => el.classList.toggle('hidden', !isLauncherExp));
+    const launcherSec = formEl.querySelector('details.dm-form-section[data-section="launcher"]');
+    if (launcherSec && isLauncherExp) launcherSec.open = true;
+  }
+}
+
+export function renderDataManager(db, activeTab, selectedId, callbacks) {
+  const listEl = document.getElementById('modal-entry-list');
+  const formEl = document.getElementById('modal-entry-form');
+
+  if (dmFilterTab !== activeTab) {
+    dmFilterTab = activeTab;
+    dmFilterQuery = '';
+  }
+
+  const collection = db[activeTab] || [];
+  const targetKey = activeTab === 'characters' ? 'combatants' : activeTab;
+  const currentItem = collection.find((item) => item.id === selectedId) || null;
+
+  const listActions = document.createElement('div');
+  listActions.className = 'modal-list-actions';
+
+  const newBtn = document.createElement('button');
+  newBtn.type = 'button';
+  newBtn.className = 'btn btn-primary btn-sm';
+  newBtn.id = 'btn-dm-new';
+  newBtn.textContent = '+ New Entry';
+  newBtn.addEventListener('click', () => callbacks.onSelectEntry(null));
+  listActions.appendChild(newBtn);
+
+  const deletableCount = activeTab === 'characters'
+    ? Math.max(0, collection.length - 1)
+    : collection.filter((it) => !isProtectedDataEntry(targetKey, it)).length;
+  const delAllBtn = document.createElement('button');
+  delAllBtn.type = 'button';
+  delAllBtn.className = 'btn btn-danger btn-sm';
+  delAllBtn.id = 'btn-dm-delete-all';
+  delAllBtn.textContent = 'Delete All ' + (DM_TAB_LABELS[activeTab] || activeTab);
+  delAllBtn.disabled = deletableCount === 0;
+  delAllBtn.title = deletableCount === 0
+    ? 'No deletable entries in this category'
+    : `Delete ${deletableCount} item${deletableCount === 1 ? '' : 's'} (protected core defaults stay safe)`;
+  delAllBtn.addEventListener('click', () => callbacks.onDeleteAllCategory?.(activeTab));
+  listActions.appendChild(delAllBtn);
+
+  const filterBar = document.createElement('div');
+  filterBar.className = 'dm-list-filter-bar';
+
+  const searchInput = document.createElement('input');
+  searchInput.type = 'search';
+  searchInput.id = 'dm-list-search';
+  searchInput.className = 'input-sm dm-list-search';
+  searchInput.placeholder = `Filter ${DM_TAB_LABELS[activeTab] || activeTab}...`;
+  searchInput.value = dmFilterQuery;
+  filterBar.appendChild(searchInput);
+
+  const toggleGroupsBtn = document.createElement('button');
+  toggleGroupsBtn.type = 'button';
+  toggleGroupsBtn.id = 'btn-dm-toggle-list-groups';
+  toggleGroupsBtn.className = 'btn btn-sm dm-toggle-groups-btn';
+  filterBar.appendChild(toggleGroupsBtn);
+
+  const groupsWrap = document.createElement('div');
+  groupsWrap.id = 'modal-entry-list-groups';
+  groupsWrap.className = 'dm-list-groups';
+
+  listEl.replaceChildren(listActions, filterBar, groupsWrap);
+
+  const buildEntryGroups = () => {
+    const q = dmFilterQuery.trim().toLowerCase();
+    const filtered = q
+      ? collection.filter((item) => String(item.name || item.label || '').toLowerCase().includes(q))
+      : collection;
+
+    const bucketMap = new Map();
+    filtered.forEach((item) => {
+      const cat = classifyDataManagerEntry(activeTab, item);
+      if (!bucketMap.has(cat.key)) {
+        bucketMap.set(cat.key, { key: cat.key, label: cat.label, order: cat.order, items: [] });
+      }
+      bucketMap.get(cat.key).items.push(item);
+    });
+
+    const groups = [...bucketMap.values()].sort((a, b) => a.order - b.order);
+    groupsWrap.replaceChildren();
+
+    if (groups.length === 0) {
+      const emptyEl = document.createElement('div');
+      emptyEl.className = 'muted-text dm-list-empty';
+      emptyEl.textContent = q ? `No matches for "${dmFilterQuery.trim()}"` : 'No entries in this category.';
+      groupsWrap.appendChild(emptyEl);
+      syncDmListToggleButton(toggleGroupsBtn, groupsWrap);
+      return;
+    }
+
+    groups.forEach((grp, idx) => {
+      const stateKey = `${activeTab}:${grp.key}`;
+      const hasSelected = grp.items.some((it) => it.id === selectedId);
+      const det = document.createElement('details');
+      det.className = 'dm-list-group';
+      det.dataset.group = grp.key;
+      if (q.length > 0) {
+        det.open = true;
+      } else if (dmListGroupOpenState.has(stateKey)) {
+        det.open = Boolean(dmListGroupOpenState.get(stateKey)) || hasSelected;
+      } else {
+        det.open = collection.length <= 5 || hasSelected || (!selectedId && idx === 0);
+      }
+
+      const sum = document.createElement('summary');
+      sum.className = 'dm-list-group-summary';
+      const titleSpan = document.createElement('span');
+      titleSpan.textContent = grp.label;
+      const countSpan = document.createElement('span');
+      countSpan.className = 'dm-cat-count';
+      countSpan.textContent = String(grp.items.length);
+      sum.append(titleSpan, countSpan);
+      det.appendChild(sum);
+
+      const itemsBox = document.createElement('div');
+      itemsBox.className = 'dm-list-group-items';
+      grp.items.forEach((item) => {
+        const isProt = isProtectedDataEntry(targetKey, item) || (activeTab === 'characters' && collection.length <= 1);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'list-item-btn' + (item.id === selectedId ? ' selected' : '') + (isProt ? ' is-protected' : '');
+        btn.textContent = (item.name || item.label) + (isProt && targetKey !== 'combatants' ? ' (Core)' : '');
+        if (isProt) btn.title = 'Protected core item (cannot be deleted)';
+        btn.addEventListener('click', () => callbacks.onSelectEntry(item.id));
+        itemsBox.appendChild(btn);
+      });
+      det.appendChild(itemsBox);
+
+      det.addEventListener('toggle', () => {
+        if (dmFilterQuery.trim().length === 0) {
+          dmListGroupOpenState.set(stateKey, det.open);
+        }
+        syncDmListToggleButton(toggleGroupsBtn, groupsWrap);
+      });
+
+      groupsWrap.appendChild(det);
+    });
+
+    syncDmListToggleButton(toggleGroupsBtn, groupsWrap);
+  };
+
+  searchInput.addEventListener('input', () => {
+    dmFilterQuery = searchInput.value;
+    buildEntryGroups();
+  });
+
+  toggleGroupsBtn.addEventListener('click', () => {
+    const groups = [...groupsWrap.querySelectorAll('details.dm-list-group')];
+    const openAll = groups.some((g) => !g.open);
+    groups.forEach((g) => {
+      g.open = openAll;
+      dmListGroupOpenState.set(`${activeTab}:${g.dataset.group}`, openAll);
+    });
+    syncDmListToggleButton(toggleGroupsBtn, groupsWrap);
+  });
+
+  buildEntryGroups();
+
+  const formTpl = document.getElementById('tpl-form-' + activeTab);
+  const actionsTpl = document.getElementById('tpl-form-actions');
+
+  const formToolbar = document.createElement('div');
+  formToolbar.className = 'dm-form-toolbar';
+  const formHeading = document.createElement('span');
+  formHeading.className = 'dm-form-heading';
+  formHeading.textContent = currentItem
+    ? `Editing: ${currentItem.name || currentItem.label || currentItem.id}`
+    : `New ${DM_TAB_LABELS[activeTab] || activeTab} Entry`;
+  const toggleSectionsBtn = document.createElement('button');
+  toggleSectionsBtn.type = 'button';
+  toggleSectionsBtn.id = 'btn-dm-toggle-form-sections';
+  toggleSectionsBtn.className = 'btn btn-sm dm-toggle-sections-btn';
+  formToolbar.append(formHeading, toggleSectionsBtn);
+
+  formEl.replaceChildren(formToolbar, formTpl.content.cloneNode(true), actionsTpl.content.cloneNode(true));
+
+  formEl.querySelectorAll('details.dm-form-section').forEach((sec) => {
+    const secKey = sec.dataset.section || '';
+    const stateKey = `${activeTab}:${secKey}`;
+    if (dmFormSectionOpenState.has(stateKey)) {
+      sec.open = Boolean(dmFormSectionOpenState.get(stateKey));
+    }
+    sec.addEventListener('toggle', () => {
+      dmFormSectionOpenState.set(stateKey, sec.open);
+      syncDmSectionToggleButton(toggleSectionsBtn, formEl);
+    });
+  });
+
+  toggleSectionsBtn.addEventListener('click', () => {
+    const sections = [...formEl.querySelectorAll('details.dm-form-section')].filter((s) => !s.classList.contains('hidden'));
+    const openAll = sections.some((s) => !s.open);
+    sections.forEach((s) => {
+      s.open = openAll;
+      dmFormSectionOpenState.set(`${activeTab}:${s.dataset.section || ''}`, openAll);
+    });
+    syncDmSectionToggleButton(toggleSectionsBtn, formEl);
+  });
+
+  if (activeTab === 'characters') {
+    const spSel = formEl.querySelector('[name="species"]');
+    const stanceSel = formEl.querySelector('[name="stance"]');
+    const wpnSel = formEl.querySelector('[name="weaponId"]');
+    const ammoSel = formEl.querySelector('[name="ammoId"]');
+    const meleeSel = formEl.querySelector('[name="meleeWeaponId"]');
+    const shieldSel = formEl.querySelector('[name="shieldId"]');
+    const armorSel = formEl.querySelector('[name="bodyArmor"]');
+    const helmSel = formEl.querySelector('[name="helmet"]');
+    const opticSel = formEl.querySelector('[name="visionOptic"]');
+    const wpOpticSel = formEl.querySelector('[name="weaponOptic"]');
+    const stockSel = formEl.querySelector('[name="stockMod"]');
+    const gripSel = formEl.querySelector('[name="gripMod"]');
+    const ubSel = formEl.querySelector('[name="underbarrel"]');
+    const glAmmoSel = formEl.querySelector('[name="glAmmoId"]');
+    if (spSel) Object.entries(SPECIES_CATALOG).forEach(([k, s]) => spSel.add(new Option(s.label, k)));
+    if (stanceSel) Object.entries(HUMAN_STANCE_PRESETS).forEach(([k, st]) => stanceSel.add(new Option(st.label, k)));
+    if (wpnSel) {
+      wpnSel.add(new Option('None (No Firearm)', ''));
+      db.weapons.forEach((w) => wpnSel.add(new Option(w.name, w.id)));
+    }
+    if (ammoSel) {
+      ammoSel.add(new Option('None (No Ammunition)', ''));
+      db.ammo.forEach((a) => ammoSel.add(new Option(a.name, a.id)));
+    }
+    if (meleeSel) (db.meleeWeapons || []).forEach((mw) => meleeSel.add(new Option(mw.name, mw.id)));
+    if (shieldSel) (db.shields || []).forEach((sh) => shieldSel.add(new Option(sh.name, sh.id)));
+    if (armorSel) Object.entries(BODY_ARMOR_PRESETS).forEach(([k, a]) => armorSel.add(new Option(a.label, k)));
+    if (helmSel) Object.entries(HELMET_PRESETS).forEach(([k, h]) => helmSel.add(new Option(h.label, k)));
+    populateVisionOpticSelect(opticSel);
+    if (wpOpticSel) Object.values(WEAPON_OPTIC_PRESETS).forEach((o) => wpOpticSel.add(new Option(o.label, o.key)));
+    if (stockSel) Object.values(STOCK_PRESETS).forEach((s) => stockSel.add(new Option(s.label, s.key)));
+    if (gripSel) Object.values(GRIP_PRESETS).forEach((g) => gripSel.add(new Option(g.label, g.key)));
+    if (ubSel) Object.values(UNDERBARREL_PRESETS).forEach((u) => ubSel.add(new Option(u.label, u.key)));
+    if (glAmmoSel) {
+      glAmmoSel.add(new Option('Auto / Caliber Default', ''));
+      (db.explosives || []).filter((e) => e.delivery === 'launcher').forEach((e) => {
+        glAmmoSel.add(new Option(e.name, e.id));
+      });
+    }
+  }
+
+  const firstWeapon = db.weapons.at(0) || null;
+  const defaults = {
+    characters: { name: '', species: 'human', stance: 'auto', weaponId: firstWeapon?.id ?? '', ammoId: db.ammo.at(0)?.id ?? '', ammoInMag: firstWeapon ? (Number.isFinite(firstWeapon.magCapacity) ? firstWeapon.magCapacity : 30) : '', meleeWeaponId: db.meleeWeapons?.find((m) => m.id !== 'mwpn_unarmed' && m.era !== 'natural')?.id || 'mwpn_unarmed', shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, marksmanship: 5, archerySkill: 5, meleeSkill: 5, throwSkill: 5, strength: 5, agility: 5, endurance: 5, muzzleDevice: 'none', weaponOptic: 'standard', stockMod: 'standard', gripMod: 'standard', underbarrel: 'none', glAmmoId: '', glRoundsLeft: 1, choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none' },
+    weapons: { name: '', weaponCategory: 'firearm', hands: '', launcherCaliber: '40x46', bowProfile: 'recurve', drawWeightLbs: 70, drawLengthIn: 29, braceHeightIn: 6.5, bowEfficiency: 0.78, virtualMassGrains: 220, sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0, massKg: 3.8, cyclicRpm: 600, magCapacity: 30 },
+    ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, pelletCount: 1, boreDiameterMm: 0, wadMassGrains: 0, patternModifier: 1.0, ballisticCoefficient: 0.505, dragModel: 'G1', bulletType: 'FMJ', tipAreaMm2: 14.0, bladeWidthMm: 26.0, caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
+    meleeWeapons: { name: '', era: 'modern', grip: '1h', massKg: 0.5, lengthM: 0.45, balancePct: 0.5, reachMinM: 0.25, reachMaxM: 1.25, parryRating: 0.65, swingDamageType: 'cut', swingContactLenCm: 8.5, thrustDamageType: 'pierce', thrustTipAreaMm2: 5.5 },
+    shields: { name: '', era: 'modern', widthCm: 48, heightCm: 76, massKg: 3.2, parryBonus: 0.28, passiveCoverFrac: 0.40, cutDefeatJ: 600, pierceDefeatJ: 400, bluntDamping: 0.65 },
+    armors: { name: '', slot: 'body', era: 'modern', coversMode: 'thorax_abd', massKg: 4.5, thicknessMm: 8.0, rho: 1440, ryieldMpa: 1350, apFactor: 0.45, spitzerCut: 0.25, bfdScale: 0.90, cutDefeatJ: 120, pierceDefeatJ: 40, pierceTipFactor: 0.45, bluntDamping: 0.25, flashAtten: 0.80, sustainedFactor: 0.36, meltRisk: 'false' },
+    explosives: { name: '', category: 'frag', delivery: 'thrown', launcherCaliber: '40x46', muzzleVelMs: 76, projMassG: 185, armingDistM: 14, detonateOnImpact: 'false', bounceAirburstHeightM: 0, shapedChargePenMm: 0, totalMassG: 400, fillerMassG: 180, tntEquiv: 1.35, caseMassG: 205, fragCount: 1150, fragMeanGrains: 2.2, gurneyConstMs: 2770, fuseSec: 4.5, diameterMm: 64, restitution: 0.35, smokeRadiusM: 6.0, smokeDurationSec: 90, smokeDensity: 0.95 },
+    environments: { name: '', tempC: 15, pressureHpa: 1013, humidityPct: 50, windSpeedMs: 0, windDirDeg: 0, latitudeDeg: 45, visibilityM: 5000, ambientLight: 'daylight' }
+  }[activeTab];
+
+  let source = currentItem || defaults;
+  if (activeTab === 'explosives' && currentItem) {
+    source = Object.assign({}, currentItem, {
+      detonateOnImpact: String(Boolean(currentItem.detonateOnImpact))
+    });
+  } else if (activeTab === 'meleeWeapons' && currentItem) {
+    source = Object.assign({}, currentItem, {
+      swingDamageType: currentItem.swing ? currentItem.swing.damageType : 'none',
+      swingContactLenCm: currentItem.swing ? currentItem.swing.contactLenCm : 8.0,
+      thrustDamageType: currentItem.thrust ? currentItem.thrust.damageType : 'none',
+      thrustTipAreaMm2: currentItem.thrust ? currentItem.thrust.tipAreaMm2 : 5.5
+    });
+  } else if (activeTab === 'armors' && currentItem) {
+    source = Object.assign({}, currentItem, {
+      name: currentItem.name || currentItem.label || '',
+      coversMode: coversArrayToMode(currentItem.covers, currentItem.slot),
+      meltRisk: String(Boolean(currentItem.meltRisk))
+    });
+  }
+  applyDataManagerFormValues(formEl, activeTab, source);
+
+  if (activeTab === 'armors') {
+    const slotSel = formEl.elements.namedItem('slot');
+    const covSel = formEl.elements.namedItem('coversMode');
+    slotSel?.addEventListener('change', () => {
+      if (!covSel) return;
+      if (slotSel.value === 'helmet') covSel.value = 'head';
+      else if (covSel.value === 'head') covSel.value = 'thorax_abd';
+    });
+  }
+
+  if (activeTab === 'characters') {
+    formEl.elements.namedItem('species')?.addEventListener('change', () => {
+      const spKey = formEl.elements.namedItem('species')?.value || 'human';
+      const spSpec = getSpeciesSpec(spKey);
+      if (!currentItem) {
+        const setF = (name, v) => {
+          const f = formEl.elements.namedItem(name);
+          if (f && v !== undefined) f.value = v;
+        };
+        setF('heightCm', spSpec.defaultHeightCm);
+        setF('massKg', spSpec.defaultMassKg);
+        setF('strength', spSpec.defaultStrength);
+        setF('agility', spSpec.defaultAgility ?? 5);
+        setF('endurance', spSpec.defaultEndurance ?? 5);
+        setF('meleeSkill', spSpec.defaultMeleeSkill);
+        setF('throwSkill', spSpec.defaultThrowSkill ?? 5);
+        setF('archerySkill', spSpec.defaultArcherySkill ?? 5);
+        setF('marksmanship', spSpec.defaultMarksmanship ?? 5);
+        setF('skill', spSpec.defaultSkill);
+        setF('meleeWeaponId', spSpec.defaultMeleeWeaponId);
+        if (spSpec.isAnimal) {
+          setF('shieldId', 'shd_none');
+          setF('helmet', 'none');
+          setF('visionOptic', 'none');
+        }
+      }
+      syncConditionalFormVisibility(formEl, 'characters');
+      syncDmSectionToggleButton(toggleSectionsBtn, formEl);
+    });
+    formEl.elements.namedItem('underbarrel')?.addEventListener('change', () => {
+      syncConditionalFormVisibility(formEl, 'characters');
+      syncDmSectionToggleButton(toggleSectionsBtn, formEl);
+    });
+  }
+
+  if (activeTab === 'weapons') {
+    formEl.elements.namedItem('weaponCategory')?.addEventListener('change', () => {
+      const cat = formEl.elements.namedItem('weaponCategory')?.value || 'firearm';
+      if (!currentItem) {
+        const setW = (n, v) => {
+          const el = formEl.elements.namedItem(n);
+          if (el) el.value = v;
+        };
+        if (cat === 'bow' || cat === 'crossbow') {
+          setW('bowProfile', cat === 'crossbow' ? 'crossbow' : 'recurve');
+          setW('drawWeightLbs', cat === 'crossbow' ? 185 : 70);
+          setW('drawLengthIn', cat === 'crossbow' ? 15 : 29);
+          setW('braceHeightIn', cat === 'crossbow' ? 4.5 : 6.5);
+          setW('bowEfficiency', cat === 'crossbow' ? 0.76 : 0.79);
+          setW('virtualMassGrains', cat === 'crossbow' ? 380 : 220);
+          setW('magCapacity', 1);
+          setW('cyclicRpm', cat === 'crossbow' ? 10 : 20);
+          setW('accuracyMoa', cat === 'crossbow' ? 4.0 : 7.0);
+        } else if (cat === 'launcher') {
+          setW('launcherCaliber', '40x46');
+          setW('barrelLengthMm', 356);
+          setW('barrelTwistInches', 48);
+          setW('massKg', 2.93);
+          setW('magCapacity', 1);
+          setW('cyclicRpm', 25);
+          setW('accuracyMoa', 9.0);
+        } else {
+          setW('magCapacity', 30);
+          setW('cyclicRpm', 600);
+          setW('accuracyMoa', 2.0);
+        }
+      }
+      syncConditionalFormVisibility(formEl, 'weapons');
+      syncDmSectionToggleButton(toggleSectionsBtn, formEl);
+    });
+  }
+
+  if (activeTab === 'ammo') {
+    const onAmmoChange = () => {
+      syncConditionalFormVisibility(formEl, 'ammo');
+      syncDmSectionToggleButton(toggleSectionsBtn, formEl);
+    };
+    formEl.elements.namedItem('dragModel')?.addEventListener('change', () => {
+      if (formEl.elements.namedItem('dragModel')?.value === 'ARROW') {
+        const btEl = formEl.elements.namedItem('bulletType');
+        if (btEl && !['Broadhead', 'Bodkin', 'FieldPoint'].includes(btEl.value)) {
+          btEl.value = 'Broadhead';
+        }
+      }
+      onAmmoChange();
+    });
+    formEl.elements.namedItem('bulletType')?.addEventListener('change', onAmmoChange);
+  }
+
+  if (activeTab === 'explosives') {
+    const onExpFormChange = () => {
+      syncConditionalFormVisibility(formEl, 'explosives');
+      syncDmSectionToggleButton(toggleSectionsBtn, formEl);
+    };
+    formEl.elements.namedItem('category')?.addEventListener('change', onExpFormChange);
+    formEl.elements.namedItem('delivery')?.addEventListener('change', onExpFormChange);
+  }
+
+  syncDmSectionToggleButton(toggleSectionsBtn, formEl);
+
+  formEl.onsubmit = (e) => {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(formEl).entries());
+    callbacks.onSaveEntry(activeTab, currentItem ? currentItem.id : null, data);
+  };
+
+  const copyBtn = formEl.querySelector('#btn-dm-copy');
+  const delBtn = formEl.querySelector('#btn-dm-delete');
+  if (!currentItem) {
+    copyBtn?.remove();
+    delBtn.remove();
+  } else {
+    copyBtn?.addEventListener('click', () => {
+      const data = Object.fromEntries(new FormData(formEl).entries());
+      callbacks.onCopyEntry?.(activeTab, currentItem.id, data);
+    });
+    const isProtected = isProtectedDataEntry(targetKey, currentItem) || (activeTab === 'characters' && collection.length <= 1);
+    if (isProtected) {
+      delBtn.disabled = true;
+      delBtn.title = activeTab === 'characters'
+        ? 'At least one combatant must remain'
+        : 'Protected core item (required so Nothing / Animal attacks never break)';
+    } else {
+      delBtn.addEventListener('click', () => callbacks.onDeleteEntry(activeTab, currentItem.id));
+    }
+  }
+}
+
+const DM_AI_PLACEHOLDERS = {
+  weapons: 'Describe a firearm (e.g. "M1918A2 BAR .30-06", "1874 Sharps Buffalo Rifle")...',
+  ammo: 'Describe 1 or more cartridges (e.g. ".30-06 M2 Ball and M2 AP", "12ga 00 Buckshot")...',
+  meleeWeapons: 'Describe a melee weapon (e.g. "WW2 Soviet NR-40 Combat Knife", "Viking Broadaxe")...',
+  shields: 'Describe a shield (e.g. "Roman Scutum", "NIJ III Ballistic Breacher Shield")...',
+  armors: 'Describe body armor or helmet (e.g. "Soviet 6B2 Titanium Vest", "Steel Kettle Helm")...',
+  explosives: 'Describe a grenade or explosive (e.g. "WW2 Japanese Type 97 Grenade", "Claymore")...',
+  environments: 'Describe weather/visibility (e.g. "Stalingrad Winter Blizzard -18C", "Desert Sandstorm")...',
+  characters: 'Describe a combatant (e.g. "Veteran WW2 US Paratrooper with M1 Garand", "Grizzly Bear")...'
+};
+
+export function applyDataManagerFormValues(formEl, activeTab, source) {
+  if (!formEl || !source) return;
+  Object.entries(source).forEach(([key, val]) => {
+    const field = formEl.elements.namedItem(key);
+    if (field && val !== undefined) field.value = val === null ? '' : val;
+  });
+  syncConditionalFormVisibility(formEl, activeTab);
+}
+
+export function renderDataManagerAiState({
+  activeTab = 'weapons',
+  apiConfig = { apiKey: '', model: 'gemini-2.5-flash' },
+  busy = false,
+  statusMsg = '',
+  statusKind = '',
+  stagedAmmo = [],
+  onToggleAmmoChecked = null
+} = {}) {
+  const keyBadge = document.getElementById('dm-ai-key-status');
+  const queryEl = document.getElementById('dm-ai-query');
+  const fillBtn = document.getElementById('btn-dm-ai-fill');
+  const ammoOpts = document.getElementById('dm-ai-ammo-opts');
+  const statusEl = document.getElementById('dm-ai-status');
+  const previewBox = document.getElementById('dm-ai-ammo-preview');
+  const ammoListEl = document.getElementById('dm-ai-ammo-list');
+  const ammoSumEl = document.getElementById('dm-ai-ammo-summary');
+  const addNowBtn = document.getElementById('btn-dm-ai-add-ammo-now');
+  const tpl = document.getElementById('tpl-dm-ai-ammo-item');
+
+  if (keyBadge) {
+    const hasKey = Boolean(apiConfig?.apiKey);
+    keyBadge.textContent = hasKey ? `Key Set • ${apiConfig.model || 'gemini-2.5-flash'}` : 'API Key Needed';
+    keyBadge.classList.toggle('is-ready', hasKey);
+  }
+  if (queryEl) {
+    queryEl.placeholder = DM_AI_PLACEHOLDERS[activeTab] || 'Describe item to generate...';
+    queryEl.disabled = busy;
+  }
+  if (fillBtn) {
+    fillBtn.disabled = busy;
+    fillBtn.textContent = busy ? 'Generating...' : 'Fill New Entry';
+  }
+  if (ammoOpts) {
+    ammoOpts.classList.toggle('hidden', activeTab !== 'weapons');
+  }
+  if (statusEl) {
+    statusEl.classList.remove('is-ok', 'is-err');
+    if (statusMsg) {
+      statusEl.textContent = statusMsg;
+      statusEl.classList.remove('hidden');
+      if (statusKind === 'ok') statusEl.classList.add('is-ok');
+      if (statusKind === 'err') statusEl.classList.add('is-err');
+    } else {
+      statusEl.classList.add('hidden');
+      statusEl.textContent = '';
+    }
+  }
+
+  if (previewBox && ammoListEl && tpl) {
+    const list = Array.isArray(stagedAmmo) ? stagedAmmo : [];
+    previewBox.classList.toggle('hidden', list.length === 0);
+    ammoListEl.replaceChildren();
+    const checkedCount = list.filter((a) => a._checked !== false).length;
+    if (ammoSumEl) {
+      ammoSumEl.textContent = `Generated Ammunition (${checkedCount}/${list.length} selected — auto-saves with Save Entry)`;
+    }
+    if (addNowBtn) addNowBtn.disabled = checkedCount === 0 || busy;
+
+    list.forEach((a, idx) => {
+      const frag = tpl.content.cloneNode(true);
+      const chk = frag.querySelector('.dm-ai-ammo-chk');
+      const nameEl = frag.querySelector('.dm-ai-ammo-name');
+      const metaEl = frag.querySelector('.dm-ai-ammo-meta');
+      if (chk) {
+        chk.checked = a._checked !== false;
+        chk.addEventListener('change', () => onToggleAmmoChecked?.(idx, chk.checked));
+      }
+      if (nameEl) nameEl.textContent = a.name || 'Generated Load #' + (idx + 1);
+      if (metaEl) {
+        metaEl.textContent = `${a.massGrains} gr • ${a.diameterMm} mm • ${a.bulletType} • ${a.propellantClass} • BC ${a.ballisticCoefficient} (${a.dragModel}) • Chg ${a.propellantMassGrains} gr`;
+      }
+      ammoListEl.appendChild(frag);
+    });
+  }
+}
+
+export function renderTransferCategoryList({
+  listEl,
+  categoriesMeta,
+  itemsByCategory,
+  selectedIdsByCategory,
+  onChange
+}) {
+  if (!listEl) return;
+  const catTpl = document.getElementById('tpl-transfer-category');
+  const itemTpl = document.getElementById('tpl-transfer-item');
+  if (!catTpl || !itemTpl) return;
+
+  listEl.replaceChildren();
+  const catControls = [];
+
+  categoriesMeta.forEach(({ key, label }) => {
+    const items = Array.isArray(itemsByCategory[key]) ? itemsByCategory[key] : [];
+    if (items.length === 0) return;
+    if (!(selectedIdsByCategory[key] instanceof Set)) {
+      selectedIdsByCategory[key] = new Set();
+    }
+    const selSet = selectedIdsByCategory[key];
+
+    const frag = catTpl.content.cloneNode(true);
+    const card = frag.querySelector('.transfer-cat-card');
+    const catChk = frag.querySelector('.transfer-cat-check');
+    const lblEl = frag.querySelector('.transfer-cat-label');
+    const cntEl = frag.querySelector('.transfer-cat-count');
+    const expBtn = frag.querySelector('.transfer-cat-expand');
+    const itemGrid = frag.querySelector('.transfer-item-grid');
+
+    lblEl.textContent = label;
+    const itemChks = [];
+
+    const syncCatHeader = () => {
+      const selCount = items.reduce((acc, it) => acc + (selSet.has(it.id) ? 1 : 0), 0);
+      catChk.checked = selCount > 0 && selCount === items.length;
+      catChk.indeterminate = selCount > 0 && selCount < items.length;
+      cntEl.textContent = selCount + ' / ' + items.length;
+    };
+
+    items.forEach((item) => {
+      const iFrag = itemTpl.content.cloneNode(true);
+      const iChk = iFrag.querySelector('.transfer-item-check');
+      const iName = iFrag.querySelector('.transfer-item-name');
+      iName.textContent = item.name || item.label || item.id;
+      iChk.checked = selSet.has(item.id);
+      iChk.addEventListener('change', () => {
+        if (iChk.checked) selSet.add(item.id);
+        else selSet.delete(item.id);
+        syncCatHeader();
+        onChange?.();
+      });
+      itemChks.push(iChk);
+      itemGrid.appendChild(iFrag);
+    });
+
+    catChk.addEventListener('change', () => {
+      const checkAll = catChk.checked;
+      itemChks.forEach((chk, idx) => {
+        chk.checked = checkAll;
+        if (checkAll) selSet.add(items[idx].id);
+        else selSet.delete(items[idx].id);
+      });
+      syncCatHeader();
+      onChange?.();
+    });
+
+    expBtn.addEventListener('click', () => {
+      const opening = itemGrid.classList.contains('hidden');
+      itemGrid.classList.toggle('hidden', !opening);
+      expBtn.textContent = opening ? 'Items ▾' : 'Items ▸';
+    });
+
+    syncCatHeader();
+    catControls.push({ key, items, selSet, itemChks, syncCatHeader, card });
+    listEl.appendChild(frag);
+  });
+
+  return {
+    setAll(checked) {
+      catControls.forEach(({ items, selSet, itemChks, syncCatHeader }) => {
+        itemChks.forEach((chk, idx) => {
+          chk.checked = checked;
+          if (checked) selSet.add(items[idx].id);
+          else selSet.delete(items[idx].id);
+        });
+        syncCatHeader();
+      });
+      onChange?.();
+    }
+  };
+}
+

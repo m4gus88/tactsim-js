@@ -43,7 +43,7 @@ This document details the internal simulation pipeline, mathematical models, phy
 ```
 
 * **Zero Build Step & State Store**: Vanilla ES2022 modules (`js/*.js`) paired with HTML partials (`partials/*.html`) and SVG silhouettes (`assets/silhouettes/*.svg`). All state persists in `localStorage` (`ballistica_ttrpg_db_v1`, currently `schemaVersion: 8`) normalized via `normalizeDatabase()` in `js/data.js`.
-* **Concurrency Guard**: `refreshBallisticsView()` in `js/app.js` serializes async SVG silhouette loading and terminal evaluation through a sequential promise queue (`refreshQueue`) and sequence counter (`refreshSeq`) so rapid UI inputs never interleave stale DOM updates.
+* **Concurrency Guard**: `refreshBallisticsView()` in `js/app/workbench.js` serializes async SVG silhouette loading and terminal evaluation through a sequential promise queue (`refreshQueue`) and sequence counter (`refreshSeq`) so rapid UI inputs never interleave stale DOM updates.
 
 ---
 

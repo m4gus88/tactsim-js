@@ -1,0 +1,153 @@
+/* 2D Tactical Map panel, toolbar, overlays, and selected-token bar */
+
+.map-column {
+  min-width: 0;
+  position: sticky;
+  top: 12px;
+}
+
+.map-panel {
+  gap: 10px;
+}
+
+.map-header {
+  flex-wrap: wrap;
+  margin-bottom: 0;
+}
+
+.map-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.map-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.map-zoom-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.map-zoom-label {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  min-width: 40px;
+  text-align: center;
+}
+
+.map-svg-wrapper {
+  background: #0c1015;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  width: 100%;
+  height: clamp(420px, calc(100vh - 240px), 760px);
+  overflow: hidden;
+  user-select: none;
+  cursor: grab;
+}
+
+.map-svg-wrapper.is-panning {
+  cursor: grabbing;
+}
+
+.map-svg-wrapper.is-drawing {
+  cursor: crosshair;
+}
+
+.map-draw-opts {
+  background: var(--bg-card);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 6px;
+  padding: 6px 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.map-draw-hint {
+  font-size: 0.76rem;
+  color: #38bdf8;
+  font-weight: 600;
+}
+
+.map-svg-wrapper svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.map-token-bar {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.map-sel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.map-cursor-readout {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.map-sel-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.map-field-inline {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.map-field-inline label {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.map-field-inline input {
+  width: 68px;
+  padding: 3px 6px;
+  font-size: 0.78rem;
+}
+
+.map-field-inline select {
+  width: auto;
+  padding: 3px 6px;
+  font-size: 0.78rem;
+}
+
+.map-role-actions {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+@media (max-width: 1050px) {
+  .map-column { position: static; }
+  .map-svg-wrapper { height: 420px; }
+}
+

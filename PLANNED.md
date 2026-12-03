@@ -14,7 +14,6 @@
   * Water sourcing & purification (catchment/stream yield, boiling altitude/fuel vs chemical/filter pathogen risk, dehydration)
   * Shelter construction & thermoregulation (insulation R-value, windchill, ground conduction, wet gear chill, hypothermia/frostbite)
   * Land navigation & orienteering (dead-reckoning drift, slope/terrain error, visibility/celestial fixes, declination)
-* Refactor modals.html, styles.css, and ui.js
 * Dynamic cover (damage, breaches, etc)
 * Vehicle combat & silhouettes, maybe
 * Launchers, anti-vehicle weapons (with backblast simulation)

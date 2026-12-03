@@ -1,0 +1,231 @@
+<div class="modal-backdrop hidden" id="medical-modal">
+  <div class="modal-window modal-medical">
+    <div class="modal-header">
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <h2 id="med-modal-title">Medical Status</h2>
+        <span class="badge" id="med-modal-cond-badge">Conscious</span>
+      </div>
+      <div style="display:flex; gap:6px; align-items:center;">
+        <button type="button" class="btn btn-sm" id="btn-med-reset-heal" title="Clear all wounds and restore baseline vitals">Full Heal / Reset</button>
+        <button type="button" class="btn btn-sm" id="btn-close-medical">✕ Close</button>
+      </div>
+    </div>
+    <div class="medical-modal-body">
+      <div class="med-vitals-grid">
+        <div class="term-stat"><span class="term-label">Blood Volume</span><span class="term-val" id="med-blood-vol">—</span></div>
+        <div class="term-stat"><span class="term-label">Active Bleed</span><span class="term-val" id="med-bleed-rate">—</span></div>
+        <div class="term-stat"><span class="term-label">Heart Rate</span><span class="term-val" id="med-hr">—</span></div>
+        <div class="term-stat"><span class="term-label">Blood Pressure</span><span class="term-val" id="med-bp">—</span></div>
+        <div class="term-stat"><span class="term-label">SpO2 / DO2</span><span class="term-val" id="med-spo2">—</span></div>
+        <div class="term-stat"><span class="term-label">ATLS Shock Class</span><span class="term-val" id="med-shock-class">—</span></div>
+      </div>
+
+      <div class="med-caps-banner" id="med-caps-banner">Conscious • Full Combat Effectiveness</div>
+
+      <div class="input-group-box med-caps-breakdown hidden" id="med-caps-breakdown">
+        <div class="med-mods-grid">
+          <div class="term-stat"><span class="term-label">Shoot Skill</span><span class="term-val" id="med-mod-shoot">—</span></div>
+          <div class="term-stat"><span class="term-label">Marksmanship</span><span class="term-val" id="med-mod-marksmanship">—</span></div>
+          <div class="term-stat"><span class="term-label">Archery Skill</span><span class="term-val" id="med-mod-archery">—</span></div>
+          <div class="term-stat"><span class="term-label">Melee Skill</span><span class="term-val" id="med-mod-melee">—</span></div>
+          <div class="term-stat"><span class="term-label">Throw Skill</span><span class="term-val" id="med-mod-throw">—</span></div>
+          <div class="term-stat"><span class="term-label">Strength</span><span class="term-val" id="med-mod-str">—</span></div>
+          <div class="term-stat"><span class="term-label">Agility</span><span class="term-val" id="med-mod-agi">—</span></div>
+          <div class="term-stat"><span class="term-label">Aim Sway</span><span class="term-val" id="med-mod-sway">—</span></div>
+          <div class="term-stat"><span class="term-label">Recoil Recov.</span><span class="term-val" id="med-mod-recoil">—</span></div>
+          <div class="term-stat"><span class="term-label">Action Speed</span><span class="term-val" id="med-mod-speed">—</span></div>
+          <div class="term-stat"><span class="term-label">React Delay</span><span class="term-val" id="med-mod-react">—</span></div>
+          <div class="term-stat"><span class="term-label">Max Posture</span><span class="term-val" id="med-mod-posture">—</span></div>
+        </div>
+        <div class="med-drivers-list" id="med-caps-drivers"></div>
+      </div>
+
+      <template id="tpl-med-driver">
+        <div class="med-driver-chip">
+          <strong class="med-drv-name"></strong>
+          <span class="med-drv-detail"></span>
+        </div>
+      </template>
+
+      <div class="input-group-box med-limbs-box" id="med-limbs-box">
+        <div class="group-title">Limbs &amp; Amputation Status</div>
+        <div class="med-limbs-grid" id="med-limbs-list"></div>
+      </div>
+
+      <template id="tpl-med-limb">
+        <div class="med-limb-chip">
+          <div class="med-limb-info">
+            <strong class="med-limb-name"></strong>
+            <span class="med-limb-status">Intact</span>
+          </div>
+          <button type="button" class="btn-tiny med-limb-toggle">Amputate</button>
+        </div>
+      </template>
+
+      <div class="input-group-box med-fatigue-box" id="med-fatigue-box">
+        <div class="target-header" style="margin-bottom:8px; flex-wrap:wrap; gap:6px;">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <h3>Exertion, Fatigue &amp; Adrenaline</h3>
+            <span class="badge" id="med-fat-tag">Rested</span>
+          </div>
+          <div class="med-fat-presets">
+            <button type="button" class="btn btn-sm" data-fatigue-preset="rested" title="Restore 100% Aerobic/Anaerobic &amp; 0% Adrenaline">Rested</button>
+            <button type="button" class="btn btn-sm" data-fatigue-preset="march" title="Moderate aerobic march fatigue">Marched</button>
+            <button type="button" class="btn btn-sm" data-fatigue-preset="winded" title="Low burst reserve + O2 debt + moderate adrenaline">Winded</button>
+            <button type="button" class="btn btn-sm" data-fatigue-preset="gassed" title="Spent anaerobic burst &amp; heavy exhaustion">Gassed</button>
+            <button type="button" class="btn btn-sm btn-accent-outline" id="btn-med-adr-surge" title="Manually trigger a +40% combat adrenaline surge">Trigger Adrenaline</button>
+          </div>
+        </div>
+        <div class="med-fat-grid">
+          <div class="med-fat-ctrl">
+            <div class="med-fat-head">
+              <span class="term-label">Aerobic Fatigue (%)</span>
+              <span class="term-val" id="med-fat-aero-val">0% (100% Stam)</span>
+            </div>
+            <input type="number" id="med-fat-aero-input" class="input-sm" min="0" max="100" step="1" value="0" />
+          </div>
+          <div class="med-fat-ctrl">
+            <div class="med-fat-head">
+              <span class="term-label">Anaerobic Burst (%)</span>
+              <span class="term-val" id="med-fat-ana-val">100%</span>
+            </div>
+            <input type="number" id="med-fat-ana-input" class="input-sm" min="0" max="100" step="1" value="100" />
+          </div>
+          <div class="med-fat-ctrl">
+            <div class="med-fat-head">
+              <span class="term-label">Adrenaline (%)</span>
+              <span class="term-val" id="med-fat-adr-val">0%</span>
+            </div>
+            <input type="number" id="med-fat-adr-input" class="input-sm" min="0" max="100" step="1" value="0" />
+          </div>
+        </div>
+        <div class="term-sub" id="med-fat-debt-text" style="margin-top:6px;">O2 Debt: 0% • Rebound Crash: 0% • Endurance: 5</div>
+      </div>
+
+      <div class="input-group-box med-prognosis-box" id="med-combined-prognosis-box">
+        <div class="target-header" style="margin-bottom:8px; flex-wrap:wrap; gap:6px;">
+          <h3>Combined Critical Window &amp; Survival Prognosis</h3>
+          <div class="med-survival-roll-bar">
+            <select id="med-survival-tier" class="input-sm" title="Available Medical Care Tier">
+              <option value="currentPct">Current State (Field Care)</option>
+              <option value="aidStationPct">Aid Station</option>
+              <option value="hospitalPct">Hospital / Surgery</option>
+            </select>
+            <input type="number" id="med-survival-d100" class="input-sm" min="1" max="100" step="1" placeholder="Auto d100" style="width:76px;" />
+            <button type="button" class="btn btn-sm btn-accent-outline" id="btn-med-roll-survival">Roll Survival</button>
+          </div>
+        </div>
+        <div class="med-crit-meta-row">
+          <div class="term-stat">
+            <span class="term-label">Critical Window Remaining</span>
+            <span class="term-val" id="med-comb-crit">—</span>
+            <span class="term-sub" id="med-comb-stab">—</span>
+          </div>
+          <div class="term-stat">
+            <span class="term-label">Latest Trauma / Survival Check</span>
+            <span class="term-val" id="med-comb-roll-outcome">—</span>
+            <span class="term-sub" id="med-comb-roll-note">Roll &lt;= survival % to survive check</span>
+          </div>
+        </div>
+        <div class="survival-grid med-survival-grid" style="margin-top:8px;">
+          <div class="surv-card"><span class="surv-tier">Current (With Care)</span><span class="surv-pct" id="med-surv-current">—</span><div class="surv-bar-track"><div class="surv-bar-fill" id="med-bar-current"></div></div></div>
+          <div class="surv-card"><span class="surv-tier">Aid Station</span><span class="surv-pct" id="med-surv-aidstation">—</span><div class="surv-bar-track"><div class="surv-bar-fill" id="med-bar-aidstation"></div></div></div>
+          <div class="surv-card"><span class="surv-tier">Hospital / Surgery</span><span class="surv-pct" id="med-surv-hospital">—</span><div class="surv-bar-track"><div class="surv-bar-fill" id="med-bar-hospital"></div></div></div>
+        </div>
+      </div>
+
+      <div class="input-group-box med-active-burns-box hidden" id="med-active-burns-box">
+        <div class="target-header" style="margin-bottom:6px; flex-wrap:wrap; gap:6px;">
+          <h3 style="color:#fb923c;">Active Thermal Sources (Burning)</h3>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <button type="button" class="btn btn-sm btn-accent-outline" id="btn-med-queue-extinguish" title="Queue Drop &amp; Roll / Extinguish Fire (4.0s)">Queue Drop &amp; Roll (4s)</button>
+            <button type="button" class="btn btn-sm btn-danger" id="btn-med-extinguish-all">Extinguish All</button>
+          </div>
+        </div>
+        <div class="med-burn-list" id="med-active-burns-list"></div>
+      </div>
+
+      <template id="tpl-med-active-burn">
+        <div class="med-burn-row">
+          <div class="med-tr-info">
+            <strong class="med-burn-label"></strong>
+            <span class="med-burn-meta"></span>
+          </div>
+          <button type="button" class="btn btn-sm btn-burn-stop">Extinguish</button>
+        </div>
+      </template>
+
+      <div class="med-split-grid">
+        <div class="input-group-box">
+          <div class="target-header" style="margin-bottom:8px;">
+            <h3>Treatments &amp; Interventions</h3>
+            <div style="display:flex; gap:4px; align-items:center;">
+              <label for="med-provider-select" style="font-size:0.74rem; color:var(--text-muted);">Provider</label>
+              <select id="med-provider-select" class="input-sm"></select>
+            </div>
+          </div>
+          <div class="med-treatment-list" id="med-treatment-list"></div>
+        </div>
+
+        <div class="input-group-box">
+          <h3>Applied Wounds &amp; Trauma</h3>
+          <div class="med-wound-list" id="med-wound-list"></div>
+        </div>
+      </div>
+
+      <div class="input-group-box hidden" id="med-wound-detail-box">
+        <div class="target-header" style="margin-bottom:8px; flex-wrap:wrap; gap:6px;">
+          <h3 id="med-detail-title">Selected Wound Details</h3>
+          <span class="badge" id="med-detail-badge">—</span>
+        </div>
+        <div class="terminal-summary-grid">
+          <div class="term-stat"><span class="term-label">Penetration</span><span class="term-val" id="med-detail-pen">—</span></div>
+          <div class="term-stat"><span class="term-label">Energy Deposited</span><span class="term-val" id="med-detail-energy">—</span></div>
+          <div class="term-stat"><span class="term-label">Crush / Temp Cav</span><span class="term-val" id="med-detail-cavity">—</span></div>
+          <div class="term-stat"><span class="term-label">Critical / Heal</span><span class="term-val" id="med-detail-crit-heal">—</span></div>
+        </div>
+        <div class="term-flags" id="med-detail-flags"></div>
+        <div class="wound-svg-wrapper" id="med-wound-detail-svg"></div>
+        <table class="readout-table terminal-table">
+          <thead>
+            <tr>
+              <th>Tissue Layer</th>
+              <th>Depth</th>
+              <th>Energy</th>
+              <th>Crush / Peak TC</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="med-detail-layer-rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<template id="tpl-med-treatment">
+  <div class="med-treatment-row">
+    <div class="med-tr-info">
+      <strong class="med-tr-name"></strong>
+      <span class="med-tr-desc"></span>
+    </div>
+    <div class="med-tr-actions">
+      <button type="button" class="btn btn-sm btn-tr-instant">Apply Now</button>
+      <button type="button" class="btn btn-sm btn-accent-outline btn-tr-queue">Queue</button>
+    </div>
+  </div>
+</template>
+
+<template id="tpl-med-wound">
+  <div class="med-wound-row" title="Click to inspect full wound channel, critical window, and survival data">
+    <div class="med-wnd-top">
+      <strong class="med-wnd-title"></strong>
+      <div style="display:flex; gap:6px; align-items:center;">
+        <span class="med-wnd-bleed"></span>
+        <button type="button" class="btn btn-sm btn-wnd-heal" title="Heal and remove this individual wound">Heal</button>
+      </div>
+    </div>
+    <div class="med-wnd-meta"></div>
+    <div class="med-wnd-roll"></div>
+  </div>
+</template>

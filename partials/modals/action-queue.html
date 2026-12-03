@@ -1,0 +1,131 @@
+<div class="modal-backdrop hidden" id="action-modal">
+  <div class="modal-window modal-sm">
+    <div class="modal-header">
+      <h3 id="action-modal-title">Queue Action</h3>
+      <button class="btn btn-sm" id="btn-close-action">✕</button>
+    </div>
+    <form id="action-form" class="modal-form-single">
+      <input type="hidden" id="action-combatant-id" />
+      <div class="form-row">
+        <label for="action-track-select">Queue Track</label>
+        <select id="action-track-select">
+          <option value="action">Primary Track (Combat / Reload / Medical)</option>
+          <option value="move">Movement Track (Waypoint / Posture / Turn)</option>
+        </select>
+      </div>
+      <div id="action-track-fields">
+        <div class="form-row">
+          <label for="action-preset">Preset</label>
+          <select id="action-preset">
+            <option value="">— Custom Action —</option>
+            <option value="Aim|1.2">Aim (1.2s)</option>
+            <option value="Calculate Firing Solution|2.5">Calculate Firing Solution (Dope)</option>
+            <option value="Fire Shot|0.2">Fire Shot (0.2s)</option>
+            <option value="Reload|2.5">Reload (2.5s)</option>
+            <option value="Draw &amp; Loose Arrow|1.4">Draw &amp; Loose Arrow (1.4s)</option>
+            <option value="Span &amp; Load Crossbow|3.5">Span &amp; Load Crossbow (3.5s)</option>
+            <option value="Throw Grenade|1.0">Throw Grenade (1.0s)</option>
+            <option value="Fire Grenade Launcher|0.4">Fire Grenade Launcher (0.4s)</option>
+            <option value="Reload Grenade Launcher|2.8">Reload Grenade Launcher / UBGL (2.8s)</option>
+            <option value="Melee Prep: Seek Opening (Seme)|1.5|seme">Melee Prep: Seme (1.5s)</option>
+            <option value="Melee Prep: Coiled Set (Tame)|2.0|tame">Melee Prep: Tame (2.0s)</option>
+            <option value="Melee Prep: Blade Beat / Bind|0.9|bind">Melee Prep: Blade Bind (0.9s)</option>
+            <option value="Melee Prep: Offline Step|1.2|step">Melee Prep: Offline Step (1.2s)</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="action-label">Action Name</label>
+          <input type="text" id="action-label" placeholder="e.g., Aim, Fire, Reload" />
+        </div>
+        <div class="form-row">
+          <label for="action-domain">Speed Domain</label>
+          <select id="action-domain">
+            <option value="auto">Auto-detect (Recommended)</option>
+            <option value="shooting">Shooting (Agility + Shoot Skill + Load)</option>
+            <option value="marksmanship">Marksmanship (Dope / Range / Wind Calc)</option>
+            <option value="archery">Archery (Agility + Archery Skill + Load)</option>
+            <option value="throwing">Throwing (Agility + Throw Skill + Load)</option>
+            <option value="melee">Melee (Agility + Melee Skill + Load)</option>
+            <option value="movement">Movement (Agility + Heavy Load Penalty)</option>
+            <option value="medical">Medical (Agility + Load)</option>
+            <option value="general">General (Agility + Load)</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="action-duration">Time Cost (s)</label>
+          <input type="number" id="action-duration" min="0.05" max="600" step="any" value="1.0" />
+        </div>
+      </div>
+      <div id="move-track-fields" class="hidden">
+        <div class="form-row">
+          <label for="move-kind-select">Move Action</label>
+          <select id="move-kind-select">
+            <option value="waypoint">Move to Waypoint (Map Coords)</option>
+            <option value="posture">Change Posture</option>
+            <option value="turn">Turn Facing</option>
+          </select>
+        </div>
+        <div id="move-waypoint-fields">
+          <div class="form-row">
+            <label for="move-target-x">Target X / Y (m)</label>
+            <div class="split-input">
+              <input type="number" id="move-target-x" step="any" value="0" />
+              <input type="number" id="move-target-y" step="any" value="0" />
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="move-pace-select">Pace</label>
+            <select id="move-pace-select">
+              <option value="walk">Walk (Steady Aim)</option>
+              <option value="tactical" selected>Tactical Jog</option>
+              <option value="sprint">Sprint (Max Speed — pauses Aim/Med)</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="move-auto-face-chk">Auto-Face Path</label>
+            <input type="checkbox" id="move-auto-face-chk" checked style="justify-self:start; width:auto;" />
+          </div>
+        </div>
+        <div id="move-posture-fields" class="hidden">
+          <div class="form-row">
+            <label for="move-posture-target">Target Posture</label>
+            <select id="move-posture-target">
+              <option value="Standing">Standing</option>
+              <option value="Crouched">Crouched</option>
+              <option value="Reared">Reared</option>
+              <option value="Prone">Prone</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="move-posture-duration">Time Cost (s)</label>
+            <input type="number" id="move-posture-duration" min="0.1" max="30" step="any" value="0.9" />
+          </div>
+        </div>
+        <div id="move-turn-fields" class="hidden">
+          <div class="form-row">
+            <label for="move-turn-facing">Target Facing (°)</label>
+            <input type="number" id="move-turn-facing" min="0" max="359" step="any" value="0" />
+          </div>
+          <div class="form-row">
+            <label for="move-turn-duration">Time Cost (s)</label>
+            <input type="number" id="move-turn-duration" min="0.05" max="15" step="any" value="0.4" />
+          </div>
+        </div>
+        <div class="muted-text" id="move-eta-preview" style="font-size:0.76rem; padding-top:2px;"></div>
+      </div>
+      <div class="form-row">
+        <label for="action-decision-context">OODA Context</label>
+        <select id="action-decision-context" title="Reaction / decision state when queueing this order">
+          <option value="replan" selected>Tactical Re-plan (OODA Delay)</option>
+          <option value="continuation">Pre-planned / Continuation (Quick)</option>
+          <option value="surprise">Ambush / Unexpected Surprise (Slow)</option>
+          <option value="none">Instant / No Decision Delay (GM Bypass)</option>
+        </select>
+      </div>
+      <div class="decision-preview-line" id="decision-time-preview">OODA Decision Time: 0.00 s</div>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">Add to Queue</button>
+      </div>
+    </form>
+  </div>
+</div>

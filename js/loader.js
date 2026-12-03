@@ -2,14 +2,20 @@ const svgCache = new Map();
 
 export async function loadPartials(partials) {
   await Promise.all(
-    partials.map(async ({ url, mountId }) => {
+    partials.map(async ({ url, urls, mountId }) => {
       const mountEl = document.getElementById(mountId);
       if (!mountEl) return;
-      const res = await fetch(url);
-      if (!res.ok) {
-        throw new Error('Failed to load partial: ' + url);
-      }
-      mountEl.innerHTML = await res.text();
+      const list = Array.isArray(urls) ? urls : [url];
+      const texts = await Promise.all(
+        list.map(async (u) => {
+          const res = await fetch(u);
+          if (!res.ok) {
+            throw new Error('Failed to load partial: ' + u);
+          }
+          return res.text();
+        })
+      );
+      mountEl.innerHTML = texts.join('\n');
     })
   );
 }
