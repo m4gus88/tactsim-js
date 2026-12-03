@@ -1,0 +1,61 @@
+# Melee Biomechanics, Dynamic Exchange & Grappling
+
+> **GM Guide:** [Melee Combat & Grappling](../guides/melee-and-grappling.md) · [Technical Index](../../TECHNICAL.md)
+
+---
+
+## 1. Rotational Swing & Linear Thrust Kinematics (`js/melee.js`)
+* **Swing Kinematics (`computeMeleeKinematics`)**: Couples arm rotational inertia ($I_{\text{arm}} = 0.14\text{ kg}\cdot\text{m}^2$) with weapon inertia $I_{\text{wpn}} = m_{\text{wpn}}(r_{\text{grip}} + L \cdot b_{\text{pct}})^2 + \frac{1}{12}m_{\text{wpn}} L^2$. Torque scales with `effectiveStrength` (`strScale = 0.62 + 0.082 * str`), grip (`1.24x` for `2h`), and `telegraph` $\tau \in [0, 1]$ (`0.72 + 0.63 * \tau`).
+* **Thrust Kinematics**: Linear drive accelerates weapon plus committed torso/arm body mass (`extraBodyKg`), scaled by `(0.76 + 0.64 * \tau)` and posture (`0.62x` prone).
+* **Wind-up Exposure, Setups & Feinting**:
+  $$t_{\text{windup}} = \text{clamp}\Bigl((0.12 + \Delta_{\text{inertia}} + 0.42\,\tau)\,(1.12 - 0.024\,\text{skill}_{\text{melee}})\,k_{\text{prep}} + 0.22\,\mathbb{1}_{\text{feint}},\; 0.14,\; 1.35\Bigr)\text{ s}$$
+  Feinting requires `effectiveMeleeSkill >= 3` and shifts defender choice reaction delay upward by $\Delta t_{\text{feint}} = \text{clamp}(0.08 + 0.03(\text{atkSkill} - \text{defSkill}), 0.04, 0.28)\text{ s}$.
+* **Pre-Strike Tactical Setups (`MELEE_PREP_PRESETS`)**: Combatants hold at most one active setup on `combatant.meleePrep` (voided on real wound damage or forced non-shield defense; preserved by off-hand shield blocks):
+  * `seme` (**Draw Opening**, `1.4 s` action, `5.0 s` TTL): `+15%` Hit, `+6%` Exact Hit, tight dispersion (`0.75x`).
+  * `tame` (**Coiled Stance**, `1.8 s` action, `5.0 s` TTL, target-agnostic): `0.72x` wind-up (`-28%`), `+4%` Hit, `+4%` Exact Hit.
+  * `bind` (**Weapon Bind / Beat**, `0.9 s` action, `4.0 s` TTL): `0.95x` wind-up, `+6%` Hit, `-18%` enemy Weapon Parry, `-12%` enemy Shield Block.
+  * `step` (**Offline Angle Step**, `1.1 s` action, `4.5 s` TTL): `+5%` Hit, `+12%` Exact Hit, `-14%` enemy Shield Block.
+
+---
+
+## 2. Two-Roll Exchange, Recovery & Non-Ballistic Armor (`js/melee.js`)
+* **Attacker Hit (`d100 <= hitChancePct`)**: Computed from `effectiveMeleeSkill`, `telegraph` accuracy penalty (`-14 * \tau`), posture, `atkPrep`, terrain, visibility, fatigue, reach validation (`reachMinM <= dist <= reachMaxM`), and dynamic `exchangeContext` modifiers. Marginal hits (`exactPct < rollAtk <= hitChancePct`) sample off-center drift along the swing plane or thrust cone.
+* **Defender Reaction (`d100 <= defenseChancePct`)**: Choice visual/motor reaction time $t_{\text{react}}$ enters a logistic curve on $\Delta t = t_{\text{windup}} - t_{\text{react}}$, combined with skill differential, `atkPrep`, `defRecovery`, `exchangeContext`, and mode mechanics (`parryRating`, `shield.parryBonus`, or `dodge` minus armor encumbrance & limb injuries).
+* **After-Strike Recovery (`computeMeleeRecoverySec`)**: Every resolved strike automatically unshifts a **Recover Guard** (`meleeRecovery`) action onto `attacker.actionQueue` (`0.25–1.65 s`, longest on whiffs/rebounds and heavy swings), applying defense penalties while active:
+  * **Contact (`contact`)**: `+0.05 s` react; `-14%` Parry, `-18%` Dodge, `-6%` Shield.
+  * **Parried / Rebound (`parried`)**: `+0.08 s` react; `-20%` Parry, `-20%` Dodge, `-8%` Shield.
+  * **Whiff / Overextension (`whiff`)**: `+0.14 s` react; `-34%` Parry, `-32%` Dodge, `-15%` Shield.
+* **Glancing Redirection (`resolveMeleeExchange`)**: `cleanDefPct < rollDef <= defenseChancePct` reduces energy (`0.45–0.60x`) and shifts impact coordinates laterally outward (`+14–22 cm`) onto peripheral anatomy before SVG hit detection.
+* **Non-Ballistic Armor & Cut / Pierce / Blunt Tissue (`evaluateMeleeTerminal`)**:
+  * Armor presets specify `cutDefeatJ`, `pierceDefeatJ` (scaled by `pierceTipFactor * (tipAreaMm2 / 7.5)` so narrow blades bypass soft Kevlar weave while failing against `stab_vest`, `chainmail`, `brigandine`, and rigid plates), and `bluntDamping`.
+  * **Cut / Pierce** integrates edge/tip energy resistance (`J/cm`) across `buildTissueStack()`; **Blunt** evaluates cranial/thoracic $G$-impulse for bone fractures, pulmonary contusions, and concussive unconsciousness without penetrating skin.
+
+---
+
+## 3. Dynamic 2D Exchange, Multi-Fighter Awareness & Footwork (`js/melee-exchange.js`)
+* **Multi-Fighter Spatial Analysis (`analyzeMeleeSituation`)**:
+  * **Measure Band**: `out_of_reach`, `long_edge`, `sweet_spot`, `inside_reach`, `clinch_range` (`<= 0.72 m`).
+  * **Attack Arc vs. `facingDeg`**: `flank` (`> 55°`: `-20%` Def, `+0.11 s` react); `rear` (`> 125°`: `-38%` Def, `+0.26 s` react, blocks Parry & Shield).
+  * **Wall-Behind Cornering**: Casts an obstacle ray `0.75 m` behind the defender (`defenderCornered` disables `Give Ground` and penalizes Dodge `-10%`).
+  * **Allied Swing Crowding**: Another living combatant within `1.25 m` penalizes wide swings `-14%`.
+  * **Defense Overload**: Tracks timestamped `recentDefenses` within `1.8 s`, stacking `-16%` Def and `+0.09 s` react per rapid sequential defense (up to `-36%` / `+0.24 s`).
+  * **Third-Party Clinch Exposure**: Targets currently clinched with another fighter suffer `-42%` Def, `+0.20 s` react, and cannot weapon-parry.
+* **Contested Measure, Initiative & Stop-Hits (`evaluateTacticalClashOdds`, `resolveDynamicMeleeExchange`)**:
+  * **Press & Close (`press_close`)**: Resolves a contested Measure & Initiative `d100` roll driven by Reach Advantage (`×14`), Agility/Load (`×4.2`), Melee Skill (`×3.8`), and Wall Cornering (`+14%`), plus automatic **Entry Intercept** checks when crossing into a longer weapon.
+  * **Initiative & Counter-Openings**: Clean parries, slips, stuffed clinches, and disengaged binds grant timed `counterOpening` (`2.5 s` TTL: `0.78x` wind-up, `+10%` Hit, `-10%` enemy Def); hits and won presses grant `initiative` (`3.0 s` TTL: `+5%` Hit, `+0.04 s` pressure).
+  * **Stop-Hit / Simultaneous Double Hit**: Compares launch arrival times (`defArrival <= atkArrival - 0.12 s` cleanly interrupts; otherwise both sides roll for potential simultaneous **Double Hits** evaluated via cached offscreen SVG silhouettes).
+  * **Automatic 2D Map Footwork & Circling (`applyMapStep`, `applyCircleStep`)**: Shifts tokens `0.35–0.85 m` with obstacle clamping; `Step In / Circle` steps laterally offline (`~0.45–0.65 m`) + inward (`~0.25–0.35 m`), flipping direction if blocked by a wall and re-facing toward the attacker.
+
+---
+
+## 4. Clinch & Ground Grappling (`js/grappling.js`)
+* **1v1 & 2v1 Clinch Clusters (`db.map.meleeClinches`)**: Tracks `controllerId`, `targetId`, `assistIds`, `position` (7-step ladder: `standing_tieup`, `standing_dom`, `standing_back`, `ground_guard`, `ground_side`, `ground_mount`, `ground_back`), `weaponControl` (`free`, `contested`, `pinned`), and `activeHold`.
+* **Biomechanical Grapple Power (`computeGrapplePower`)**:
+  $$P = (4.4\,\text{Str} + 5.0\,\text{Skill} + 1.6\,\text{Agi})\cdot\left(0.72 + 0.28\sqrt{\frac{m_{\text{kg}}}{78}}\right)$$
+  degraded by consciousness, limb loss/disability, pain, and anaerobic fatigue, with diminishing-return 2v1 assist leverage (`+42%` first helper, `+20%` each additional).
+* **Weapon Pinning, Slams & Clock-Driven Submissions (`resolveGrappleAction`, `stepActiveClinches`)**:
+  * `weaponControl = 'pinned'` blocks armed clinch strikes until freed or disarmed; weapons with `reachMinM > 0.65 m` are blocked inside clinch.
+  * `takedown` drops targets `Prone` with blunt ground-slam trauma; `blood_choke` (`~7–9 s` threshold) and `joint_lock` (`~4.5 s` threshold) tick on the Encounter Clock via `stepActiveClinches()`, inducing carotid cerebral hypoxia unconsciousness or acute arm disable directly in `js/medical.js`.
+
+---
+[← Explosives & Burns](explosives-and-burns.md) · [Next: Medical & Visibility →](medical-and-visibility.md)

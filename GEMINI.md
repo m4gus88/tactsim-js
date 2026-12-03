@@ -16,9 +16,12 @@
 tactsim-js/
 ├── index.html                    # Slim layout shell + top clock bar + partial mount points
 ├── GEMINI.md                     # Project context, SVG contract & engineering guidelines
-├── TECHNICAL.md                  # Detailed math & physics reference for all simulation models
-├── README.md                     # GM usage manual & physics feature overview
+├── README.md                     # Slim project overview, Quick Start & links to docs/guides/*
+├── TECHNICAL.md                  # Technical reference index linking to docs/technical/*
 ├── PLANNED.md                    # Unprioritized feature backlog (remove items once completed)
+├── docs/
+│   ├── guides/                   # Modular GM How-To guides (map-and-timeline, ballistics-and-explosives, melee-and-grappling, medical-and-environment, skill-solvers, skills-and-progression)
+│   └── technical/                # Modular math & physics reference pages (core-and-stats, ballistics, explosives-and-burns, melee-and-grappling, medical-and-visibility, skill-solvers)
 ├── partials/
 │   ├── map.html                  # Main 2D overhead 1m-grid tactical map + token bar
 │   ├── tracker.html              # Hideable Combatant Tracker right-dock panel + card template

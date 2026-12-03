@@ -1,0 +1,62 @@
+# Persistent Medical Physiology, Amputation & Visibility Optics
+
+> **GM Guide:** [Medical, Burns, Visibility & Animals](../guides/medical-and-environment.md) · [Technical Index](../../TECHNICAL.md)
+
+---
+
+## 1. Wound Extraction & Roll-Under Incapacitation (`js/medical.js`)
+When wounds are committed to `char.medical` (`buildWoundSpecFromOutcome`, `resolveIncapacitationRoll`), each hit/blast separates:
+* **Compartmentalized Bleed Rates (`mL/s`)**: Extremity arteries/soft-tissue (`bleedExtremityMlSec`), junctional/neck/torso packable bleed (`bleedPackableMlSec`), and internal cavity bleed (`bleedInternalMlSec`: Heart `28–66 mL/s`, Liver `5.5–14 mL/s`, Lung `2–5 mL/s`, Viscera `1.5–4.5 mL/s`).
+* **Threshold Decomposition**: Separates `unconsciousPct` (CNS, cardiac collapse, severe blast/hypoxia shock) from full `incapPct` (spinal paralysis, weight-bearing leg/pelvis fracture `Prone` lock, arm trauma, and temporary `stunDurationSec` `4–28 s`).
+* **Standard TTRPG `d100` Roll-Under (`1..100`)**:
+  * Lethal CNS hits with `roll <= max(25, round(0.5 * unconsciousPct))` → **`dead`** (KIA).
+  * `roll <= unconsciousPct` → **`unconscious`** (forces `Prone`, clears `actionQueue`).
+  * `roll <= incapPct` → structural/stunned (`Paralyzed`, `Downed / Forced Prone`, `Stunned & Arm Disabled`, or `Stunned N s`).
+  * `roll > incapPct` → resists acute incapacitation (`conscious`), carrying live physiological & capability penalties forward.
+
+---
+
+## 2. Coupled Cardiovascular & Respiratory Clock Model (`stepCombatantPhysiology`)
+Sub-stepped at $h \le 0.5\text{ s}$ across each `advanceClock` step:
+* **Blood Volume & ATLS Shock Classes I–IV**: Baseline $V_{\max} = 70\cdot m_{\text{kg}}\text{ mL}$. Bleed scales with pressure $(0.45 + 0.55 \cdot \text{clamp}(\text{MAP}/75, 0, 1.15))$, minus treatments (`Tourniquet`: extremity bleed `0.05x`; `Hemostatic Packing`: packable bleed `0.38x`; `IV Resuscitation`: `+14 mL/s` fluid replacement).
+* **HR & Blood Pressure (`HR`, `SBP/DBP`, `MAP`)**: Piecewise ATLS compensation curves (`Class I < 15%`, `Class II 15–30%`, `Class III 30–42%`, `Class IV > 42%` pre-terminal bradycardia) boosted by `painLoad` / `concussionLoad` stress and degraded up to `-85%` SBP/DBP by cardiac damage (`cardiacDamage`).
+* **Oxygenation (`SpO2 %`) & Cerebral Delivery (`cerebralDO2Pct`)**:
+  $$\text{SpO}_2 = \text{clamp}\bigl(98 - 34 \cdot p_{\text{pneumo,eff}} + 8\cdot \mathbb{1}_{\text{O}_2} - 0.25\max(0, 70 - \text{MAP}),\; 42,\; 100\bigr)$$
+  where `chestSeal` drops pneumothorax severity to `0.35x` (untreated pneumothorax worsens at `+0.0025/s`). Cerebral $DO_2 \propto (\text{MAP}/93)(\text{SpO}_2/98)(0.35 + 0.65 f_{\text{blood}})$ triggers **dynamic unconsciousness** below `52%` ($< 55\text{ mmHg}$ MAP or $< 75\%\text{ SpO}_2$), and death (`dead`) at $\ge 52\%$ blood loss, $\text{MAP} \le 26$, or `180 s` cumulative severe anoxia.
+
+---
+
+## 3. Live Capability Feedback, Treatments & Survival (`computeEffectiveCapabilities`)
+* **`effectiveSkill`**: $\text{skill} - (\text{painPen} + \text{concPen} + \text{hrPen} + \text{hypoxiaPen} + \text{hypoMapPen} + \text{armPen})$, floored at `1.0`.
+* **`effectiveStrength`**: $\text{strength} \cdot (1 - 0.95 f_{\text{loss}})(1 - 0.25 p_{\text{pain}})(0.82\text{ if SpO}_2 < 92)(0.55\text{ if armDisabled})$, floored at `1.0`.
+* **Treatment Extensions & Survival (`resolveSurvivalRoll`, `healSingleWound`)**: Field care calls `applyTreatmentExtensionToWound()`, reversibly adding stabilization time (`tourniquet +1500 s`, `chestSeal +900 s`, `hemostaticPacking +480 s`, `ivResuscitation +600 s`, `oxygen +180 s`) and slowing unpaused bleed countdowns (`0.45x`). `computeAggregateWoundPrognosis()` outputs 3 live tiers (`currentPct`, `aidStationPct`, `hospitalPct`) for roll-under Survival Checks.
+* **Sway, Recoil & Reaction Feedback**: `extraSwayMult` (`1.0–3.0x`), `recoilRecoveryMult` (`0.30–1.0x`), `actionSpeedMult` (`0.35–1.0x`), `reactDelayAddSec` (`0.16 * concussionLoad/100 + 0.08 * painLoad/100`), and posture locks feed live into shooting, throwing, melee, and movement.
+
+---
+
+## 4. Traumatic Amputation & Asymmetric Limb Capabilities
+* **Limb Taxonomy (`js/species.js`)**: Human extremities map to `right_arm`, `left_arm`, `right_leg`, `left_leg`; quadrupeds map to `front_right`, `front_left`, `rear_right`, `rear_left`.
+* **Amputation Evaluators (`evaluateLimbAmputation`, `evaluateBlastOnCombatant`)**:
+  * **Ballistic (`js/terminal.js`)**: Evaluates shattered bone or wide cavitation (`cavToWidth >= 1.38`) vs $E_{\text{crit}} = 1350\,\text{depthScale}^{1.55}\cdot\text{distalMult}\cdot\text{massScale}^{0.32}\text{ J}$ with acute stump bleed (`17.5–24 mL/s`).
+  * **Blast (`js/explosives.js`)**: Scales reflected overpressure (`320–1350 kPa`) by TNT mass scale and limb armor factor (`0.58x` covered).
+  * **Melee Cut (`js/melee.js`)**: Compares bone-fracturing cleave energy to $E_{\text{cut,crit}} = 115\,\text{depthScale}^{1.42}\cdot\text{distalMult}\cdot\text{massScale}^{0.35}\text{ J}$.
+* **Capability Gates**: `computeEffectiveCapabilities()` exposes `usablePostures`, `moveLimbSpeedMult`, `canUseTwoHanded`, `canUseOffhandShield`, `canUseOneHanded`, and `reloadTimeMult` (`1.6x` 1-handed reload) enforced across firing, launchers, melee, throwing, timeline queues, and locomotion.
+
+---
+
+## 5. Optical Visibility, Smoke Plumes & Night/Thermal Optics (`js/visibility.js`)
+
+### 5.1 Ambient Illumination, Fog & Beer–Lambert Extinction
+* **`AMBIENT_LIGHT_PRESETS`**: `daylight` (`10000 m`), `twilight` (`160 m`), `starlight` (`24 m`), `pitch_dark` (`4 m`). Effective unaided range $V_{\text{eff,unaided}} = \min(V_{\text{atm}},\, V_{\text{light}})$, giving $\sigma_{\text{env}} = 3.0 / V_{\text{eff}}\;\text{m}^{-1}$.
+* **Wind-Drifted Smoke Plumes (`computeSmokePlumeLobes`)**: Smoke clouds drift downwind along $(\text{windDirDeg} + 180^\circ) \bmod 360^\circ$ at $v_{\text{drift}} = 0.55\,v_{\text{wind}}$, spreading across overlapping Gaussian lobes while diluting via $1 / (1 + 0.12\,v_{\text{wind}})$ and clipping against `high` solid walls. Grenades ramp over `7 s`, persist through `smokeDurationSec`, detach downwind at burnout, and fade over `12 s`. Each cloud supports **`irBlocking`** for multispectral IR screening.
+* **Sightline & Melee Integration**:
+  * **Firearms (`evaluateSightlineVisibility`)**: Integrates Beer–Lambert optical depth $\tau = 3d/V_{\text{eff}} + \int \kappa_{\text{smoke}}(s)\,m_{\text{optic}}\,ds + \tau_{\text{local}}$ (`16–48` samples). Visual contrast $C = e^{-\tau}$ adds pointing dispersion $\sigma_{\text{vis}}$ (up to `+96 MOA`) and sway scaling `(1 + 0.65 * (1 - C))`.
+  * **Asymmetric Melee Contrast (`evaluateMeleeVisibility`)**: Evaluates attacker (`atkContrast`) and defender (`defContrast`) independently, penalizing hit % (`-up to 44%`), exact %, dispersion (`up to 2.4x`), defender reaction (`+up to 0.28 s`), Parry (`-42%`), Dodge (`-36%`), Shield (`-24%`), and goggle peripheral FOV.
+
+### 5.2 Night Vision ($I^2$) & Thermal (LWIR) Optics (`VISION_OPTIC_PRESETS`)
+* **Image Intensifiers (`nvg_gen2`, `nvg_gen3`)**: Boost `twilight` (`180 / 420 m`) and `starlight`/`pitch_dark` (`95 / 260 m`), auto-flip in daylight, stay blocked by fog (`fogMult 0.92–0.95`) and standard smoke (`1.02–1.05`), with mild melee FOV penalties (`-4%` / `-2%`).
+* **LWIR Thermal Optics (`thermal_handheld`, `thermal_wps`)**: Clear in `0 lx` darkness (`450 / 950 m`), penetrate fog (`1.85–2.15`) and visible smoke (`0.03–0.06`), blocked by **`IR-Block`** smoke (`0.85 / 0.82`), with mild thermal-crossover attenuation near `30–40 °C`. `thermal_wps` has `appliesToMelee: false`.
+* **Fusion Goggles (`fusion_envg` ENVG-B)**: Combines Gen 3 clarity (`320 m` dark, `650 m` max) with LWIR smoke penetration (`smokeMult 0.05`, `irSmokeMult 0.82`, `appliesToMelee: true`, `-2%` melee FOV).
+
+---
+[← Melee & Grappling](melee-and-grappling.md) · [Next: Skill Solvers →](skill-solvers.md)

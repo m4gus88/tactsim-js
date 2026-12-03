@@ -1,0 +1,43 @@
+# Medical Physiology, Burns, Visibility & Animal Targets
+
+> **Technical Reference:** [Medical Physiology, Amputation & Visibility Optics](../technical/medical-and-visibility.md) · [Thermal Burns & Parkland Shock](../technical/explosives-and-burns.md#4-thermal-burn-physics-molotov-incendiary--parkland-shock-jsburnsjs) · [Species Silhouettes](../technical/core-and-stats.md#4-species-silhouettes-human-melee-stances--animal-targets-jsspeciesjs)
+
+---
+
+## 1. Persistent Medical Trauma & Roll-Under Incapacitation
+* **Preview First, Commit on Roll**: Ballistics, Explosives, Melee, and Grappling preview trauma safely before modifying combatant health. Enter an optional `d100` (blank = Auto) and click **Apply Wound & Roll** (or **Apply All Casualties** for multi-victim blasts/overpenetration).
+* **Standard Roll-Under (`d100 <= Threshold`)**:
+  * `roll <= Unconscious %`: Collapses **Unconscious** (or **Dead** on lethal CNS trauma), forcing `Prone` and clearing queued actions.
+  * `roll <= Incap %`: Inflicts structural/shock impairment (**Paralyzed**, **Downed / Forced Prone**, **Arm Disabled**, or **Stunned X s**).
+  * `roll > Incap %`: Resists acute collapse while retaining bleeding, pain, concussion, and live capability penalties.
+* **Live Physiology on the Encounter Clock**: Sub-steps arterial/packable/internal hemorrhage, ATLS Class I–IV HR/BP/MAP, pneumothorax hypoxia (`SpO2`), Parkland burn plasma leak, and cerebral $DO_2$ collapse.
+* **Exertion, Fatigue & Adrenaline**: Combatants burn **Anaerobic Burst** and build **Aerobic Fatigue** during sprints, heavy terrain/encumbrance, melee/grappling, throws, and bow/crossbow draws (scaled by `Endurance 1–10`). Gunfire, blasts, and wounds spike **Adrenaline** (masking pain at the cost of tachycardia aim sway and later **Adrenaline Crash**), while depleted Burst throttles `Sprint` down to `Tactical Jog` (`Gassed`). Use **Medical** presets (**Rested**, **Marched**, **Winded**, **Gassed**), manual overrides, or **Trigger Adrenaline** anytime.
+* **Field Treatments & Prognosis**: Apply or queue **Tourniquet**, **Hemostatic Packing**, **Chest Seal**, **Oxygen**, and **IV Resuscitation** to extend critical countdowns and improve **Survival Checks** (`Current`, `Aid Station`, `Hospital`), or heal individual wounds / **Full Heal**.
+
+## 2. Left/Right Limb Tracking & Traumatic Amputation
+* Human hits resolve distinctly to **Left / Right Arm** and **Left / Right Leg**; animals resolve to all four legs across `160` directional SVG silhouettes (`data-limb`, `data-stump`).
+* Three physical mechanisms can sever limbs: **high-energy ballistic bone avulsion**, **close-proximity blast overpressure (`320–1350 kPa`)**, and **heavy chopping cleaves**.
+* Amputated limbs hide cleanly on the target silhouette, display stump markers, prevent re-hits, inject severe arterial stump bleed unless tourniquet-controlled, and enforce hard capability gates:
+  * **1 Arm Lost (Human)**: Blocks 2H firearms, bows, crossbows, launchers, 2H melee, and weapon + shield; allows 1H sidearms/melee/throws with slower `1.6×` reloads.
+  * **2 Arms Lost**: Blocks all armed/manual attacks.
+  * **1 Leg Lost (Human)**: Locks **Prone** (`0.55×` crawl, no sprint); **2 Legs Lost**: `Immobile`.
+  * **Quadruped Animals**: **1 Leg Lost** causes a `0.48×` limp (no sprint/rear); **2+ Legs Lost** locks **Prone** (`Immobile`).
+
+## 3. Thermal Burns & Active Fire
+* Evaluates Stoll–Chianta/Henriques heat flux dose (`kW/m² × s`) across `1°–4°` depth and Rule-of-Nines TBSA %, modeling armor flash shielding vs. synthetic UHMWPE/aramid melt-soak.
+* **Active Burns**: Molotov fuel splashes (`45 s` ground fire pools) and Direct-Mode **Ignite / Start Active Burn** escalate live on the Encounter Clock until extinguished (**Stop Burn**, **Extinguish Fire**, or `4.0 s` **Drop & Roll**). Severe burns trigger **Parkland capillary plasma loss** (treated with **IV Resuscitation**) and **airway inhalation edema** (treated with **Oxygen**).
+
+## 4. Visibility, Wind-Drifted Smoke, NVG & Thermal Optics
+* **Ambient Light vs. Fog**: Atmosphere separates **Ambient Illumination** (`Daylight`, `Twilight`, `Starlight`, `Pitch Dark`) from **Atmospheric Visibility (`1–10000 m`)**.
+* **Combatant Optics (`visionOptic`)**:
+  * **NVG Gen 2+ / Gen 3**: Amplifies night sightlines (`95–260 m`) and auto-flips in daylight, but stays blocked by fog/smoke with minor melee FOV penalties.
+  * **Thermal (LWIR Handheld / Weapon Sight)**: Sees in pitch darkness (`450–950 m`) and cuts through fog and standard smoke (**M18**, **RDG-2B**)—unless a cloud has **`IR-Block` (Multispectral)** enabled. Rifle **Thermal Weapon Sight** improves shooting only, not melee.
+  * **ENVG-B Fusion**: Combines Gen 3 clarity with thermal smoke penetration.
+* **Map Smoke**: Throw **M18 / RDG-2B** smoke grenades or paint custom **Light / Tactical / Dense** (and optional **`IR-Block`**) map smoke plumes that drift downwind on the Encounter Clock.
+
+## 5. Human Melee Stances & Animal Targets
+* Humans auto-switch between Shooter and Melee (`1H`, `2H`, `Shield`, `Crouched Melee`) silhouettes (or pin manually via `#target-stance-select`).
+* Click **`+ Animal`** in Combatants to spawn **Canine**, **Feline**, **Wild Boar**, **Bear** (`Standing`, `Reared`, `Prone`), **Deer**, or **Horse** with proportioned 8-direction SVG anatomy, species blood volume/thick hides, and innate natural attacks (Bite, Claws, Tusks, Maul, Antlers, Hoof Kick).
+
+---
+[← Melee & Grappling](melee-and-grappling.md) · [Next: Standalone Skill Solvers →](skill-solvers.md)
