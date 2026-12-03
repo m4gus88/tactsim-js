@@ -6,7 +6,7 @@ function clamp(val, min, max) {
   return Math.min(max, Math.max(min, val));
 }
 
-export const ACTION_DOMAINS = ['shooting', 'archery', 'throwing', 'melee', 'movement', 'medical', 'general'];
+export const ACTION_DOMAINS = ['shooting', 'marksmanship', 'archery', 'throwing', 'melee', 'movement', 'medical', 'general'];
 
 /**
  * Normalize an array of carried inventory items ({ id, name, qty, weightKg }).
@@ -206,12 +206,14 @@ export function classifyActionDomain(action) {
   if (!action) return 'general';
   if (action.domain && ACTION_DOMAINS.includes(action.domain)) return action.domain;
   if (action.meleeOrder || action.meleePrepType || action.meleeRecovery) return 'melee';
+  if (action.calcSolution) return 'marksmanship';
   if (action.treatmentKey || action.extinguishTargetId) return 'medical';
   if (action.moveOrder || action.moveTarget) return 'movement';
 
   const lbl = String(action.label || '').toLowerCase();
   if (/\b(move|sprint|walk|run|jog|crawl|dash|posture|prone|crouch|stand|turn)\b/.test(lbl)) return 'movement';
   if (/\b(melee|slash|cut|thrust|stab|swing|parry|feint|bind|seme|tame|guard|strike|recover)\b/.test(lbl)) return 'melee';
+  if (/\b(dope|solution|rangefind|range find|windage|compensat|marksmanship|calculate|calc hold)\b/.test(lbl)) return 'marksmanship';
   if (/\b(archery|bow|crossbow|arrow|bolt|nock|loose|span)\b/.test(lbl)) return 'archery';
   if (/\b(throw|grenade|molotov|smoke|flashbang|toss|lob)\b/.test(lbl)) return 'throwing';
   if (/\b(aim|fire|shot|shoot|reload|burst|chamber)\b/.test(lbl)) return 'shooting';
@@ -226,6 +228,7 @@ export function classifyActionDomain(action) {
 export function computeDomainActionSpeed({
   agility = 5,
   shootSkill = 5,
+  marksmanshipSkill = 5,
   archerySkill = 5,
   throwSkill = 5,
   meleeSkill = 5,
@@ -241,6 +244,9 @@ export function computeDomainActionSpeed({
   if (domain === 'shooting') {
     const sk = clamp(Number.isFinite(shootSkill) ? shootSkill : 5, 1, 10);
     skillFactor = 0.85 + 0.03 * sk;
+  } else if (domain === 'marksmanship') {
+    const mks = clamp(Number.isFinite(marksmanshipSkill) ? marksmanshipSkill : 5, 1, 10);
+    skillFactor = 0.80 + 0.045 * mks;
   } else if (domain === 'archery') {
     const ak = clamp(Number.isFinite(archerySkill) ? archerySkill : 5, 1, 10);
     skillFactor = 0.85 + 0.03 * ak;

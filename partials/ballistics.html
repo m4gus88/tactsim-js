@@ -121,6 +121,56 @@
         <select id="sim-attacker-optic"></select>
       </div>
     </div>
+    <div class="simple-hold-bar" id="sim-hold-bar">
+      <div class="simple-hold-status">
+        <span class="badge" id="sim-hold-badge">Point-Blank Zero</span>
+      </div>
+      <div class="simple-hold-actions">
+        <label class="hold-apply-toggle" title="Apply calculated ballistic holdover/dial when firing">
+          <input type="checkbox" id="sim-apply-hold-chk" checked />
+          <span>Apply Hold</span>
+        </label>
+        <button type="button" class="btn btn-sm btn-accent-outline" id="btn-queue-calc-solution" title="Queue firing solution calculation onto attacker's Action Timeline">Calc Hold (1.0s)</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="input-group-box wb-adv-only" id="wb-marksmanship-box">
+    <div class="target-header" style="margin-bottom:6px; flex-wrap:wrap; gap:6px;">
+      <h3>Precision Marksmanship &amp; Dope Solver</h3>
+      <span class="badge" id="mk-skill-badge">Mk 8/10 • Calc 2.4s</span>
+    </div>
+    <div class="mk-inputs-grid">
+      <div class="shot-param-field">
+        <label for="mk-calc-effort">Calc Method</label>
+        <select id="mk-calc-effort">
+          <option value="deliberate">Deliberate Calc (Full Time)</option>
+          <option value="hasty">Hasty Estimate (0.45× Time)</option>
+        </select>
+      </div>
+      <div class="shot-param-field">
+        <label for="mk-calc-d100" title="Ballistic estimation d100 roll (1=perfect read, 100=worst error, blank=Auto)">Calc d100</label>
+        <input type="number" id="mk-calc-d100" min="1" max="100" step="1" placeholder="Auto" />
+      </div>
+      <div class="shot-param-field">
+        <label for="mk-dial-elev">Dial Elev (MOA ↑)</label>
+        <input type="number" id="mk-dial-elev" step="0.1" value="0.0" />
+      </div>
+      <div class="shot-param-field">
+        <label for="mk-dial-wind">Dial Wind (MOA →)</label>
+        <input type="number" id="mk-dial-wind" step="0.1" value="0.0" />
+      </div>
+    </div>
+    <div class="mk-actions-row">
+      <button type="button" class="btn btn-sm btn-accent-outline" id="btn-calc-solution-now" title="Compute firing solution immediately (GM instant solve)">Solve Now (GM Instant)</button>
+      <button type="button" class="btn btn-sm" id="btn-mk-clear" title="Zero turrets / clear ballistic holdover">Zero / Clear</button>
+    </div>
+    <div class="mk-breakdown-grid" id="mk-solution-breakdown">
+      <div class="mk-stat"><span class="mk-lbl">Uncomp Drop / Wind</span><span class="mk-val" id="mk-val-uncomp">—</span></div>
+      <div class="mk-stat"><span class="mk-lbl">Spin + Coriolis</span><span class="mk-val" id="mk-val-aero">—</span></div>
+      <div class="mk-stat"><span class="mk-lbl">Comp Density / Slope</span><span class="mk-val" id="mk-val-comp">—</span></div>
+      <div class="mk-stat"><span class="mk-lbl">Est. Range / Wind Err</span><span class="mk-val" id="mk-val-err">—</span></div>
+    </div>
   </div>
 
   <button class="btn btn-primary btn-block" id="btn-simulate">Simulate Shot</button>
@@ -490,6 +540,7 @@
         <tbody>
           <tr><td>Shot / Timing</td><td id="res-burst-shot">—</td></tr>
           <tr><td>Aim Point (POA)</td><td id="res-aim">—</td></tr>
+          <tr><td>Hold / Dial Applied</td><td id="res-holdover">—</td></tr>
           <tr><td>Recoil Climb (V / H)</td><td id="res-recoil-offset">—</td></tr>
           <tr><td>Offset vs. Aim</td><td id="res-coords">—</td></tr>
           <tr><td>Target Impact (X, Y)</td><td id="res-impact-coords">—</td></tr>

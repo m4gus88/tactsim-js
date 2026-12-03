@@ -8,6 +8,7 @@ import {
 import { normalizeInventoryList, computeCombatantInventorySummary } from './inventory.js';
 import { normalizeMoveQueue } from './movement.js';
 import { normalizeDecisionState } from './decision.js';
+import { normalizeFiringSolution } from './marksmanship.js';
 import { normalizeTerrainFeaturesList, TERRAIN_PRESETS } from './terrain.js';
 
 export { normalizeInventoryList, computeCombatantInventorySummary, normalizeMoveQueue, normalizeDecisionState };
@@ -15,7 +16,7 @@ export { normalizeInventoryList, computeCombatantInventorySummary, normalizeMove
 const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 27,
+  schemaVersion: 28,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -172,6 +173,7 @@ export const DEFAULT_DATABASE = {
       massKg: 82,
       zeroRangeM: 50,
       skill: 8,
+      marksmanship: 8,
       archerySkill: 6,
       meleeSkill: 7,
       throwSkill: 6,
@@ -213,6 +215,7 @@ export const DEFAULT_DATABASE = {
       massKg: 74,
       zeroRangeM: 50,
       skill: 4,
+      marksmanship: 4,
       archerySkill: 5,
       meleeSkill: 5,
       throwSkill: 5,
@@ -252,6 +255,7 @@ export const DEFAULT_DATABASE = {
       massKg: 80,
       zeroRangeM: 50,
       skill: 6,
+      marksmanship: 5,
       archerySkill: 5,
       meleeSkill: 7,
       throwSkill: 7,
@@ -1701,6 +1705,7 @@ function normalizeDatabase(parsed) {
       heightCm: Number.isFinite(c.heightCm) && c.heightCm > 0 ? c.heightCm : spSpec.defaultHeightCm,
       massKg: Number.isFinite(c.massKg) && c.massKg > 0 ? c.massKg : spSpec.defaultMassKg,
       skill: Number.isFinite(c.skill) ? c.skill : spSpec.defaultSkill,
+      marksmanship: Number.isFinite(c.marksmanship) ? Math.min(10, Math.max(1, c.marksmanship)) : (DEFAULT_DATABASE.combatants.find((dc) => dc.id === c.id)?.marksmanship ?? (spSpec.isAnimal ? (spSpec.defaultMarksmanship ?? 1) : (Number.isFinite(c.skill) ? c.skill : (spSpec.defaultMarksmanship ?? 5)))),
       archerySkill: Number.isFinite(c.archerySkill) ? c.archerySkill : (DEFAULT_DATABASE.combatants.find((dc) => dc.id === c.id)?.archerySkill ?? (spSpec.isAnimal ? (spSpec.defaultArcherySkill ?? 1) : (Number.isFinite(c.skill) ? c.skill : (spSpec.defaultArcherySkill ?? 5)))),
       meleeSkill: Number.isFinite(c.meleeSkill) ? c.meleeSkill : (Number.isFinite(c.skill) ? c.skill : spSpec.defaultMeleeSkill),
       throwSkill: Number.isFinite(c.throwSkill) ? c.throwSkill : (DEFAULT_DATABASE.combatants.find((dc) => dc.id === c.id)?.throwSkill ?? (spSpec.isAnimal ? (spSpec.defaultThrowSkill ?? 1) : (Number.isFinite(c.skill) ? c.skill : (spSpec.defaultThrowSkill ?? 5)))),
@@ -1730,6 +1735,7 @@ function normalizeDatabase(parsed) {
       actionQueue: Array.isArray(c.actionQueue) ? c.actionQueue : [],
       moveQueue: normalizeMoveQueue(c.moveQueue),
       decision: normalizeDecisionState(c.decision),
+      firingSolution: canShoot ? normalizeFiringSolution(c.firingSolution) : null,
       medical: normalizeMedicalState(c.medical, c),
       meleePrep: c.meleePrep && typeof c.meleePrep === 'object' && ['seme', 'tame', 'bind', 'step'].includes(c.meleePrep.type)
         ? {

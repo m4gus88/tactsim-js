@@ -1,5 +1,4 @@
 ### Planned
-* Precision shooting skill, so the shooter can have the ability to compensate for wind, elevation, humidity, etc.
 * Weapon attachments
 * Grenade launchers
 * More activities based on real life physics simulation: stealth and noise detection, lockpicking/breaching, etc.

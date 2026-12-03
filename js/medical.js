@@ -1633,6 +1633,13 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   const v = med.vitals;
   const spSpec = getSpeciesSpec(combatant);
   const baseSkill = clamp(Number.isFinite(combatant?.skill) ? combatant.skill : (spSpec.defaultSkill ?? 5), 1, 10);
+  const baseMarksmanship = clamp(
+    Number.isFinite(combatant?.marksmanship)
+      ? combatant.marksmanship
+      : (spSpec.isAnimal ? (spSpec.defaultMarksmanship ?? 1) : baseSkill),
+    1,
+    10
+  );
   const baseArcherySkill = clamp(
     Number.isFinite(combatant?.archerySkill)
       ? combatant.archerySkill
@@ -1668,6 +1675,9 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
 
   const totalSkillPen = painPen + concPen + hrPen + hypoxiaPen + hypoMapPen + armSkillPen;
   const effectiveSkill = Math.round(clamp(baseSkill - totalSkillPen, 1, 10) * 10) / 10;
+  // Mental calculation (Marksmanship) degrades slightly steeper with concussion/hypoxia/fatigue focus loss
+  const totalMkPen = painPen * 0.90 + concPen * 1.15 + hrPen * 0.85 + hypoxiaPen * 1.15 + hypoMapPen;
+  const effectiveMarksmanship = Math.round(clamp(baseMarksmanship - totalMkPen, 1, 10) * 10) / 10;
   const effectiveArcherySkill = Math.round(clamp(baseArcherySkill - totalSkillPen, 1, 10) * 10) / 10;
   const totalThrowPen = totalSkillPen + (med.legsDisabled ? 0.6 : 0);
   const effectiveThrowSkill = Math.round(clamp(baseThrowSkill - totalThrowPen, 1, 10) * 10) / 10;
@@ -1732,6 +1742,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   const speedCtx = {
     agility: effectiveAgility,
     shootSkill: effectiveSkill,
+    marksmanshipSkill: effectiveMarksmanship,
     archerySkill: effectiveArcherySkill,
     throwSkill: effectiveThrowSkill,
     meleeSkill: effectiveMeleeSkill,
@@ -1741,6 +1752,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   };
   const speedByDomain = {
     shooting: computeDomainActionSpeed(speedCtx, 'shooting'),
+    marksmanship: computeDomainActionSpeed(speedCtx, 'marksmanship'),
     archery: computeDomainActionSpeed(speedCtx, 'archery'),
     throwing: computeDomainActionSpeed(speedCtx, 'throwing'),
     melee: computeDomainActionSpeed(speedCtx, 'melee'),
@@ -1837,6 +1849,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   }
 
   const dShoot = Math.round((effectiveSkill - baseSkill) * 10) / 10;
+  const dMk = Math.round((effectiveMarksmanship - baseMarksmanship) * 10) / 10;
   const dArchery = Math.round((effectiveArcherySkill - baseArcherySkill) * 10) / 10;
   const dThrow = Math.round((effectiveThrowSkill - baseThrowSkill) * 10) / 10;
   const dMelee = Math.round((effectiveMeleeSkill - baseMeleeSkill) * 10) / 10;
@@ -1844,6 +1857,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   const dAgi = Math.round((effectiveAgility - baseAgility) * 10) / 10;
   const deltaParts = [];
   if (dShoot < 0) deltaParts.push(dShoot.toFixed(1) + ' Shoot');
+  if (dMk < 0) deltaParts.push(dMk.toFixed(1) + ' Marks');
   if (dArchery < 0) deltaParts.push(dArchery.toFixed(1) + ' Archery');
   if (dThrow < 0) deltaParts.push(dThrow.toFixed(1) + ' Throw');
   if (dMelee < 0) deltaParts.push(dMelee.toFixed(1) + ' Melee');
@@ -1871,6 +1885,8 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
     baseEndurance,
     baseSkill,
     effectiveSkill,
+    baseMarksmanship,
+    effectiveMarksmanship,
     baseArcherySkill,
     effectiveArcherySkill,
     baseThrowSkill,
@@ -1913,6 +1929,7 @@ export function buildEffectiveCombatant(combatant, dbOrCarried = null) {
   const caps = computeEffectiveCapabilities(combatant, dbOrCarried);
   return Object.assign({}, combatant, {
     skill: caps.effectiveSkill,
+    marksmanship: caps.effectiveMarksmanship,
     archerySkill: caps.effectiveArcherySkill,
     throwSkill: caps.effectiveThrowSkill,
     meleeSkill: caps.effectiveMeleeSkill,

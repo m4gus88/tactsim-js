@@ -349,7 +349,7 @@ export function buildAiTabSchemaSpec(tab, { includeAmmo = true, ammoCount = 3, d
       properties: {
         entry: {
           type: 'OBJECT',
-          required: ['name', 'species', 'posture', 'heightCm', 'massKg', 'zeroRangeM', 'skill', 'archerySkill', 'meleeSkill', 'throwSkill', 'strength', 'agility', 'endurance', 'muzzleDevice', 'choke', 'weaponId', 'ammoId', 'meleeWeaponId', 'shieldId', 'bodyArmor', 'helmet', 'visionOptic'],
+          required: ['name', 'species', 'posture', 'heightCm', 'massKg', 'zeroRangeM', 'skill', 'marksmanship', 'archerySkill', 'meleeSkill', 'throwSkill', 'strength', 'agility', 'endurance', 'muzzleDevice', 'choke', 'weaponId', 'ammoId', 'meleeWeaponId', 'shieldId', 'bodyArmor', 'helmet', 'visionOptic'],
           properties: {
             name: { type: 'STRING' },
             species: { type: 'STRING', enum: ['human', 'canine', 'feline', 'boar', 'bear', 'deer', 'horse'] },
@@ -359,6 +359,7 @@ export function buildAiTabSchemaSpec(tab, { includeAmmo = true, ammoCount = 3, d
             massKg: { type: 'NUMBER' },
             zeroRangeM: { type: 'NUMBER' },
             skill: { type: 'NUMBER', description: 'Firearm shooting skill 1-10 (1=untrained, 4=militia/conscript, 6=regular soldier, 8=marksman/SOF)' },
+            marksmanship: { type: 'NUMBER', description: 'Long-range precision ballistics / dope / wind-reading skill 1-10' },
             archerySkill: { type: 'NUMBER', description: 'Bow/crossbow archery skill 1-10' },
             meleeSkill: { type: 'NUMBER', description: 'Melee combat skill 1-10' },
             throwSkill: { type: 'NUMBER', description: 'Grenade/object throwing skill 1-10' },

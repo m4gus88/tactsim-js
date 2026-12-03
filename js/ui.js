@@ -3,6 +3,7 @@ import { isArcheryWeapon } from './archery.js';
 import { isProtectedDataEntry } from './data.js';
 import { computeCombatantInventorySummary } from './inventory.js';
 import { CHOKE_PRESETS } from './ballistics.js';
+import { computeCalcSolutionDurationSec, evaluateFiringSolutionState } from './marksmanship.js';
 import { collectRayMapEvents, intersectObstacleRay, resolveRelativeAspect } from './map.js';
 import {
   SPECIES_CATALOG,
@@ -1966,6 +1967,7 @@ function renderTerminalPanel(terminal, hitZone, inspectCombatant = null, onReset
 
 const CLEARABLE_READOUT_IDS = [
   'res-burst-shot',
+  'res-holdover',
   'res-recoil-offset',
   'res-coords',
   'res-impact-coords',
@@ -3285,6 +3287,17 @@ export async function renderSimulationResults(
   const recOff = result.recoilOffsetMoa || { pitchMoa: 0, yawMoa: 0 };
   document.getElementById('res-recoil-offset').textContent =
     fmtSignedMoa(recOff.pitchMoa) + ' V / ' + fmtSignedMoa(recOff.yawMoa) + ' H';
+  const holdEl = document.getElementById('res-holdover');
+  if (holdEl) {
+    const h = result.holdoverAppliedMoa || burstData?.holdoverAppliedMoa;
+    if (h && (Math.abs(h.elevMoa || 0) >= 0.01 || Math.abs(h.windMoa || 0) >= 0.01)) {
+      const eTxt = (h.elevMoa >= 0 ? '+' : '') + h.elevMoa.toFixed(2) + '↑';
+      const wTxt = (h.windMoa >= 0 ? '+' : '') + h.windMoa.toFixed(2) + '→';
+      holdEl.textContent = `${eTxt} / ${wTxt} MOA`;
+    } else {
+      holdEl.textContent = 'Uncompensated (0.00 MOA)';
+    }
+  }
 
   document.getElementById('res-coords').textContent =
     '(' + fmtSigned(coords.xCm) + ', ' + fmtSigned(coords.yCm) + ') cm';
@@ -3475,7 +3488,7 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
 
   const firstWeapon = db.weapons.at(0) || null;
   const defaults = {
-    characters: { name: '', species: 'human', stance: 'auto', weaponId: firstWeapon?.id ?? '', ammoId: db.ammo.at(0)?.id ?? '', ammoInMag: firstWeapon ? (Number.isFinite(firstWeapon.magCapacity) ? firstWeapon.magCapacity : 30) : '', meleeWeaponId: db.meleeWeapons?.find((m) => m.id !== 'mwpn_unarmed' && m.era !== 'natural')?.id || 'mwpn_unarmed', shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, archerySkill: 5, meleeSkill: 5, throwSkill: 5, strength: 5, agility: 5, endurance: 5, muzzleDevice: 'none', choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none' },
+    characters: { name: '', species: 'human', stance: 'auto', weaponId: firstWeapon?.id ?? '', ammoId: db.ammo.at(0)?.id ?? '', ammoInMag: firstWeapon ? (Number.isFinite(firstWeapon.magCapacity) ? firstWeapon.magCapacity : 30) : '', meleeWeaponId: db.meleeWeapons?.find((m) => m.id !== 'mwpn_unarmed' && m.era !== 'natural')?.id || 'mwpn_unarmed', shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, marksmanship: 5, archerySkill: 5, meleeSkill: 5, throwSkill: 5, strength: 5, agility: 5, endurance: 5, muzzleDevice: 'none', choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none' },
     weapons: { name: '', weaponCategory: 'firearm', bowProfile: 'recurve', drawWeightLbs: 70, drawLengthIn: 29, braceHeightIn: 6.5, bowEfficiency: 0.78, virtualMassGrains: 220, sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0, massKg: 3.8, cyclicRpm: 600, magCapacity: 30 },
     ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, pelletCount: 1, boreDiameterMm: 0, wadMassGrains: 0, patternModifier: 1.0, ballisticCoefficient: 0.505, dragModel: 'G1', bulletType: 'FMJ', tipAreaMm2: 14.0, bladeWidthMm: 26.0, caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
     meleeWeapons: { name: '', era: 'modern', grip: '1h', massKg: 0.5, lengthM: 0.45, balancePct: 0.5, reachMinM: 0.25, reachMaxM: 1.25, parryRating: 0.65, swingDamageType: 'cut', swingContactLenCm: 8.5, thrustDamageType: 'pierce', thrustTipAreaMm2: 5.5 },
@@ -3541,6 +3554,7 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
         setF('meleeSkill', spSpec.defaultMeleeSkill);
         setF('throwSkill', spSpec.defaultThrowSkill ?? 5);
         setF('archerySkill', spSpec.defaultArcherySkill ?? 5);
+        setF('marksmanship', spSpec.defaultMarksmanship ?? 5);
         setF('skill', spSpec.defaultSkill);
         setF('meleeWeaponId', spSpec.defaultMeleeWeaponId);
         if (spSpec.isAnimal) {
@@ -4622,6 +4636,7 @@ export function renderMedicalModal(db, combatantId, callbacks) {
         el.style.color = !caps.canAct ? '#ff807c' : penalized ? '#fde047' : '#9be9a8';
       };
       setMod('med-mod-shoot', `${caps.baseSkill} → ${caps.effectiveSkill}`, caps.effectiveSkill < caps.baseSkill);
+      setMod('med-mod-marksmanship', `${caps.baseMarksmanship} → ${caps.effectiveMarksmanship}`, caps.effectiveMarksmanship < caps.baseMarksmanship);
       setMod('med-mod-archery', `${caps.baseArcherySkill} → ${caps.effectiveArcherySkill}`, caps.effectiveArcherySkill < caps.baseArcherySkill);
       setMod('med-mod-melee', `${caps.baseMeleeSkill} → ${caps.effectiveMeleeSkill}`, caps.effectiveMeleeSkill < caps.baseMeleeSkill);
       setMod('med-mod-throw', `${caps.baseThrowSkill} → ${caps.effectiveThrowSkill}`, caps.effectiveThrowSkill < caps.baseThrowSkill);
@@ -5380,6 +5395,85 @@ export async function renderMeleeStrikeResults({
     terminal,
     hitZone: selInfo.hitZone
   };
+}
+
+export function renderMarksmanshipPanel(db, { shooter, target, geometry, environment, visibility = null, effort = 'deliberate' } = {}) {
+  const badge = document.getElementById('sim-hold-badge');
+  const applyChk = document.getElementById('sim-apply-hold-chk');
+  const queueBtn = document.getElementById('btn-queue-calc-solution');
+  const skillBadge = document.getElementById('mk-skill-badge');
+  const dialElev = document.getElementById('mk-dial-elev');
+  const dialWind = document.getElementById('mk-dial-wind');
+  const uncompEl = document.getElementById('mk-val-uncomp');
+  const aeroEl = document.getElementById('mk-val-aero');
+  const compEl = document.getElementById('mk-val-comp');
+  const errEl = document.getElementById('mk-val-err');
+  const clearBtn = document.getElementById('btn-mk-clear');
+
+  const spSpec = shooter ? getSpeciesSpec(shooter) : null;
+  const weapon = shooter?.weaponId ? (db.weapons || []).find((w) => w.id === shooter.weaponId) : null;
+  const canCalc = Boolean(shooter && spSpec?.canShoot && weapon);
+  const effShooter = shooter ? buildEffectiveCombatant(shooter, db) : null;
+  const caps = shooter ? computeEffectiveCapabilities(shooter, db) : null;
+  const mkVal = caps ? caps.effectiveMarksmanship : 5;
+  const durSec = canCalc
+    ? computeCalcSolutionDurationSec({ shooter: effShooter, weapon, geometry, environment, effort, visibility })
+    : 1.5;
+
+  const solState = evaluateFiringSolutionState(shooter, target, geometry, environment);
+  const sol = shooter?.firingSolution || null;
+
+  if (badge) {
+    badge.textContent = canCalc ? solState.badgeText : 'N/A (No Firearm / Bow)';
+    badge.classList.remove('is-fresh', 'is-stale', 'is-off', 'is-none');
+    badge.classList.add('is-' + (solState.status === 'point_blank' ? 'off' : solState.status));
+  }
+  if (applyChk) {
+    applyChk.disabled = !canCalc || !sol?.active;
+    applyChk.checked = Boolean(sol?.active && sol.applyHold !== false);
+  }
+  if (queueBtn) {
+    queueBtn.disabled = !canCalc;
+    queueBtn.textContent = `Calc Hold (${durSec.toFixed(1)}s)`;
+  }
+  if (clearBtn) {
+    clearBtn.disabled = !sol?.active;
+  }
+  if (skillBadge) {
+    skillBadge.textContent = canCalc
+      ? `Mk ${mkVal}/10 • Calc ${durSec.toFixed(1)}s`
+      : 'Marks N/A';
+  }
+
+  if (dialElev && document.activeElement !== dialElev) {
+    dialElev.value = sol?.active ? Number(sol.elevMoa || 0).toFixed(2) : '0.0';
+  }
+  if (dialWind && document.activeElement !== dialWind) {
+    dialWind.value = sol?.active ? Number(sol.windMoa || 0).toFixed(2) : '0.0';
+  }
+
+  const bd = sol?.active ? sol.breakdown : null;
+  if (uncompEl && aeroEl && compEl && errEl) {
+    if (!sol?.active) {
+      uncompEl.textContent = '—';
+      aeroEl.textContent = '—';
+      compEl.textContent = '—';
+      errEl.textContent = 'Run Calc Hold to compute dope';
+    } else if (sol.effort === 'manual' || !bd) {
+      uncompEl.textContent = 'Manual Dial Override';
+      aeroEl.textContent = `Dial ${sol.elevMoa.toFixed(1)}↑ / ${sol.windMoa.toFixed(1)}→ MOA`;
+      compEl.textContent = 'GM Manual Hold';
+      errEl.textContent = 'No perceived error breakdown';
+    } else {
+      const sign = (v) => (v >= 0 ? '+' : '') + v.toFixed(1);
+      uncompEl.textContent = `${sign(bd.uncompDropCm)} cm V / ${sign(bd.uncompWindCm)} cm H`;
+      aeroEl.textContent = `Spin ${sign(bd.spinDriftCm)} cm • Cor H:${sign(bd.coriolisHorizCm)} V:${sign(bd.coriolisVertCm)} cm`;
+      compEl.textContent = `Density ${bd.densityCompPct}% • Slope ${bd.slopeCompPct}% • Spin/Cor ${bd.aeroCompPct}%`;
+      const re = bd.rangeErrPct >= 0 ? `+${bd.rangeErrPct}%` : `${bd.rangeErrPct}%`;
+      const we = bd.windErrMs >= 0 ? `+${bd.windErrMs.toFixed(2)}` : `${bd.windErrMs.toFixed(2)}`;
+      errEl.textContent = `Est ${sol.estRangeM.toFixed(1)}m (${re}) • Wind ${we}m/s • Res ${sol.residualErrCm.toFixed(1)}cm`;
+    }
+  }
 }
 
 /**

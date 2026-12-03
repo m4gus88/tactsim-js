@@ -44,8 +44,9 @@ All combatants, gear, presets, overrides, and encounter clock state persist auto
 ### 3. Simulation Modes
 * **Full Ballistics**:
   1. Set **Engagement Geometry** (Range, Elevation, Azimuth, Latitude) and **Atmosphere, Wind & Visibility** (Temp, Pressure, Humidity, Wind, and **Visibility (m)**, or load a preset such as *Dusk / Light Fog*, *Dense Fog*, or *Moonless Night*). Low visibility and smoke clouds along the line of sight realistically widen aim sway and pointing dispersion.
-  2. Set **Aim Time (s)** and optional player **d100 Roll (1–100)** (`1` = dead center of the shooter's Rayleigh dispersion cone, `100` = outer edge, blank = Auto) and **Clock Dir** (`1:00–12:00` or Random).
-  3. Choose **Fire Mode**:
+  2. **Long-Range Precision & Marksmanship (`marksmanship` `1–10`)**: Beyond point-blank rifle zero, gravity drop, drag/air density, crosswind, elevation angle, and spin/Coriolis drift deflect uncompensated shots. Click **Calc Hold (X.Xs)** (or queue **Calculate Firing Solution** via `+ Action`) to spend real-time **Encounter Clock** seconds estimating range, reading wind, adjusting density/slope/Coriolis, and computing scope elevation/windage hold (`MOA`), toggling **Apply Hold** cleanly in Simple mode or inspecting full factor errors and manual MOA dials under **Advanced ▾**. Solutions automatically flag **Stale** if combatants move significantly, weapons/ammo change, or wind shifts.
+  3. Set **Aim Time (s)** and optional player **d100 Roll (1–100)** (`1` = dead center of the shooter's Rayleigh dispersion cone, `100` = outer edge, blank = Auto) and **Clock Dir** (`1:00–12:00` or Random).
+  4. Choose **Fire Mode**:
      * **Single Shot (1 rd)**: Fires 1 round (or 1 multi-pellet shotgun shell).
      * **Auto Burst (0.5 s)**: Fires the number of rounds/shells dictated by the weapon's `cyclicRpm` inside a `0.5 s` window. Shot #1 uses the player `d100 Roll`; follow-up shots accumulate physical recoil climb and lateral walk while the shooter recovers between shots according to `skill`, `posture`, `massKg`, and `muzzleDevice`.
      * **Custom Burst (N Shots)**: Simulate an exact number of trigger pulls (`1–30`).

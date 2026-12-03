@@ -92,8 +92,13 @@ import {
   syncMeleeControls,
   renderWorkbenchImpairmentCallout,
   populateTerminalOverrideOptions,
-  populateVisionOpticSelect
+  populateVisionOpticSelect,
+  renderMarksmanshipPanel
 } from './ui.js';
+import {
+  computeCalcSolutionDurationSec,
+  computeFiringSolution
+} from './marksmanship.js';
 import {
   loadAiConfig,
   saveAiConfig,
@@ -965,6 +970,7 @@ function advanceClock(deltaSeconds) {
   }
 
   let meleeCompleted = false;
+  let calcSolutionCompleted = false;
   let moveProgressed = false;
   db.combatants.forEach((char) => {
     const caps = computeEffectiveCapabilities(char, db);
@@ -1033,6 +1039,12 @@ function advanceClock(deltaSeconds) {
           } else if (current.meleeOrder) {
             executeMeleeOrder(current.meleeOrder);
             meleeCompleted = true;
+          } else if (current.calcSolution || lowLbl.includes('firing solution') || lowLbl.includes('calc hold')) {
+            computeAndStoreFiringSolution(char, current.calcSolution || {});
+            calcSolutionCompleted = true;
+            if (char.id === db.shooterId && db.uiPanels) {
+              db.uiPanels.ballistics = true;
+            }
           } else if (lowLbl.startsWith('reload')) {
             reloadCombatantMag(char);
             if (eqWeapon?.weaponCategory === 'crossbow') {
@@ -1137,7 +1149,7 @@ function advanceClock(deltaSeconds) {
   if (medModalCharId) refreshMedicalModalView();
   const anyBurning = db.combatants.some((c) => (c.medical?.activeBurns || []).length > 0);
   const anySmoke = (db.map?.smokeClouds || []).length > 0;
-  if (detonatedId || impactedBullet || meleeCompleted || moveProgressed || db.simMode === 'explosive' || db.simMode === 'melee' || (db.map?.activeBullets || []).length > 0 || anyBurning || anySmoke) {
+  if (detonatedId || impactedBullet || meleeCompleted || calcSolutionCompleted || moveProgressed || db.simMode === 'explosive' || db.simMode === 'melee' || (db.map?.activeBullets || []).length > 0 || anyBurning || anySmoke) {
     refreshBallisticsView();
   } else {
     drawMap();
@@ -1341,8 +1353,91 @@ async function runRefreshBallisticsView() {
   const isSecondary = Boolean(activeInspect && (!activeInspect.isPrimaryTarget || (db.simMode === 'explosive' && activeInspect.combatantId !== db.targetId)));
   if (!activeInspect && inspectedVictimId) inspectedVictimId = null;
   populateTerminalOverrideOptions(ovTarget, getCombatantOverrides(ovTarget?.id), isSecondary);
+  syncMarksmanshipControls();
   drawMap();
   saveDatabase(db);
+}
+
+function getWorkbenchGeometryAndEnv() {
+  const geometry = {
+    rangeM: parseFloat(document.getElementById('sim-range')?.value) || 100,
+    elevationDeg: parseFloat(document.getElementById('sim-elevation')?.value) || 0,
+    azimuthDeg: parseFloat(document.getElementById('sim-azimuth')?.value) || 0,
+    latitudeDeg: parseFloat(document.getElementById('sim-latitude')?.value) || 0
+  };
+  const environment = Object.assign({
+    tempC: parseFloat(document.getElementById('sim-temp')?.value) || 18,
+    pressureHpa: parseFloat(document.getElementById('sim-pressure')?.value) || 1013,
+    humidityPct: parseFloat(document.getElementById('sim-humidity')?.value) || 55,
+    windSpeedMs: parseFloat(document.getElementById('sim-wind-speed')?.value) || 0,
+    windDirDeg: parseFloat(document.getElementById('sim-wind-dir')?.value) || 0,
+    visibilityM: parseFloat(document.getElementById('sim-visibility')?.value) || 5000,
+    ambientLight: document.getElementById('sim-ambient-light')?.value || 'daylight'
+  }, db.environment || {});
+  return { geometry, environment };
+}
+
+function syncMarksmanshipControls() {
+  const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0) || null;
+  const target = db.combatants.find((c) => c.id === db.targetId) || null;
+  const { geometry, environment } = getWorkbenchGeometryAndEnv();
+  const visibility = shooter && target
+    ? evaluateSightlineVisibility({
+        shooter,
+        target,
+        rangeM: geometry.rangeM,
+        environment,
+        smokeClouds: db.map?.smokeClouds || [],
+        obstacles: db.map?.obstacles || [],
+        terrainFeatures: db.map?.terrainFeatures || [],
+        useMapEndpoints: Boolean(db.map?.syncGeometry)
+      })
+    : null;
+  const effort = document.getElementById('mk-calc-effort')?.value || 'deliberate';
+  renderMarksmanshipPanel(db, { shooter, target, geometry, environment, visibility, effort });
+}
+
+function computeAndStoreFiringSolution(char, opts = {}) {
+  if (!char || !canCombatantShoot(char)) return null;
+  const weapon = char.weaponId ? (db.weapons || []).find((w) => w.id === char.weaponId) : null;
+  const ammo = char.ammoId ? (db.ammo || []).find((a) => a.id === char.ammoId) : null;
+  if (!weapon || !ammo) return null;
+
+  const target = db.combatants.find((c) => c.id === (opts.targetId || db.targetId)) || null;
+  const { geometry, environment } = getWorkbenchGeometryAndEnv();
+  const effShooter = buildEffectiveCombatant(char, db);
+  const visibility = evaluateSightlineVisibility({
+    shooter: effShooter,
+    target,
+    rangeM: geometry.rangeM,
+    environment,
+    smokeClouds: db.map?.smokeClouds || [],
+    obstacles: db.map?.obstacles || [],
+    terrainFeatures: db.map?.terrainFeatures || [],
+    useMapEndpoints: Boolean(db.map?.syncGeometry)
+  });
+
+  const effort = opts.effort || document.getElementById('mk-calc-effort')?.value || 'deliberate';
+  const rawRoll = opts.d100Roll !== undefined ? opts.d100Roll : parseFloat(document.getElementById('mk-calc-d100')?.value);
+  const d100Roll = Number.isFinite(rawRoll) ? rawRoll : null;
+
+  const sol = computeFiringSolution({
+    shooter: effShooter,
+    weapon,
+    ammo,
+    geometry,
+    environment,
+    visibility,
+    effort,
+    d100Roll,
+    sightMode: db.sightMode,
+    clockSec: db.clock,
+    target
+  });
+  char.firingSolution = sol;
+  lastSimResult = null;
+  syncMarksmanshipControls();
+  return sol;
 }
 
 function syncFireModeControls() {
@@ -1678,10 +1773,14 @@ function runBallistics() {
   const rawD100 = parseFloat(document.getElementById('sim-d100').value);
   const clockVal = document.getElementById('sim-clock-dir').value;
   const parsedClock = parseInt(clockVal, 10);
+  const activeSol = shooter?.firingSolution;
   const shot = {
     aimTimeSec: Number.isFinite(rawAimTime) ? Math.max(0, rawAimTime) : 1.2,
     d100Roll: Number.isFinite(rawD100) ? rawD100 : null,
-    clockHour: clockVal !== 'random' && Number.isFinite(parsedClock) ? parsedClock : null
+    clockHour: clockVal !== 'random' && Number.isFinite(parsedClock) ? parsedClock : null,
+    holdoverMoa: activeSol?.active && activeSol.applyHold !== false
+      ? { elevMoa: activeSol.elevMoa || 0, windMoa: activeSol.windMoa || 0 }
+      : { elevMoa: 0, windMoa: 0 }
   };
 
   const magRem = getCombatantMagAmmo(shooter);
@@ -3174,6 +3273,114 @@ function bindEvents() {
   window.addEventListener('resize', () => drawMap());
 
   document.getElementById('btn-simulate').addEventListener('click', runBallistics);
+  document.getElementById('mk-calc-effort')?.addEventListener('change', () => syncMarksmanshipControls());
+  document.getElementById('sim-apply-hold-chk')?.addEventListener('change', (e) => {
+    const shooter = db.combatants.find((c) => c.id === db.shooterId);
+    if (!shooter?.firingSolution) return;
+    shooter.firingSolution.applyHold = Boolean(e.target.checked);
+    lastSimResult = null;
+    persistAndRefresh();
+    refreshBallisticsView();
+  });
+  document.getElementById('btn-mk-clear')?.addEventListener('click', () => {
+    const shooter = db.combatants.find((c) => c.id === db.shooterId);
+    if (!shooter) return;
+    shooter.firingSolution = null;
+    lastSimResult = null;
+    persistAndRefresh();
+    refreshBallisticsView();
+  });
+  document.getElementById('btn-calc-solution-now')?.addEventListener('click', () => {
+    const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
+    if (!shooter || !canCombatantShoot(shooter)) return;
+    computeAndStoreFiringSolution(shooter);
+    persistAndRefresh();
+    refreshBallisticsView();
+  });
+  document.getElementById('btn-queue-calc-solution')?.addEventListener('click', () => {
+    const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
+    if (!shooter || !canCombatantShoot(shooter)) return;
+    const weapon = shooter.weaponId ? (db.weapons || []).find((w) => w.id === shooter.weaponId) : null;
+    if (!weapon) return;
+    const target = db.combatants.find((c) => c.id === db.targetId) || null;
+    const { geometry, environment } = getWorkbenchGeometryAndEnv();
+    const effort = document.getElementById('mk-calc-effort')?.value || 'deliberate';
+    const rawRoll = parseFloat(document.getElementById('mk-calc-d100')?.value);
+    const d100Roll = Number.isFinite(rawRoll) ? rawRoll : null;
+    const visibility = evaluateSightlineVisibility({
+      shooter,
+      target,
+      rangeM: geometry.rangeM,
+      environment,
+      smokeClouds: db.map?.smokeClouds || [],
+      obstacles: db.map?.obstacles || [],
+      terrainFeatures: db.map?.terrainFeatures || [],
+      useMapEndpoints: Boolean(db.map?.syncGeometry)
+    });
+    const effShooter = buildEffectiveCombatant(shooter, db);
+    const durSec = computeCalcSolutionDurationSec({ shooter: effShooter, weapon, geometry, environment, effort, visibility });
+    const prevSnap = getCombatantOrderSnapshot(shooter);
+    shooter.actionQueue.push({
+      id: 'act_calc_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      label: effort === 'hasty' ? 'Calc Firing Solution (Hasty)' : 'Calculate Firing Solution',
+      domain: 'marksmanship',
+      duration: durSec,
+      elapsed: 0.0,
+      calcSolution: {
+        effort,
+        d100Roll,
+        targetId: target?.id || null
+      }
+    });
+    applyDecisionForQueuedOrder(shooter, prevSnap);
+    persistAndRefresh();
+    refreshBallisticsView();
+  });
+  const applyManualDialChange = () => {
+    const shooter = db.combatants.find((c) => c.id === db.shooterId);
+    if (!shooter || !canCombatantShoot(shooter)) return;
+    const eVal = parseFloat(document.getElementById('mk-dial-elev')?.value);
+    const wVal = parseFloat(document.getElementById('mk-dial-wind')?.value);
+    const { geometry, environment } = getWorkbenchGeometryAndEnv();
+    const target = db.combatants.find((c) => c.id === db.targetId) || null;
+    shooter.firingSolution = {
+      active: true,
+      applyHold: true,
+      effort: 'manual',
+      elevMoa: Number.isFinite(eVal) ? Math.round(eVal * 100) / 100 : 0,
+      windMoa: Number.isFinite(wVal) ? Math.round(wVal * 100) / 100 : 0,
+      exactElevMoa: shooter.firingSolution?.exactElevMoa ?? 0,
+      exactWindMoa: shooter.firingSolution?.exactWindMoa ?? 0,
+      targetId: target?.id || null,
+      weaponId: shooter.weaponId || null,
+      ammoId: shooter.ammoId || null,
+      sightMode: db.sightMode,
+      solvedAtClockSec: Math.round(db.clock * 10) / 10,
+      solvedRangeM: geometry.rangeM,
+      solvedShooterX: shooter.pos?.xM ?? 0,
+      solvedShooterY: shooter.pos?.yM ?? 0,
+      solvedTargetX: target?.pos?.xM ?? 0,
+      solvedTargetY: target?.pos?.yM ?? 0,
+      solvedWindSpeed: environment.windSpeedMs,
+      solvedWindDir: environment.windDirDeg,
+      qualityPct: 100,
+      durationSec: 0,
+      estRangeM: geometry.rangeM,
+      estWindCrossMs: 0,
+      residualErrCm: 0,
+      d100Roll: null,
+      isAutoRoll: false,
+      breakdown: null
+    };
+    lastSimResult = null;
+    saveDatabase(db);
+    syncMarksmanshipControls();
+  };
+  document.getElementById('mk-dial-elev')?.addEventListener('input', applyManualDialChange);
+  document.getElementById('mk-dial-wind')?.addEventListener('input', applyManualDialChange);
+  ['sim-range', 'sim-elevation', 'sim-azimuth', 'sim-latitude'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('input', () => syncMarksmanshipControls());
+  });
   document.getElementById('sim-fire-mode')?.addEventListener('change', () => {
     syncFireModeControls();
   });
@@ -3192,6 +3399,7 @@ function bindEvents() {
       document.getElementById(id)?.addEventListener('input', () => {
         syncEnvDomToState('sim-visibility', 'sim-ambient-light', 'sim');
         saveDatabase(db);
+        syncMarksmanshipControls();
         if (db.simMode === 'melee' || db.simMode === 'explosive' || (db.map?.smokeClouds || []).length > 0) {
           refreshBallisticsView();
         } else {
@@ -3204,6 +3412,7 @@ function bindEvents() {
       document.getElementById(id)?.addEventListener('input', () => {
         syncEnvDomToState('atm-visibility', 'atm-ambient-light', 'atm');
         saveDatabase(db);
+        syncMarksmanshipControls();
         if (db.simMode === 'melee' || db.simMode === 'explosive' || (db.map?.smokeClouds || []).length > 0) {
           refreshBallisticsView();
         } else {
@@ -3838,6 +4047,7 @@ function bindEvents() {
       massKg: sp.defaultMassKg,
       zeroRangeM: 50,
       skill: sp.defaultSkill,
+      marksmanship: sp.defaultMarksmanship ?? 1,
       archerySkill: sp.defaultArcherySkill ?? 1,
       meleeSkill: sp.defaultMeleeSkill,
       throwSkill: sp.defaultThrowSkill ?? 1,
@@ -4249,9 +4459,17 @@ function bindEvents() {
     const formEl = document.getElementById('action-form');
     if (formEl) formEl.dataset.prepType = parts.at(2) || '';
     const domSel = document.getElementById('action-domain');
+    const charId = document.getElementById('action-combatant-id').value;
+    const char = db.combatants.find((c) => c.id === charId);
+    if (parts.at(0).toLowerCase().includes('firing solution') && char) {
+      const target = db.combatants.find((c) => c.id === db.targetId) || null;
+      const weapon = char.weaponId ? (db.weapons || []).find((w) => w.id === char.weaponId) : null;
+      const { geometry, environment } = getWorkbenchGeometryAndEnv();
+      const effShooter = buildEffectiveCombatant(char, db);
+      const calcDur = computeCalcSolutionDurationSec({ shooter: effShooter, weapon, geometry, environment });
+      document.getElementById('action-duration').value = calcDur.toFixed(1);
+    }
     if (domSel) {
-      const charId = document.getElementById('action-combatant-id').value;
-      const char = db.combatants.find((c) => c.id === charId);
       domSel.value = resolveCharActionDomain(char, { label: parts.at(0), meleePrepType: parts.at(2) || null });
     }
     syncActionModalFields();
