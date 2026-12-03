@@ -35,7 +35,9 @@ import {
   getSpeciesSpec,
   normalizePostureForSpecies,
   canCombatantShoot,
-  getCombatantPostureBoundsFromSpecies
+  getCombatantPostureBoundsFromSpecies,
+  isTwoHandedWeapon,
+  getLimbLabel
 } from './species.js';
 import {
   SMOKE_DENSITY_PRESETS,
@@ -62,7 +64,8 @@ import {
   buildEffectiveCombatant,
   getActionSpeedForItem,
   startActiveBurnOnCombatant,
-  stopActiveBurnOnCombatant
+  stopActiveBurnOnCombatant,
+  toggleLimbAmputation
 } from './medical.js';
 import { classifyActionDomain } from './inventory.js';
 import {
@@ -213,6 +216,10 @@ function executeMeleeOrder(order = null) {
 
   const effAtk = buildEffectiveCombatant(attacker, db);
   const effDef = buildEffectiveCombatant(defender, db);
+  const atkCaps = effAtk?._medCaps;
+  if (atkCaps && (!atkCaps.canAct || (atkWeapon.era !== 'natural' && (!atkCaps.canUseOneHanded || (!atkCaps.canUseTwoHanded && atkWeapon.grip === '2h'))))) {
+    return null;
+  }
 
   const rawAtkPrep = attacker.meleePrep || null;
   const prepAlive = rawAtkPrep && (rawAtkPrep.expiresAtClockSec ?? Infinity) > db.clock;
@@ -460,7 +467,8 @@ function persistAndRefresh() {
       if (char) {
         const caps = computeEffectiveCapabilities(char, db);
         const normP = normalizePostureForSpecies(char.species, newPosture);
-        char.posture = caps.maxPosture === 'Prone' ? 'Prone' : normP;
+        const usable = Array.isArray(caps.usablePostures) ? caps.usablePostures : [caps.maxPosture || 'Prone'];
+        char.posture = usable.includes(normP) ? normP : (usable[0] || 'Prone');
         char.bipodDeployed = null;
         if (charId === db.shooterId || charId === db.targetId) clearSimState();
         persistAndRefresh();
@@ -1541,6 +1549,23 @@ function syncFireModeControls() {
   const magRem = getCombatantMagAmmo(shooter);
   const isArch = isArcheryWeapon(weapon);
   const isLauncher = weapon.weaponCategory === 'launcher';
+  const shooterCaps = computeEffectiveCapabilities(shooter, db);
+  if (!shooterCaps.canAct || !shooterCaps.canUseOneHanded) {
+    simBtn.disabled = true;
+    shotsEl.disabled = true;
+    fireModeEl.disabled = true;
+    if (lblEl) lblEl.textContent = !shooterCaps.canAct ? 'Shooter Incapacitated' : 'Both Arms Lost';
+    simBtn.textContent = !shooterCaps.canAct ? 'Cannot Shoot (Incapacitated)' : 'Both Arms Lost — Cannot Shoot';
+    return;
+  }
+  if (!shooterCaps.canUseTwoHanded && isTwoHandedWeapon(weapon)) {
+    simBtn.disabled = true;
+    shotsEl.disabled = true;
+    fireModeEl.disabled = true;
+    if (lblEl) lblEl.textContent = '1 Arm Lost — Needs 1H Sidearm';
+    simBtn.textContent = '1 Arm Lost — Cannot Fire 2H Weapon';
+    return;
+  }
   if (isLauncher) {
     simBtn.disabled = true;
     shotsEl.disabled = true;
@@ -1710,24 +1735,31 @@ function syncExplosiveControls() {
   if (execBtn) {
     const noExp = !explosive;
     const animalBlocked = !isPlace && !canCombatantShoot(thrower);
+    const throwerCaps = thrower ? computeEffectiveCapabilities(thrower, db) : null;
+    const armsBlockedAll = !isPlace && Boolean(throwerCaps && (!throwerCaps.canAct || !throwerCaps.canUseOneHanded));
+    const oneArmLaunchBlocked = isLaunch && Boolean(throwerCaps && !throwerCaps.canUseTwoHanded && (!launcher || launcher.isUnderbarrel || isTwoHandedWeapon(launcher.weapon || { weaponCategory: 'launcher' })));
     const noLauncher = isLaunch && !launcher;
     const emptyGl = isLaunch && launcher && glRoundsRem <= 0;
-    execBtn.disabled = noExp || animalBlocked || noLauncher || emptyGl;
+    execBtn.disabled = noExp || animalBlocked || armsBlockedAll || oneArmLaunchBlocked || noLauncher || emptyGl;
     execBtn.textContent = noExp
       ? 'No Explosives Available'
       : isPlace
         ? (isSmoke ? 'Place & Ignite Smoke' : isIncendiary ? 'Ignite Fire @ Ground' : 'Place & Detonate Now')
         : animalBlocked
           ? (isLaunch ? 'Animals Cannot Fire Launchers' : 'Animals Cannot Throw Grenades')
-          : isLaunch
-            ? (noLauncher
-                ? 'No Grenade Launcher Equipped'
-                : emptyGl
-                  ? 'GL Empty — Reload Required'
-                  : (isRotaryGl && (Number(es.glShots) || 1) > 1
-                      ? `Launch ${Math.min(glRoundsRem, Number(es.glShots) || 1)}× 40mm Salvo`
-                      : `Launch ${explosive.launcherCaliber === 'vog25' ? 'VOG-25' : '40mm'} (${es.arcMode === 'high' ? 'High Arc' : 'Direct'})`))
-            : (isSmoke ? 'Throw Smoke (Fuse ' + (explosive?.fuseSec?.toFixed(1) || '2.0') + 's)' : isIncendiary ? 'Throw Molotov (Shatters on Impact)' : 'Throw Grenade (Fuse ' + (explosive?.fuseSec?.toFixed(1) || '4.5') + 's)');
+          : armsBlockedAll
+            ? (!throwerCaps.canAct ? 'Shooter Incapacitated' : 'Both Arms Lost — Cannot Use')
+            : oneArmLaunchBlocked
+              ? '1 Arm Lost — Cannot Fire 2H Launcher'
+              : isLaunch
+                ? (noLauncher
+                    ? 'No Grenade Launcher Equipped'
+                    : emptyGl
+                      ? 'GL Empty — Reload Required'
+                      : (isRotaryGl && (Number(es.glShots) || 1) > 1
+                          ? `Launch ${Math.min(glRoundsRem, Number(es.glShots) || 1)}× 40mm Salvo`
+                          : `Launch ${explosive.launcherCaliber === 'vog25' ? 'VOG-25' : '40mm'} (${es.arcMode === 'high' ? 'High Arc' : 'Direct'})`))
+                : (isSmoke ? 'Throw Smoke (Fuse ' + (explosive?.fuseSec?.toFixed(1) || '2.0') + 's)' : isIncendiary ? 'Throw Molotov (Shatters on Impact)' : 'Throw Grenade (Fuse ' + (explosive?.fuseSec?.toFixed(1) || '4.5') + 's)');
   }
   if (reachEl) {
     if (!explosive) {
@@ -1871,6 +1903,18 @@ function runBallistics() {
       zoneEl.textContent = !weapon ? 'No firearm equipped on shooter' : 'No ammunition equipped on shooter';
       zoneEl.style.color = '#f0ad4e';
     }
+    return;
+  }
+  const shooterCaps = computeEffectiveCapabilities(shooter, db);
+  if (!shooterCaps.canUseOneHanded || (!shooterCaps.canUseTwoHanded && isTwoHandedWeapon(weapon))) {
+    const zoneEl = document.getElementById('res-hit-zone');
+    if (zoneEl) {
+      zoneEl.textContent = !shooterCaps.canUseOneHanded
+        ? 'Shooter lost both arms — cannot operate firearms'
+        : 'Shooter lost 1 arm — cannot fire 2-handed ' + weapon.name + ' (switch to 1H sidearm)';
+      zoneEl.style.color = '#ff807c';
+    }
+    syncFireModeControls();
     return;
   }
 
@@ -2238,12 +2282,14 @@ function openActionModal(charId, initialTrack = 'action') {
   if (afEl) afEl.checked = db.map?.moveAutoFace !== false;
   if (posSel) {
     const spSpec = getSpeciesSpec(char);
+    const caps = computeEffectiveCapabilities(char, db);
+    const usable = Array.isArray(caps.usablePostures) ? caps.usablePostures : spSpec.postures;
     [...posSel.options].forEach((opt) => {
-      const ok = spSpec.postures.includes(opt.value);
+      const ok = usable.includes(opt.value);
       opt.hidden = !ok;
       opt.disabled = !ok;
     });
-    posSel.value = spSpec.postures.find((p) => p !== char.posture) || char.posture;
+    posSel.value = usable.find((p) => p !== char.posture) || usable[0] || char.posture;
   }
   if (facEl) facEl.value = Math.round(char.pos?.facingDeg || 0);
   const decCtxEl = document.getElementById('action-decision-context');
@@ -2271,6 +2317,9 @@ function parseDataManagerFormEntry(targetKey, id, formData, prev = null, cloneFr
   });
 
     if (targetKey === 'weapons') {
+      const parsedHands = parseInt(formData.hands, 10);
+      if (parsedHands === 1 || parsedHands === 2) entry.hands = parsedHands;
+      else delete entry.hands;
       const cat = ['firearm', 'bow', 'crossbow', 'launcher'].includes(entry.weaponCategory) ? entry.weaponCategory : 'firearm';
       entry.weaponCategory = cat;
       if (cat === 'bow' || cat === 'crossbow') {
@@ -2707,6 +2756,16 @@ function refreshMedicalModalView() {
       applyDecisionForQueuedOrder(char, prevSnap);
       persistAndRefresh();
       refreshMedicalModalView();
+    },
+    onToggleLimb(charId, limbKey, amputate) {
+      const char = db.combatants.find((c) => c.id === charId);
+      if (!char) return;
+      toggleLimbAmputation(char, limbKey, amputate);
+      if (charId === db.shooterId || charId === db.targetId) clearSimState();
+      persistAndRefresh();
+      drawMap();
+      refreshMedicalModalView();
+      refreshBallisticsView();
     }
   });
 }
@@ -3754,6 +3813,11 @@ function bindEvents() {
     readMeleeFields(false, false);
     const mMatch = getMeleeMatchup(db.shooterId, db.targetId);
     if (!mMatch.attacker || !mMatch.defender || !mMatch.atkWeapon) return;
+    const atkCaps = computeEffectiveCapabilities(mMatch.attacker, db);
+    if (!atkCaps.canAct || (mMatch.atkWeapon.era !== 'natural' && (!atkCaps.canUseOneHanded || (!atkCaps.canUseTwoHanded && mMatch.atkWeapon.grip === '2h')))) {
+      syncMeleeControls(db.meleeStrike, mMatch);
+      return;
+    }
     const prevSnap = getCombatantOrderSnapshot(mMatch.attacker);
     const probs = syncMeleeControls(db.meleeStrike, mMatch);
     const windup = probs?.kinematics?.windupSec || 0.35;
@@ -3898,7 +3962,9 @@ function bindEvents() {
     } else if (es.subMode === 'launch') {
       const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
       const launcher = shooter ? resolveCombatantLauncherSetup(shooter, db.weapons) : null;
-      if (!shooter || !canCombatantShoot(shooter) || !launcher) {
+      const shooterCaps = shooter ? computeEffectiveCapabilities(shooter, db) : null;
+      const oneArmLaunchBlocked = shooterCaps && !shooterCaps.canUseTwoHanded && (!launcher || launcher.isUnderbarrel || isTwoHandedWeapon(launcher.weapon || { weaponCategory: 'launcher' }));
+      if (!shooter || !canCombatantShoot(shooter) || !launcher || !shooterCaps?.canAct || !shooterCaps?.canUseOneHanded || oneArmLaunchBlocked) {
         syncExplosiveControls();
         return;
       }
@@ -3996,12 +4062,16 @@ function bindEvents() {
       triggerCombatantAdrenaline(shooter, Math.min(20, 6 + shotsToFire * 3), 65);
     } else {
       const thrower = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
-      if (!thrower || !canCombatantShoot(thrower)) {
+      const throwerCaps = thrower ? computeEffectiveCapabilities(thrower, db) : null;
+      if (!thrower || !canCombatantShoot(thrower) || (throwerCaps && (!throwerCaps.canAct || !throwerCaps.canUseOneHanded))) {
         const zoneEl = document.getElementById('res-hit-zone');
         if (zoneEl) {
-          zoneEl.textContent = 'Animals cannot throw grenades — select a human attacker or use Place Explosion';
+          zoneEl.textContent = !canCombatantShoot(thrower)
+            ? 'Animals cannot throw grenades — select a human attacker or use Place Explosion'
+            : 'Attacker cannot throw grenades (incapacitated or both arms lost)';
           zoneEl.style.color = '#f0ad4e';
         }
+        syncExplosiveControls();
         return;
       }
       const rawD100 = parseFloat(document.getElementById('exp-d100')?.value);
@@ -4710,7 +4780,10 @@ function bindEvents() {
     if (resEl && applied?.rollResult) {
       const rr = applied.rollResult;
       const cmp = rr.roll <= spec.incapPct ? '<= ' + spec.incapPct + '%' : '> ' + spec.incapPct + '%';
-      resEl.textContent = 'Rolled d100=' + rr.roll + ' (' + cmp + ') → ' + rr.label;
+      const ampParts = (rr.amputationRolls || []).map((ar) =>
+        ar.limbLabel + ' ' + (ar.severed ? 'AMPUTATED' : 'Intact') + ' (d100=' + ar.roll + ' vs <= ' + ar.riskPct + '%)'
+      );
+      resEl.textContent = 'Rolled d100=' + rr.roll + ' (' + cmp + ') → ' + rr.label + (ampParts.length > 0 ? ' • ' + ampParts.join('; ') : '');
     }
     persistAndRefresh();
     drawMap();
@@ -4760,6 +4833,13 @@ function bindEvents() {
     const domSel = document.getElementById('action-domain');
     const charId = document.getElementById('action-combatant-id').value;
     const char = db.combatants.find((c) => c.id === charId);
+    if (parts.at(0).toLowerCase().startsWith('reload') && char) {
+      const baseDur = parseFloat(parts.at(1));
+      const caps = computeEffectiveCapabilities(char, db);
+      if (Number.isFinite(baseDur) && caps.reloadTimeMult > 1.01) {
+        document.getElementById('action-duration').value = (baseDur * caps.reloadTimeMult).toFixed(1);
+      }
+    }
     if (parts.at(0).toLowerCase().includes('firing solution') && char) {
       const target = db.combatants.find((c) => c.id === db.targetId) || null;
       const weapon = char.weaponId ? (db.weapons || []).find((w) => w.id === char.weaponId) : null;
@@ -4798,7 +4878,10 @@ function bindEvents() {
         queueMoveWaypointForCombatant(charId, tx, ty, { pace, autoFace, decisionContext: ctxKey });
       } else if (kind === 'posture') {
         const prevSnap = getCombatantOrderSnapshot(char);
-        const targetPosture = document.getElementById('move-posture-target')?.value || 'Crouched';
+        const caps = computeEffectiveCapabilities(char, db);
+        const usable = Array.isArray(caps.usablePostures) ? caps.usablePostures : ['Prone'];
+        const rawPosture = document.getElementById('move-posture-target')?.value || 'Crouched';
+        const targetPosture = usable.includes(rawPosture) ? rawPosture : (usable[0] || 'Prone');
         const dur = parseFloat(document.getElementById('move-posture-duration')?.value);
         char.moveQueue.push({
           id: 'mov_' + Date.now() + '_' + Math.floor(Math.random() * 1000),

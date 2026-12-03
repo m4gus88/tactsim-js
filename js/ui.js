@@ -20,7 +20,12 @@ import {
   getSpeciesSpec,
   getCombatantScale,
   normalizePostureForSpecies,
-  resolveSilhouetteKey
+  resolveSilhouetteKey,
+  getSpeciesLimbs,
+  getLimbLabel,
+  formatHitZoneLabel,
+  isTwoHandedWeapon,
+  getLostLimbStats
 } from './species.js';
 import {
   evaluateMeleeVisibility,
@@ -211,17 +216,22 @@ export function renderCombatantTracker(db, callbacks) {
     }
 
     const postureSel = card.querySelector('.posture-select');
+    const usablePostures = Array.isArray(caps.usablePostures) ? caps.usablePostures : spSpec.postures;
     [...postureSel.options].forEach((opt) => {
-      const allowed = spSpec.postures.includes(opt.value);
+      const allowed = usablePostures.includes(opt.value);
       opt.hidden = !allowed;
       opt.disabled = !allowed;
     });
-    postureSel.value = normalizePostureForSpecies(spSpec.key, char.posture);
-    postureSel.disabled = caps.maxPosture === 'Prone' && med.consciousness !== 'dead';
+    const clampedPosture = usablePostures.includes(normalizePostureForSpecies(spSpec.key, char.posture))
+      ? normalizePostureForSpecies(spSpec.key, char.posture)
+      : (usablePostures[0] || 'Prone');
+    postureSel.value = clampedPosture;
+    postureSel.disabled = usablePostures.length <= 1 && med.consciousness !== 'dead';
     postureSel.addEventListener('change', (e) => callbacks.onPostureChange(char.id, e.target.value));
 
     const condBadge = card.querySelector('.med-cond-badge');
     const vitalsText = card.querySelector('.med-vitals-text');
+    const ampCount = caps.amputatedLimbs?.length || 0;
     if (condBadge && vitalsText) {
       condBadge.classList.remove('is-healthy', 'is-impaired', 'is-stunned', 'is-unconscious', 'is-dead');
       if (med.consciousness === 'dead') {
@@ -235,7 +245,13 @@ export function renderCombatantTracker(db, callbacks) {
         condBadge.textContent = 'Stunned (' + (med.stunRemainingSec || 0).toFixed(1) + 's)';
         condBadge.classList.add('is-stunned');
       } else if (caps.isImpaired) {
-        condBadge.textContent = med.paralyzed ? 'Paralyzed' : med.legsDisabled ? 'Downed' : 'Impaired';
+        condBadge.textContent = med.paralyzed
+          ? 'Paralyzed'
+          : (ampCount > 0 && !med.legsDisabled)
+            ? ('Amputated (' + ampCount + ')')
+            : med.legsDisabled
+              ? (ampCount > 0 ? 'Downed (Amp)' : 'Downed')
+              : 'Impaired';
         condBadge.classList.add('is-impaired');
       } else {
         condBadge.textContent = 'Healthy';
@@ -299,8 +315,9 @@ export function renderCombatantTracker(db, callbacks) {
         capsLine.textContent = caps.deltaSummary;
         capsLine.title = caps.deltaSummary;
         capsLine.classList.remove('hidden');
-      } else if ((caps.isImpaired || caps.drivers.length > 0) && (caps.drivers.length > 0 || caps.effectiveSkill < caps.baseSkill || caps.effectiveArcherySkill < caps.baseArcherySkill || caps.effectiveThrowSkill < caps.baseThrowSkill || caps.effectiveMeleeSkill < caps.baseMeleeSkill || caps.effectiveStrength < caps.baseStrength || caps.effectiveAgility < caps.baseAgility || caps.actionSpeedMult < 0.98)) {
-        const extraTag = med.paralyzed || med.legsDisabled ? ' • Prone' : (med.armsDisabled ? ' • Arm Dis.' : '');
+      } else if ((caps.isImpaired || caps.drivers.length > 0 || ampCount > 0) && (ampCount > 0 || caps.drivers.length > 0 || caps.effectiveSkill < caps.baseSkill || caps.effectiveArcherySkill < caps.baseArcherySkill || caps.effectiveThrowSkill < caps.baseThrowSkill || caps.effectiveMeleeSkill < caps.baseMeleeSkill || caps.effectiveStrength < caps.baseStrength || caps.effectiveAgility < caps.baseAgility || caps.actionSpeedMult < 0.98)) {
+        const limbTag = ampCount > 0 ? ' • ' + caps.amputatedLimbs.map((k) => getLimbLabel(k)).join(', ') + ' Lost' : '';
+        const extraTag = (med.paralyzed || med.legsDisabled ? ' • Prone' : (med.armsDisabled ? ' • Arm Dis.' : '')) + limbTag;
         const shootPart = spSpec.canShoot ? `Shoot ${caps.baseSkill}→${caps.effectiveSkill} • Arch ${caps.baseArcherySkill}→${caps.effectiveArcherySkill} • Throw ${caps.baseThrowSkill}→${caps.effectiveThrowSkill} • ` : '';
         capsLine.textContent =
           `${shootPart}Melee ${caps.baseMeleeSkill}→${caps.effectiveMeleeSkill} • Str ${caps.baseStrength}→${caps.effectiveStrength} • Agi ${caps.baseAgility}→${caps.effectiveAgility} • Spd ${Math.round(caps.actionSpeedMult * 100)}%${extraTag}`;
@@ -757,8 +774,15 @@ const targetViewState = {
   scale: 1,
   previewEl: null,
   renderSeq: 0,
-  directMode: false
+  directMode: false,
+  amputatedLimbs: new Set()
 };
+
+function shortHitZoneLabel(zone) {
+  if (!zone) return '';
+  if (zone.startsWith('Thorax')) return 'Thorax';
+  return String(zone).split(' / ')[0].replace(/\s*\([^)]*\)/g, '');
+}
 
 function roundTenth(value) {
   return Math.round(value * 10) / 10;
@@ -775,16 +799,30 @@ function createSvgEl(tag, attrs, parent) {
   return el;
 }
 
-function detectHitZoneFromSvg(svgEl, unscaledX, unscaledY) {
+function resolveAmputatedLimbSet(svgEl, amputatedLimbs = null) {
+  if (amputatedLimbs instanceof Set) return amputatedLimbs;
+  if (Array.isArray(amputatedLimbs) && amputatedLimbs.length > 0) return new Set(amputatedLimbs);
+  if (svgEl && svgEl === targetViewState.svgEl && targetViewState.amputatedLimbs?.size > 0) {
+    return targetViewState.amputatedLimbs;
+  }
+  return null;
+}
+
+function detectHitZoneFromSvg(svgEl, unscaledX, unscaledY, amputatedLimbs = null) {
   const pt = new DOMPoint(unscaledX, unscaledY);
+  const ampSet = resolveAmputatedLimbSet(svgEl, amputatedLimbs);
 
   const shapes = Array.from(svgEl.querySelectorAll('[data-zone]'));
   for (const zone of ZONE_PRIORITY) {
     for (const shape of shapes) {
+      const lKey = shape.getAttribute('data-limb') || null;
+      if (lKey && ampSet && ampSet.has(lKey)) continue;
       if (shape.getAttribute('data-zone') === zone && typeof shape.isPointInFill === 'function') {
         if (shape.isPointInFill(pt)) {
           return {
-            zone,
+            zone: formatHitZoneLabel(zone, lKey),
+            rawZone: zone,
+            hitLimb: lKey,
             zoneProfile: {
               depthCm: parseFloat(shape.getAttribute('data-depth-cm')),
               skinCm: parseFloat(shape.getAttribute('data-skin-cm')),
@@ -795,15 +833,18 @@ function detectHitZoneFromSvg(svgEl, unscaledX, unscaledY) {
       }
     }
   }
-  return { zone: 'Miss', zoneProfile: null };
+  return { zone: 'Miss', rawZone: 'Miss', hitLimb: null, zoneProfile: null };
 }
 
-function detectAnatomyFromSvg(svgEl, unscaledX, unscaledY) {
+function detectAnatomyFromSvg(svgEl, unscaledX, unscaledY, amputatedLimbs = null) {
   const pt = new DOMPoint(unscaledX, unscaledY);
+  const ampSet = resolveAmputatedLimbSet(svgEl, amputatedLimbs);
   const shapes = Array.from(svgEl.querySelectorAll('[data-layer="anatomy"] [data-organ]'));
   const hits = [];
   const seen = new Set();
   for (const shape of shapes) {
+    const lKey = shape.getAttribute('data-limb') || null;
+    if (lKey && ampSet && ampSet.has(lKey)) continue;
     if (typeof shape.isPointInFill === 'function' && shape.isPointInFill(pt)) {
       const organ = shape.getAttribute('data-organ');
       const tissue = shape.getAttribute('data-tissue') || 'muscle';
@@ -811,19 +852,20 @@ function detectAnatomyFromSvg(svgEl, unscaledX, unscaledY) {
       const key = organ + '|' + tissue + '|' + (shape.getAttribute('data-z-ranges') || '');
       if (organ && !seen.has(key)) {
         seen.add(key);
-        hits.push({ organ, tissue, zRanges });
+        hits.push({ organ, tissue, zRanges, limbKey: lKey });
       }
     }
   }
   return hits;
 }
 
-function sampleCutSegmentOnSvg(svgEl, centerXCm, centerYCm, swingDir, cutLenCm, scale) {
+function sampleCutSegmentOnSvg(svgEl, centerXCm, centerYCm, swingDir, cutLenCm, scale, amputatedLimbs = null) {
   if (!svgEl || !swingDir || !Number.isFinite(cutLenCm) || cutLenCm <= 1.2) {
-    const h = detectHitZoneFromSvg(svgEl, centerXCm / scale, -centerYCm / scale);
-    const a = h.zone !== 'Miss' ? detectAnatomyFromSvg(svgEl, centerXCm / scale, -centerYCm / scale) : [];
+    const h = detectHitZoneFromSvg(svgEl, centerXCm / scale, -centerYCm / scale, amputatedLimbs);
+    const a = h.zone !== 'Miss' ? detectAnatomyFromSvg(svgEl, centerXCm / scale, -centerYCm / scale, amputatedLimbs) : [];
     return {
       hitZone: h.zone,
+      hitLimb: h.hitLimb || null,
       zoneProfile: h.zoneProfile,
       anatomyHits: a,
       zonesCrossed: h.zone !== 'Miss' ? [h.zone] : [],
@@ -840,12 +882,12 @@ function sampleCutSegmentOnSvg(svgEl, centerXCm, centerYCm, swingDir, cutLenCm, 
     const u = -0.5 + i / (samples - 1);
     const sxCm = centerXCm + u * cutLenCm * swingDir.dx;
     const syCm = centerYCm + u * cutLenCm * swingDir.dy;
-    const hz = detectHitZoneFromSvg(svgEl, sxCm / scale, -syCm / scale);
+    const hz = detectHitZoneFromSvg(svgEl, sxCm / scale, -syCm / scale, amputatedLimbs);
     const onBody = hz.zone !== 'Miss';
     pts.push({ i, u, sxCm, syCm, onBody, hit: hz });
     if (onBody) {
       zonesSet.add(hz.zone);
-      const aHits = detectAnatomyFromSvg(svgEl, sxCm / scale, -syCm / scale);
+      const aHits = detectAnatomyFromSvg(svgEl, sxCm / scale, -syCm / scale, amputatedLimbs);
       aHits.forEach((ah) => {
         const key = ah.organ + '|' + ah.tissue;
         if (!organMap.has(key)) organMap.set(key, ah);
@@ -886,6 +928,7 @@ function sampleCutSegmentOnSvg(svgEl, centerXCm, centerYCm, swingDir, cutLenCm, 
 
   return {
     hitZone: primaryPt.hit.zone,
+    hitLimb: primaryPt.hit.hitLimb || null,
     zoneProfile: primaryPt.hit.zoneProfile,
     anatomyHits: [...organMap.values()],
     zonesCrossed: [...zonesSet],
@@ -999,8 +1042,9 @@ export function bindTargetInteraction(onSelectAimPoint) {
       previewEl.removeAttribute('display');
     }
     if (hoverEl) {
-      const { zone } = detectHitZoneFromSvg(svgEl, pt.xCm / scale, -pt.yCm / scale);
-      const hits = zone !== 'Miss' ? detectAnatomyFromSvg(svgEl, pt.xCm / scale, -pt.yCm / scale) : [];
+      const amp = targetViewState.amputatedLimbs;
+      const { zone } = detectHitZoneFromSvg(svgEl, pt.xCm / scale, -pt.yCm / scale, amp);
+      const hits = zone !== 'Miss' ? detectAnatomyFromSvg(svgEl, pt.xCm / scale, -pt.yCm / scale, amp) : [];
       const organNames = [...new Set(hits.map((h) => h.organ))];
       const organStr = organNames.length > 0 ? ' [' + organNames.join(', ') + ']' : '';
       hoverEl.textContent = 'Cursor: (' + fmtSigned(pt.xCm) + ', ' + fmtSigned(pt.yCm) + ') cm • ' + zone + organStr;
@@ -1097,6 +1141,24 @@ export async function renderTargetSVG(
   if (seq !== targetViewState.renderSeq) return null;
   silhouetteLayer.innerHTML = innerSvg;
   container.replaceChildren(svgEl);
+
+  const amputatedLimbs = new Set(targetCombatant?.medical?.amputatedLimbs || []);
+  targetViewState.amputatedLimbs = amputatedLimbs;
+  const stumpAnchors = new Map();
+  if (amputatedLimbs.size > 0) {
+    silhouetteLayer.querySelectorAll('[data-limb]').forEach((el) => {
+      const lKey = el.getAttribute('data-limb');
+      if (!lKey || !amputatedLimbs.has(lKey)) return;
+      el.setAttribute('display', 'none');
+      const rawStump = el.getAttribute('data-stump');
+      if (rawStump && !stumpAnchors.has(lKey)) {
+        const parts = rawStump.split(',').map((s) => parseFloat(s.trim()));
+        if (parts.length === 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
+          stumpAnchors.set(lKey, { x: parts[0] * scale, y: parts[1] * scale, label: getLimbLabel(lKey) });
+        }
+      }
+    });
+  }
 
   const resolvedAim = directMode
     ? { xCm: 0, yCm: 0 }
@@ -1296,9 +1358,10 @@ export async function renderTargetSVG(
 
   const shotInfos = shotPositions.map((pos) => {
     if (cutSpec && cutSpec.lenCm > 1.2 && meleeOverlay?.swingDir) {
-      const cutSample = sampleCutSegmentOnSvg(svgEl, pos.impactXCm, pos.impactYCm, meleeOverlay.swingDir, cutSpec.lenCm, scale);
+      const cutSample = sampleCutSegmentOnSvg(svgEl, pos.impactXCm, pos.impactYCm, meleeOverlay.swingDir, cutSpec.lenCm, scale, amputatedLimbs);
       return {
         hitZone: cutSample.hitZone,
+        hitLimb: cutSample.hitLimb || null,
         zoneProfile: cutSample.zoneProfile,
         anatomyHits: cutSample.anatomyHits,
         zonesCrossed: cutSample.zonesCrossed,
@@ -1308,12 +1371,14 @@ export async function renderTargetSVG(
         marker: null
       };
     }
-    const hitInfo = detectHitZoneFromSvg(svgEl, pos.impactXCm / scale, -pos.impactYCm / scale);
+    const hitInfo = detectHitZoneFromSvg(svgEl, pos.impactXCm / scale, -pos.impactYCm / scale, amputatedLimbs);
     const hitZone = hitInfo.zone;
+    const hitLimb = hitInfo.hitLimb || null;
     const zoneProfile = hitInfo.zoneProfile;
-    const anatomyHits = hitZone !== 'Miss' ? detectAnatomyFromSvg(svgEl, pos.impactXCm / scale, -pos.impactYCm / scale) : [];
+    const anatomyHits = hitZone !== 'Miss' ? detectAnatomyFromSvg(svgEl, pos.impactXCm / scale, -pos.impactYCm / scale, amputatedLimbs) : [];
     return {
       hitZone,
+      hitLimb,
       zoneProfile,
       anatomyHits,
       zonesCrossed: hitZone !== 'Miss' ? [hitZone] : [],
@@ -1323,6 +1388,41 @@ export async function renderTargetSVG(
       marker: null
     };
   });
+
+  if (stumpAnchors.size > 0) {
+    const sr = Math.max(2.6, 3.6 * scale);
+    const xArm = sr * 0.6;
+    stumpAnchors.forEach((st) => {
+      createSvgEl('circle', {
+        cx: st.x,
+        cy: st.y,
+        r: sr,
+        fill: '#7f1d1d',
+        'fill-opacity': '0.92',
+        stroke: '#ef4444',
+        'stroke-width': Math.max(1.2, 1.5 * scale),
+        'pointer-events': 'none'
+      }, overlayLayer);
+      createSvgEl('line', {
+        x1: st.x - xArm,
+        y1: st.y - xArm,
+        x2: st.x + xArm,
+        y2: st.y + xArm,
+        stroke: '#fca5a5',
+        'stroke-width': Math.max(1.0, 1.2 * scale),
+        'pointer-events': 'none'
+      }, overlayLayer);
+      createSvgEl('line', {
+        x1: st.x - xArm,
+        y1: st.y + xArm,
+        x2: st.x + xArm,
+        y2: st.y - xArm,
+        stroke: '#fca5a5',
+        'stroke-width': Math.max(1.0, 1.2 * scale),
+        'pointer-events': 'none'
+      }, overlayLayer);
+    });
+  }
 
   // Render body-clipped thermal burn area overlay now that struck zone(s) are known
   if (burnSpec) {
@@ -1341,6 +1441,8 @@ export async function renderTargetSVG(
       const clipPath = createSvgEl('clipPath', { id: clipId }, defs);
       const clipScaleG = createSvgEl('g', { transform: 'scale(' + scale + ')' }, clipPath);
       silhouetteLayer.querySelectorAll('[data-zone]').forEach((sh) => {
+        const lKey = sh.getAttribute('data-limb');
+        if (lKey && amputatedLimbs.has(lKey)) return;
         clipScaleG.appendChild(sh.cloneNode(false));
       });
 
@@ -1352,6 +1454,8 @@ export async function renderTargetSVG(
       if (covMode === 'whole_facing' || bTbsa >= 22) {
         const wholeGroup = createSvgEl('g', { transform: 'scale(' + scale + ')' }, burnLayer);
         silhouetteLayer.querySelectorAll('[data-zone]').forEach((sh) => {
+          const lKey = sh.getAttribute('data-limb');
+          if (lKey && amputatedLimbs.has(lKey)) return;
           const cl = sh.cloneNode(false);
           cl.setAttribute('fill', burnFill);
           cl.setAttribute('fill-opacity', burnSpec.preview ? '0.22' : (burnSpec.degree >= 3 ? '0.56' : '0.42'));
@@ -1362,7 +1466,11 @@ export async function renderTargetSVG(
       } else if (covMode === 'aspect' && resolvedBurnZone !== 'Miss') {
         const aspectGroup = createSvgEl('g', { transform: 'scale(' + scale + ')' }, burnLayer);
         silhouetteLayer.querySelectorAll('[data-zone]').forEach((sh) => {
-          if (sh.getAttribute('data-zone') === resolvedBurnZone) {
+          const lKey = sh.getAttribute('data-limb') || null;
+          if (lKey && amputatedLimbs.has(lKey)) return;
+          const rawZ = sh.getAttribute('data-zone');
+          const fmtZ = formatHitZoneLabel(rawZ, lKey);
+          if (rawZ === resolvedBurnZone || fmtZ === resolvedBurnZone) {
             const cl = sh.cloneNode(false);
             cl.setAttribute('fill', burnFill);
             cl.setAttribute('fill-opacity', burnSpec.preview ? '0.28' : '0.58');
@@ -1535,9 +1643,10 @@ export async function renderTargetSVG(
   targetViewState.previewEl = previewEl;
   targetViewState.directMode = Boolean(directMode);
 
-  const primary = shotInfos[safeIdx] || { hitZone: null, zoneProfile: null, anatomyHits: [], zonesCrossed: [], impactXCm: null, impactYCm: null };
+  const primary = shotInfos[safeIdx] || { hitZone: null, hitLimb: null, zoneProfile: null, anatomyHits: [], zonesCrossed: [], impactXCm: null, impactYCm: null };
   return {
     hitZone: primary.hitZone,
+    hitLimb: primary.hitLimb || null,
     zoneProfile: primary.zoneProfile,
     anatomyHits: primary.anatomyHits,
     zonesCrossed: primary.zonesCrossed || [],
@@ -1803,11 +1912,15 @@ function syncTermApplyBar({ victimSummary = null, terminal = null, combatant = n
   }
 
   bar.classList.remove('hidden');
+  const ampLabel = Array.isArray(spec.limbAmputations) && spec.limbAmputations.length > 0
+    ? ' • AMPUTATION RISK: ' + spec.limbAmputations.map((a) => a.limbLabel + ' ' + a.riskPct + '%').join(', ')
+    : '';
   thrEl.textContent =
     'Target: ' + combatant.name +
     ' • Unconscious <= ' + spec.unconsciousPct + '%' +
     ' | Incap/Stun <= ' + spec.incapPct + '%' +
-    (spec.totalBleedMlSec > 0 ? ' • Bleed +' + spec.totalBleedMlSec.toFixed(1) + ' mL/s' : '');
+    (spec.totalBleedMlSec > 0 ? ' • Bleed +' + spec.totalBleedMlSec.toFixed(1) + ' mL/s' : '') +
+    ampLabel;
 }
 
 export function syncSimpleVerdictBox() {
@@ -2356,6 +2469,7 @@ async function getCachedSilhouetteEvaluator(pathPrefix, aspect) {
       if (shape.getAttribute('data-zone') === zone && typeof shape.isPointInFill === 'function') {
         zoneEntries.push({
           zone,
+          limbKey: shape.getAttribute('data-limb') || null,
           shape,
           zoneProfile: {
             depthCm: parseFloat(shape.getAttribute('data-depth-cm')),
@@ -2374,13 +2488,15 @@ async function getCachedSilhouetteEvaluator(pathPrefix, aspect) {
     const organ = shape.getAttribute('data-organ');
     const tissue = shape.getAttribute('data-tissue') || 'muscle';
     const rawRanges = shape.getAttribute('data-z-ranges') || '';
-    const dkey = organ + '|' + tissue + '|' + rawRanges;
+    const limbKey = shape.getAttribute('data-limb') || null;
+    const dkey = organ + '|' + tissue + '|' + rawRanges + '|' + (limbKey || '');
     if (organ && !seenAnat.has(dkey)) {
       seenAnat.add(dkey);
       anatomyEntries.push({
         shape,
         organ,
         tissue,
+        limbKey,
         zRanges: parseZRangesAttr(rawRanges)
       });
     }
@@ -2392,30 +2508,37 @@ async function getCachedSilhouetteEvaluator(pathPrefix, aspect) {
 }
 
 function evaluateCachedSilhouetteHit(evaluator, combatant, impactXCm, impactYCm) {
-  if (!evaluator) return { hitZone: 'Miss', zoneProfile: null, anatomyHits: [], impactXCm, impactYCm };
+  if (!evaluator) return { hitZone: 'Miss', hitLimb: null, zoneProfile: null, anatomyHits: [], impactXCm, impactYCm };
   const scale = getCombatantScale(combatant);
   const pt = new DOMPoint(impactXCm / scale, -impactYCm / scale);
+  const ampSet = combatant?.medical?.amputatedLimbs?.length
+    ? new Set(combatant.medical.amputatedLimbs)
+    : null;
 
   let hitZone = 'Miss';
+  let hitLimb = null;
   let zoneProfile = null;
   for (const entry of evaluator.zoneEntries) {
+    if (entry.limbKey && ampSet && ampSet.has(entry.limbKey)) continue;
     if (entry.shape.isPointInFill(pt)) {
-      hitZone = entry.zone;
+      hitLimb = entry.limbKey || null;
+      hitZone = formatHitZoneLabel(entry.zone, hitLimb);
       zoneProfile = entry.zoneProfile;
       break;
     }
   }
   if (hitZone === 'Miss') {
-    return { hitZone: 'Miss', zoneProfile: null, anatomyHits: [], impactXCm, impactYCm };
+    return { hitZone: 'Miss', hitLimb: null, zoneProfile: null, anatomyHits: [], impactXCm, impactYCm };
   }
 
   const anatomyHits = [];
   for (const a of evaluator.anatomyEntries) {
+    if (a.limbKey && ampSet && ampSet.has(a.limbKey)) continue;
     if (a.shape.isPointInFill(pt)) {
-      anatomyHits.push({ organ: a.organ, tissue: a.tissue, zRanges: a.zRanges });
+      anatomyHits.push({ organ: a.organ, tissue: a.tissue, zRanges: a.zRanges, limbKey: a.limbKey || null });
     }
   }
-  return { hitZone, zoneProfile, anatomyHits, impactXCm, impactYCm };
+  return { hitZone, hitLimb, zoneProfile, anatomyHits, impactXCm, impactYCm };
 }
 
 async function propagateMapShots({
@@ -2472,7 +2595,7 @@ async function propagateMapShots({
   const rayTraces = new Array(shotInputs.length).fill(null);
   const victimsMap = new Map();
 
-  const recordVictimHit = ({ combatant, isPrimaryTarget, distanceM, hitZone, terminal, shotIdx, impactXCm, impactYCm, aspect, entryVelMs, anatomyHits }) => {
+  const recordVictimHit = ({ combatant, isPrimaryTarget, distanceM, hitZone, hitLimb = null, terminal, shotIdx, impactXCm, impactYCm, aspect, entryVelMs, anatomyHits }) => {
     if (!combatant || !terminal) return;
     let bucket = victimsMap.get(combatant.id);
     if (!bucket) {
@@ -2490,6 +2613,7 @@ async function propagateMapShots({
       shotIdx,
       distanceM,
       hitZone,
+      hitLimb: hitLimb || null,
       terminal,
       impactXCm,
       impactYCm,
@@ -2500,7 +2624,7 @@ async function propagateMapShots({
   };
 
   shotInputs.forEach((s, idx) => {
-    const info = s.info || { hitZone: 'Miss', zoneProfile: null, anatomyHits: [], impactXCm: 0, impactYCm: 33 };
+    const info = s.info || { hitZone: 'Miss', hitLimb: null, zoneProfile: null, anatomyHits: [], impactXCm: 0, impactYCm: 33 };
     const ray = preRays[idx];
 
     if (!ray) {
@@ -2509,6 +2633,7 @@ async function propagateMapShots({
         ammo: s.ammo,
         impactVelocityMs: s.impactVelocity,
         hitZone: info.hitZone,
+        hitLimb: info.hitLimb || null,
         zoneProfile: info.zoneProfile,
         anatomyHits: info.anatomyHits,
         angleOfFallDeg: s.angleOfFallDeg,
@@ -2524,6 +2649,7 @@ async function propagateMapShots({
           isPrimaryTarget: true,
           distanceM: 0,
           hitZone: info.hitZone,
+          hitLimb: info.hitLimb || null,
           terminal: term,
           shotIdx: idx,
           impactXCm: info.impactXCm,
@@ -2624,7 +2750,7 @@ async function propagateMapShots({
       if (ev.kind === 'combatant') {
         const cSil = resolveSilhouetteKey({ combatant: ev.combatant, simMode: 'full', meleeWeapons: cachedMeleeWeaponsRef });
         const cHit = ev.isPrimaryTarget
-          ? { hitZone: info.hitZone, zoneProfile: info.zoneProfile, anatomyHits: info.anatomyHits }
+          ? { hitZone: info.hitZone, hitLimb: info.hitLimb || null, zoneProfile: info.zoneProfile, anatomyHits: info.anatomyHits }
           : evaluateCachedSilhouetteHit(
               silhouetteEvalCache.get(cSil.pathPrefix + '|' + ev.aspect),
               ev.combatant,
@@ -2655,6 +2781,7 @@ async function propagateMapShots({
           ammo: s.ammo,
           impactVelocityMs: vCur,
           hitZone: cHit.hitZone,
+          hitLimb: cHit.hitLimb || null,
           zoneProfile: cHit.zoneProfile,
           anatomyHits: cHit.anatomyHits,
           angleOfFallDeg: s.angleOfFallDeg,
@@ -2675,6 +2802,7 @@ async function propagateMapShots({
             isPrimaryTarget: ev.isPrimaryTarget,
             distanceM: ev.distanceM,
             hitZone: cHit.hitZone,
+            hitLimb: cHit.hitLimb || null,
             terminal: term,
             shotIdx: idx,
             impactXCm: ev.isPrimaryTarget ? info.impactXCm : ev.localXCm,
@@ -2811,7 +2939,7 @@ function renderMultiTargetPanel(engagement, selectedShotIdx, targetCombatant, ma
       roleBadge.style.color = v.isPrimaryTarget ? '#d9534f' : '#f0ad4e';
     }
 
-    const hitZones = [...new Set(v.hits.map((h) => h.hitZone.split(' ')[0]))].join(', ');
+    const hitZones = [...new Set(v.hits.map((h) => shortHitZoneLabel(h.hitZone)))].join(', ');
     card.querySelector('.victim-hits').textContent = v.burn
       ? ((v.burn.inSplashPool ? 'Direct Fuel Splash' : 'Radiant Flash') + ' • ' + Math.round(v.burn.heatFluxKwM2 || 0) + ' kW/m²')
       : v.blast
@@ -3091,6 +3219,7 @@ export async function renderDirectShotResults(directShot, targetCombatant, targe
     const prot = resolveTerminalProtection(targetCombatant, terminalOverrides, []);
     const terminal = evaluateMeleeTerminal({
       hitZone: renderInfo.hitZone,
+      hitLimb: renderInfo.hitLimb || null,
       zoneProfile: renderInfo.zoneProfile,
       anatomyHits: renderInfo.anatomyHits || [],
       target: targetCombatant,
@@ -3485,8 +3614,9 @@ function classifyDataManagerEntry(activeTab, item) {
     }
     const isShotgun = item?.barrelTwistInches === 0 || /\b(12ga|20ga|410|shotgun|benelli|saiga|870)\b/i.test(name);
     if (isShotgun) return { key: 'shotguns', label: 'Shotguns', order: 2 };
-    const isPistol = (Number.isFinite(item?.barrelLengthMm) && item.barrelLengthMm <= 180)
-      || /\b(sidearm|pistol|revolver|makarov|m17|m1911|686|glock)\b/i.test(name);
+    const isPistol = item?.hands === 1
+      || (item?.hands !== 2 && ((Number.isFinite(item?.barrelLengthMm) && item.barrelLengthMm <= 180)
+      || /\b(sidearm|pistol|revolver|makarov|m17|m1911|686|glock)\b/i.test(name)));
     if (isPistol) return { key: 'pistols', label: 'Pistols & Revolvers', order: 1 };
     return { key: 'rifles', label: 'Rifles, Carbines & DMRs', order: 0 };
   }
@@ -3868,7 +3998,7 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   const firstWeapon = db.weapons.at(0) || null;
   const defaults = {
     characters: { name: '', species: 'human', stance: 'auto', weaponId: firstWeapon?.id ?? '', ammoId: db.ammo.at(0)?.id ?? '', ammoInMag: firstWeapon ? (Number.isFinite(firstWeapon.magCapacity) ? firstWeapon.magCapacity : 30) : '', meleeWeaponId: db.meleeWeapons?.find((m) => m.id !== 'mwpn_unarmed' && m.era !== 'natural')?.id || 'mwpn_unarmed', shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, marksmanship: 5, archerySkill: 5, meleeSkill: 5, throwSkill: 5, strength: 5, agility: 5, endurance: 5, muzzleDevice: 'none', weaponOptic: 'standard', stockMod: 'standard', gripMod: 'standard', underbarrel: 'none', glAmmoId: '', glRoundsLeft: 1, choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none' },
-    weapons: { name: '', weaponCategory: 'firearm', launcherCaliber: '40x46', bowProfile: 'recurve', drawWeightLbs: 70, drawLengthIn: 29, braceHeightIn: 6.5, bowEfficiency: 0.78, virtualMassGrains: 220, sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0, massKg: 3.8, cyclicRpm: 600, magCapacity: 30 },
+    weapons: { name: '', weaponCategory: 'firearm', hands: '', launcherCaliber: '40x46', bowProfile: 'recurve', drawWeightLbs: 70, drawLengthIn: 29, braceHeightIn: 6.5, bowEfficiency: 0.78, virtualMassGrains: 220, sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0, massKg: 3.8, cyclicRpm: 600, magCapacity: 30 },
     ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, pelletCount: 1, boreDiameterMm: 0, wadMassGrains: 0, patternModifier: 1.0, ballisticCoefficient: 0.505, dragModel: 'G1', bulletType: 'FMJ', tipAreaMm2: 14.0, bladeWidthMm: 26.0, caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
     meleeWeapons: { name: '', era: 'modern', grip: '1h', massKg: 0.5, lengthM: 0.45, balancePct: 0.5, reachMinM: 0.25, reachMaxM: 1.25, parryRating: 0.65, swingDamageType: 'cut', swingContactLenCm: 8.5, thrustDamageType: 'pierce', thrustTipAreaMm2: 5.5 },
     shields: { name: '', era: 'modern', widthCm: 48, heightCm: 76, massKg: 3.2, parryBonus: 0.28, passiveCoverFrac: 0.40, cutDefeatJ: 600, pierceDefeatJ: 400, bluntDamping: 0.65 },
@@ -4462,6 +4592,7 @@ export async function renderExplosiveDetonationResults({
       const prot = resolveTerminalProtection(hitComb, cOv, []);
       const term = evaluateMeleeTerminal({
         hitZone,
+        hitLimb: cHit.hitLimb || null,
         zoneProfile: cHit.zoneProfile,
         anatomyHits: cHit.anatomyHits,
         target: hitComb,
@@ -4705,6 +4836,7 @@ export async function renderExplosiveDetonationResults({
           shotIdx,
           distanceM: ray.distance3DM,
           hitZone: cHit.hitZone,
+          hitLimb: cHit.hitLimb || null,
           terminal: stopTerm,
           impactXCm: ray.localXCm,
           impactYCm: ray.localYCm,
@@ -4724,6 +4856,7 @@ export async function renderExplosiveDetonationResults({
         ammo: ray.fragAmmo,
         impactVelocityMs: vCur,
         hitZone: cHit.hitZone,
+        hitLimb: cHit.hitLimb || null,
         zoneProfile: cHit.zoneProfile,
         anatomyHits: cHit.anatomyHits,
         angleOfFallDeg: ray.angleDeg,
@@ -4740,6 +4873,7 @@ export async function renderExplosiveDetonationResults({
           shotIdx,
           distanceM: ray.distance3DM,
           hitZone: cHit.hitZone,
+          hitLimb: cHit.hitLimb || null,
           terminal: term,
           impactXCm: ray.localXCm,
           impactYCm: ray.localYCm,
@@ -4775,6 +4909,7 @@ export async function renderExplosiveDetonationResults({
         ammo: { bulletType: 'AP', massGrains: 220, diameterMm: 3.6, lengthMm: 22.0 },
         impactVelocityMs: 1450,
         hitZone: jetZone,
+        hitLimb: jHit.hitLimb || null,
         zoneProfile: jHit.zoneProfile,
         anatomyHits: jHit.anatomyHits,
         angleOfFallDeg: 0,
@@ -4791,6 +4926,7 @@ export async function renderExplosiveDetonationResults({
           shotIdx: globalRayIdx++,
           distanceM: item.blast.distanceM,
           hitZone: jetZone,
+          hitLimb: jHit.hitLimb || null,
           terminal: jetTerm,
           impactXCm: 0,
           impactYCm: yCm,
@@ -5163,9 +5299,44 @@ export function renderMedicalModal(db, combatantId, callbacks) {
       notes.push('Sway ' + caps.extraSwayMult.toFixed(2) + 'x');
       notes.push('Speed ' + Math.round(caps.actionSpeedMult * 100) + '%');
       if (med.legsDisabled || med.paralyzed) notes.push('Forced Prone');
-      if (med.armsDisabled) notes.push('Arm Trauma');
+      if (caps.amputatedLimbs?.length > 0) notes.push(caps.amputatedLimbs.map((k) => getLimbLabel(k)).join(' + ') + ' Amputated');
+      else if (med.armsDisabled) notes.push('Arm Trauma');
       capsEl.textContent = 'Active Capabilities: ' + notes.join(' • ');
     }
+  }
+
+  const limbsBox = document.getElementById('med-limbs-box');
+  const limbsList = document.getElementById('med-limbs-list');
+  const limbTpl = document.getElementById('tpl-med-limb');
+  if (limbsBox && limbsList && limbTpl) {
+    const limbsSpec = getSpeciesLimbs(char);
+    const ampSet = new Set(med.amputatedLimbs || []);
+    const brokenZones = new Set(
+      (med.wounds || [])
+        .filter((w) => !w.healed && w.fracture)
+        .map((w) => String(w.hitZone || ''))
+    );
+    limbsList.replaceChildren();
+    limbsSpec.forEach((limb) => {
+      const frag = limbTpl.content.cloneNode(true);
+      const chip = frag.querySelector('.med-limb-chip');
+      const isAmp = ampSet.has(limb.key);
+      const isBroken = !isAmp && [...brokenZones].some((z) => z === limb.label || z.toLowerCase().includes(limb.label.toLowerCase()));
+      chip.classList.toggle('is-amputated', isAmp);
+      chip.classList.toggle('is-broken', isBroken);
+      frag.querySelector('.med-limb-name').textContent = limb.label;
+      frag.querySelector('.med-limb-status').textContent = isAmp
+        ? 'AMPUTATED'
+        : isBroken
+          ? 'Bone Fracture / Trauma'
+          : 'Intact';
+      const toggleBtn = frag.querySelector('.med-limb-toggle');
+      if (toggleBtn) {
+        toggleBtn.textContent = isAmp ? 'Restore' : 'Amputate';
+        toggleBtn.addEventListener('click', () => callbacks.onToggleLimb?.(char.id, limb.key, !isAmp));
+      }
+      limbsList.appendChild(frag);
+    });
   }
 
   const brkBox = document.getElementById('med-caps-breakdown');
@@ -5450,10 +5621,15 @@ export function syncMeleeControls(meleeStrike, {
     swingClockEl.value = meleeStrike.swingClock || '1:30';
     swingClockEl.disabled = (meleeStrike.attackMode || 'thrust') !== 'swing';
   }
+  const effAtk = buildEffectiveCombatant(attacker, db);
+  const effDef = buildEffectiveCombatant(defender, db);
+  const atkCaps = effAtk?._medCaps || null;
+  const defCaps = effDef?._medCaps || null;
   if (defModeEl) {
     const defSpec = getSpeciesSpec(defender);
-    const hasParryWpn = Boolean(defSpec.canParryWeapon);
-    const hasShield = Boolean(defSpec.canUseShield && defShield && defShield.id !== 'shd_none' && defWeapon?.grip !== '2h');
+    const defArmed2H = defWeapon?.grip === '2h' && defCaps && !defCaps.canUseTwoHanded;
+    const hasParryWpn = Boolean(defSpec.canParryWeapon && (!defCaps || defCaps.canUseOneHanded) && !defArmed2H);
+    const hasShield = Boolean(defSpec.canUseShield && defShield && defShield.id !== 'shd_none' && defWeapon?.grip !== '2h' && (!defCaps || defCaps.canUseTwoHanded));
     [...defModeEl.options].forEach((opt) => {
       if (opt.value === 'parry') opt.disabled = !hasParryWpn;
       if (opt.value === 'shield') opt.disabled = !hasShield;
@@ -5474,8 +5650,6 @@ export function syncMeleeControls(meleeStrike, {
   if (telEl && document.activeElement !== telEl) telEl.value = telPct;
   if (telValEl) telValEl.textContent = telPct + '%';
 
-  const effAtk = buildEffectiveCombatant(attacker, db);
-  const effDef = buildEffectiveCombatant(defender, db);
   const atkSkill = effAtk ? (effAtk.meleeSkill ?? effAtk.skill ?? 5) : 5;
   if (feintEl) {
     feintEl.disabled = atkSkill < 3;
@@ -5485,10 +5659,13 @@ export function syncMeleeControls(meleeStrike, {
 
   const matchupEl = document.getElementById('melee-matchup-note');
   if (matchupEl) {
-    const atkTag = effAtk?._medCaps && (!effAtk._medCaps.canAct || effAtk._medCaps.isImpaired) ? ' [Impaired]' : '';
+    const atkBlockReason = atkCaps && !atkCaps.canUseOneHanded && atkWeapon?.era !== 'natural'
+      ? ' [Both Arms Lost]'
+      : (atkCaps && !atkCaps.canUseTwoHanded && atkWeapon?.grip === '2h' ? ' [1 Arm: Needs 1H Weapon]' : '');
+    const atkTag = atkBlockReason || (effAtk?._medCaps && (!effAtk._medCaps.canAct || effAtk._medCaps.isImpaired) ? ' [Impaired]' : '');
     const defTag = effDef?._medCaps && (!effDef._medCaps.canAct || effDef._medCaps.isImpaired) ? ' [Impaired]' : '';
     const atkTxt = (attacker ? attacker.name : 'Attacker') + atkTag + ': ' + (atkWeapon ? atkWeapon.name : 'Unarmed');
-    const shTxt = defShield && defShield.id !== 'shd_none' && defWeapon?.grip !== '2h' ? ' + ' + defShield.name : '';
+    const shTxt = defShield && defShield.id !== 'shd_none' && defWeapon?.grip !== '2h' && (!defCaps || defCaps.canUseTwoHanded) ? ' + ' + defShield.name : '';
     const defTxt = (defender ? defender.name : 'Defender') + defTag + ': ' + (defWeapon ? defWeapon.name : 'Unarmed') + shTxt;
     matchupEl.textContent = atkTxt + '  vs  ' + defTxt;
   }
@@ -5636,6 +5813,21 @@ export function syncMeleeControls(meleeStrike, {
 
   const prevEl = document.getElementById('melee-preview-note');
   const qBtn = document.getElementById('btn-melee-queue');
+  const strikeBtn = document.getElementById('btn-melee-strike');
+  const atkBlocked = Boolean(
+    atkCaps && (
+      !atkCaps.canAct ||
+      (atkWeapon?.era !== 'natural' && (!atkCaps.canUseOneHanded || (!atkCaps.canUseTwoHanded && atkWeapon?.grip === '2h')))
+    )
+  );
+  if (strikeBtn) {
+    strikeBtn.disabled = atkBlocked || !atkWeapon || !defender;
+    if (atkCaps && !atkCaps.canAct) strikeBtn.textContent = 'Attacker Incapacitated';
+    else if (atkCaps && atkWeapon?.era !== 'natural' && !atkCaps.canUseOneHanded) strikeBtn.textContent = 'Both Arms Lost — Cannot Strike';
+    else if (atkCaps && atkWeapon?.era !== 'natural' && !atkCaps.canUseTwoHanded && atkWeapon?.grip === '2h') strikeBtn.textContent = '1 Arm Lost — Cannot Use 2H Weapon';
+    else strikeBtn.textContent = 'Resolve Melee Strike';
+  }
+  if (qBtn) qBtn.disabled = atkBlocked || !atkWeapon || !defender;
   if (probs) {
     const k = probs.kinematics;
     const defModeLbl = probs.defenseMode === 'shield' ? 'Shield Block' : probs.defenseMode === 'dodge' ? 'Dodge' : probs.defenseMode === 'parry' ? 'Parry' : 'No Def';
@@ -5794,6 +5986,7 @@ export async function renderMeleeStrikeResults({
   const prot = resolveTerminalProtection(defender, terminalOverrides, []);
   const terminal = evaluateMeleeTerminal({
     hitZone: selInfo.hitZone,
+    hitLimb: selInfo.hitLimb || null,
     zoneProfile: selInfo.zoneProfile,
     anatomyHits: selInfo.anatomyHits || [],
     target: defender,

@@ -1,5 +1,11 @@
 import { evaluateBurnTerminal } from './burns.js';
-import { getSpeciesSpec } from './species.js';
+import {
+  getSpeciesSpec,
+  getSpeciesLimbKeys,
+  getLimbLabel,
+  getLostLimbStats,
+  normalizePostureForSpecies
+} from './species.js';
 import {
   computeCombatantInventorySummary,
   computeEncumbranceProfile,
@@ -105,6 +111,7 @@ export function createDefaultMedicalState(combatant = null) {
     paralyzed: false,
     legsDisabled: false,
     armsDisabled: false,
+    amputatedLimbs: [],
     anoxiaSec: 0,
     lastRollSummary: null,
     fatigue: createDefaultFatigueState(),
@@ -164,6 +171,13 @@ export function normalizeMedicalState(rawMed, combatant = null) {
       resistRoll: Number.isFinite(b.resistRoll) ? clamp(Math.round(b.resistRoll), 1, 100) : 75,
       rolledAtDegree: b.rolledAtDegree || 0
     }));
+  const validLimbs = new Set(getSpeciesLimbKeys(combatant));
+  const rawAmps = Array.isArray(rawMed.amputatedLimbs) ? rawMed.amputatedLimbs : [];
+  const amputatedLimbs = [...new Set(rawAmps.filter((k) => validLimbs.has(k)))];
+  const spSpec = getSpeciesSpec(combatant);
+  const derivedArms = !spSpec.isAnimal && amputatedLimbs.some((k) => k === 'left_arm' || k === 'right_arm');
+  const derivedLegs = (!spSpec.isAnimal && amputatedLimbs.some((k) => k === 'left_leg' || k === 'right_leg')) ||
+    (spSpec.isAnimal && amputatedLimbs.length >= 2);
   const med = {
     bloodVolumeMaxMl: maxVol,
     bloodLossMl: Number.isFinite(rawMed.bloodLossMl) ? clamp(rawMed.bloodLossMl, 0, maxVol) : 0,
@@ -174,8 +188,9 @@ export function normalizeMedicalState(rawMed, combatant = null) {
     consciousness: validStates.includes(rawMed.consciousness) ? rawMed.consciousness : 'conscious',
     stunRemainingSec: Number.isFinite(rawMed.stunRemainingSec) ? Math.max(0, rawMed.stunRemainingSec) : 0,
     paralyzed: Boolean(rawMed.paralyzed),
-    legsDisabled: Boolean(rawMed.legsDisabled),
-    armsDisabled: Boolean(rawMed.armsDisabled),
+    legsDisabled: Boolean(rawMed.legsDisabled) || derivedLegs,
+    armsDisabled: Boolean(rawMed.armsDisabled) || derivedArms,
+    amputatedLimbs,
     anoxiaSec: Number.isFinite(rawMed.anoxiaSec) ? Math.max(0, rawMed.anoxiaSec) : 0,
     lastRollSummary: rawMed.lastRollSummary || null,
     lastSurvivalRoll: rawMed.lastSurvivalRoll || null,
@@ -298,8 +313,8 @@ export function buildWoundSpecFromOutcome({
       const sevArteries = layers.filter((l) => l.type === 'artery' && l.status.includes('Severed'));
       const spineFrac = layers.some((l) => l.label.includes('Spine') && l.status.includes('Fractured'));
       const legBoneFrac = layers.some((l) => ['Femur', 'Tibia', 'Pelvic Bone'].some((b) => l.label.includes(b)) && l.status.includes('Fractured'));
-      const armBoneFrac = layers.some((l) => ['Humerus', 'Radius', 'Clavicle'].some((b) => l.label.includes(b)) && l.status.includes('Fractured')) ||
-        (hitZone.includes('Arms') && hasL((l) => l.type === 'bone' && l.status.includes('Fractured')));
+      const armBoneFrac = layers.some((l) => ['Humerus', 'Radius', 'Clavicle'].some((b) => l.label.includes(b)) && (l.status.includes('Fractured') || l.status.includes('Cleft'))) ||
+        (hitZone.includes('Arm') && hasL((l) => l.type === 'bone' && (l.status.includes('Fractured') || l.status.includes('Cleft'))));
 
       if (brainE > 10) {
         const sev = clamp(brainE / 120, 0.4, 1.0);
@@ -355,7 +370,7 @@ export function buildWoundSpecFromOutcome({
         bleedExtremityMlSec += 2.2;
         if (incapCategory === 'shock') incapCategory = 'leg_fracture';
       }
-      if (armBoneFrac || (hitZone.includes('Arms') && eTotal >= 280)) {
+      if (armBoneFrac || (hitZone.includes('Arm') && eTotal >= 280)) {
         armsDisabled = true;
         painAdd += 22;
         if (incapCategory === 'shock') incapCategory = 'arm_fracture';
@@ -363,7 +378,7 @@ export function buildWoundSpecFromOutcome({
 
       // General soft-tissue capillary/venous hemorrhage based on permanent crush cavity
       const softBleed = clamp(crushTotal * 0.045, 0.08, 2.2) + (terminal.meleeBleedBonusMlSec || 0);
-      if (hitZone.includes('Arms') || hitZone.includes('Legs')) {
+      if (hitZone.includes('Arm') || hitZone.includes('Leg')) {
         bleedExtremityMlSec += softBleed;
       } else if (hitZone.includes('Neck') || hitZone.includes('Pelvis')) {
         bleedPackableMlSec += softBleed;
@@ -431,10 +446,22 @@ export function buildWoundSpecFromOutcome({
           }
         : { untreatedPct: 99, firstAidPct: 99, aidStationPct: 99, hospitalPct: 99 });
 
+  const limbAmputations = [];
+  if (terminal?.amputation && terminal.amputation.riskPct > 0) {
+    limbAmputations.push(Object.assign({}, terminal.amputation));
+  }
+  if (blast && Array.isArray(blast.limbAmputations)) {
+    blast.limbAmputations.forEach((ba) => {
+      if (ba?.limbKey && ba.riskPct > 0) limbAmputations.push(Object.assign({}, ba));
+    });
+  }
+
   return {
     id: 'wnd_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
     label,
     hitZone,
+    hitLimb: terminal?.hitLimb || null,
+    limbAmputations,
     flags: [...new Set(flags)],
     bleedExtremityMlSec,
     bleedPackableMlSec,
@@ -565,10 +592,20 @@ export function buildCombinedWoundSpec({ victimSummary = null, terminal = null, 
     const repTerm = repHit?.terminal || victimSummary.burn || null;
     const comb = victimSummary.combined || null;
 
+    const ampMap = new Map();
+    const mergeAmp = (a) => {
+      if (!a?.limbKey || a.riskPct <= 0) return;
+      const ex = ampMap.get(a.limbKey);
+      if (!ex || a.riskPct > ex.riskPct) ampMap.set(a.limbKey, Object.assign({}, a));
+    };
+    specs.forEach((sp) => (sp.limbAmputations || []).forEach(mergeAmp));
+    (victimSummary.combined?.amputations || []).forEach(mergeAmp);
+
     return {
       id: 'wnd_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
       label: sumLabel,
       hitZone: zones.join(', ') || victimSummary.burn?.hitZone || 'Blast Overpressure',
+      limbAmputations: [...ampMap.values()],
       flags: [...flagsSet],
       bleedExtremityMlSec: bleedExt,
       bleedPackableMlSec: bleedPack,
@@ -808,35 +845,79 @@ export function applyWoundSpecToCombatant(combatant, spec, rawRoll = null, rng =
   combatant.medical = normalizeMedicalState(combatant.medical, combatant);
   const med = combatant.medical;
   const res = resolveIncapacitationRoll(spec, rawRoll, rng);
+  const amputationRolls = [];
+  const candidates = Array.isArray(spec.limbAmputations) ? spec.limbAmputations : [];
+  let extraStumpBleed = 0;
+  let severedAny = false;
+  const severedLimbKeys = [];
+
+  candidates.forEach((cand) => {
+    if (!cand?.limbKey || med.amputatedLimbs.includes(cand.limbKey)) return;
+    const ampRoll = Math.floor(rng() * 100) + 1;
+    const severed = ampRoll <= cand.riskPct;
+    amputationRolls.push({
+      limbKey: cand.limbKey,
+      limbLabel: cand.limbLabel || getLimbLabel(cand.limbKey),
+      roll: ampRoll,
+      riskPct: cand.riskPct,
+      severed,
+      mechanism: cand.mechanism || 'ballistic'
+    });
+    if (severed) {
+      med.amputatedLimbs.push(cand.limbKey);
+      severedLimbKeys.push(cand.limbKey);
+      severedAny = true;
+      extraStumpBleed = Math.max(extraStumpBleed, cand.stumpBleedMlSec || 18);
+    }
+  });
+  if (res) res.amputationRolls = amputationRolls;
+
+  const woundFlags = [...new Set([...(spec.flags || [])])];
+  amputationRolls.forEach((ar) => {
+    if (ar.severed) {
+      woundFlags.push(`AMPUTATED: ${ar.limbLabel} (Roll ${ar.roll} <= ${ar.riskPct}%)`);
+    }
+  });
+
+  const wExtBleed = severedAny ? Math.max(spec.bleedExtremityMlSec || 0, extraStumpBleed) : (spec.bleedExtremityMlSec || 0);
+  const wTotalBleed = Math.round((wExtBleed + (spec.bleedPackableMlSec || 0) + (spec.bleedInternalMlSec || 0) + (spec.burnFluidLossMlSec || 0)) * 100) / 100;
+  const wPainAdd = (spec.painAdd || 0) + (severedAny ? 26 : 0);
+  let wCritSec = spec.criticalTimeSec;
+  if (severedAny) {
+    wCritSec = Number.isFinite(wCritSec) ? Math.min(wCritSec, 150) : 150;
+  }
 
   med.wounds.push({
     id: spec.id,
     label: spec.label,
     hitZone: spec.hitZone,
-    flags: spec.flags,
+    hitLimb: spec.hitLimb || null,
+    severedLimbs: severedLimbKeys,
+    amputationRolls,
+    flags: woundFlags,
     appliedAtClockSec: clockSec,
-    bleedExtremityMlSec: spec.bleedExtremityMlSec,
+    bleedExtremityMlSec: wExtBleed,
     bleedPackableMlSec: spec.bleedPackableMlSec,
     bleedInternalMlSec: spec.bleedInternalMlSec,
     burnFluidLossMlSec: spec.burnFluidLossMlSec || 0,
     burnTbsaPct: spec.burnTbsaPct || 0,
-    totalBleedMlSec: spec.totalBleedMlSec,
+    totalBleedMlSec: wTotalBleed,
     pneumoAdd: spec.pneumoAdd || 0,
     cardiacAdd: spec.cardiacAdd || 0,
     concussionAdd: spec.concussionAdd || 0,
-    painAdd: spec.painAdd || 0,
+    painAdd: wPainAdd,
     paralyzed: Boolean(spec.paralyzed),
     legsDisabled: Boolean(spec.legsDisabled),
     armsDisabled: Boolean(spec.armsDisabled),
-    criticalTimeSec: spec.criticalTimeSec,
-    criticalTimeLabel: spec.criticalTimeLabel,
-    criticalRemainingSec: Number.isFinite(spec.criticalTimeSec) ? spec.criticalTimeSec : null,
+    criticalTimeSec: wCritSec,
+    criticalTimeLabel: Number.isFinite(wCritSec) ? formatMedDuration(wCritSec) : spec.criticalTimeLabel,
+    criticalRemainingSec: Number.isFinite(wCritSec) ? wCritSec : null,
     extendedBy: {},
-    stabilizationNote: spec.stabilizationNote,
-    healingLabel: spec.healingLabel,
+    stabilizationNote: severedAny ? 'Immediate tourniquet + surgical stump closure' : spec.stabilizationNote,
+    healingLabel: severedAny ? '90–180 days (Permanent Limb Loss)' : spec.healingLabel,
     survivalRates: spec.survivalRates || { untreatedPct: 99, firstAidPct: 99, aidStationPct: 99, hospitalPct: 99 },
-    bleedLabel: spec.bleedLabel || 'Minimal',
-    incapacitationTitle: spec.incapacitationTitle || 'Trauma',
+    bleedLabel: severedAny ? 'Severe (Arterial)' : (spec.bleedLabel || 'Minimal'),
+    incapacitationTitle: severedAny ? 'Traumatic Amputation' : (spec.incapacitationTitle || 'Trauma'),
     stoppedBy: spec.stoppedBy || null,
     armorResult: spec.armorResult || null,
     coverResults: spec.coverResults || [],
@@ -859,16 +940,26 @@ export function applyWoundSpecToCombatant(combatant, spec, rawRoll = null, rng =
     if (isOn) applyTreatmentExtensionToWound(addedWound, trKey, true);
   });
 
-  med.painLoad = clamp(med.painLoad + spec.painAdd, 0, 100);
+  med.painLoad = clamp(med.painLoad + wPainAdd, 0, 100);
   med.concussionLoad = clamp(med.concussionLoad + spec.concussionAdd, 0, 100);
   med.pneumoSeverity = clamp(med.pneumoSeverity + spec.pneumoAdd, 0, 0.95);
   med.cardiacDamage = clamp(Math.max(med.cardiacDamage, spec.cardiacAdd), 0, 0.98);
   if (spec.paralyzed) med.paralyzed = true;
   if (spec.legsDisabled) med.legsDisabled = true;
   if (spec.armsDisabled) med.armsDisabled = true;
+
+  const limbStats = getLostLimbStats(combatant);
+  if (!limbStats.isAnimal) {
+    if (limbStats.lostArms.length > 0) med.armsDisabled = true;
+    if (limbStats.lostLegs.length > 0) med.legsDisabled = true;
+  } else {
+    if (limbStats.lostLegs.length >= 2) med.legsDisabled = true;
+    else if (limbStats.lostLegs.length === 1 && combatant.posture === 'Reared') combatant.posture = 'Standing';
+  }
+
   med.lastRollSummary = res;
-  if (med.consciousness !== 'dead' && (spec.painAdd > 0 || spec.totalBleedMlSec > 0 || spec.concussionAdd > 0 || res.outcome !== 'conscious')) {
-    triggerAdrenalineOnState(med, clamp((spec.painAdd || 0) * 0.8 + 18, 16, 65), 96);
+  if (med.consciousness !== 'dead' && (wPainAdd > 0 || wTotalBleed > 0 || spec.concussionAdd > 0 || res.outcome !== 'conscious')) {
+    triggerAdrenalineOnState(med, clamp((wPainAdd || 0) * 0.8 + 18, 16, 65), 96);
   }
 
   if (med.consciousness !== 'dead') {
@@ -1385,7 +1476,10 @@ export function healSingleWound(combatant, woundId) {
   med.activeBurns = (med.activeBurns || []).filter((ab) => ab.woundId !== woundId);
 
   if (med.wounds.length === 0) {
+    const keptAmps = (med.amputatedLimbs || []).slice();
     combatant.medical = createDefaultMedicalState(combatant);
+    combatant.medical.amputatedLimbs = keptAmps;
+    combatant.medical = normalizeMedicalState(combatant.medical, combatant);
     return;
   }
 
@@ -1413,13 +1507,14 @@ export function healSingleWound(combatant, woundId) {
     if (w.rollResult?.outcome === 'unconscious') anyUnconRoll = true;
   });
 
+  const ls = getLostLimbStats(combatant);
   med.painLoad = clamp(pain, 0, 100);
   med.concussionLoad = clamp(conc, 0, 100);
   med.pneumoSeverity = clamp(pneumo, 0, 0.95);
   med.cardiacDamage = clamp(cardiac, 0, 0.98);
   med.paralyzed = para;
-  med.legsDisabled = legs;
-  med.armsDisabled = arms;
+  med.legsDisabled = legs || (!ls.isAnimal && ls.lostLegs.length > 0) || (ls.isAnimal && ls.lostLegs.length >= 2);
+  med.armsDisabled = arms || (!ls.isAnimal && ls.lostArms.length > 0);
   med.lastSurvivalRoll = null;
   med.lastRollSummary = med.wounds[med.wounds.length - 1]?.rollResult || null;
 
@@ -1429,6 +1524,39 @@ export function healSingleWound(combatant, woundId) {
       if (med.consciousness === 'unconscious') med.consciousness = 'conscious';
     }
   }
+}
+
+/**
+ * Manually amputate or restore an individual limb (GM override / scenario setup).
+ */
+export function toggleLimbAmputation(combatant, limbKey, amputate = true) {
+  if (!combatant || !limbKey) return;
+  combatant.medical = normalizeMedicalState(combatant.medical, combatant);
+  const valid = new Set(getSpeciesLimbKeys(combatant));
+  if (!valid.has(limbKey)) return;
+  const med = combatant.medical;
+  if (amputate) {
+    if (!med.amputatedLimbs.includes(limbKey)) med.amputatedLimbs.push(limbKey);
+  } else {
+    med.amputatedLimbs = med.amputatedLimbs.filter((k) => k !== limbKey);
+  }
+  const ls = getLostLimbStats(combatant);
+  let woundArms = false;
+  let woundLegs = false;
+  (med.wounds || []).forEach((w) => {
+    if (w.armsDisabled) woundArms = true;
+    if (w.legsDisabled) woundLegs = true;
+  });
+  med.armsDisabled = woundArms || (!ls.isAnimal && ls.lostArms.length > 0);
+  med.legsDisabled = woundLegs || (!ls.isAnimal && ls.lostLegs.length > 0) || (ls.isAnimal && ls.lostLegs.length >= 2);
+  if (med.legsDisabled || med.paralyzed) {
+    combatant.posture = 'Prone';
+  } else if (ls.isAnimal && ls.lostLegs.length >= 1 && combatant.posture === 'Reared') {
+    combatant.posture = 'Standing';
+  } else {
+    combatant.posture = normalizePostureForSpecies(combatant, combatant.posture);
+  }
+  recomputeVitalsSnapshot(med);
 }
 
 /**
@@ -1658,12 +1786,71 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   const baseStrength = clamp(Number.isFinite(combatant?.strength) ? combatant.strength : (spSpec.defaultStrength ?? 5), 1, 10);
   const baseAgility = clamp(Number.isFinite(combatant?.agility) ? combatant.agility : (spSpec.defaultAgility ?? 5), 1, 10);
 
+  const limbStats = getLostLimbStats(combatant);
+  const lostArmCount = limbStats.lostArms.length;
+  const lostLegCount = limbStats.lostLegs.length;
+  const lostForelegCount = limbStats.lostForelegs.length;
+  const dominantArmLost = limbStats.lostArms.includes('right_arm');
+  const hasWoundBrokenArm = (med.wounds || []).some((w) => w.armsDisabled && (!Array.isArray(w.severedLimbs) || w.severedLimbs.length === 0));
+  const hasWoundBrokenLeg = (med.wounds || []).some((w) => w.legsDisabled && (!Array.isArray(w.severedLimbs) || w.severedLimbs.length === 0));
+  const effectiveBrokenArm = hasWoundBrokenArm || (med.armsDisabled && lostArmCount === 0);
+  const effectiveBrokenLeg = hasWoundBrokenLeg || (med.legsDisabled && lostLegCount === 0);
+
   const isDead = med.consciousness === 'dead';
   const isUnconscious = med.consciousness === 'unconscious';
   const isStunned = med.consciousness === 'stunned';
   const canAct = !isDead && !isUnconscious && !isStunned;
-  const canMove = canAct && !med.paralyzed && !med.legsDisabled;
-  const maxPosture = isDead || isUnconscious || med.paralyzed || med.legsDisabled ? 'Prone' : 'Standing';
+
+  let canMove = false;
+  let maxPosture = 'Standing';
+  let moveLimbSpeedMult = 1.0;
+  let canSprintLimb = true;
+  let usablePostures = (spSpec.postures || ['Standing', 'Crouched', 'Prone']).slice();
+
+  if (isDead || isUnconscious || med.paralyzed) {
+    maxPosture = 'Prone';
+    canMove = false;
+    canSprintLimb = false;
+    moveLimbSpeedMult = 0;
+    usablePostures = ['Prone'];
+  } else if (spSpec.isAnimal) {
+    if (lostLegCount >= 2 || effectiveBrokenLeg) {
+      maxPosture = 'Prone';
+      canMove = false;
+      canSprintLimb = false;
+      moveLimbSpeedMult = 0;
+      usablePostures = ['Prone'];
+    } else if (lostLegCount === 1) {
+      maxPosture = 'Standing';
+      canMove = canAct;
+      canSprintLimb = false;
+      moveLimbSpeedMult = 0.48;
+      usablePostures = usablePostures.filter((p) => p !== 'Reared');
+    } else {
+      canMove = canAct;
+    }
+  } else {
+    if (lostLegCount >= 2 || effectiveBrokenLeg) {
+      maxPosture = 'Prone';
+      canMove = false;
+      canSprintLimb = false;
+      moveLimbSpeedMult = 0;
+      usablePostures = ['Prone'];
+    } else if (lostLegCount === 1) {
+      maxPosture = 'Prone';
+      canMove = canAct; // crawl only while Prone
+      canSprintLimb = false;
+      moveLimbSpeedMult = 0.55;
+      usablePostures = ['Prone'];
+    } else {
+      canMove = canAct;
+    }
+  }
+
+  const canUseTwoHanded = spSpec.isAnimal ? false : (lostArmCount === 0 && !effectiveBrokenArm);
+  const canUseOffhandShield = spSpec.isAnimal ? false : (lostArmCount === 0 && !effectiveBrokenArm);
+  const canUseOneHanded = spSpec.isAnimal ? (lostLegCount < 2) : (lostArmCount < 2);
+  const reloadTimeMult = spSpec.isAnimal ? 1.0 : (lostArmCount >= 2 ? 99 : lostArmCount === 1 ? 1.6 : (effectiveBrokenArm ? 1.5 : 1.0));
 
   const fCaps = computeFatigueCapabilities(combatant, med, spSpec);
   const painPen = (med.painLoad / 100) * 1.9 * fCaps.painMaskMult;
@@ -1671,37 +1858,55 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   const hrPen = v.hrBpm > 115 ? ((v.hrBpm - 115) / 45) * 1.2 : 0;
   const hypoxiaPen = v.spO2Pct < 93 ? ((93 - v.spO2Pct) / 18) * 2.2 : 0;
   const hypoMapPen = v.mapMmHg < 78 ? ((78 - v.mapMmHg) / 25) * 2.0 : 0;
-  const armSkillPen = med.armsDisabled ? 2.4 : 0;
+  const armSkillPen = lostArmCount >= 2
+    ? 5.5
+    : lostArmCount === 1
+      ? (dominantArmLost ? 2.0 : 0.8) + (effectiveBrokenArm ? 1.6 : 0)
+      : (effectiveBrokenArm ? 2.4 : 0);
 
   const totalSkillPen = painPen + concPen + hrPen + hypoxiaPen + hypoMapPen + armSkillPen;
   const effectiveSkill = Math.round(clamp(baseSkill - totalSkillPen, 1, 10) * 10) / 10;
   // Mental calculation (Marksmanship) degrades slightly steeper with concussion/hypoxia/fatigue focus loss
   const totalMkPen = painPen * 0.90 + concPen * 1.15 + hrPen * 0.85 + hypoxiaPen * 1.15 + hypoMapPen;
   const effectiveMarksmanship = Math.round(clamp(baseMarksmanship - totalMkPen, 1, 10) * 10) / 10;
-  const effectiveArcherySkill = Math.round(clamp(baseArcherySkill - totalSkillPen, 1, 10) * 10) / 10;
-  const totalThrowPen = totalSkillPen + (med.legsDisabled ? 0.6 : 0);
+  const effectiveArcherySkill = Math.round(clamp(baseArcherySkill - totalSkillPen - (lostArmCount > 0 ? 4.0 : 0), 1, 10) * 10) / 10;
+  const legThrowPen = (lostLegCount >= 1 || effectiveBrokenLeg) ? 0.6 : 0;
+  const armThrowExtraPen = lostArmCount >= 2 ? 3.5 : (dominantArmLost ? 0.6 : 0);
+  const totalThrowPen = totalSkillPen + legThrowPen + armThrowExtraPen;
   const effectiveThrowSkill = Math.round(clamp(baseThrowSkill - totalThrowPen, 1, 10) * 10) / 10;
-  const totalMeleePen = totalSkillPen + (med.legsDisabled ? 1.5 : 0) + (med.armsDisabled ? 0.5 : 0);
+  const legMeleePen = spSpec.isAnimal
+    ? (lostLegCount >= 2 ? 4.5 : lostLegCount === 1 ? (lostForelegCount > 0 ? 2.2 : 1.2) : (effectiveBrokenLeg ? 2.0 : 0))
+    : (lostLegCount >= 2 ? 2.5 : (lostLegCount === 1 || effectiveBrokenLeg ? 1.5 : 0));
+  const armMeleeExtra = lostArmCount >= 2 ? 1.5 : (lostArmCount === 1 ? 0.3 : (effectiveBrokenArm ? 0.5 : 0));
+  const totalMeleePen = totalSkillPen + legMeleePen + armMeleeExtra;
   const effectiveMeleeSkill = Math.round(clamp(baseMeleeSkill - totalMeleePen, 1, 10) * 10) / 10;
 
+  const armStrFactor = lostArmCount >= 2 ? 0.35 : lostArmCount === 1 ? (effectiveBrokenArm ? 0.45 : 0.65) : (effectiveBrokenArm ? 0.55 : 1.0);
+  const animalLegStrFactor = spSpec.isAnimal ? (lostLegCount >= 2 ? 0.45 : lostLegCount === 1 ? 0.70 : 1.0) : 1.0;
   const lossFrac = med.bloodLossMl / Math.max(1000, med.bloodVolumeMaxMl);
   const strMult = clamp(
     (1 - lossFrac * 0.95) *
       (1 - (med.painLoad / 100) * 0.25 * fCaps.painMaskMult) *
       (v.spO2Pct < 92 ? 0.82 : 1.0) *
-      (med.armsDisabled ? 0.55 : 1.0) *
+      armStrFactor *
+      animalLegStrFactor *
       fCaps.strMult,
     0.2,
     1.04
   );
   const effectiveStrength = Math.round(clamp(baseStrength * strMult, 1, 10) * 10) / 10;
 
+  const legAgiFactor = med.paralyzed
+    ? 0.15
+    : spSpec.isAnimal
+      ? (lostLegCount >= 2 || effectiveBrokenLeg ? 0.25 : lostLegCount === 1 ? 0.60 : 1.0)
+      : (lostLegCount >= 2 ? 0.25 : (lostLegCount === 1 || effectiveBrokenLeg ? 0.45 : 1.0));
   const agiMult = clamp(
     (1 - lossFrac * 0.70) *
       (1 - (med.painLoad / 100) * 0.25 * fCaps.painMaskMult) *
       (1 - (med.concussionLoad / 100) * 0.30) *
       (v.spO2Pct < 92 ? 0.85 : 1.0) *
-      (med.paralyzed ? 0.15 : med.legsDisabled ? 0.45 : 1.0) *
+      legAgiFactor *
       fCaps.agiMult,
     0.15,
     1.0
@@ -1723,21 +1928,24 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
     isAnimal: spSpec.isAnimal
   });
 
+  const armSwayAdd = lostArmCount >= 2 ? 1.50 : lostArmCount === 1 ? (dominantArmLost ? 0.65 : 0.45) : (effectiveBrokenArm ? 0.8 : 0);
   const extraSwayMult = Math.round(
     clamp(
-      1 + (med.painLoad / 100) * 0.65 * fCaps.painMaskMult + (med.concussionLoad / 100) * 0.6 + (v.hrBpm > 115 ? (v.hrBpm - 115) / 80 : 0) + (med.armsDisabled ? 0.8 : 0) + fCaps.swayMultAdd,
+      1 + (med.painLoad / 100) * 0.65 * fCaps.painMaskMult + (med.concussionLoad / 100) * 0.6 + (v.hrBpm > 115 ? (v.hrBpm - 115) / 80 : 0) + armSwayAdd + fCaps.swayMultAdd,
       1.0,
       3.5
     ) * 100
   ) / 100;
 
+  const armRecPen = lostArmCount >= 2 ? 0.55 : lostArmCount === 1 ? 0.25 : (effectiveBrokenArm ? 0.35 : 0);
   const recoilRecoveryMult = Math.round(
-    clamp((1 - totalSkillPen * 0.09 - (med.armsDisabled ? 0.35 : 0)) * fCaps.recoilMult, 0.28, 1.0) * 100
+    clamp((1 - totalSkillPen * 0.09 - armRecPen) * fCaps.recoilMult, 0.28, 1.0) * 100
   ) / 100;
 
+  const legSpeedPen = (lostLegCount >= 1 || effectiveBrokenLeg) ? 0.25 : 0;
   const medActionSpeedMult = !canAct
     ? 0
-    : Math.round(clamp((1 - lossFrac * 0.6 - (med.painLoad / 100) * 0.25 * fCaps.painMaskMult - (med.concussionLoad / 100) * 0.3 - (med.legsDisabled ? 0.25 : 0)) * fCaps.actionSpeedMult, 0.30, 1.0) * 100) / 100;
+    : Math.round(clamp((1 - lossFrac * 0.6 - (med.painLoad / 100) * 0.25 * fCaps.painMaskMult - (med.concussionLoad / 100) * 0.3 - legSpeedPen) * fCaps.actionSpeedMult, 0.30, 1.0) * 100) / 100;
 
   const speedCtx = {
     agility: effectiveAgility,
@@ -1823,18 +2031,36 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   if (hypoMapPen >= 0.05) {
     drivers.push({ label: 'Low BP (MAP)', valueText: v.mapMmHg + ' mmHg', detail: '-' + hypoMapPen.toFixed(1) + ' Shoot/Melee' });
   }
-  if (med.armsDisabled) {
+  if (limbStats.amputated.length > 0) {
+    const names = limbStats.amputated.map((k) => getLimbLabel(k)).join(', ');
+    const ampNotes = [];
+    if (!spSpec.isAnimal) {
+      if (lostArmCount >= 2) ampNotes.push('No Hands (Weapons/Shields/Throws Blocked)');
+      else if (lostArmCount === 1) ampNotes.push(`2H/Shield Blocked, 1H Only (${dominantArmLost ? 'Off-Hand' : 'Support Lost'})`);
+      if (lostLegCount >= 2) ampNotes.push('Immobile Prone');
+      else if (lostLegCount === 1) ampNotes.push('Forced Prone (Crawl Only)');
+    } else {
+      if (lostLegCount >= 2) ampNotes.push('Collapsed Prone (Immobile)');
+      else if (lostLegCount === 1) ampNotes.push('3-Legged Limp (No Sprint/Rear, 48% Speed)');
+    }
+    drivers.push({
+      label: `Amputated (${limbStats.amputated.length})`,
+      valueText: names,
+      detail: ampNotes.join(' • ')
+    });
+  }
+  if (effectiveBrokenArm) {
     drivers.push({
       label: 'Arm Trauma',
       valueText: 'Disabled',
       detail: '-2.4 Shoot, -2.9 Melee, -45% Str, +0.80x Sway, -35% Recoil Rec.'
     });
   }
-  if (med.paralyzed || med.legsDisabled) {
+  if (med.paralyzed || effectiveBrokenLeg) {
     drivers.push({
       label: med.paralyzed ? 'Spinal Paralysis' : 'Lower Limb Fracture',
       valueText: 'Forced Prone',
-      detail: med.legsDisabled ? '-1.5 Melee, -55% Agi, -25% Spd, Dodge & Posture Locked' : 'Mobility & Posture Locked Prone'
+      detail: effectiveBrokenLeg ? '-1.5 Melee, -55% Agi, -25% Spd, Dodge & Posture Locked' : 'Mobility & Posture Locked Prone'
     });
   }
   if (encumbrance.loadRatio > 1.2) {
@@ -1879,9 +2105,19 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
     consciousness: med.consciousness,
     canAct,
     canMove,
-    canSprint: canAct && !med.paralyzed && !med.legsDisabled && fCaps.canSprint,
+    canSprint: canAct && canSprintLimb && !med.paralyzed && !med.legsDisabled && fCaps.canSprint,
     sprintThrottled: fCaps.sprintThrottled,
     maxPosture,
+    usablePostures,
+    moveLimbSpeedMult,
+    amputatedLimbs: limbStats.amputated,
+    lostArms: limbStats.lostArms,
+    lostLegs: limbStats.lostLegs,
+    dominantArmLost,
+    canUseTwoHanded,
+    canUseOffhandShield,
+    canUseOneHanded,
+    reloadTimeMult,
     baseEndurance,
     baseSkill,
     effectiveSkill,
@@ -1916,6 +2152,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
       med.paralyzed ||
       med.legsDisabled ||
       med.armsDisabled ||
+      limbStats.amputated.length > 0 ||
       med.wounds.length > 0 ||
       (med.activeBurns || []).length > 0 ||
       fCaps.isGassed ||

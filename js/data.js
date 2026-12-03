@@ -23,7 +23,7 @@ export { normalizeInventoryList, computeCombatantInventorySummary, normalizeMove
 const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 30,
+  schemaVersion: 31,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -2042,6 +2042,7 @@ function normalizeDatabase(parsed) {
     const isLauncher = cat === 'launcher';
     const clean = Object.assign({}, w, {
       weaponCategory: cat,
+      hands: (w.hands === 1 || w.hands === 2) ? w.hands : undefined,
       accuracyMoa: Number.isFinite(w.accuracyMoa) ? w.accuracyMoa : (isLauncher ? 9.5 : isArch ? 4.5 : 2.0),
       barrelLengthMm: Number.isFinite(w.barrelLengthMm) ? w.barrelLengthMm : (isLauncher ? 356 : isArch ? 800 : 508),
       massKg: Number.isFinite(w.massKg) ? w.massKg : (isLauncher ? 2.93 : isArch ? 1.8 : 3.8),

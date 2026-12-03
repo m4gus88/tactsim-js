@@ -2,8 +2,8 @@
   <g fill="#3b4654" stroke="#68788c" stroke-width="1.2" opacity="0.9">
     <circle data-zone="Head / Cranium" data-depth-cm="18.0" data-skin-cm="0.4" data-fill-tissue="muscle" cx="0" cy="-14" r="10" />
     <ellipse data-zone="Upper Thorax / Shoulders" data-depth-cm="38.0" data-skin-cm="0.25" data-fill-tissue="muscle" cx="0" cy="4" rx="26" ry="12" />
-    <path data-zone="Arms / Weapon" data-depth-cm="10.0" data-skin-cm="0.2" data-fill-tissue="muscle" d="M -22 6 L -12 14 L -4 0 Z" />
-    <path data-zone="Arms / Weapon" data-depth-cm="10.0" data-skin-cm="0.2" data-fill-tissue="muscle" d="M 22 6 L 12 14 L 4 0 Z" />
+    <path data-zone="Arms / Weapon" data-limb="right_arm" data-stump="-8.0,7.0" data-depth-cm="10.0" data-skin-cm="0.2" data-fill-tissue="muscle" d="M -22 6 L -12 14 L -4 0 Z" />
+    <path data-zone="Arms / Weapon" data-limb="left_arm" data-stump="8.0,7.0" data-depth-cm="10.0" data-skin-cm="0.2" data-fill-tissue="muscle" d="M 22 6 L 12 14 L 4 0 Z" />
     <rect data-zone="Arms / Weapon" data-depth-cm="10.0" data-skin-cm="0.2" data-fill-tissue="muscle" x="-4" y="-4" width="8" height="12" rx="2" fill="#526071" />
     <circle data-zone="Arms / Weapon" data-depth-cm="10.0" data-skin-cm="0.2" data-fill-tissue="muscle" cx="0" cy="2" r="3.2" fill="#1b2128" stroke="#8b949e" />
     <g data-layer="anatomy" stroke="none">

@@ -1,3 +1,5 @@
+import { getLimbLabel, isArmLimbKey, isLegLimbKey } from './species.js';
+
 const GRAINS_TO_KG = 0.00006479891;
 const DEG_TO_RAD = Math.PI / 180;
 
@@ -98,6 +100,27 @@ export function coversArrayToMode(covers, slot = 'body') {
   if (arr.includes('Arms')) return 'thorax_abd_arms';
   if (arr.includes('Abdomen')) return 'thorax_abd';
   return 'thorax';
+}
+
+export function hitZoneMatchesArmorCover(hitZone, covers = []) {
+  if (!hitZone || !Array.isArray(covers) || covers.length === 0) return false;
+  if (covers.some((prefix) => hitZone.includes(prefix))) return true;
+  if (covers.includes('Arms') && hitZone.includes('Arm')) return true;
+  if (covers.includes('Legs') && hitZone.includes('Leg')) return true;
+  return false;
+}
+
+export function inferLimbKeyFromHitZone(hitZone) {
+  if (!hitZone || typeof hitZone !== 'string') return null;
+  if (hitZone.includes('Front-Right')) return 'front_right';
+  if (hitZone.includes('Front-Left')) return 'front_left';
+  if (hitZone.includes('Rear-Right')) return 'rear_right';
+  if (hitZone.includes('Rear-Left')) return 'rear_left';
+  if (hitZone.includes('Right Arm')) return 'right_arm';
+  if (hitZone.includes('Left Arm')) return 'left_arm';
+  if (hitZone.includes('Right Leg')) return 'right_leg';
+  if (hitZone.includes('Left Leg')) return 'left_leg';
+  return null;
 }
 
 export function resolveDefaultArmorMassKg(id, slot = 'body') {
@@ -331,7 +354,7 @@ export function summarizeTrauma(layerResults, totalEnergyJ, totalCrushCm3, hitZo
   }
   if (brokenBone) {
     flags.push('Bone Fracture');
-    if (hitZone.includes('Legs') && incapacitation === 'Light / Pain') {
+    if (hitZone.includes('Leg') && incapacitation === 'Light / Pain') {
       incapacitation = 'Mobility Loss';
     } else if (incapacitation === 'Light / Pain') {
       incapacitation = 'Moderate Shock';
@@ -359,6 +382,91 @@ function clamp(val, min, max) {
   return Math.min(max, Math.max(min, val));
 }
 
+/**
+ * Evaluate physical structural limb amputation risk from extreme ballistic cavitation/energy
+ * or bone-cleaving melee cut strikes on a resolved extremity (`hitLimb`).
+ */
+export function evaluateLimbAmputation({
+  hitZone = '',
+  hitLimb = null,
+  zoneProfile = null,
+  layerResults = [],
+  totalEnergyDepositedJ = 0,
+  totalCrushCm3 = 0,
+  maxTempCavityCm = 0,
+  rawPeakTempCavityCm = null,
+  target = null,
+  isMelee = false,
+  damageType = 'ballistic',
+  armorStopped = false,
+  coverStopped = false
+} = {}) {
+  if (armorStopped || coverStopped) return null;
+  const limbKey = hitLimb || inferLimbKeyFromHitZone(hitZone);
+  if (!limbKey) return null;
+  if (isMelee && damageType !== 'cut') return null;
+
+  const isArm = isArmLimbKey(limbKey);
+  const isLeg = isLegLimbKey(limbKey);
+  if (!isArm && !isLeg) return null;
+
+  const massKg = target && Number.isFinite(target.massKg) ? Math.max(4, target.massKg) : 78;
+  const bodyMassScale = clamp(massKg / 78, 0.35, 6.5);
+  const depthCm = Math.max(5.5, Number.isFinite(zoneProfile?.depthCm) ? zoneProfile.depthCm : (isArm ? 10.0 : 15.0));
+  const depthScale = clamp(depthCm / 10.0, 0.72, 3.2);
+
+  const hasFemur = layerResults.some((l) => l.label === 'Femur');
+  const hasTibia = layerResults.some((l) => l.label === 'Tibia');
+  const boneFrac = layerResults.some((l) => (l.type === 'bone' || l.type === 'rib_bone') && (l.status.includes('Fractured') || l.status.includes('Cleft')));
+  const distalMult = hasFemur ? 1.24 : (hasTibia ? 0.80 : 1.0);
+  const crossVolCm3 = Math.max(220, Math.PI * Math.pow(depthCm * 0.5, 2) * (depthCm * 1.15));
+  const peakCavRaw = Math.max(maxTempCavityCm || 0, rawPeakTempCavityCm || 0);
+  const cavToWidth = peakCavRaw / depthCm;
+
+  let riskPct = 0;
+  let mechanism = 'ballistic';
+
+  if (isMelee) {
+    if (!boneFrac) return null;
+    // Heavy chopping cleave: must exceed structural bone+tendon cleave threshold
+    const cutCritJ = 115.0 * Math.pow(depthScale, 1.42) * distalMult * Math.pow(bodyMassScale, 0.35);
+    const ratio = (totalEnergyDepositedJ || 0) / cutCritJ;
+    if (ratio < 0.85) return null;
+    riskPct = ratio < 1.25
+      ? Math.round(10 + ((ratio - 0.85) / 0.40) * 48)
+      : Math.round(clamp(58 + (ratio - 1.25) * 48, 58, 96));
+    mechanism = 'melee_cleave';
+  } else {
+    // Ballistic avulsion requires shattered structural bone or catastrophic full-width cavitation/crush
+    if (!boneFrac && cavToWidth < 1.38) return null;
+    const eCritJ = 1350.0 * Math.pow(depthScale, 1.55) * distalMult * Math.pow(bodyMassScale, 0.32);
+    const eRatio = (totalEnergyDepositedJ || 0) / eCritJ;
+    const crushRatio = (totalCrushCm3 || 0) / (crossVolCm3 * 0.24);
+    const cavRatio = cavToWidth / 1.48;
+    const severity = 0.54 * eRatio + 0.30 * cavRatio + 0.16 * crushRatio + (boneFrac ? 0.08 : -0.10);
+    if (severity < 0.76) return null;
+    if (severity < 1.05) {
+      riskPct = Math.round(5 + ((severity - 0.76) / 0.29) * 50);
+    } else {
+      riskPct = Math.round(clamp(55 + ((severity - 1.05) / 0.50) * 43, 55, 99));
+    }
+    mechanism = 'ballistic';
+  }
+
+  if (riskPct <= 0) return null;
+  const stumpBase = hasFemur ? 24.0 : (isArm ? 17.5 : 18.0);
+  const stumpBleedMlSec = Math.round(clamp(stumpBase * Math.pow(bodyMassScale, 0.65), 5.0, 65.0) * 10) / 10;
+
+  return {
+    limbKey,
+    limbLabel: getLimbLabel(limbKey),
+    riskPct: Math.min(99, Math.max(1, riskPct)),
+    guaranteed: riskPct >= 90,
+    stumpBleedMlSec,
+    mechanism
+  };
+}
+
 export function formatMedicalDuration(seconds) {
   if (!Number.isFinite(seconds) || seconds <= 0) return 'Non-Critical';
   if (seconds < 90) return Math.round(seconds) + ' s';
@@ -384,7 +492,8 @@ export function computeMedicalPrognosis({
   maxTempCavityCm = 0,
   trauma,
   target = null,
-  isArrow = false
+  isArrow = false,
+  amputation = null
 }) {
   // Survival probability multipliers across [Untreated, First Aid, Aid Station, Hospital/Surgery]
   const surv = [0.99, 0.995, 0.998, 0.999];
@@ -569,6 +678,24 @@ export function computeMedicalPrognosis({
 
   if (criticalSec === Infinity && (totalEnergyDepositedJ >= 200 || totalCrushCm3 >= 15)) {
     noteCritical(86400, 'Debridement & wound dressing');
+  }
+
+  if (amputation && amputation.riskPct >= 15) {
+    const pAmp = clamp(amputation.riskPct / 100, 0.15, 0.99);
+    const shockProb = clamp(0.45 + 0.45 * pAmp, 0.45, 0.96);
+    if (amputation.riskPct >= 50) {
+      applyHazard([
+        1 - 0.88 * pAmp,
+        1 - 0.35 * pAmp,
+        1 - 0.10 * pAmp,
+        1 - 0.03 * pAmp
+      ]);
+      noteCritical(clamp(Math.round(180 - 70 * pAmp), 90, 180), 'Immediate tourniquet + surgical stump closure');
+      raiseHealing(90, 180);
+      addIncap(shockProb, `Traumatic Amputation Risk (${amputation.limbLabel})`);
+    } else {
+      addIncap(shockProb * 0.45, `Severe Limb Avulsion Risk (${amputation.limbLabel})`);
+    }
   }
 
   const toPct = (p) => Math.max(1, Math.min(99, Math.round(p * 100)));
@@ -1031,6 +1158,7 @@ export function simulateTerminalBallistics({
   ammo,
   impactVelocityMs,
   hitZone,
+  hitLimb = null,
   zoneProfile = null,
   anatomyHits = [],
   angleOfFallDeg = 0,
@@ -1043,6 +1171,7 @@ export function simulateTerminalBallistics({
   helmetId = 'none'
 }) {
   if (!hitZone || hitZone === 'Miss') return null;
+  const resolvedHitLimb = hitLimb || inferLimbKeyFromHitZone(hitZone);
 
   const layers = buildTissueStack({ hitZone, zoneProfile, anatomyHits, angleOfFallDeg, target });
   if (layers.length === 0) return null;
@@ -1089,11 +1218,11 @@ export function simulateTerminalBallistics({
       if (hPreset && hPreset.thicknessMm > 0) activeArrowArmor = hPreset;
     } else {
       const bPreset = BODY_ARMOR_PRESETS[bodyArmorId];
-      if (bPreset && bPreset.thicknessMm > 0 && bPreset.covers.some((prefix) => hitZone.includes(prefix))) {
+      if (bPreset && bPreset.thicknessMm > 0 && hitZoneMatchesArmorCover(hitZone, bPreset.covers)) {
         activeArrowArmor = bPreset;
       }
     }
-    return evaluateArrowTerminal({
+    const arrowRes = evaluateArrowTerminal({
       ammo,
       btypeKey,
       bt,
@@ -1109,6 +1238,8 @@ export function simulateTerminalBallistics({
       coverResults,
       target
     });
+    if (arrowRes) arrowRes.hitLimb = resolvedHitLimb;
+    return arrowRes;
   }
 
   // Step 2: Armor Penetration (Helmet or Body Armor based on hitZone)
@@ -1119,7 +1250,7 @@ export function simulateTerminalBallistics({
     if (hPreset && hPreset.thicknessMm > 0) activeArmor = hPreset;
   } else {
     const bPreset = BODY_ARMOR_PRESETS[bodyArmorId];
-    if (bPreset && bPreset.thicknessMm > 0 && bPreset.covers.some((prefix) => hitZone.includes(prefix))) {
+    if (bPreset && bPreset.thicknessMm > 0 && hitZoneMatchesArmorCover(hitZone, bPreset.covers)) {
       activeArmor = bPreset;
     }
   }
@@ -1171,6 +1302,7 @@ export function simulateTerminalBallistics({
 
   const profile = [{ depthCm: 0, permRadiusCm: Math.sqrt(aFront / Math.PI) * 100, tempRadiusCm: 0 }];
   const layerResults = [];
+  let rawPeakTempCavityCm = 0;
 
   for (const layer of layers) {
     const tInfo = TISSUE_PROPERTIES[layer.type];
@@ -1245,7 +1377,9 @@ export function simulateTerminalBallistics({
     const eOut = 0.5 * mKg * v * v;
     const energyDepositedJ = Math.max(0, eIn - eOut);
     const crushVolCm3 = crushVolM3 * 1.0e6;
-    const tempCavityPeakCm = isBone ? 0.0 : Math.min(22.0, 0.17 * Math.sqrt(maxDedx));
+    const rawCavCm = isBone ? 0.0 : 0.17 * Math.sqrt(maxDedx);
+    if (rawCavCm > rawPeakTempCavityCm) rawPeakTempCavityCm = rawCavCm;
+    const tempCavityPeakCm = isBone ? 0.0 : Math.min(22.0, rawCavCm);
     const endDepthCm = Math.round(s * 1000) / 10;
 
     layerResults.push({
@@ -1273,18 +1407,43 @@ export function simulateTerminalBallistics({
   const penetrationCm = Math.round(s * 1000) / 10;
   const exited = v > 0 && penetrationCm >= totalDepthCm - 0.15;
   const trauma = summarizeTrauma(layerResults, totalEnergyDepositedJ, totalCrushCm3, hitZone, exited);
+  const amputation = evaluateLimbAmputation({
+    hitZone,
+    hitLimb: resolvedHitLimb,
+    zoneProfile,
+    layerResults,
+    totalEnergyDepositedJ,
+    totalCrushCm3,
+    maxTempCavityCm,
+    rawPeakTempCavityCm,
+    target,
+    isMelee: false
+  });
+  if (amputation && amputation.riskPct >= 15) {
+    trauma.flags.push(`Traumatic Amputation Risk (${amputation.riskPct}%)`);
+    if (amputation.riskPct >= 50) {
+      trauma.bleedRate = 'Severe (Arterial)';
+      trauma.incapacitation = amputation.riskPct >= 80 ? 'Traumatic Limb Avulsion / Shock' : 'Severe Limb Avulsion Risk';
+    }
+  }
   const prognosis = computeMedicalPrognosis({
     layerResults,
     totalEnergyDepositedJ,
     totalCrushCm3,
     maxTempCavityCm,
     trauma,
-    target
+    target,
+    amputation
   });
 
   return {
     bulletType: btypeKey,
     hitZone,
+    hitLimb: resolvedHitLimb,
+    zoneProfile,
+    target,
+    rawPeakTempCavityCm,
+    amputation,
     organs: anatomyHits.map((h) => h.organ),
     stoppedBy: null,
     coverResult,
@@ -1469,6 +1628,91 @@ export function combineBurstTerminalResults(shotTerminals, blastOutcome = null, 
     if (Number.isFinite(bp.healingDaysMax)) maxDaysList.push(bp.healingDaysMax);
   }
 
+  // Aggregate cumulative per-limb trauma across multiple hits / pellets / fragments on the same limb
+  const limbAgg = new Map();
+  wounds.forEach((t) => {
+    if (t.stoppedBy) return;
+    const lKey = t.hitLimb || inferLimbKeyFromHitZone(t.hitZone);
+    if (!lKey) return;
+    let rec = limbAgg.get(lKey);
+    if (!rec) {
+      rec = {
+        limbKey: lKey,
+        hitZone: t.hitZone,
+        zoneProfile: t.zoneProfile || null,
+        target: t.target || null,
+        layerResults: [],
+        totalEnergyDepositedJ: 0,
+        totalCrushCm3: 0,
+        maxTempCavityCm: 0,
+        rawPeakTempCavityCm: 0,
+        singleMaxAmp: null
+      };
+      limbAgg.set(lKey, rec);
+    }
+    rec.totalEnergyDepositedJ += t.totalEnergyDepositedJ || 0;
+    rec.totalCrushCm3 += t.totalCrushCm3 || 0;
+    rec.maxTempCavityCm = Math.max(rec.maxTempCavityCm, t.maxTempCavityCm || 0);
+    rec.rawPeakTempCavityCm = Math.max(rec.rawPeakTempCavityCm, t.rawPeakTempCavityCm || t.maxTempCavityCm || 0);
+    if (Array.isArray(t.layerResults)) rec.layerResults.push(...t.layerResults);
+    if (t.amputation && (!rec.singleMaxAmp || t.amputation.riskPct > rec.singleMaxAmp.riskPct)) {
+      rec.singleMaxAmp = t.amputation;
+    }
+  });
+
+  const ampByLimb = new Map();
+  limbAgg.forEach((rec, lKey) => {
+    const cumAmp = evaluateLimbAmputation({
+      hitZone: rec.hitZone,
+      hitLimb: lKey,
+      zoneProfile: rec.zoneProfile,
+      layerResults: rec.layerResults,
+      totalEnergyDepositedJ: rec.totalEnergyDepositedJ,
+      totalCrushCm3: rec.totalCrushCm3,
+      maxTempCavityCm: rec.maxTempCavityCm,
+      rawPeakTempCavityCm: rec.rawPeakTempCavityCm,
+      target: rec.target,
+      isMelee: false
+    });
+    const best = cumAmp && (!rec.singleMaxAmp || cumAmp.riskPct >= rec.singleMaxAmp.riskPct)
+      ? cumAmp
+      : rec.singleMaxAmp;
+    if (best && best.riskPct >= 15) ampByLimb.set(lKey, best);
+  });
+
+  if (blastOutcome && Array.isArray(blastOutcome.limbAmputations)) {
+    blastOutcome.limbAmputations.forEach((ba) => {
+      if (!ba?.limbKey || ba.riskPct < 15) return;
+      const existing = ampByLimb.get(ba.limbKey);
+      if (!existing) {
+        ampByLimb.set(ba.limbKey, Object.assign({}, ba));
+      } else {
+        const combRisk = Math.min(99, Math.round((1 - (1 - existing.riskPct / 100) * (1 - ba.riskPct / 100)) * 100));
+        ampByLimb.set(ba.limbKey, Object.assign({}, existing.riskPct >= ba.riskPct ? existing : ba, {
+          riskPct: combRisk,
+          guaranteed: combRisk >= 90,
+          stumpBleedMlSec: Math.max(existing.stumpBleedMlSec || 18, ba.stumpBleedMlSec || 18)
+        }));
+      }
+    });
+  }
+
+  const amputations = [...ampByLimb.values()].sort((a, b) => b.riskPct - a.riskPct);
+  amputations.forEach((amp) => {
+    flagsSet.add(`Traumatic Amputation Risk (${amp.limbLabel}: ${amp.riskPct}%)`);
+    if (amp.riskPct >= 50) {
+      const pAmp = amp.riskPct / 100;
+      bestBleedIdx = Math.max(bestBleedIdx, BLEED_SEVERITY_ORDER.indexOf('Severe (Arterial)'));
+      ableProb *= 1 - clamp(0.35 + 0.45 * pAmp, 0.35, 0.92);
+      survUntreated *= clamp(1 - 0.85 * pAmp, 0.08, 0.95);
+      survFirstAid *= clamp(1 - 0.25 * pAmp, 0.55, 0.98);
+      minCriticalSec = Math.min(minCriticalSec, Math.round(180 - 70 * pAmp));
+      stabilizationNote = 'Immediate tourniquet + surgical stump closure';
+      minDaysList.push(90);
+      maxDaysList.push(180);
+    }
+  });
+
   // Multiple concurrent bleeding wounds tighten the window before critical decompensation
   if (Number.isFinite(minCriticalSec) && activeBleedCount > 1) {
     minCriticalSec = minCriticalSec / (1 + 0.25 * (activeBleedCount - 1));
@@ -1492,6 +1736,7 @@ export function combineBurstTerminalResults(shotTerminals, blastOutcome = null, 
     coverStops,
     totalEnergyDepositedJ: totalEnergyJ,
     totalCrushCm3,
+    amputations,
     flags: [...flagsSet],
     bleedRate: BLEED_SEVERITY_ORDER[bestBleedIdx] || 'Minimal',
     incapacitationPct: toPct(1 - ableProb),

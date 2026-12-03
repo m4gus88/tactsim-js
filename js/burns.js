@@ -3,6 +3,7 @@ import {
   BODY_ARMOR_PRESETS,
   HELMET_PRESETS,
   buildTissueStack,
+  hitZoneMatchesArmorCover,
   formatMedicalDuration,
   formatHealingRange
 } from './terminal.js';
@@ -30,7 +31,15 @@ export const ZONE_TBSA_LIMITS = {
   'Thorax (Center Mass)': { maxTbsa: 18.0, spotTbsa: 2.5, regionTbsa: 6.0, aspectTbsa: 9.0, chestRestrict: true },
   'Abdomen / Pelvis': { maxTbsa: 18.0, spotTbsa: 2.5, regionTbsa: 6.0, aspectTbsa: 9.0 },
   'Arms': { maxTbsa: 18.0, spotTbsa: 2.0, regionTbsa: 4.5, aspectTbsa: 9.0, limb: 'arm' },
-  'Legs': { maxTbsa: 36.0, spotTbsa: 3.0, regionTbsa: 9.0, aspectTbsa: 18.0, limb: 'leg' }
+  'Right Arm': { maxTbsa: 9.0, spotTbsa: 1.5, regionTbsa: 4.5, aspectTbsa: 4.5, limb: 'arm' },
+  'Left Arm': { maxTbsa: 9.0, spotTbsa: 1.5, regionTbsa: 4.5, aspectTbsa: 4.5, limb: 'arm' },
+  'Legs': { maxTbsa: 36.0, spotTbsa: 3.0, regionTbsa: 9.0, aspectTbsa: 18.0, limb: 'leg' },
+  'Right Leg': { maxTbsa: 18.0, spotTbsa: 2.5, regionTbsa: 6.5, aspectTbsa: 9.0, limb: 'leg' },
+  'Left Leg': { maxTbsa: 18.0, spotTbsa: 2.5, regionTbsa: 6.5, aspectTbsa: 9.0, limb: 'leg' },
+  'Front-Right Leg': { maxTbsa: 9.0, spotTbsa: 1.5, regionTbsa: 4.5, aspectTbsa: 6.0, limb: 'leg' },
+  'Front-Left Leg': { maxTbsa: 9.0, spotTbsa: 1.5, regionTbsa: 4.5, aspectTbsa: 6.0, limb: 'leg' },
+  'Rear-Right Leg': { maxTbsa: 12.0, spotTbsa: 2.0, regionTbsa: 5.5, aspectTbsa: 7.5, limb: 'leg' },
+  'Rear-Left Leg': { maxTbsa: 12.0, spotTbsa: 2.0, regionTbsa: 5.5, aspectTbsa: 7.5, limb: 'leg' }
 };
 
 export const THERMAL_ARMOR_PROPS = {
@@ -136,7 +145,7 @@ export function evaluateBurnTerminal({
     }
   } else {
     const bPreset = BODY_ARMOR_PRESETS[bodyArmorId];
-    if (bPreset && bPreset.thicknessMm > 0 && bPreset.covers.some((p) => hitZone.includes(p))) {
+    if (bPreset && bPreset.thicknessMm > 0 && hitZoneMatchesArmorCover(hitZone, bPreset.covers)) {
       activeArmor = bPreset;
       armorKey = bodyArmorId;
       thermalProp = Number.isFinite(bPreset.flashAtten)

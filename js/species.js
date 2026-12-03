@@ -218,6 +218,78 @@ export const SPECIES_CATALOG = {
   }
 };
 
+export const HUMAN_LIMBS = [
+  { key: 'right_arm', label: 'Right Arm', kind: 'arm', side: 'right', short: 'R Arm' },
+  { key: 'left_arm', label: 'Left Arm', kind: 'arm', side: 'left', short: 'L Arm' },
+  { key: 'right_leg', label: 'Right Leg', kind: 'leg', side: 'right', short: 'R Leg' },
+  { key: 'left_leg', label: 'Left Leg', kind: 'leg', side: 'left', short: 'L Leg' }
+];
+
+export const ANIMAL_LIMBS = [
+  { key: 'front_right', label: 'Front-Right Leg', kind: 'foreleg', side: 'right', short: 'FR Leg' },
+  { key: 'front_left', label: 'Front-Left Leg', kind: 'foreleg', side: 'left', short: 'FL Leg' },
+  { key: 'rear_right', label: 'Rear-Right Leg', kind: 'hindleg', side: 'right', short: 'RR Leg' },
+  { key: 'rear_left', label: 'Rear-Left Leg', kind: 'hindleg', side: 'left', short: 'RL Leg' }
+];
+
+export const LIMB_DEF_BY_KEY = Object.fromEntries(
+  HUMAN_LIMBS.concat(ANIMAL_LIMBS).map((l) => [l.key, l])
+);
+
+export function getSpeciesLimbs(speciesOrCombatant) {
+  return getSpeciesSpec(speciesOrCombatant).isAnimal ? ANIMAL_LIMBS : HUMAN_LIMBS;
+}
+
+export function getSpeciesLimbKeys(speciesOrCombatant) {
+  return getSpeciesLimbs(speciesOrCombatant).map((l) => l.key);
+}
+
+export function getLimbLabel(limbKey) {
+  return LIMB_DEF_BY_KEY[limbKey]?.label || limbKey || 'Limb';
+}
+
+export function isArmLimbKey(limbKey) {
+  return limbKey === 'right_arm' || limbKey === 'left_arm';
+}
+
+export function isLegLimbKey(limbKey) {
+  return limbKey === 'right_leg' || limbKey === 'left_leg' ||
+    limbKey === 'front_right' || limbKey === 'front_left' ||
+    limbKey === 'rear_right' || limbKey === 'rear_left';
+}
+
+export function formatHitZoneLabel(rawZone, limbKey = null) {
+  if (limbKey && LIMB_DEF_BY_KEY[limbKey]) {
+    return LIMB_DEF_BY_KEY[limbKey].label;
+  }
+  return rawZone || 'Miss';
+}
+
+/**
+ * Determine whether a firearm, bow, crossbow, or launcher requires two hands.
+ */
+export function isTwoHandedWeapon(weapon) {
+  if (!weapon) return false;
+  if (weapon.hands === 1 || weapon.hands === '1h') return false;
+  if (weapon.hands === 2 || weapon.hands === '2h') return true;
+  const cat = weapon.weaponCategory || 'firearm';
+  if (cat === 'bow' || cat === 'crossbow' || cat === 'launcher') return true;
+  const barrel = Number.isFinite(weapon.barrelLengthMm) ? weapon.barrelLengthMm : 400;
+  const mass = Number.isFinite(weapon.massKg) ? weapon.massKg : 3.0;
+  return barrel >= 220 || mass >= 1.8;
+}
+
+export function getLostLimbStats(combatant) {
+  const isAnimal = getSpeciesSpec(combatant).isAnimal;
+  const valid = new Set(getSpeciesLimbKeys(combatant));
+  const raw = Array.isArray(combatant?.medical?.amputatedLimbs) ? combatant.medical.amputatedLimbs : [];
+  const amputated = raw.filter((k) => valid.has(k));
+  const lostArms = isAnimal ? [] : amputated.filter((k) => k === 'right_arm' || k === 'left_arm');
+  const lostLegs = isAnimal ? amputated.slice() : amputated.filter((k) => k === 'right_leg' || k === 'left_leg');
+  const lostForelegs = isAnimal ? amputated.filter((k) => k === 'front_right' || k === 'front_left') : [];
+  return { isAnimal, amputated, lostArms, lostLegs, lostForelegs };
+}
+
 export const HUMAN_STANCE_PRESETS = {
   auto: { key: 'auto', label: 'Auto (Match Active Mode / Gear)' },
   shooter: { key: 'shooter', label: 'Shooter Ready (Rifle / Firearm)' },
@@ -312,9 +384,15 @@ export function resolveSilhouetteKey({
 } = {}) {
   const spKey = normalizeSpeciesKey(species || combatant?.species || 'human');
   const spec = SPECIES_CATALOG[spKey];
-  const normPosture = normalizePostureForSpecies(spKey, posture || combatant?.posture || 'Standing');
+  let normPosture = normalizePostureForSpecies(spKey, posture || combatant?.posture || 'Standing');
+  const limbStats = combatant ? getLostLimbStats(combatant) : { lostArms: [], lostLegs: [] };
 
   if (spec.isAnimal) {
+    if (limbStats.lostLegs.length >= 2 || combatant?.medical?.legsDisabled || combatant?.medical?.paralyzed) {
+      normPosture = 'Prone';
+    } else if (limbStats.lostLegs.length >= 1 && normPosture === 'Reared') {
+      normPosture = 'Standing';
+    }
     const poseSlug = normPosture.toLowerCase(); // standing | prone | reared
     return {
       species: spKey,
@@ -326,21 +404,29 @@ export function resolveSilhouetteKey({
     };
   }
 
+  if (limbStats.lostLegs.length >= 1 || combatant?.medical?.legsDisabled || combatant?.medical?.paralyzed) {
+    normPosture = 'Prone';
+  }
+
   // Human combatant: decide shooter vs melee stance
   const rawStance = stance || combatant?.stance || 'auto';
   const resolvedWeapon = meleeWeapon || (Array.isArray(meleeWeapons) && combatant?.meleeWeaponId
     ? meleeWeapons.find((w) => w.id === combatant.meleeWeaponId)
     : null);
   const shieldId = shield?.id || combatant?.shieldId || 'shd_none';
-  const hasShield = Boolean(shieldId && shieldId !== 'shd_none' && resolvedWeapon?.grip !== '2h');
+  const hasTwoArms = limbStats.lostArms.length === 0;
+  const hasShield = Boolean(hasTwoArms && shieldId && shieldId !== 'shd_none' && resolvedWeapon?.grip !== '2h');
 
   let effectiveStance = rawStance;
   if (effectiveStance === 'auto' || !HUMAN_STANCE_PRESETS[effectiveStance]) {
     if (simMode === 'melee' || combatant?.canShoot === false) {
-      effectiveStance = hasShield ? 'melee_shield' : (resolvedWeapon?.grip === '2h' ? 'melee_2h' : 'melee_1h');
+      effectiveStance = hasShield ? 'melee_shield' : (hasTwoArms && resolvedWeapon?.grip === '2h' ? 'melee_2h' : 'melee_1h');
     } else {
       effectiveStance = 'shooter';
     }
+  }
+  if (!hasTwoArms && (effectiveStance === 'melee_2h' || effectiveStance === 'melee_shield')) {
+    effectiveStance = 'melee_1h';
   }
 
   let poseSlug = normPosture.toLowerCase();

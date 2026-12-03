@@ -2234,6 +2234,65 @@ input:focus, select:focus {
   font-size: 0.72rem;
 }
 
+.med-limbs-box {
+  padding: 8px 10px;
+}
+
+.med-limbs-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.med-limb-chip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 5px 8px;
+  font-size: 0.74rem;
+}
+
+.med-limb-chip.is-broken {
+  border-color: rgba(240, 173, 78, 0.45);
+  background: rgba(240, 173, 78, 0.08);
+}
+
+.med-limb-chip.is-amputated {
+  border-color: rgba(217, 83, 79, 0.6);
+  background: rgba(217, 83, 79, 0.14);
+}
+
+.med-limb-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.med-limb-name {
+  color: var(--text-main);
+  font-size: 0.76rem;
+}
+
+.med-limb-status {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+}
+
+.med-limb-chip.is-broken .med-limb-status {
+  color: #fde047;
+}
+
+.med-limb-chip.is-amputated .med-limb-status {
+  color: #f87171;
+  font-weight: 700;
+}
+
 .impairment-callout {
   margin-top: 8px;
   padding: 6px 8px;

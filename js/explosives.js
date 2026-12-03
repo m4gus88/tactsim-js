@@ -1,6 +1,6 @@
-import { COVER_HEIGHT_TIERS } from './terminal.js';
+import { COVER_HEIGHT_TIERS, BODY_ARMOR_PRESETS, hitZoneMatchesArmorCover } from './terminal.js';
 import { evaluateBurnTerminal } from './burns.js';
-import { getCombatantPostureBoundsFromSpecies } from './species.js';
+import { getCombatantPostureBoundsFromSpecies, getSpeciesSpec, getSpeciesLimbs, getLimbLabel, isArmLimbKey } from './species.js';
 import { resolveCombatantLauncherSetup } from './attachments.js';
 
 const GRAVITY = 9.80665;
@@ -1051,7 +1051,7 @@ export function evaluateBlastOnCombatant({ explosive, detonationPos, combatant, 
       const rayZ = gz + u * (bounds.midHeightM - gz);
       const tierH = (COVER_HEIGHT_TIERS[obs.heightTier] || COVER_HEIGHT_TIERS.medium).heightM;
       if (rayZ <= tierH + 0.1) {
-        const factor = obs.heightTier === 'high' ? 0.30 : obs.heightTier === 'medium' ? 0.52 : 0.72;
+    const factor = obs.heightTier === 'high' ? 0.30 : obs.heightTier === 'medium' ? 0.52 : 0.72;
         if (factor < blastShieldFactor) {
           blastShieldFactor = factor;
           shieldedByLabel = obs.label || obs.material;
@@ -1075,6 +1075,7 @@ export function evaluateBlastOnCombatant({ explosive, detonationPos, combatant, 
       healingDaysMin: null,
       healingDaysMax: null,
       bleedOrderIdx: 0,
+      limbAmputations: [],
       flags: []
     };
   }
@@ -1118,6 +1119,92 @@ export function evaluateBlastOnCombatant({ explosive, detonationPos, combatant, 
     bleedOrderIdx = 4;
   }
 
+  // Close-range blast shear / dynamic pressure limb avulsion per intact extremity
+  const limbAmputations = [];
+  if (combatant && rawOverpressureKpa >= 180) {
+    const spSpec = getSpeciesSpec(combatant);
+    const ampSet = new Set(Array.isArray(combatant.medical?.amputatedLimbs) ? combatant.medical.amputatedLimbs : []);
+    const limbs = getSpeciesLimbs(combatant).filter((l) => !ampSet.has(l.key));
+    const facingRad = ((combatant.pos?.facingDeg || 0) * Math.PI) / 180;
+    const fx = Math.sin(facingRad);
+    const fy = Math.cos(facingRad);
+    const rx = Math.cos(facingRad);
+    const ry = -Math.sin(facingRad);
+    const latOffsetM = spSpec.isAnimal ? (spSpec.tokenSpec?.widthM || 0.4) * 0.42 : 0.16;
+    const bodyLenM = spSpec.isAnimal ? (spSpec.tokenSpec?.lengthM || 1.2) * 0.38 : 0.45;
+    const hTotalM = Math.max(0.35, bounds.maxHeightM - bounds.minHeightM);
+    const massScale = Math.min(3.5, Math.max(0.45, Math.pow((combatant.massKg || 78) / 78, 0.30)));
+    const armorPreset = combatant.bodyArmor && combatant.bodyArmor !== 'none' ? BODY_ARMOR_PRESETS[combatant.bodyArmor] : null;
+
+    for (const limb of limbs) {
+      const sideSign = limb.side === 'right' ? 1 : -1;
+      let fwdOff = 0;
+      let lz = bounds.minHeightM + 0.25 * hTotalM;
+      if (spSpec.isAnimal) {
+        if (bounds.posture === 'Reared') {
+          fwdOff = 0.08 * sideSign;
+          lz = limb.kind === 'foreleg' ? bounds.minHeightM + 0.72 * hTotalM : bounds.minHeightM + 0.25 * hTotalM;
+        } else {
+          fwdOff = limb.kind === 'foreleg' ? bodyLenM : -bodyLenM;
+          lz = bounds.minHeightM + 0.22 * hTotalM;
+        }
+      } else if (bounds.posture === 'Prone') {
+        fwdOff = limb.kind === 'arm' ? bodyLenM : -bodyLenM * 1.15;
+        lz = bounds.minHeightM + 0.10;
+      } else {
+        lz = limb.kind === 'arm' ? (bounds.minHeightM + 0.62 * hTotalM) : (bounds.minHeightM + 0.22 * hTotalM);
+      }
+
+      const lx = cx + rx * (latOffsetM * sideSign) + fx * fwdOff;
+      const ly = cy + ry * (latOffsetM * sideSign) + fy * fwdOff;
+      const rLimb = Math.max(0.18, Math.hypot(lx - gx, ly - gy, lz - gz));
+      const limbKpa = computeBlastOverpressureKpa(explosive, detonationPos, rLimb, environment) * blastShieldFactor;
+
+      const armorCovers = Boolean(armorPreset && armorPreset.thicknessMm > 0 && hitZoneMatchesArmorCover(limb.label, armorPreset.covers));
+      const armorMult = armorCovers ? 1.45 : 1.0;
+      const typeMult = limb.kind === 'arm' ? 1.0 : limb.kind === 'foreleg' ? 1.08 : 1.24;
+      const threshOnsetKpa = 320 * typeMult * massScale * armorMult;
+      const threshFullKpa = 1350 * typeMult * massScale * armorMult;
+
+      if (limbKpa >= threshOnsetKpa) {
+        const tFrac = Math.min(1.0, (limbKpa - threshOnsetKpa) / Math.max(120, threshFullKpa - threshOnsetKpa));
+        const riskPct = Math.round(8 + 91 * Math.pow(tFrac, 0.85));
+        const baseBleed = isArmLimbKey(limb.key) ? 17.5 : 22.0;
+        const stumpBleedMlSec = Math.round(Math.min(60, Math.max(6, baseBleed * Math.pow((combatant.massKg || 78) / 78, 0.65))) * 10) / 10;
+        limbAmputations.push({
+          limbKey: limb.key,
+          limbLabel: getLimbLabel(limb.key),
+          riskPct,
+          guaranteed: riskPct >= 90,
+          stumpBleedMlSec,
+          mechanism: 'blast',
+          limbOverpressureKpa: Math.round(limbKpa)
+        });
+      }
+    }
+    limbAmputations.sort((a, b) => b.riskPct - a.riskPct);
+    const topBlastAmp = limbAmputations[0];
+    if (topBlastAmp && topBlastAmp.riskPct >= 25) {
+      flags.push(`Blast Limb Avulsion (${topBlastAmp.limbLabel}: ${topBlastAmp.riskPct}%)`);
+      if (topBlastAmp.riskPct >= 50) {
+        bleedOrderIdx = Math.max(bleedOrderIdx, 6);
+        concussionIncapProb = Math.max(concussionIncapProb, Math.min(0.96, 0.55 + 0.40 * (topBlastAmp.riskPct / 100)));
+        const pAmp = topBlastAmp.riskPct / 100;
+        survivalMultipliers = [
+          Math.min(survivalMultipliers[0], Math.max(0.05, 1 - 0.85 * pAmp)),
+          Math.min(survivalMultipliers[1], Math.max(0.45, 1 - 0.25 * pAmp)),
+          survivalMultipliers[2],
+          survivalMultipliers[3]
+        ];
+        const ampCrit = Math.round(180 - 70 * pAmp);
+        criticalTimeSec = Number.isFinite(criticalTimeSec) ? Math.min(criticalTimeSec, ampCrit) : ampCrit;
+        stabilizationNote = 'Immediate tourniquet + blast trauma stabilization';
+        healingDaysMin = Math.max(healingDaysMin || 0, 90);
+        healingDaysMax = Math.max(healingDaysMax || 0, 180);
+      }
+    }
+  }
+
   return {
     distanceM: distM,
     rawOverpressureKpa,
@@ -1131,6 +1218,7 @@ export function evaluateBlastOnCombatant({ explosive, detonationPos, combatant, 
     healingDaysMin,
     healingDaysMax,
     bleedOrderIdx,
+    limbAmputations,
     flags
   };
 }

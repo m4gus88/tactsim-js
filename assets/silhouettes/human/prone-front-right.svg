@@ -2,7 +2,7 @@
   <g fill="#3b4654" stroke="#68788c" stroke-width="1.2" opacity="0.9">
     <circle data-zone="Head / Cranium" data-depth-cm="17.5" data-skin-cm="0.4" data-fill-tissue="muscle" cx="6" cy="-13" r="9.8" />
     <ellipse data-zone="Upper Thorax / Shoulders" data-depth-cm="35.0" data-skin-cm="0.25" data-fill-tissue="muscle" cx="-8" cy="4" rx="34" ry="11" />
-    <path data-zone="Arms / Weapon" data-depth-cm="10.0" data-skin-cm="0.2" data-fill-tissue="muscle" d="M 2 -3 L 26 6 L 30 -3 L 14 -6 Z" />
+    <path data-zone="Arms / Weapon" data-limb="right_arm" data-stump="8.0,-4.5" data-depth-cm="10.0" data-skin-cm="0.2" data-fill-tissue="muscle" d="M 2 -3 L 26 6 L 30 -3 L 14 -6 Z" />
     <rect data-zone="Arms / Weapon" data-depth-cm="10.0" data-skin-cm="0.2" data-fill-tissue="muscle" x="2" y="-8" width="46" height="4" rx="1" transform="rotate(6 10 -6)" fill="#526071" />
     <g data-layer="anatomy" stroke="none">
       <circle data-organ="Skull" data-tissue="bone" data-z-ranges="0.4-1.1, 16.4-17.1" cx="6" cy="-13" r="8.8" fill="#d8d0be" fill-opacity="0.45" />

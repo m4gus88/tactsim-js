@@ -300,6 +300,14 @@
           <option value="crossbow">Crossbow (Latched Prod)</option>
         </select>
       </div>
+      <div class="form-row">
+        <label>Handling / Hands</label>
+        <select name="hands">
+          <option value="">Auto (1H Pistol / 2H Longarm)</option>
+          <option value="1">1-Handed (Sidearm / Pistol-Grip)</option>
+          <option value="2">2-Handed (Rifle / Longarm / Launcher)</option>
+        </select>
+      </div>
       <div class="form-row" data-launcher-only="true">
         <label>Launcher Caliber</label>
         <select name="launcherCaliber">
@@ -751,6 +759,21 @@
         <div class="med-driver-chip">
           <strong class="med-drv-name"></strong>
           <span class="med-drv-detail"></span>
+        </div>
+      </template>
+
+      <div class="input-group-box med-limbs-box" id="med-limbs-box">
+        <div class="group-title">Limbs &amp; Amputation Status</div>
+        <div class="med-limbs-grid" id="med-limbs-list"></div>
+      </div>
+
+      <template id="tpl-med-limb">
+        <div class="med-limb-chip">
+          <div class="med-limb-info">
+            <strong class="med-limb-name"></strong>
+            <span class="med-limb-status">Intact</span>
+          </div>
+          <button type="button" class="btn-tiny med-limb-toggle">Amputate</button>
         </div>
       </template>
 

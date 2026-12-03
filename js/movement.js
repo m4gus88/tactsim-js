@@ -101,11 +101,12 @@ export function computeCombatantMoveSpeedMs(combatant, pace = 'tactical', capsOr
   const basePaceMs = paceMap[effectivePace] ?? paceMap.tactical ?? 2.85;
   const postureMult = spSpec.postureSpeedMult?.[posture] ?? 1.0;
   const moveDomainMult = caps.speedByDomain?.movement ?? caps.actionSpeedMult ?? 1.0;
+  const moveLimbMult = Number.isFinite(caps.moveLimbSpeedMult) ? caps.moveLimbSpeedMult : 1.0;
   const fatigueMoveMult = caps.fatigue?.moveSpeedMult ?? 1.0;
   const ter = getCombatantTerrainProfile(combatant, terrainFeatures || capsOrDb);
   const terrainMult = ter && Number.isFinite(ter.moveMult) ? ter.moveMult : 1.0;
 
-  return Math.round(clamp(basePaceMs * postureMult * moveDomainMult * fatigueMoveMult * terrainMult, 0, 22) * 100) / 100;
+  return Math.round(clamp(basePaceMs * postureMult * moveDomainMult * moveLimbMult * fatigueMoveMult * terrainMult, 0, 22) * 100) / 100;
 }
 
 /**

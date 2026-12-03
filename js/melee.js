@@ -3,12 +3,15 @@ import {
   HELMET_PRESETS,
   TISSUE_PROPERTIES,
   buildTissueStack,
+  hitZoneMatchesArmorCover,
+  evaluateLimbAmputation,
+  inferLimbKeyFromHitZone,
   computeMedicalPrognosis,
   summarizeTrauma,
   formatMedicalDuration,
   formatHealingRange
 } from './terminal.js';
-import { getSpeciesSpec } from './species.js';
+import { getSpeciesSpec, getLostLimbStats } from './species.js';
 
 const DEG_TO_RAD = Math.PI / 180;
 
@@ -361,16 +364,21 @@ export function computeMeleeProbabilities({
   // --- Defender Reaction & Defense Probability ---
   const med = defender?.medical;
   const canAct = defCaps ? defCaps.canAct : (!med || med.consciousness === 'conscious');
-  const armsDisabled = Boolean(med?.armsDisabled);
-  const legsDisabled = Boolean(med?.legsDisabled || med?.paralyzed);
+  const defLimbs = getLostLimbStats(defender);
+  const defSpec = getSpeciesSpec(defender);
+  const armsDisabled = Boolean(med?.armsDisabled || (!defSpec.isAnimal && defLimbs.lostArms.length > 0));
+  const twoArmsLost = !defSpec.isAnimal && defLimbs.lostArms.length >= 2;
+  const legsDisabled = Boolean(med?.legsDisabled || med?.paralyzed || (!defSpec.isAnimal && defLimbs.lostLegs.length > 0) || (defSpec.isAnimal && defLimbs.lostLegs.length >= 2));
+  const animalOneLegLost = defSpec.isAnimal && defLimbs.lostLegs.length === 1;
   const concLoad = med?.concussionLoad || 0;
   const painLoad = med?.painLoad || 0;
 
-  const defSpec = getSpeciesSpec(defender);
   let activeDefMode = defenseMode || 'parry';
-  const hasShield = Boolean(defSpec.canUseShield && defShield && defShield.id !== 'shd_none' && defWeapon?.grip !== '2h');
-  if (activeDefMode === 'shield' && !hasShield) activeDefMode = defSpec.canParryWeapon ? 'parry' : 'dodge';
-  if (activeDefMode === 'parry' && !defSpec.canParryWeapon) activeDefMode = 'dodge';
+  const hasTwoHandsDef = defSpec.isAnimal || defLimbs.lostArms.length === 0;
+  const canShieldDef = defCaps ? (defCaps.canUseOffhandShield ?? true) : (hasTwoHandsDef || !defWeapon || defWeapon.id === 'mwpn_unarmed');
+  const hasShield = Boolean(defSpec.canUseShield && canShieldDef && defShield && defShield.id !== 'shd_none' && defWeapon?.grip !== '2h');
+  if (activeDefMode === 'shield' && !hasShield) activeDefMode = (defSpec.canParryWeapon && !twoArmsLost) ? 'parry' : 'dodge';
+  if (activeDefMode === 'parry' && (!defSpec.canParryWeapon || twoArmsLost)) activeDefMode = 'dodge';
 
   let feintPenaltySec = 0;
   if (kin.feintActive) {
@@ -411,7 +419,7 @@ export function computeMeleeProbabilities({
       const encumbrancePen = defCaps?.encumbrance && Number.isFinite(defCaps.encumbrance.dodgeEncPenPct)
         ? defCaps.encumbrance.dodgeEncPenPct
         : clamp(((BODY_ARMOR_PRESETS[defender?.bodyArmor]?.massKg || 0) + (HELMET_PRESETS[defender?.helmet]?.massKg || 0) + (defShield?.massKg || 0)) * 0.8, 0, 26);
-      const mobilityPen = legsDisabled ? 45 : (defender?.posture === 'Prone' ? 38 : defender?.posture === 'Crouched' ? 10 : 0);
+      const mobilityPen = legsDisabled ? 45 : animalOneLegLost ? 26 : (defender?.posture === 'Prone' ? 38 : defender?.posture === 'Crouched' ? 10 : 0);
       recoveryPenPct = recKind === 'whiff' ? 32 : recKind === 'parried' ? 20 : recKind === 'contact' ? 18 : 0;
       visDefPenPct = Math.round(defVisImpair * 36) - defOpticFovMod;
       const baseDodge = 18 + defSkill * 4.2 + (defAgi - 5) * 3.8 + (defStr - 5) * 1.0 + skillDiff * 2.8 + (reactFactor - 0.5) * 44 + defMoveDodgeBonus + defTerBaseMod + defFatModPct - defTerDodgePen - encumbrancePen - mobilityPen - recoveryPenPct - visDefPenPct;
@@ -660,6 +668,7 @@ export function resolveMeleeExchange({
  */
 export function evaluateMeleeTerminal({
   hitZone,
+  hitLimb = null,
   zoneProfile = null,
   anatomyHits = [],
   target = null,
@@ -820,7 +829,7 @@ export function evaluateMeleeTerminal({
     if (hPreset && hPreset.thicknessMm > 0) activeArmor = hPreset;
   } else {
     const bPreset = BODY_ARMOR_PRESETS[bodyArmorId];
-    if (bPreset && bPreset.thicknessMm > 0 && bPreset.covers.some((prefix) => hitZone.includes(prefix))) {
+    if (bPreset && bPreset.thicknessMm > 0 && hitZoneMatchesArmorCover(hitZone, bPreset.covers)) {
       activeArmor = bPreset;
     }
   }
@@ -1137,13 +1146,37 @@ export function evaluateMeleeTerminal({
     if (armorResult?.penetrated) trauma.flags.push('Penetrated Armor');
   }
 
+  const resolvedHitLimb = hitLimb || inferLimbKeyFromHitZone(hitZone);
+  const amputation = resolvedType === 'cut'
+    ? evaluateLimbAmputation({
+        hitZone,
+        hitLimb: resolvedHitLimb,
+        zoneProfile,
+        layerResults,
+        totalEnergyDepositedJ,
+        totalCrushCm3,
+        maxTempCavityCm: 0,
+        target,
+        isMelee: true,
+        damageType: resolvedType
+      })
+    : null;
+  if (amputation && amputation.riskPct >= 15) {
+    trauma.flags.push(`Traumatic Amputation Risk (${amputation.riskPct}%)`);
+    if (amputation.riskPct >= 50) {
+      trauma.bleedRate = 'Severe (Arterial)';
+      trauma.incapacitation = 'Traumatic Limb Severing';
+    }
+  }
+
   const prognosis = computeMedicalPrognosis({
     layerResults,
     totalEnergyDepositedJ,
     totalCrushCm3,
     maxTempCavityCm: 0,
     trauma,
-    target
+    target,
+    amputation
   });
 
   if (meleeUnconProb > 0 && prognosis) {
@@ -1156,6 +1189,10 @@ export function evaluateMeleeTerminal({
     damageType: resolvedType,
     attackMode: kinematics.attackMode,
     hitZone,
+    hitLimb: resolvedHitLimb,
+    zoneProfile,
+    target,
+    amputation,
     organs: anatomyHits.map((h) => h.organ),
     stoppedBy: null,
     shieldResult,
