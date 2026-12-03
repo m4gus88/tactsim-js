@@ -51,6 +51,23 @@ import {
   evaluateDetectionScenario
 } from './detection.js';
 import {
+  LOCK_MECHANISM_PRESETS,
+  LOCK_SECURITY_PRESETS,
+  LOCK_TOLERANCE_PRESETS,
+  LOCK_KEYWAY_PRESETS,
+  LOCK_BITTING_PRESETS,
+  LOCK_CONDITION_PRESETS,
+  LOCK_SHIELD_PRESETS,
+  LOCK_PRESET_PROFILES,
+  LOCK_METHOD_PRESETS,
+  LOCK_TOOL_PRESETS,
+  LOCK_TEMPO_PRESETS,
+  LOCK_ACCESS_PRESETS,
+  LOCK_STRESS_PRESETS,
+  normalizeLockpickingState,
+  evaluateLockpickingScenario
+} from './lockpicking.js';
+import {
   TREATMENT_CATALOG,
   normalizeMedicalState,
   computeEffectiveCapabilities,
@@ -6584,6 +6601,246 @@ export function renderDetectionModal(detState) {
     } else {
       rollOutEl.textContent = 'Spot <= ' + vis.spotPct + '% | Hear <= ' + aud.hearPct + '% | Any <= ' + out.combinedPct + '%';
       rollOutEl.style.color = '';
+    }
+  }
+  return out;
+}
+
+let lockSelectsPopulated = false;
+
+function ensureLockSelectsPopulated() {
+  if (lockSelectsPopulated) return;
+  if (!document.getElementById('lock-preset')) return;
+  fillSelectFromMap('lock-preset', LOCK_PRESET_PROFILES);
+  fillSelectFromMap('lock-mechanism', LOCK_MECHANISM_PRESETS);
+  fillSelectFromMap('lock-security-pins', LOCK_SECURITY_PRESETS);
+  fillSelectFromMap('lock-tolerance', LOCK_TOLERANCE_PRESETS);
+  fillSelectFromMap('lock-keyway', LOCK_KEYWAY_PRESETS);
+  fillSelectFromMap('lock-bitting', LOCK_BITTING_PRESETS);
+  fillSelectFromMap('lock-condition', LOCK_CONDITION_PRESETS);
+  fillSelectFromMap('lock-shielding', LOCK_SHIELD_PRESETS);
+  fillSelectFromMap('lock-method', LOCK_METHOD_PRESETS);
+  fillSelectFromMap('lock-tool', LOCK_TOOL_PRESETS);
+  fillSelectFromMap('lock-tempo', LOCK_TEMPO_PRESETS);
+  fillSelectFromMap('lock-access', LOCK_ACCESS_PRESETS);
+  fillSelectFromMap('lock-stress', LOCK_STRESS_PRESETS);
+  lockSelectsPopulated = true;
+}
+
+export function readLockpickingModalInputs(prevState = null, { presetChanged = false } = {}) {
+  const base = normalizeLockpickingState(prevState);
+  const valStr = (id, fb) => {
+    const el = document.getElementById(id);
+    return el && el.value !== '' ? el.value : fb;
+  };
+  const valNum = (id, fb) => {
+    const v = parseFloat(document.getElementById(id)?.value);
+    return Number.isFinite(v) ? v : fb;
+  };
+  const rawRoll = parseFloat(document.getElementById('lock-d100-input')?.value);
+  const chosenPreset = valStr('lock-preset', base.lockPreset);
+
+  if (presetChanged && chosenPreset !== 'custom' && LOCK_PRESET_PROFILES[chosenPreset]) {
+    const p = LOCK_PRESET_PROFILES[chosenPreset];
+    return normalizeLockpickingState(Object.assign({}, base, {
+      lockPreset: p.key,
+      mechanism: p.mechanism,
+      pinCount: p.pinCount,
+      securityPins: p.securityPins,
+      tolerance: p.tolerance,
+      keyway: p.keyway,
+      bitting: p.bitting,
+      condition: p.condition,
+      shielding: p.shielding,
+      progressPct: 0,
+      attempts: 0,
+      elapsedTotalSec: 0,
+      falseSetActive: false,
+      jammed: false,
+      opened: false,
+      lastRollOutcome: null
+    }));
+  }
+
+  const next = normalizeLockpickingState(Object.assign({}, base, {
+    lockPreset: chosenPreset,
+    mechanism: valStr('lock-mechanism', base.mechanism),
+    pinCount: valNum('lock-pin-count', base.pinCount),
+    securityPins: valStr('lock-security-pins', base.securityPins),
+    tolerance: valStr('lock-tolerance', base.tolerance),
+    keyway: valStr('lock-keyway', base.keyway),
+    bitting: valStr('lock-bitting', base.bitting),
+    condition: valStr('lock-condition', base.condition),
+    shielding: valStr('lock-shielding', base.shielding),
+    method: valStr('lock-method', base.method),
+    toolQuality: valStr('lock-tool', base.toolQuality),
+    operatorSkill: valNum('lock-skill', base.operatorSkill),
+    tempo: valStr('lock-tempo', base.tempo),
+    access: valStr('lock-access', base.access),
+    stress: valStr('lock-stress', base.stress),
+    attemptWindowSec: valNum('lock-window', base.attemptWindowSec),
+    d100Roll: Number.isFinite(rawRoll) ? rawRoll : null
+  }));
+
+  if (next.lockPreset !== 'custom' && LOCK_PRESET_PROFILES[next.lockPreset]) {
+    const p = LOCK_PRESET_PROFILES[next.lockPreset];
+    if (
+      next.mechanism !== p.mechanism ||
+      next.pinCount !== p.pinCount ||
+      next.securityPins !== p.securityPins ||
+      next.tolerance !== p.tolerance ||
+      next.keyway !== p.keyway ||
+      next.bitting !== p.bitting ||
+      next.condition !== p.condition ||
+      next.shielding !== p.shielding
+    ) {
+      next.lockPreset = 'custom';
+    }
+  }
+  return next;
+}
+
+export function renderLockpickingModal(lockState) {
+  const modal = document.getElementById('lockpicking-modal');
+  if (!modal) return null;
+  ensureLockSelectsPopulated();
+  const s = normalizeLockpickingState(lockState);
+  const mechSpec = LOCK_MECHANISM_PRESETS[s.mechanism] || LOCK_MECHANISM_PRESETS.pin_tumbler;
+
+  const setField = (id, value) => {
+    const el = document.getElementById(id);
+    if (!el || document.activeElement === el) return;
+    el.value = value === null || value === undefined ? '' : String(value);
+  };
+
+  setField('lock-preset', s.lockPreset);
+  setField('lock-mechanism', s.mechanism);
+  const pinInput = document.getElementById('lock-pin-count');
+  if (pinInput) pinInput.max = String(mechSpec.maxPins || 8);
+  setField('lock-pin-count', s.pinCount);
+  const pinLbl = document.getElementById('lock-pin-count-lbl');
+  if (pinLbl) {
+    pinLbl.textContent = mechSpec.key === 'safe_dial'
+      ? 'Wheel Pack Count (Wheels)'
+      : mechSpec.key === 'disc_detainer'
+        ? 'Rotating Discs'
+        : mechSpec.key === 'lever_tumbler'
+          ? 'Brass Levers'
+          : mechSpec.key === 'warded'
+            ? 'Wards / Bridges'
+            : 'Pins / Stacks';
+  }
+  setField('lock-security-pins', s.securityPins);
+  setField('lock-tolerance', s.tolerance);
+  setField('lock-keyway', s.keyway);
+  setField('lock-bitting', s.bitting);
+  setField('lock-condition', s.condition);
+  setField('lock-shielding', s.shielding);
+  setField('lock-method', s.method);
+  setField('lock-tool', s.toolQuality);
+  setField('lock-window', s.attemptWindowSec);
+  setField('lock-skill', s.operatorSkill);
+  setField('lock-tempo', s.tempo);
+  setField('lock-access', s.access);
+  setField('lock-stress', s.stress);
+  setField('lock-d100-input', s.d100Roll ?? '');
+
+  const out = evaluateLockpickingScenario(s);
+
+  const progLbl = document.getElementById('lock-prog-label');
+  if (progLbl) {
+    progLbl.textContent =
+      `Progress: ${s.progressPct}% • Attempt #${s.attempts} • Total Elapsed ${s.elapsedTotalSec.toFixed(1)}s`;
+  }
+  const progFlags = document.getElementById('lock-prog-flags');
+  if (progFlags) {
+    const fl = [];
+    if (s.opened) fl.push('OPENED');
+    if (s.jammed) fl.push('JAMMED (Broken Tip)');
+    if (s.falseSetActive) fl.push('False Set Active (+Bonus)');
+    if (fl.length === 0) fl.push(s.progressPct > 0 ? 'Pins Partially Set' : 'Fresh Lock');
+    progFlags.textContent = fl.join(' • ');
+    progFlags.style.color = s.opened ? '#3fb950' : s.jammed ? '#ff6b6b' : s.falseSetActive ? '#fde047' : '';
+  }
+  const progFill = document.getElementById('lock-prog-fill');
+  if (progFill) {
+    progFill.style.width = s.progressPct + '%';
+    progFill.style.backgroundColor = s.opened ? '#3fb950' : s.jammed ? '#d9534f' : '#d99b38';
+  }
+  document.getElementById('btn-lock-clear-jam')?.classList.toggle('hidden', !s.jammed);
+
+  const openEl = document.getElementById('lock-out-open-pct');
+  if (openEl) {
+    openEl.textContent = out.compatible
+      ? `${out.openPct}% Open (${s.attemptWindowSec}s)`
+      : '0% (Blocked)';
+    openEl.style.color = !out.compatible ? '#ff6b6b' : out.openPct >= 65 ? '#3fb950' : out.openPct >= 30 ? '#fde047' : '#ff807c';
+  }
+  const timeEl = document.getElementById('lock-out-time');
+  if (timeEl) {
+    timeEl.textContent = out.compatible
+      ? `Expected: ${out.expectedTimeSec}s • 90% Conf: ${out.p90TimeSec}s`
+      : 'Incompatible or Jammed';
+  }
+  const sumEl = document.getElementById('lock-out-summary');
+  if (sumEl) sumEl.textContent = out.summaryNote || out.incompatReason || '—';
+
+  const noiseEl = document.getElementById('lock-out-noise-db');
+  if (noiseEl) {
+    noiseEl.textContent = `${out.noiseDb1m} dB @ 1 m`;
+    noiseEl.style.color = out.noiseDb1m >= 75 ? '#ff6b6b' : out.noiseDb1m >= 50 ? '#fde047' : '#3fb950';
+  }
+  const risksEl = document.getElementById('lock-out-risks');
+  if (risksEl) {
+    risksEl.textContent = out.compatible
+      ? `Snap/Jam: ${out.snapPct}% • Slip/Overset: ${out.slipPct}%`
+      : '—';
+  }
+  const hintEl = document.getElementById('lock-out-noise-hint');
+  if (hintEl) hintEl.textContent = out.audibleHint || '—';
+
+  const bandsEl = document.getElementById('lock-out-bands');
+  if (bandsEl) {
+    if (!out.compatible) {
+      bandsEl.textContent = 'Cannot Pick';
+    } else {
+      const fEnd = out.openPct + out.falseSetPct;
+      const sEnd = fEnd + out.slipPct;
+      bandsEl.textContent =
+        `1–${out.openPct} Open | ${out.openPct + 1}–${fEnd} Prog` +
+        (out.slipPct > 0 ? ` | –${sEnd} Slip` : '') +
+        (out.snapPct > 0 ? ` | >${sEnd} Snap` : '');
+    }
+  }
+
+  const rollBtn = document.getElementById('btn-lock-roll');
+  if (rollBtn) rollBtn.disabled = !out.compatible || s.opened;
+
+  const compatEl = document.getElementById('lock-compat-note');
+  if (compatEl) {
+    compatEl.textContent = out.incompatReason || out.summaryNote || '';
+    compatEl.style.color = !out.compatible ? '#ff807c' : '';
+  }
+
+  const badgeEl = document.getElementById('lock-verdict-badge');
+  if (badgeEl) {
+    badgeEl.textContent = s.opened ? 'Lock Opened!' : out.verdictTitle;
+    badgeEl.style.color = s.opened || out.verdictKind === 'high'
+      ? '#3fb950'
+      : out.verdictKind === 'marginal'
+        ? '#fde047'
+        : '#ff6b6b';
+  }
+
+  const rollResEl = document.getElementById('lock-out-roll-result');
+  if (rollResEl) {
+    if (s.lastRollOutcome) {
+      const lr = s.lastRollOutcome;
+      rollResEl.textContent = `d100=${lr.roll} (${lr.timeSpentSec}s) → ${lr.label} ${lr.detail}`;
+      rollResEl.style.color = lr.kind === 'opened' ? '#3fb950' : lr.kind === 'progress' ? '#fde047' : '#ff6b6b';
+    } else {
+      rollResEl.textContent = 'Click Roll Attempt (or enter d100) to resolve attempt & track progress.';
+      rollResEl.style.color = '';
     }
   }
   return out;

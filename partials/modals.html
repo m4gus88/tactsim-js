@@ -1356,3 +1356,140 @@
     </div>
   </div>
 </div>
+
+<div class="modal-backdrop hidden" id="lockpicking-modal">
+  <div class="modal-window modal-detection">
+    <div class="modal-header">
+      <div class="inv-header-title">
+        <h3>Lockpicking, Covert Bypass &amp; Breaching Tool</h3>
+        <span class="badge" id="lock-verdict-badge">Moderate Odds</span>
+      </div>
+      <div class="det-header-tools">
+        <button type="button" class="btn btn-tiny" id="btn-lock-pull-operator" title="Pull skill, 1-arm impairment, adrenaline, and ambient lighting from selected Combatant">Pull Operator</button>
+        <button type="button" class="btn btn-tiny hidden" id="btn-lock-clear-jam">Clear Jam</button>
+        <button type="button" class="btn btn-tiny" id="btn-lock-reset-attempt" title="Reset attempt progress, false-set, and elapsed time on this lock">Reset Attempt</button>
+        <button type="button" class="btn btn-tiny" id="btn-lock-reset-all" title="Reset lock and operator inputs to defaults">Reset All</button>
+        <button type="button" class="btn btn-sm" id="btn-close-lockpicking">✕</button>
+      </div>
+    </div>
+
+    <div class="det-modal-body">
+      <div class="lock-progress-strip">
+        <div class="lock-prog-top">
+          <span class="lock-prog-label" id="lock-prog-label">Progress: 0% • Attempt #0 • Elapsed 0.0s</span>
+          <span class="lock-prog-flags" id="lock-prog-flags">Fresh Lock</span>
+        </div>
+        <div class="lock-prog-track">
+          <div class="lock-prog-fill" id="lock-prog-fill" style="width: 0%;"></div>
+        </div>
+      </div>
+
+      <div class="det-results-grid">
+        <div class="det-out-card">
+          <div class="det-out-title">Open Chance &amp; Timing</div>
+          <div class="det-out-primary" id="lock-out-open-pct">—</div>
+          <div class="det-out-sub" id="lock-out-time">Expected: — • 90%: —</div>
+          <div class="det-out-detail" id="lock-out-summary">—</div>
+        </div>
+        <div class="det-out-card">
+          <div class="det-out-title">Acoustics &amp; Breakage Risk</div>
+          <div class="det-out-primary" id="lock-out-noise-db">—</div>
+          <div class="det-out-sub" id="lock-out-risks">Snap/Jam: — • Slip: —</div>
+          <div class="det-out-detail" id="lock-out-noise-hint">—</div>
+        </div>
+        <div class="det-out-card det-out-combined">
+          <div class="det-out-title">Attempt Resolution (d100)</div>
+          <div class="det-out-primary" id="lock-out-bands">—</div>
+          <div class="det-roll-bar">
+            <input type="number" id="lock-d100-input" min="1" max="100" step="1" placeholder="d100" title="Enter manual d100 or click Roll Attempt" />
+            <button type="button" class="btn btn-primary btn-tiny" id="btn-lock-roll">Roll Attempt</button>
+          </div>
+          <div class="det-out-detail" id="lock-out-roll-result">Roll &lt;= Open % to open; higher bands yield Progress, Slip, or Jam.</div>
+        </div>
+      </div>
+
+      <div class="det-inputs-grid">
+        <div class="input-group-box">
+          <div class="group-title">Lock Construction &amp; Internals</div>
+          <div class="form-row">
+            <label for="lock-preset">Lock Preset</label>
+            <select id="lock-preset"></select>
+          </div>
+          <div class="form-row">
+            <label for="lock-mechanism">Mechanism Type</label>
+            <select id="lock-mechanism"></select>
+          </div>
+          <div class="form-row">
+            <label for="lock-pin-count" id="lock-pin-count-lbl">Pins / Levers / Wheels</label>
+            <input type="number" id="lock-pin-count" min="1" max="11" step="1" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="lock-security-pins">Security Pins / Gates</label>
+            <select id="lock-security-pins"></select>
+          </div>
+          <div class="form-row">
+            <label for="lock-tolerance">Machining Tolerance</label>
+            <select id="lock-tolerance"></select>
+          </div>
+          <div class="form-row">
+            <label for="lock-keyway">Keyway / Curtain Profile</label>
+            <select id="lock-keyway"></select>
+          </div>
+          <div class="form-row">
+            <label for="lock-bitting">Bitting Complexity</label>
+            <select id="lock-bitting"></select>
+          </div>
+          <div class="form-row">
+            <label for="lock-condition">Wear &amp; Condition</label>
+            <select id="lock-condition"></select>
+          </div>
+          <div class="form-row">
+            <label for="lock-shielding">Housing / Latch Armor</label>
+            <select id="lock-shielding"></select>
+          </div>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Method &amp; Tooling</div>
+          <div class="form-row">
+            <label for="lock-method">Entry Method</label>
+            <select id="lock-method"></select>
+          </div>
+          <div class="form-row">
+            <label for="lock-tool">Tool Set / Quality</label>
+            <select id="lock-tool"></select>
+          </div>
+          <div class="form-row">
+            <label for="lock-window">Attempt Window (s)</label>
+            <input type="number" id="lock-window" min="2" max="1800" step="5" value="30" />
+          </div>
+          <div class="det-out-detail" id="lock-compat-note"></div>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Operator Skill, Tempo &amp; Stress</div>
+          <div class="form-row">
+            <label for="lock-skill">Lockpicking Skill (1–10)</label>
+            <input type="number" id="lock-skill" min="1" max="10" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="lock-tempo">Tension / Working Tempo</label>
+            <select id="lock-tempo"></select>
+          </div>
+          <div class="form-row">
+            <label for="lock-access">Posture &amp; Light on Keyway</label>
+            <select id="lock-access"></select>
+          </div>
+          <div class="form-row">
+            <label for="lock-stress">Steadiness / Physical Stress</label>
+            <select id="lock-stress"></select>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-actions det-footer-actions">
+      <button type="button" class="btn btn-primary btn-sm" id="btn-done-lockpicking">Close</button>
+    </div>
+  </div>
+</div>

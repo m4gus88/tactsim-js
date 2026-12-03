@@ -2405,6 +2405,48 @@ input:focus, select:focus {
   }
 }
 
+.lock-progress-strip {
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lock-prog-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+}
+
+.lock-prog-label {
+  color: var(--text-main);
+  font-weight: 600;
+}
+
+.lock-prog-flags {
+  color: var(--accent-amber);
+}
+
+.lock-prog-track {
+  height: 7px;
+  background: #232a35;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.lock-prog-fill {
+  height: 100%;
+  background: var(--accent-amber);
+  transition: width 0.2s ease, background-color 0.2s ease;
+}
+
 .impairment-callout {
   margin-top: 8px;
   padding: 6px 8px;
