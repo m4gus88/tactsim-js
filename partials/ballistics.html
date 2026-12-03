@@ -1,6 +1,6 @@
-<section class="panel simulator-panel">
+<section class="panel simulator-panel" id="simulator-panel">
   <div class="panel-header">
-    <h2>Ballistics Workbench</h2>
+    <h2>Attack Workbench</h2>
     <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
       <div class="mode-switch">
         <button type="button" class="toggle-btn active" id="btn-sim-mode-full">Full Ballistics</button>
@@ -8,13 +8,14 @@
         <button type="button" class="toggle-btn" id="btn-sim-mode-explosive">Explosive / Grenade</button>
         <button type="button" class="toggle-btn" id="btn-sim-mode-melee">Melee Combat</button>
       </div>
-      <select id="env-preset-select" class="input-sm" title="Load Environment Preset"></select>
-      <button type="button" class="btn btn-sm" id="btn-hide-ballistics" title="Hide Ballistics &amp; Medical panel">Hide</button>
+      <select id="env-preset-select" class="input-sm wb-adv-only" title="Load Environment Preset"></select>
+      <button type="button" class="btn btn-sm toggle-btn" id="btn-workbench-adv" title="Show/Hide geometry, atmosphere, full ballistics table &amp; tissue layers">Advanced ▾</button>
+      <button type="button" class="btn btn-sm" id="btn-hide-ballistics" title="Hide Attack Workbench panel">Hide</button>
     </div>
   </div>
 
   <div id="sim-full-controls">
-    <div class="sim-inputs-grid">
+    <div class="sim-inputs-grid wb-adv-only">
     <div class="input-group-box">
       <h3>Engagement Geometry</h3>
       <div class="form-row">
@@ -73,7 +74,7 @@
   </div>
 
   <div class="input-group-box shot-params-box">
-    <h3>Shot &amp; Player Roll</h3>
+    <h3 class="wb-adv-only">Shot &amp; Player Roll</h3>
     <div class="shot-params-grid">
       <div class="shot-param-field">
         <label for="sim-aim-time">Aim Time (s)</label>
@@ -83,6 +84,16 @@
         <label for="sim-d100" title="Player d100 roll (1 = best center, 100 = worst; blank = Auto)">d100 Roll (1–100)</label>
         <input type="number" id="sim-d100" min="1" max="100" step="1" placeholder="Auto" />
       </div>
+      <div class="shot-param-field">
+        <label for="sim-fire-mode">Fire Mode</label>
+        <select id="sim-fire-mode">
+          <option value="single">Single Shot (1 rd)</option>
+          <option value="auto_05">Auto Burst (0.5 s)</option>
+          <option value="custom">Custom Burst (N Shots)</option>
+        </select>
+      </div>
+    </div>
+    <div class="burst-params-grid wb-adv-only">
       <div class="shot-param-field">
         <label for="sim-clock-dir" title="Dispersion clock direction">Clock Dir</label>
         <select id="sim-clock-dir">
@@ -99,16 +110,6 @@
           <option value="9">9:00 (270° Left)</option>
           <option value="10">10:00 (300°)</option>
           <option value="11">11:00 (330°)</option>
-        </select>
-      </div>
-    </div>
-    <div class="burst-params-grid">
-      <div class="shot-param-field">
-        <label for="sim-fire-mode">Fire Mode</label>
-        <select id="sim-fire-mode">
-          <option value="single">Single Shot (1 rd)</option>
-          <option value="auto_05">Auto Burst (0.5 s)</option>
-          <option value="custom">Custom Burst (N Shots)</option>
         </select>
       </div>
       <div class="shot-param-field">
@@ -380,11 +381,11 @@
             <option value="none">No Defense / Surprised</option>
           </select>
         </div>
-        <div class="shot-param-field">
+        <div class="shot-param-field wb-adv-only">
           <label for="melee-x-cm">Aim X (cm)</label>
           <input type="number" id="melee-x-cm" step="0.5" value="0" />
         </div>
-        <div class="shot-param-field">
+        <div class="shot-param-field wb-adv-only">
           <label for="melee-y-cm">Aim Y (cm)</label>
           <input type="number" id="melee-y-cm" step="0.5" value="33" />
         </div>
@@ -404,11 +405,11 @@
           </label>
         </div>
       </div>
-      <div class="melee-slider-row">
+      <div class="melee-slider-row wb-adv-only">
         <label for="melee-telegraph">Telegraph / Commitment <strong id="melee-telegraph-val">35%</strong></label>
         <input type="range" id="melee-telegraph" min="0" max="100" step="5" value="35" />
       </div>
-      <div class="melee-vis-row">
+      <div class="melee-vis-row wb-adv-only">
         <select id="melee-ambient-light" class="input-sm" title="Ambient Lighting synced with Atmosphere settings">
           <option value="daylight">Daylight</option>
           <option value="twilight">Twilight</option>
@@ -456,7 +457,34 @@
   </template>
 
   <div class="sim-results-grid">
-    <div class="readout-box">
+    <div class="simple-verdict-box wb-simple-only" id="wb-simple-verdict">
+      <div class="simple-verdict-head">
+        <h3>Outcome Verdict</h3>
+        <span class="badge" id="simple-verdict-badge">Standby</span>
+      </div>
+      <div class="simple-verdict-zone" id="simple-verdict-zone">—</div>
+      <div class="simple-verdict-grid">
+        <div class="sv-stat">
+          <span class="sv-lbl">Incapacitation</span>
+          <span class="sv-val" id="simple-verdict-incap">—</span>
+        </div>
+        <div class="sv-stat">
+          <span class="sv-lbl">Critical Window</span>
+          <span class="sv-val" id="simple-verdict-crit">—</span>
+        </div>
+        <div class="sv-stat">
+          <span class="sv-lbl">Penetration</span>
+          <span class="sv-val" id="simple-verdict-pen">—</span>
+        </div>
+        <div class="sv-stat">
+          <span class="sv-lbl">Bleed Rate</span>
+          <span class="sv-val" id="simple-verdict-bleed">—</span>
+        </div>
+      </div>
+      <div class="simple-verdict-hint">Toggle <strong>Advanced ▾</strong> for physics tables, tissue layers &amp; overrides.</div>
+    </div>
+
+    <div class="readout-box wb-adv-only">
       <h3>Ballistics Readout</h3>
       <table class="readout-table">
         <tbody>
@@ -484,7 +512,6 @@
           <tr><td>Angle of Fall</td><td id="res-angle">—</td></tr>
         </tbody>
       </table>
-      <div class="impairment-callout hidden" id="workbench-impairment-note"></div>
     </div>
 
     <div class="target-box">
@@ -515,7 +542,7 @@
           <option value="origin">Origin (0, 0)</option>
           <option value="custom">Custom (Click / X,Y)</option>
         </select>
-        <div class="aim-xy-inputs">
+        <div class="aim-xy-inputs wb-adv-only">
           <label for="aim-x-input">X</label>
           <input type="number" id="aim-x-input" class="input-sm" step="0.5" value="0" title="Aim X Offset (cm)" />
           <label for="aim-y-input">Y</label>
@@ -524,12 +551,13 @@
       </div>
       <div class="svg-wrapper is-interactive" id="target-svg-container" title="Click target plane to set aim point"></div>
       <div class="target-hover-bar" id="target-hover-readout">Click target to set aim point</div>
-      <div class="sight-toggle">
+      <div class="sight-toggle wb-adv-only">
         <button class="toggle-btn active" id="btn-mode-zeroed">Zeroed Sight Offset</button>
         <button class="toggle-btn" id="btn-mode-bore">Raw Bore Line</button>
       </div>
     </div>
   </div>
+  <div class="impairment-callout hidden" id="workbench-impairment-note"></div>
 
   <div class="burst-results-bar hidden" id="burst-results-bar">
     <div class="burst-bar-header">
@@ -565,12 +593,14 @@
         <button type="button" class="btn btn-sm hidden" id="btn-term-reset-inspect" title="Return wound view to Primary Target">Back to Primary</button>
       </div>
       <div style="display:flex; gap:6px; align-items:center;">
-        <button type="button" class="btn btn-sm btn-accent-outline" id="btn-rerun-terminal" title="Recalculate only terminal ballistics using current cover &amp; armor overrides">Recalculate Terminal</button>
+        <button type="button" class="btn btn-sm btn-accent-outline wb-adv-only" id="btn-rerun-terminal" title="Recalculate only terminal ballistics using current cover &amp; armor overrides">Recalculate Terminal</button>
         <span class="badge" id="term-trauma-badge">Standby</span>
       </div>
     </div>
 
-    <div class="term-override-target-note" id="term-override-target-label"></div>
+    <div class="term-override-target-note wb-adv-only" id="term-override-target-label"></div>
+
+    <div class="term-barrier-banner hidden" id="term-barrier-summary"></div>
 
     <div class="term-apply-bar hidden" id="term-apply-bar">
       <div class="term-apply-info">
@@ -601,6 +631,7 @@
       </div>
     </template>
 
+    <div class="wb-adv-only" id="terminal-adv-body">
     <div class="terminal-overrides-bar">
       <div class="shot-param-field">
         <label for="term-cover-material">Cover Material</label>
@@ -619,8 +650,6 @@
         <select id="term-override-helmet"></select>
       </div>
     </div>
-
-    <div class="term-barrier-banner hidden" id="term-barrier-summary"></div>
 
     <div class="terminal-summary-grid">
       <div class="term-stat"><span class="term-label">Penetration</span><span class="term-val" id="term-penetration">—</span></div>
@@ -684,6 +713,7 @@
           <div class="surv-bar-track"><div class="surv-bar-fill" id="term-bar-hospital"></div></div>
         </div>
       </div>
+    </div>
     </div>
   </div>
 

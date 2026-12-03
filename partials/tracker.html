@@ -1,17 +1,34 @@
 <section class="panel tracker-panel">
   <div class="panel-header">
-    <h2>Combatant Tracker</h2>
-    <div style="display:flex; gap:6px; align-items:center;">
+    <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+      <h2>Combatants</h2>
       <span class="badge" id="active-matchup-label">No Attacker / Target</span>
+    </div>
+    <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+      <div class="mode-switch mode-switch-xs" title="Switch between single selected combatant card or full roster cards">
+        <button type="button" class="toggle-btn active" id="btn-card-mode-selected">Selected</button>
+        <button type="button" class="toggle-btn" id="btn-card-mode-all">All Cards</button>
+      </div>
+      <button type="button" class="btn btn-sm" id="btn-toggle-animal-bar" title="Show animal spawner">+ Animal</button>
       <button type="button" class="btn btn-sm" id="btn-hide-tracker" title="Hide Combatant Tracker panel">Hide</button>
     </div>
   </div>
-  <div class="tracker-animal-bar">
+  <div class="roster-strip" id="tracker-roster-strip"></div>
+  <div class="tracker-animal-bar hidden" id="tracker-animal-bar">
     <select id="tracker-animal-species" class="input-sm" title="Select animal species to spawn onto the map"></select>
     <button type="button" class="btn btn-sm" id="btn-add-animal" title="Spawn selected animal preset onto the tactical map">+ Add Animal</button>
   </div>
   <div class="combatant-list" id="combatant-list"></div>
 </section>
+
+<template id="tpl-roster-pill">
+  <button type="button" class="roster-pill" title="Select combatant">
+    <span class="rp-dot"></span>
+    <span class="rp-name"></span>
+    <span class="rp-role hidden"></span>
+    <span class="rp-stam"></span>
+  </button>
+</template>
 
 <template id="tpl-combatant-card">
   <div class="combatant-card">
@@ -27,6 +44,20 @@
         <option value="Prone">Prone</option>
       </select>
     </div>
+    <div class="card-simple-stats">
+      <div class="card-mini-stat">
+        <span class="mini-lbl">Status</span>
+        <span class="mini-val card-simple-cond">Healthy</span>
+      </div>
+      <div class="card-mini-stat">
+        <span class="mini-lbl">Stamina</span>
+        <span class="mini-val card-simple-stam">100%</span>
+      </div>
+      <div class="card-mini-stat">
+        <span class="mini-lbl">Readiness</span>
+        <span class="mini-val card-simple-ammo">20/20</span>
+      </div>
+    </div>
     <div class="card-decision-bar hidden" title="OODA Decision Delay — click to cancel/skip decision gate">
       <div class="decision-bar-head">
         <span class="decision-status-text">Deciding...</span>
@@ -36,6 +67,10 @@
         <div class="progress-fill decision-progress-fill"></div>
       </div>
     </div>
+    <div class="card-burn-bar hidden">
+      <span class="badge card-burn-badge">BURNING</span>
+      <button type="button" class="btn btn-sm btn-stop-burn" title="Extinguish active burns on this combatant">Extinguish</button>
+    </div>
     <div class="card-action-status">
       <span class="status-text"></span>
       <span class="queued-count"></span>
@@ -43,62 +78,63 @@
     <div class="progress-track">
       <div class="progress-fill"></div>
     </div>
-    <div class="card-move-status">
-      <span class="move-status-text">Move: Idle</span>
-      <span class="move-queued-count"></span>
-    </div>
-    <div class="progress-track move-progress-track">
-      <div class="progress-fill move-progress-fill"></div>
-    </div>
-    <div class="card-medical-bar">
-      <div class="med-status-wrap">
-        <span class="badge med-cond-badge">Healthy</span>
-        <span class="med-vitals-text">HR 72 • 120/80 • SpO2 98%</span>
+    <div class="card-move-wrap">
+      <div class="card-move-status">
+        <span class="move-status-text">Move: Idle</span>
+        <span class="move-queued-count"></span>
       </div>
-      <button type="button" class="btn btn-sm btn-open-med" title="Inspect medical status, wounds, and treatments">Medical</button>
+      <div class="progress-track move-progress-track">
+        <div class="progress-fill move-progress-fill"></div>
+      </div>
     </div>
-    <div class="card-fatigue-bar">
-      <div class="fat-meters-wrap">
-        <div class="fat-meter-row" title="Aerobic Stamina Remaining (drains over sustained jog/load, recovers at rest)">
-          <span class="fat-lbl">Stam</span>
-          <div class="fat-track"><div class="fat-fill fat-fill-aero" style="width:100%;"></div></div>
-          <span class="fat-val fat-val-aero">100%</span>
+    <div class="card-details-drawer">
+      <div class="card-medical-bar">
+        <div class="med-status-wrap">
+          <span class="badge med-cond-badge">Healthy</span>
+          <span class="med-vitals-text">HR 72 • 120/80 • SpO2 98%</span>
         </div>
-        <div class="fat-meter-row" title="Anaerobic Burst Reserve (Sprint, Melee, Bow Draw, Heavy Terrain)">
-          <span class="fat-lbl">Burst</span>
-          <div class="fat-track"><div class="fat-fill fat-fill-ana" style="width:100%;"></div></div>
-          <span class="fat-val fat-val-ana">100%</span>
+        <button type="button" class="btn btn-sm btn-open-med" title="Inspect medical status, wounds, and treatments">Medical</button>
+      </div>
+      <div class="card-fatigue-bar">
+        <div class="fat-meters-wrap">
+          <div class="fat-meter-row" title="Aerobic Stamina Remaining (drains over sustained jog/load, recovers at rest)">
+            <span class="fat-lbl">Stam</span>
+            <div class="fat-track"><div class="fat-fill fat-fill-aero" style="width:100%;"></div></div>
+            <span class="fat-val fat-val-aero">100%</span>
+          </div>
+          <div class="fat-meter-row" title="Anaerobic Burst Reserve (Sprint, Melee, Bow Draw, Heavy Terrain)">
+            <span class="fat-lbl">Burst</span>
+            <div class="fat-track"><div class="fat-fill fat-fill-ana" style="width:100%;"></div></div>
+            <span class="fat-val fat-val-ana">100%</span>
+          </div>
+        </div>
+        <span class="badge card-adr-badge is-calm" title="Sympathetic Adrenaline Level (open Medical to adjust or surge)">Calm</span>
+      </div>
+      <div class="card-inv-bar">
+        <div class="inv-summary-wrap">
+          <span class="badge inv-load-badge">Load: 0.0 kg</span>
+          <span class="inv-breakdown-text">Gear 0.0 + Items 0.0 kg</span>
+        </div>
+        <button type="button" class="btn btn-sm btn-open-inv" title="Inspect equipped gear weight and manage carried inventory items">Inventory</button>
+      </div>
+      <div class="card-ammo-bar hidden">
+        <div class="ammo-summary-wrap">
+          <span class="badge card-ammo-badge">MAG 20 / 20</span>
+          <span class="card-ammo-text">rds in mag</span>
+        </div>
+        <div class="ammo-controls-wrap">
+          <input type="number" class="card-ammo-input" min="0" max="999" step="1" title="Set or override rounds remaining in magazine" />
+          <button type="button" class="btn btn-sm btn-reload-mag" title="Refill magazine to firearm capacity">Reload</button>
         </div>
       </div>
-      <span class="badge card-adr-badge is-calm" title="Sympathetic Adrenaline Level (open Medical to adjust or surge)">Calm</span>
+      <div class="card-caps-line hidden"></div>
+      <div class="card-prep-line hidden"></div>
     </div>
-    <div class="card-inv-bar">
-      <div class="inv-summary-wrap">
-        <span class="badge inv-load-badge">Load: 0.0 kg</span>
-        <span class="inv-breakdown-text">Gear 0.0 + Items 0.0 kg</span>
-      </div>
-      <button type="button" class="btn btn-sm btn-open-inv" title="Inspect equipped gear weight and manage carried inventory items">Inventory</button>
-    </div>
-    <div class="card-ammo-bar hidden">
-      <div class="ammo-summary-wrap">
-        <span class="badge card-ammo-badge">MAG 20 / 20</span>
-        <span class="card-ammo-text">rds in mag</span>
-      </div>
-      <div class="ammo-controls-wrap">
-        <input type="number" class="card-ammo-input" min="0" max="999" step="1" title="Set or override rounds remaining in magazine" />
-        <button type="button" class="btn btn-sm btn-reload-mag" title="Refill magazine to firearm capacity">Reload</button>
-      </div>
-    </div>
-    <div class="card-caps-line hidden"></div>
-    <div class="card-burn-bar hidden">
-      <span class="badge card-burn-badge">BURNING</span>
-      <button type="button" class="btn btn-sm btn-stop-burn" title="Extinguish active burns on this combatant">Extinguish</button>
-    </div>
-    <div class="card-prep-line hidden"></div>
     <div class="card-controls">
-      <div style="display:flex; gap:4px;">
+      <div style="display:flex; gap:4px; flex-wrap:wrap;">
         <button class="btn btn-sm btn-add-act">+ Action</button>
         <button class="btn btn-sm btn-add-move" title="Queue waypoint movement or posture change">+ Move</button>
+        <button type="button" class="btn btn-sm btn-card-more" title="Toggle detailed vitals, stamina, inventory, and magazine controls">More Info ▾</button>
       </div>
       <div class="role-buttons">
         <button class="btn btn-sm btn-role" data-role="shooter">Set Attacker</button>

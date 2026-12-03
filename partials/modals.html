@@ -925,3 +925,57 @@
     <button type="button" class="btn btn-sm btn-danger inv-row-remove" title="Remove item">×</button>
   </div>
 </template>
+
+<div class="modal-backdrop hidden" id="atmosphere-modal">
+  <div class="modal-window modal-sm">
+    <div class="modal-header">
+      <h3>Atmosphere, Wind &amp; Lighting</h3>
+      <button type="button" class="btn btn-sm" id="btn-close-atmosphere">✕</button>
+    </div>
+    <div class="modal-form-single">
+      <div class="form-row">
+        <label for="atm-preset-select">Environment Preset</label>
+        <select id="atm-preset-select"></select>
+      </div>
+      <div class="form-row">
+        <label for="atm-ambient-light">Ambient Light</label>
+        <select id="atm-ambient-light">
+          <option value="daylight">Daylight (Full)</option>
+          <option value="twilight">Twilight / Dusk</option>
+          <option value="starlight">Night (Starlight)</option>
+          <option value="pitch_dark">Pitch Dark / Blackout</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label for="atm-visibility">Fog / Atmos Vis (m)</label>
+        <input type="number" id="atm-visibility" min="1" max="10000" step="10" value="5000" />
+      </div>
+      <div class="form-row">
+        <label for="atm-wind-speed">Wind (m/s @ °)</label>
+        <div class="split-input">
+          <input type="number" id="atm-wind-speed" min="0" max="60" step="0.1" value="4.2" />
+          <input type="number" id="atm-wind-dir" min="0" max="359" step="1" value="270" />
+        </div>
+      </div>
+      <div class="form-row">
+        <label for="atm-temp">Temperature (°C)</label>
+        <input type="number" id="atm-temp" min="-60" max="60" step="0.5" value="18" />
+      </div>
+      <div class="form-row">
+        <label for="atm-pressure">Pressure (hPa)</label>
+        <input type="number" id="atm-pressure" min="500" max="1100" step="1" value="1013" />
+      </div>
+      <div class="form-row">
+        <label for="atm-humidity">Humidity (%)</label>
+        <input type="number" id="atm-humidity" min="0" max="100" step="1" value="55" />
+      </div>
+      <div class="form-row">
+        <label for="atm-latitude">Latitude (°)</label>
+        <input type="number" id="atm-latitude" min="-90" max="90" step="0.5" value="32" />
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-done-atmosphere">Done</button>
+      </div>
+    </div>
+  </div>
+</div>

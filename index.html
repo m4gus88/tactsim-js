@@ -19,12 +19,19 @@
     <div class="topbar-right">
       <div class="mode-switch">
         <button class="btn btn-sm toggle-btn active" id="btn-toggle-tracker" title="Show/Hide Combatant Tracker panel">Combatants</button>
-        <button class="btn btn-sm toggle-btn active" id="btn-toggle-ballistics" title="Show/Hide Ballistics &amp; Medical panel">Ballistics &amp; Med</button>
+        <button class="btn btn-sm toggle-btn" id="btn-toggle-ballistics" title="Open/Hide Attack &amp; Resolution Workbench">Resolve Attack</button>
       </div>
-      <button class="btn" id="btn-open-data">Data Manager</button>
-      <button class="btn" id="btn-export-json">Export JSON</button>
-      <button class="btn" id="btn-import-json">Import JSON</button>
-      <button class="btn btn-danger" id="btn-reset-defaults" title="Reset combatants, gear, clock, and simulator inputs to defaults">Reset Defaults</button>
+      <button class="btn btn-sm" id="btn-open-atmosphere" title="Open Environment, Weather, Wind &amp; Ambient Light settings">Atmosphere</button>
+      <div class="topbar-menu-wrap" id="data-menu-wrap">
+        <button type="button" class="btn btn-sm" id="btn-data-menu" title="Manage characters, weapons, JSON export/import, or reset defaults">Data / Save ▾</button>
+        <div class="topbar-dropdown hidden" id="data-menu-dropdown">
+          <button type="button" class="btn btn-sm" id="btn-open-data">Data Manager</button>
+          <button type="button" class="btn btn-sm" id="btn-export-json">Export JSON</button>
+          <button type="button" class="btn btn-sm" id="btn-import-json">Import JSON</button>
+          <hr class="dropdown-sep" />
+          <button type="button" class="btn btn-sm btn-danger" id="btn-reset-defaults" title="Reset combatants, gear, clock, and simulator inputs to defaults">Reset Defaults</button>
+        </div>
+      </div>
       <input type="file" id="file-import-input" accept=".json" hidden />
     </div>
   </header>

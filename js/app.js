@@ -334,6 +334,9 @@ function getCombatantOverrides(combatantId) {
 function syncDockVisibility() {
   const showTracker = db.uiPanels?.tracker !== false;
   const showBallistics = db.uiPanels?.ballistics !== false;
+  const isAdv = Boolean(db.uiPanels?.workbenchAdvanced);
+  const isTlCollapsed = Boolean(db.uiPanels?.timelineCollapsed);
+
   document.getElementById('mount-tracker')?.classList.toggle('hidden', !showTracker);
   document.getElementById('mount-ballistics')?.classList.toggle('hidden', !showBallistics);
 
@@ -343,6 +346,21 @@ function syncDockVisibility() {
 
   document.getElementById('btn-toggle-tracker')?.classList.toggle('active', showTracker);
   document.getElementById('btn-toggle-ballistics')?.classList.toggle('active', showBallistics);
+
+  const simPanel = document.getElementById('simulator-panel');
+  if (simPanel) simPanel.classList.toggle('is-advanced', isAdv);
+  const advBtn = document.getElementById('btn-workbench-adv');
+  if (advBtn) {
+    advBtn.classList.toggle('active', isAdv);
+    advBtn.textContent = isAdv ? 'Basic ▴' : 'Advanced ▾';
+  }
+
+  const drawer = document.getElementById('timeline-drawer');
+  const chevron = document.getElementById('timeline-chevron');
+  if (drawer) drawer.classList.toggle('collapsed', isTlCollapsed);
+  if (chevron) chevron.textContent = isTlCollapsed ? '▲' : '▼';
+  document.body.classList.toggle('timeline-collapsed', isTlCollapsed);
+
   requestAnimationFrame(() => drawMap());
 }
 
@@ -432,6 +450,16 @@ function persistAndRefresh() {
     },
     onOpenInventoryModal(charId) {
       openInventoryModal(charId);
+    },
+    onSelectCombatant(charId) {
+      if (!db.map) return;
+      db.map.selectedCombatantId = charId;
+      persistAndRefresh();
+    },
+    onToggleCardDetails() {
+      if (!db.uiPanels) db.uiPanels = {};
+      db.uiPanels.cardDetailsOpen = !Boolean(db.uiPanels.cardDetailsOpen);
+      persistAndRefresh();
     },
     onSelectRole(role, charId) {
       if (role === 'shooter') db.shooterId = charId;
@@ -533,7 +561,12 @@ function persistAndRefresh() {
       if (db.simMode === 'full' || db.simMode === 'melee') refreshBallisticsView();
     },
     onRemoveExplosive: removeExplosiveById,
-    onRemoveBullet: removeBulletById
+    onRemoveBullet: removeBulletById,
+    onSelectCombatant(charId) {
+      if (!db.map) return;
+      db.map.selectedCombatantId = charId;
+      persistAndRefresh();
+    }
   });
 
   populateEnvironmentDropdown();
@@ -564,6 +597,7 @@ function persistAndRefresh() {
       inspectedVictimId = null;
       selectedBurstShotIdx = 0;
       db.simMode = 'full';
+      db.uiPanels.ballistics = true;
       syncTargetControls();
       persistAndRefresh();
       refreshBallisticsView();
@@ -583,6 +617,7 @@ function persistAndRefresh() {
       inspectedVictimId = null;
       selectedBurstShotIdx = 0;
       db.simMode = 'explosive';
+      db.uiPanels.ballistics = true;
       syncTargetControls();
       persistAndRefresh();
       refreshBallisticsView();
@@ -606,6 +641,8 @@ function persistAndRefresh() {
       inspectedVictimId = null;
       selectedBurstShotIdx = 0;
       db.simMode = 'explosive';
+      db.uiPanels.ballistics = true;
+      syncDockVisibility();
       syncTargetControls();
       refreshBallisticsView();
     },
@@ -640,11 +677,14 @@ function populateExplosiveDropdown() {
 }
 
 function populateEnvironmentDropdown() {
-  const select = document.getElementById('env-preset-select');
-  const currentVal = select.value;
-  select.replaceChildren(new Option('Environment Presets...', ''));
-  db.environments.forEach((e) => select.add(new Option(e.name, e.id)));
-  select.value = currentVal;
+  ['env-preset-select', 'atm-preset-select'].forEach((id) => {
+    const select = document.getElementById(id);
+    if (!select) return;
+    const currentVal = select.value;
+    select.replaceChildren(new Option('Environment Presets...', ''));
+    db.environments.forEach((e) => select.add(new Option(e.name, e.id)));
+    select.value = currentVal;
+  });
 }
 
 function populateDirectAmmoDropdown() {
@@ -686,30 +726,32 @@ function syncEnvStateToDom() {
     const el = document.getElementById(id);
     if (el && document.activeElement !== el && val !== undefined) el.value = val;
   };
-  setIf('sim-temp', env.tempC ?? 18);
-  setIf('sim-pressure', env.pressureHpa ?? 1013);
-  setIf('sim-humidity', env.humidityPct ?? 55);
-  setIf('sim-wind-speed', env.windSpeedMs ?? 4.2);
-  setIf('sim-wind-dir', env.windDirDeg ?? 270);
-  setIf('sim-latitude', env.latitudeDeg ?? 32);
-  setIf('sim-visibility', env.visibilityM ?? 5000);
+  ['sim', 'atm'].forEach((prefix) => {
+    setIf(`${prefix}-temp`, env.tempC ?? 18);
+    setIf(`${prefix}-pressure`, env.pressureHpa ?? 1013);
+    setIf(`${prefix}-humidity`, env.humidityPct ?? 55);
+    setIf(`${prefix}-wind-speed`, env.windSpeedMs ?? 4.2);
+    setIf(`${prefix}-wind-dir`, env.windDirDeg ?? 270);
+    setIf(`${prefix}-latitude`, env.latitudeDeg ?? 32);
+    setIf(`${prefix}-visibility`, env.visibilityM ?? 5000);
+    setIf(`${prefix}-ambient-light`, env.ambientLight || 'daylight');
+  });
   setIf('melee-vis-input', Math.round(env.visibilityM ?? 5000));
-  setIf('sim-ambient-light', env.ambientLight || 'daylight');
   setIf('melee-ambient-light', env.ambientLight || 'daylight');
 }
 
-function syncEnvDomToState(sourceVisId = 'sim-visibility', sourceLightId = 'sim-ambient-light') {
+function syncEnvDomToState(sourceVisId = 'sim-visibility', sourceLightId = 'sim-ambient-light', prefix = 'sim') {
   if (!db.environment) db.environment = {};
   const readNum = (id, fallback) => {
     const v = parseFloat(document.getElementById(id)?.value);
     return Number.isFinite(v) ? v : fallback;
   };
-  db.environment.tempC = readNum('sim-temp', db.environment.tempC ?? 18);
-  db.environment.pressureHpa = readNum('sim-pressure', db.environment.pressureHpa ?? 1013);
-  db.environment.humidityPct = readNum('sim-humidity', db.environment.humidityPct ?? 55);
-  db.environment.windSpeedMs = Math.max(0, readNum('sim-wind-speed', db.environment.windSpeedMs ?? 4.2));
-  db.environment.windDirDeg = ((readNum('sim-wind-dir', db.environment.windDirDeg ?? 270) % 360) + 360) % 360;
-  db.environment.latitudeDeg = readNum('sim-latitude', db.environment.latitudeDeg ?? 32);
+  db.environment.tempC = readNum(`${prefix}-temp`, db.environment.tempC ?? 18);
+  db.environment.pressureHpa = readNum(`${prefix}-pressure`, db.environment.pressureHpa ?? 1013);
+  db.environment.humidityPct = readNum(`${prefix}-humidity`, db.environment.humidityPct ?? 55);
+  db.environment.windSpeedMs = Math.max(0, readNum(`${prefix}-wind-speed`, db.environment.windSpeedMs ?? 4.2));
+  db.environment.windDirDeg = ((readNum(`${prefix}-wind-dir`, db.environment.windDirDeg ?? 270) % 360) + 360) % 360;
+  db.environment.latitudeDeg = readNum(`${prefix}-latitude`, db.environment.latitudeDeg ?? 32);
   const rawLight = document.getElementById(sourceLightId)?.value;
   if (rawLight) {
     db.environment.ambientLight = rawLight;
@@ -1054,6 +1096,9 @@ function advanceClock(deltaSeconds) {
     selectedDetonationId = detonatedId;
     inspectedVictimId = null;
     selectedBurstShotIdx = 0;
+    db.simMode = 'explosive';
+    db.uiPanels.ballistics = true;
+    syncTargetControls();
   }
 
   let impactedBullet = null;
@@ -1075,6 +1120,12 @@ function advanceClock(deltaSeconds) {
     lastSimResult = impactedBullet.simResult;
     inspectedVictimId = null;
     selectedBurstShotIdx = 0;
+    db.simMode = 'full';
+    db.uiPanels.ballistics = true;
+    syncTargetControls();
+  }
+  if (meleeCompleted) {
+    db.uiPanels.ballistics = true;
   }
 
   if (moveProgressed) {
@@ -2474,10 +2525,10 @@ function bindEvents() {
   document.getElementById('btn-tl-next').addEventListener('click', advanceToNextEvent);
 
   document.getElementById('timeline-toggle-bar').addEventListener('click', () => {
-    const drawer = document.getElementById('timeline-drawer');
-    const chevron = document.getElementById('timeline-chevron');
-    drawer.classList.toggle('collapsed');
-    chevron.textContent = drawer.classList.contains('collapsed') ? '▲' : '▼';
+    if (!db.uiPanels) db.uiPanels = {};
+    db.uiPanels.timelineCollapsed = !Boolean(db.uiPanels.timelineCollapsed);
+    saveDatabase(db);
+    syncDockVisibility();
   });
 
   const togglePanel = (panelKey) => {
@@ -2487,6 +2538,69 @@ function bindEvents() {
   };
   document.getElementById('btn-toggle-tracker')?.addEventListener('click', () => togglePanel('tracker'));
   document.getElementById('btn-toggle-ballistics')?.addEventListener('click', () => togglePanel('ballistics'));
+  document.getElementById('btn-workbench-adv')?.addEventListener('click', () => {
+    if (!db.uiPanels) db.uiPanels = {};
+    db.uiPanels.workbenchAdvanced = !Boolean(db.uiPanels.workbenchAdvanced);
+    saveDatabase(db);
+    syncDockVisibility();
+  });
+  document.getElementById('btn-card-mode-selected')?.addEventListener('click', () => {
+    if (!db.uiPanels) db.uiPanels = {};
+    db.uiPanels.cardMode = 'selected';
+    persistAndRefresh();
+  });
+  document.getElementById('btn-card-mode-all')?.addEventListener('click', () => {
+    if (!db.uiPanels) db.uiPanels = {};
+    db.uiPanels.cardMode = 'all';
+    persistAndRefresh();
+  });
+  document.getElementById('btn-toggle-animal-bar')?.addEventListener('click', (e) => {
+    const bar = document.getElementById('tracker-animal-bar');
+    if (!bar) return;
+    const isNowOpen = bar.classList.toggle('hidden') === false;
+    e.currentTarget.classList.toggle('active', isNowOpen);
+  });
+
+  const dataDropdown = document.getElementById('data-menu-dropdown');
+  const dataMenuBtn = document.getElementById('btn-data-menu');
+  dataMenuBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isHidden = dataDropdown?.classList.toggle('hidden');
+    dataMenuBtn.classList.toggle('active', !isHidden);
+  });
+  dataDropdown?.addEventListener('click', (e) => {
+    if (e.target.closest('button')) {
+      dataDropdown.classList.add('hidden');
+      dataMenuBtn?.classList.remove('active');
+    }
+  });
+  document.addEventListener('click', (e) => {
+    if (!dataDropdown || dataDropdown.classList.contains('hidden')) return;
+    if (!e.target.closest('#data-menu-wrap')) {
+      dataDropdown.classList.add('hidden');
+      dataMenuBtn?.classList.remove('active');
+    }
+  });
+
+  const openAtmosphereModal = () => {
+    syncEnvStateToDom();
+    document.getElementById('atmosphere-modal')?.classList.remove('hidden');
+  };
+  const closeAtmosphereModal = () => {
+    document.getElementById('atmosphere-modal')?.classList.add('hidden');
+  };
+  document.getElementById('btn-open-atmosphere')?.addEventListener('click', openAtmosphereModal);
+  document.getElementById('btn-close-atmosphere')?.addEventListener('click', closeAtmosphereModal);
+  document.getElementById('btn-done-atmosphere')?.addEventListener('click', closeAtmosphereModal);
+  const mapEnvBadge = document.getElementById('map-env-badge');
+  mapEnvBadge?.addEventListener('click', openAtmosphereModal);
+  mapEnvBadge?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      openAtmosphereModal();
+    }
+  });
+
   document.getElementById('btn-hide-tracker')?.addEventListener('click', () => {
     db.uiPanels.tracker = false;
     saveDatabase(db);
@@ -2504,7 +2618,7 @@ function bindEvents() {
       db.map.selectedObstacleId = null;
       db.map.selectedSmokeId = null;
       db.map.selectedTerrainId = null;
-      drawMap();
+      persistAndRefresh();
     },
     onSelectObstacle(oid) {
       db.map.selectedObstacleId = oid;
@@ -3076,7 +3190,7 @@ function bindEvents() {
   ['sim-temp', 'sim-pressure', 'sim-humidity', 'sim-wind-speed', 'sim-wind-dir', 'sim-latitude', 'sim-visibility']
     .forEach((id) => {
       document.getElementById(id)?.addEventListener('input', () => {
-        syncEnvDomToState('sim-visibility');
+        syncEnvDomToState('sim-visibility', 'sim-ambient-light', 'sim');
         saveDatabase(db);
         if (db.simMode === 'melee' || db.simMode === 'explosive' || (db.map?.smokeClouds || []).length > 0) {
           refreshBallisticsView();
@@ -3085,6 +3199,26 @@ function bindEvents() {
         }
       });
     });
+  ['atm-temp', 'atm-pressure', 'atm-humidity', 'atm-wind-speed', 'atm-wind-dir', 'atm-latitude', 'atm-visibility']
+    .forEach((id) => {
+      document.getElementById(id)?.addEventListener('input', () => {
+        syncEnvDomToState('atm-visibility', 'atm-ambient-light', 'atm');
+        saveDatabase(db);
+        if (db.simMode === 'melee' || db.simMode === 'explosive' || (db.map?.smokeClouds || []).length > 0) {
+          refreshBallisticsView();
+        } else {
+          drawMap();
+        }
+      });
+    });
+  document.getElementById('atm-preset-select')?.addEventListener('change', (e) => {
+    if (e.target.value) applyEnvironmentPreset(e.target.value);
+  });
+  document.getElementById('atm-ambient-light')?.addEventListener('change', () => {
+    syncEnvDomToState('atm-visibility', 'atm-ambient-light', 'atm');
+    saveDatabase(db);
+    refreshBallisticsView();
+  });
   document.getElementById('melee-vis-input')?.addEventListener('input', () => {
     syncEnvDomToState('melee-vis-input', 'melee-ambient-light');
     saveDatabase(db);

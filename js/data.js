@@ -15,7 +15,7 @@ export { normalizeInventoryList, computeCombatantInventorySummary, normalizeMove
 const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 26,
+  schemaVersion: 27,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -35,7 +35,11 @@ export const DEFAULT_DATABASE = {
   },
   uiPanels: {
     tracker: true,
-    ballistics: true
+    ballistics: false,
+    cardMode: 'selected',
+    cardDetailsOpen: false,
+    workbenchAdvanced: false,
+    timelineCollapsed: false
   },
   map: {
     viewCenterX: 0,
@@ -1745,7 +1749,11 @@ function normalizeDatabase(parsed) {
   const ui = merged.uiPanels && typeof merged.uiPanels === 'object' ? merged.uiPanels : {};
   merged.uiPanels = {
     tracker: ui.tracker !== undefined ? Boolean(ui.tracker) : defUi.tracker,
-    ballistics: ui.ballistics !== undefined ? Boolean(ui.ballistics) : defUi.ballistics
+    ballistics: ui.ballistics !== undefined ? Boolean(ui.ballistics) : defUi.ballistics,
+    cardMode: ui.cardMode === 'all' ? 'all' : 'selected',
+    cardDetailsOpen: ui.cardDetailsOpen !== undefined ? Boolean(ui.cardDetailsOpen) : defUi.cardDetailsOpen,
+    workbenchAdvanced: ui.workbenchAdvanced !== undefined ? Boolean(ui.workbenchAdvanced) : defUi.workbenchAdvanced,
+    timelineCollapsed: ui.timelineCollapsed !== undefined ? Boolean(ui.timelineCollapsed) : defUi.timelineCollapsed
   };
   const defMap = DEFAULT_DATABASE.map;
   const mp = merged.map && typeof merged.map === 'object' ? merged.map : {};
@@ -2019,6 +2027,9 @@ function normalizeDatabase(parsed) {
   }
   merged.terminalOverridesByCombatant = normOvMap;
   const prevVersion = Number(parsed && parsed.schemaVersion) || 1;
+  if (prevVersion < 27) {
+    merged.uiPanels = structuredClone(defUi);
+  }
   if (prevVersion < 2) {
     const davis = merged.combatants.find((c) => c.id === 'char_davis');
     if (davis && davis.weaponId === 'wpn_m110' && davis.ammoId === 'ammo_m80') {

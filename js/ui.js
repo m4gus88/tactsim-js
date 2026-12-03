@@ -78,6 +78,8 @@ export function renderCombatantTracker(db, callbacks) {
   cachedMeleeWeaponsRef = Array.isArray(db.meleeWeapons) ? db.meleeWeapons : [];
   cachedShieldsRef = Array.isArray(db.shields) ? db.shields : [];
   const listEl = document.getElementById('combatant-list');
+  const rosterEl = document.getElementById('tracker-roster-strip');
+  const rosterTpl = document.getElementById('tpl-roster-pill');
   const matchupBadge = document.getElementById('active-matchup-label');
   const tpl = document.getElementById('tpl-combatant-card');
 
@@ -85,9 +87,63 @@ export function renderCombatantTracker(db, callbacks) {
   const target = db.combatants.find((c) => c.id === db.targetId);
   matchupBadge.textContent = (shooter ? shooter.name : 'None') + ' → ' + (target ? target.name : 'None');
 
+  const cardMode = db.uiPanels?.cardMode === 'all' ? 'all' : 'selected';
+  const detailsExpanded = Boolean(db.uiPanels?.cardDetailsOpen);
+  document.getElementById('btn-card-mode-selected')?.classList.toggle('active', cardMode === 'selected');
+  document.getElementById('btn-card-mode-all')?.classList.toggle('active', cardMode === 'all');
+
+  const selectedCid = db.combatants.some((c) => c.id === db.map?.selectedCombatantId)
+    ? db.map.selectedCombatantId
+    : (db.combatants.at(0)?.id || null);
+
+  if (rosterEl && rosterTpl) {
+    rosterEl.replaceChildren();
+    db.combatants.forEach((char) => {
+      const medR = normalizeMedicalState(char.medical, char);
+      const capsR = computeEffectiveCapabilities(char, db);
+      const fatR = capsR.fatigue?.fatigue || medR.fatigue || { aerobicFatiguePct: 0 };
+      const stamR = Math.round(Math.max(0, 100 - (fatR.aerobicFatiguePct || 0)));
+
+      const pillFrag = rosterTpl.content.cloneNode(true);
+      const pill = pillFrag.querySelector('.roster-pill');
+      const dot = pillFrag.querySelector('.rp-dot');
+      const nameEl = pillFrag.querySelector('.rp-name');
+      const roleEl = pillFrag.querySelector('.rp-role');
+      const stamEl = pillFrag.querySelector('.rp-stam');
+
+      pill.classList.toggle('is-selected', char.id === selectedCid);
+      pill.classList.toggle('is-dead', medR.consciousness === 'dead');
+      if (dot) {
+        dot.classList.remove('is-healthy', 'is-impaired', 'is-dead');
+        dot.classList.add(medR.consciousness === 'dead' || medR.consciousness === 'unconscious' ? 'is-dead' : (capsR.isImpaired ? 'is-impaired' : 'is-healthy'));
+      }
+      if (nameEl) nameEl.textContent = char.name;
+      if (roleEl) {
+        const roles = [];
+        if (char.id === db.shooterId) roles.push('A');
+        if (char.id === db.targetId) roles.push('T');
+        if (roles.length > 0) {
+          roleEl.textContent = roles.join('/');
+          roleEl.classList.remove('hidden');
+        } else {
+          roleEl.classList.add('hidden');
+        }
+      }
+      if (stamEl) {
+        stamEl.textContent = medR.consciousness === 'dead' ? 'KIA' : (medR.consciousness === 'unconscious' ? 'KO' : `${stamR}%`);
+      }
+      pill.addEventListener('click', () => callbacks.onSelectCombatant?.(char.id));
+      rosterEl.appendChild(pillFrag);
+    });
+  }
+
+  const visibleCombatants = cardMode === 'all'
+    ? db.combatants
+    : db.combatants.filter((c) => c.id === selectedCid);
+
   listEl.replaceChildren();
 
-  db.combatants.forEach((char) => {
+  visibleCombatants.forEach((char) => {
     const spSpec = getSpeciesSpec(char);
     const weapon = spSpec.canShoot ? db.weapons.find((w) => w.id === char.weaponId) : null;
     const ammo = spSpec.canShoot ? db.ammo.find((a) => a.id === char.ammoId) : null;
@@ -103,6 +159,15 @@ export function renderCombatantTracker(db, callbacks) {
     const card = frag.querySelector('.combatant-card');
     if (isShooter) card.classList.add('is-shooter');
     if (isTarget) card.classList.add('is-target');
+    if (char.id === selectedCid) card.classList.add('is-selected');
+    if (detailsExpanded) card.classList.add('is-expanded');
+
+    const moreBtn = card.querySelector('.btn-card-more');
+    if (moreBtn) {
+      moreBtn.classList.toggle('active', detailsExpanded);
+      moreBtn.textContent = detailsExpanded ? 'Less Info ▴' : 'More Info ▾';
+      moreBtn.addEventListener('click', () => callbacks.onToggleCardDetails?.());
+    }
 
     const med = normalizeMedicalState(char.medical, char);
     const caps = computeEffectiveCapabilities(char, db);
@@ -402,6 +467,36 @@ export function renderCombatantTracker(db, callbacks) {
       }
     }
 
+    const simpleCond = card.querySelector('.card-simple-cond');
+    if (simpleCond && condBadge) {
+      simpleCond.textContent = condBadge.textContent;
+      simpleCond.classList.remove('is-healthy', 'is-impaired', 'is-stunned', 'is-unconscious', 'is-dead');
+      if (med.consciousness === 'dead') simpleCond.classList.add('is-dead');
+      else if (med.consciousness === 'unconscious') simpleCond.classList.add('is-unconscious');
+      else if (med.consciousness === 'stunned') simpleCond.classList.add('is-stunned');
+      else if (caps.isImpaired) simpleCond.classList.add('is-impaired');
+      else simpleCond.classList.add('is-healthy');
+    }
+    const simpleStam = card.querySelector('.card-simple-stam');
+    if (simpleStam) {
+      const fatS = caps.fatigue?.fatigue || med.fatigue || { aerobicFatiguePct: 0 };
+      const stamS = Math.round(Math.max(0, 100 - (fatS.aerobicFatiguePct || 0)));
+      simpleStam.textContent = med.consciousness === 'dead' ? '0%' : `${stamS}%`;
+    }
+    const simpleAmmo = card.querySelector('.card-simple-ammo');
+    if (simpleAmmo) {
+      if (spSpec.canShoot && weapon) {
+        const capS = Number.isFinite(weapon.magCapacity) && weapon.magCapacity >= 0 ? Math.round(weapon.magCapacity) : 30;
+        const remS = Number.isFinite(char.ammoInMag) ? Math.max(0, Math.round(char.ammoInMag)) : capS;
+        simpleAmmo.textContent = `${remS} / ${capS}`;
+      } else {
+        simpleAmmo.textContent = meleeWpn ? (meleeWpn.name.split(' ')[0] || 'Melee') : 'Melee';
+      }
+    }
+
+    const mvWrap = card.querySelector('.card-move-wrap');
+    if (mvWrap) mvWrap.classList.toggle('hidden', !curMove);
+
     card.querySelector('.btn-add-act').addEventListener('click', () => callbacks.onOpenActionModal(char.id));
     card.querySelector('.btn-add-move')?.addEventListener('click', () => callbacks.onOpenMoveModal?.(char.id));
 
@@ -448,7 +543,10 @@ export function renderTimeline(db, callbacks) {
     const firstAct = char.actionQueue.at(0) || null;
 
     const rowFrag = rowTpl.content.cloneNode(true);
-    rowFrag.querySelector('.lane-name').textContent = char.name;
+    const laneNameEl = rowFrag.querySelector('.lane-name');
+    laneNameEl.textContent = char.name;
+    laneNameEl.classList.toggle('is-selected', char.id === db.map?.selectedCombatantId);
+    laneNameEl.addEventListener('click', () => callbacks.onSelectCombatant?.(char.id));
     rowFrag.querySelector('.btn-lane-add').addEventListener('click', () => callbacks.onOpenActionModal(char.id));
     rowFrag.querySelector('.btn-lane-add-move')?.addEventListener('click', () => callbacks.onOpenMoveModal?.(char.id));
 
@@ -1657,6 +1755,41 @@ function syncTermApplyBar({ victimSummary = null, terminal = null, combatant = n
     (spec.totalBleedMlSec > 0 ? ' • Bleed +' + spec.totalBleedMlSec.toFixed(1) + ' mL/s' : '');
 }
 
+export function syncSimpleVerdictBox() {
+  const zoneSrc = document.getElementById('res-hit-zone');
+  const badgeSrc = document.getElementById('term-trauma-badge');
+  const incapSrc = document.getElementById('term-incap-pct');
+  const critSrc = document.getElementById('term-critical-time');
+  const penSrc = document.getElementById('term-penetration');
+  const bleedSrc = document.getElementById('term-bleed');
+
+  const zoneDst = document.getElementById('simple-verdict-zone');
+  const badgeDst = document.getElementById('simple-verdict-badge');
+  const incapDst = document.getElementById('simple-verdict-incap');
+  const critDst = document.getElementById('simple-verdict-crit');
+  const penDst = document.getElementById('simple-verdict-pen');
+  const bleedDst = document.getElementById('simple-verdict-bleed');
+
+  if (zoneDst && zoneSrc) {
+    zoneDst.textContent = zoneSrc.textContent || '—';
+    zoneDst.style.color = zoneSrc.style.color || '';
+  }
+  if (badgeDst && badgeSrc) {
+    badgeDst.textContent = badgeSrc.textContent || 'Standby';
+    badgeDst.style.color = badgeSrc.style.color || '';
+  }
+  if (incapDst && incapSrc) {
+    incapDst.textContent = incapSrc.textContent || '—';
+    incapDst.style.color = incapSrc.style.color || '';
+  }
+  if (critDst && critSrc) {
+    critDst.textContent = critSrc.textContent || '—';
+    critDst.style.color = critSrc.style.color || '';
+  }
+  if (penDst && penSrc) penDst.textContent = penSrc.textContent || '—';
+  if (bleedDst && bleedSrc) bleedDst.textContent = bleedSrc.textContent || '—';
+}
+
 function renderTerminalPanel(terminal, hitZone, inspectCombatant = null, onResetInspect = null) {
   const badge = document.getElementById('term-trauma-badge');
   const inspectBadge = document.getElementById('term-inspect-badge');
@@ -1828,6 +1961,7 @@ function renderTerminalPanel(terminal, hitZone, inspectCombatant = null, onReset
     frag.querySelector('.tl-status').textContent = layer.status;
     tbody.appendChild(frag);
   });
+  syncSimpleVerdictBox();
 }
 
 const CLEARABLE_READOUT_IDS = [
@@ -3019,6 +3153,7 @@ export async function renderDirectShotResults(directShot, targetCombatant, targe
     renderTerminalPanel(primaryTerm, renderInfo.hitZone, null, mapContext?.onInspectVictim);
     syncTermApplyBar({ victimSummary: activeVSum, terminal: primaryTerm, combatant: targetCombatant });
   }
+  syncSimpleVerdictBox();
   return engagement;
 }
 
@@ -3240,6 +3375,7 @@ export async function renderSimulationResults(
     renderTerminalPanel(selTerminal, selInfo.hitZone, null, mapContext?.onInspectVictim);
     syncTermApplyBar({ victimSummary: activeVSum, terminal: selTerminal, combatant: targetCombatant });
   }
+  syncSimpleVerdictBox();
   return engagement;
 }
 
@@ -4336,6 +4472,7 @@ export async function renderExplosiveDetonationResults({
   }
 
   syncTermApplyBar({ victimSummary: activeVictim, combatant: activeVictim.combatant });
+  syncSimpleVerdictBox();
   return engagement;
 }
 
@@ -5233,6 +5370,7 @@ export async function renderMeleeStrikeResults({
 
   renderTerminalPanel(terminal, selInfo.hitZone, null, null);
   syncTermApplyBar({ terminal, combatant: terminal?.prognosis ? defender : null });
+  syncSimpleVerdictBox();
 
   return {
     kind: 'melee',
