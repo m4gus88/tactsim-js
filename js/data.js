@@ -23,7 +23,7 @@ export { normalizeInventoryList, computeCombatantInventorySummary, normalizeMove
 const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 29,
+  schemaVersion: 30,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -144,6 +144,8 @@ export const DEFAULT_DATABASE = {
   aimPoint: { preset: 'center_mass', xCm: 0, yCm: 33 },
   explosiveShot: {
     subMode: 'throw',
+    arcMode: 'direct',
+    glShots: 1,
     explosiveId: 'exp_m67',
     targetX: 10.0,
     targetY: 0.0,
@@ -520,6 +522,34 @@ export const DEFAULT_DATABASE = {
       massKg: 3.4,
       cyclicRpm: 12,
       magCapacity: 1
+    },
+    {
+      id: 'wpn_m79',
+      name: 'M79 40mm Grenade Launcher (Single-Shot)',
+      weaponCategory: 'launcher',
+      launcherCaliber: '40x46',
+      sightHeightMm: 46,
+      barrelLengthMm: 356,
+      barrelTwistInches: 48,
+      twistDirection: 'right',
+      accuracyMoa: 9.0,
+      massKg: 2.93,
+      cyclicRpm: 25,
+      magCapacity: 1
+    },
+    {
+      id: 'wpn_mgl140',
+      name: 'Milkor MGL-140 (6-Rd 40mm Rotary GL)',
+      weaponCategory: 'launcher',
+      launcherCaliber: '40x46',
+      sightHeightMm: 58,
+      barrelLengthMm: 300,
+      barrelTwistInches: 48,
+      twistDirection: 'right',
+      accuracyMoa: 10.5,
+      massKg: 5.30,
+      cyclicRpm: 120,
+      magCapacity: 6
     }
   ],
   ammo: [
@@ -1408,6 +1438,125 @@ export const DEFAULT_DATABASE = {
       smokeDurationSec: 75,
       smokeDensity: 1.10,
       smokeColor: '#cbd5e1'
+    },
+    {
+      id: 'exp_40mm_he',
+      name: 'M406 40×46mm HE-Frag (US/NATO)',
+      category: 'frag',
+      delivery: 'launcher',
+      launcherCaliber: '40x46',
+      muzzleVelMs: 76,
+      projMassG: 180,
+      armingDistM: 14,
+      detonateOnImpact: true,
+      bounceAirburstHeightM: 0,
+      shapedChargePenMm: 0,
+      totalMassG: 230,
+      fillerMassG: 32,
+      tntEquiv: 1.35,
+      caseMassG: 140,
+      fragCount: 420,
+      fragMeanGrains: 2.0,
+      gurneyConstMs: 2680,
+      fuseSec: 14.0,
+      diameterMm: 40,
+      restitution: 0.28
+    },
+    {
+      id: 'exp_40mm_hedp',
+      name: 'M433 40×46mm HEDP (Shaped Charge + Frag)',
+      category: 'frag',
+      delivery: 'launcher',
+      launcherCaliber: '40x46',
+      muzzleVelMs: 76,
+      projMassG: 185,
+      armingDistM: 14,
+      detonateOnImpact: true,
+      bounceAirburstHeightM: 0,
+      shapedChargePenMm: 50,
+      totalMassG: 230,
+      fillerMassG: 45,
+      tntEquiv: 1.35,
+      caseMassG: 115,
+      fragCount: 280,
+      fragMeanGrains: 1.8,
+      gurneyConstMs: 2740,
+      fuseSec: 14.0,
+      diameterMm: 40,
+      restitution: 0.25
+    },
+    {
+      id: 'exp_40mm_smoke',
+      name: 'M713 40×46mm Smoke Marker (Impact)',
+      category: 'smoke',
+      delivery: 'launcher',
+      launcherCaliber: '40x46',
+      muzzleVelMs: 75,
+      projMassG: 170,
+      armingDistM: 14,
+      detonateOnImpact: true,
+      bounceAirburstHeightM: 0,
+      shapedChargePenMm: 0,
+      totalMassG: 225,
+      fillerMassG: 80,
+      tntEquiv: 0.0,
+      caseMassG: 90,
+      fragCount: 0,
+      fragMeanGrains: 0,
+      gurneyConstMs: 0,
+      fuseSec: 12.0,
+      diameterMm: 40,
+      restitution: 0.30,
+      smokeRadiusM: 4.5,
+      smokeDurationSec: 50,
+      smokeDensity: 0.80,
+      smokeColor: '#f87171'
+    },
+    {
+      id: 'exp_40mm_airburst',
+      name: 'M397 40×46mm Jumping Airburst (Bounce)',
+      category: 'frag',
+      delivery: 'launcher',
+      launcherCaliber: '40x46',
+      muzzleVelMs: 76,
+      projMassG: 185,
+      armingDistM: 15,
+      detonateOnImpact: false,
+      bounceAirburstHeightM: 1.3,
+      shapedChargePenMm: 0,
+      totalMassG: 235,
+      fillerMassG: 32,
+      tntEquiv: 1.35,
+      caseMassG: 145,
+      fragCount: 460,
+      fragMeanGrains: 2.0,
+      gurneyConstMs: 2680,
+      fuseSec: 14.0,
+      diameterMm: 40,
+      restitution: 0.55
+    },
+    {
+      id: 'exp_vog25',
+      name: 'VOG-25 40mm Caseless HE (GP-25)',
+      category: 'frag',
+      delivery: 'launcher',
+      launcherCaliber: 'vog25',
+      muzzleVelMs: 76,
+      projMassG: 250,
+      armingDistM: 15,
+      detonateOnImpact: true,
+      bounceAirburstHeightM: 0,
+      shapedChargePenMm: 0,
+      totalMassG: 250,
+      fillerMassG: 48,
+      tntEquiv: 1.30,
+      caseMassG: 180,
+      fragCount: 500,
+      fragMeanGrains: 2.2,
+      gurneyConstMs: 2620,
+      fuseSec: 14.0,
+      diameterMm: 40,
+      restitution: 0.25
     }
   ],
   meleeWeapons: [
@@ -1738,6 +1887,27 @@ function normalizeDatabase(parsed) {
       stockMod: canShoot ? (STOCK_PRESETS[c.stockMod] ? c.stockMod : 'standard') : 'standard',
       gripMod: canShoot ? (GRIP_PRESETS[c.gripMod] ? c.gripMod : 'standard') : 'standard',
       underbarrel: canShoot ? (UNDERBARREL_PRESETS[c.underbarrel] ? c.underbarrel : 'none') : 'none',
+      glAmmoId: (() => {
+        if (!canShoot) return null;
+        if (c.glAmmoId && (merged.explosives || DEFAULT_DATABASE.explosives).some((e) => e.id === c.glAmmoId)) {
+          return c.glAmmoId;
+        }
+        if (c.underbarrel === 'ubgl_gp25') return 'exp_vog25';
+        if (c.underbarrel === 'ubgl_m203') return 'exp_40mm_he';
+        const wpn = (merged.weapons || []).find((w) => w.id === c.weaponId);
+        if (wpn && wpn.weaponCategory === 'launcher') {
+          return wpn.launcherCaliber === 'vog25' ? 'exp_vog25' : 'exp_40mm_he';
+        }
+        return null;
+      })(),
+      glRoundsLeft: (() => {
+        if (!canShoot) return 0;
+        const ub = UNDERBARREL_PRESETS[c.underbarrel];
+        if (ub && ub.glSpec) {
+          return Number.isFinite(c.glRoundsLeft) ? Math.max(0, Math.round(c.glRoundsLeft)) : (ub.glSpec.magCapacity || 1);
+        }
+        return Number.isFinite(c.glRoundsLeft) ? Math.max(0, Math.round(c.glRoundsLeft)) : 0;
+      })(),
       bipodDeployed: typeof c.bipodDeployed === 'boolean' ? c.bipodDeployed : null,
       choke: canShoot ? (c.choke || 'none') : 'none',
       bodyArmor: spSpec.isAnimal ? (c.bodyArmor || 'none') : (c.bodyArmor || 'none'),
@@ -1867,16 +2037,20 @@ function normalizeDatabase(parsed) {
     obstacles: normObstacles
   };
   merged.weapons = (merged.weapons || []).map((w) => {
-    const cat = ['firearm', 'bow', 'crossbow'].includes(w.weaponCategory) ? w.weaponCategory : 'firearm';
+    const cat = ['firearm', 'bow', 'crossbow', 'launcher'].includes(w.weaponCategory) ? w.weaponCategory : 'firearm';
     const isArch = cat === 'bow' || cat === 'crossbow';
+    const isLauncher = cat === 'launcher';
     const clean = Object.assign({}, w, {
       weaponCategory: cat,
-      accuracyMoa: Number.isFinite(w.accuracyMoa) ? w.accuracyMoa : (isArch ? 4.5 : 2.0),
-      barrelLengthMm: Number.isFinite(w.barrelLengthMm) ? w.barrelLengthMm : (isArch ? 800 : 508),
-      massKg: Number.isFinite(w.massKg) ? w.massKg : (isArch ? 1.8 : 3.8),
-      cyclicRpm: Number.isFinite(w.cyclicRpm) ? w.cyclicRpm : (isArch ? 20 : 600),
-      magCapacity: Number.isFinite(w.magCapacity) && w.magCapacity >= 0 ? Math.round(w.magCapacity) : (isArch ? 1 : 30)
+      accuracyMoa: Number.isFinite(w.accuracyMoa) ? w.accuracyMoa : (isLauncher ? 9.5 : isArch ? 4.5 : 2.0),
+      barrelLengthMm: Number.isFinite(w.barrelLengthMm) ? w.barrelLengthMm : (isLauncher ? 356 : isArch ? 800 : 508),
+      massKg: Number.isFinite(w.massKg) ? w.massKg : (isLauncher ? 2.93 : isArch ? 1.8 : 3.8),
+      cyclicRpm: Number.isFinite(w.cyclicRpm) ? w.cyclicRpm : (isLauncher ? 25 : isArch ? 20 : 600),
+      magCapacity: Number.isFinite(w.magCapacity) && w.magCapacity >= 0 ? Math.round(w.magCapacity) : (isLauncher || isArch ? 1 : 30)
     });
+    if (isLauncher) {
+      clean.launcherCaliber = ['40x46', 'vog25', '40x53'].includes(w.launcherCaliber) ? w.launcherCaliber : '40x46';
+    }
     if (isArch) {
       clean.bowProfile = ['longbow', 'recurve', 'compound', 'crossbow'].includes(w.bowProfile)
         ? w.bowProfile
@@ -1910,6 +2084,16 @@ function normalizeDatabase(parsed) {
     : structuredClone(DEFAULT_DATABASE.explosives)
   ).map((ex) => Object.assign({}, ex, {
     category: ex.category || 'frag',
+    delivery: ex.delivery === 'launcher' ? 'launcher' : 'thrown',
+    launcherCaliber: ex.delivery === 'launcher'
+      ? (['40x46', 'vog25', '40x53'].includes(ex.launcherCaliber) ? ex.launcherCaliber : '40x46')
+      : '40x46',
+    muzzleVelMs: Number.isFinite(ex.muzzleVelMs) ? Math.max(20, ex.muzzleVelMs) : 76,
+    projMassG: Number.isFinite(ex.projMassG) ? Math.max(40, ex.projMassG) : (Number.isFinite(ex.totalMassG) ? Math.max(40, ex.totalMassG * 0.78) : 180),
+    armingDistM: Number.isFinite(ex.armingDistM) ? Math.max(0, ex.armingDistM) : 14,
+    detonateOnImpact: ex.detonateOnImpact !== undefined ? Boolean(ex.detonateOnImpact) : ex.delivery === 'launcher',
+    bounceAirburstHeightM: Number.isFinite(ex.bounceAirburstHeightM) ? Math.max(0, ex.bounceAirburstHeightM) : 0,
+    shapedChargePenMm: Number.isFinite(ex.shapedChargePenMm) ? Math.max(0, ex.shapedChargePenMm) : 0,
     totalMassG: Number.isFinite(ex.totalMassG) ? ex.totalMassG : 400,
     fillerMassG: Number.isFinite(ex.fillerMassG) ? ex.fillerMassG : 180,
     tntEquiv: Number.isFinite(ex.tntEquiv) ? ex.tntEquiv : 1.0,
@@ -1979,7 +2163,9 @@ function normalizeDatabase(parsed) {
   const defExp = DEFAULT_DATABASE.explosiveShot;
   const es = merged.explosiveShot && typeof merged.explosiveShot === 'object' ? merged.explosiveShot : {};
   merged.explosiveShot = {
-    subMode: es.subMode === 'place' ? 'place' : 'throw',
+    subMode: ['throw', 'launch', 'place'].includes(es.subMode) ? es.subMode : 'throw',
+    arcMode: es.arcMode === 'high' ? 'high' : 'direct',
+    glShots: Number.isFinite(es.glShots) ? Math.min(6, Math.max(1, Math.round(es.glShots))) : 1,
     explosiveId: es.explosiveId || defExp.explosiveId,
     targetX: Number.isFinite(es.targetX) ? es.targetX : defExp.targetX,
     targetY: Number.isFinite(es.targetY) ? es.targetY : defExp.targetY,
@@ -2047,6 +2233,20 @@ function normalizeDatabase(parsed) {
   const prevVersion = Number(parsed && parsed.schemaVersion) || 1;
   if (prevVersion < 27) {
     merged.uiPanels = structuredClone(defUi);
+  }
+  if (prevVersion < 30) {
+    ['wpn_m79', 'wpn_mgl140'].forEach((id) => {
+      const defW = DEFAULT_DATABASE.weapons.find((w) => w.id === id);
+      if (defW && !merged.weapons.some((w) => w.id === id)) {
+        merged.weapons.push(structuredClone(defW));
+      }
+    });
+    ['exp_40mm_he', 'exp_40mm_hedp', 'exp_40mm_smoke', 'exp_40mm_airburst', 'exp_vog25'].forEach((id) => {
+      const defEx = DEFAULT_DATABASE.explosives.find((ex) => ex.id === id);
+      if (defEx && !merged.explosives.some((ex) => ex.id === id)) {
+        merged.explosives.push(structuredClone(defEx));
+      }
+    });
   }
   if (prevVersion < 2) {
     const davis = merged.combatants.find((c) => c.id === 'char_davis');

@@ -246,7 +246,7 @@ export function classifyActionDomain(action) {
   if (/\b(dope|solution|rangefind|range find|windage|compensat|marksmanship|calculate|calc hold)\b/.test(lbl)) return 'marksmanship';
   if (/\b(archery|bow|crossbow|arrow|bolt|nock|loose|span)\b/.test(lbl)) return 'archery';
   if (/\b(throw|grenade|molotov|smoke|flashbang|toss|lob)\b/.test(lbl)) return 'throwing';
-  if (/\b(aim|fire|shot|shoot|reload|burst|chamber)\b/.test(lbl)) return 'shooting';
+  if (/\b(aim|fire|shot|shoot|reload|burst|chamber|launch|launcher|gl|40mm)\b/.test(lbl)) return 'shooting';
   if (/\b(tourniquet|pack|seal|oxygen|iv|treat|heal|extinguish|drop & roll)\b/.test(lbl)) return 'medical';
   return 'general';
 }

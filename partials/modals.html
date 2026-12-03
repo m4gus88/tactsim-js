@@ -98,6 +98,8 @@
             <option value="Draw &amp; Loose Arrow|1.4">Draw &amp; Loose Arrow (1.4s)</option>
             <option value="Span &amp; Load Crossbow|3.5">Span &amp; Load Crossbow (3.5s)</option>
             <option value="Throw Grenade|1.0">Throw Grenade (1.0s)</option>
+            <option value="Fire Grenade Launcher|0.4">Fire Grenade Launcher (0.4s)</option>
+            <option value="Reload Grenade Launcher|2.8">Reload Grenade Launcher / UBGL (2.8s)</option>
             <option value="Melee Prep: Seek Opening (Seme)|1.5|seme">Melee Prep: Seme (1.5s)</option>
             <option value="Melee Prep: Coiled Set (Tame)|2.0|tame">Melee Prep: Tame (2.0s)</option>
             <option value="Melee Prep: Blade Beat / Bind|0.9|bind">Melee Prep: Blade Bind (0.9s)</option>
@@ -227,6 +229,8 @@
       <div class="form-row" data-human-only="true"><label>Loaded Ammo</label><select name="ammoId"></select></div>
       <div class="form-row" data-human-only="true"><label>Mag Rounds Left</label><input type="number" min="0" max="999" step="1" name="ammoInMag" /></div>
       <div class="form-row" data-human-only="true"><label>Zero Range (m)</label><input type="number" step="5" name="zeroRangeM" required /></div>
+      <div class="form-row" data-human-only="true" data-ubgl-only="true"><label>UBGL Loaded Round</label><select name="glAmmoId"></select></div>
+      <div class="form-row" data-human-only="true" data-ubgl-only="true"><label>UBGL Rounds Left</label><input type="number" min="0" max="6" step="1" name="glRoundsLeft" /></div>
       <div class="form-row"><label>Melee / Natural Weapon</label><select name="meleeWeaponId"></select></div>
       <div class="form-row" data-human-only="true"><label>Held Shield</label><select name="shieldId"></select></div>
     </div>
@@ -291,8 +295,17 @@
         <label>Weapon Class</label>
         <select name="weaponCategory">
           <option value="firearm">Firearm (Chamber / Barrel)</option>
+          <option value="launcher">Grenade Launcher (Standalone / Rotary)</option>
           <option value="bow">Bow (Hand-Drawn Limbs)</option>
           <option value="crossbow">Crossbow (Latched Prod)</option>
+        </select>
+      </div>
+      <div class="form-row" data-launcher-only="true">
+        <label>Launcher Caliber</label>
+        <select name="launcherCaliber">
+          <option value="40x46">40×46mm NATO (LV)</option>
+          <option value="vog25">VOG-25 40mm Caseless</option>
+          <option value="40x53">40×53mm HV</option>
         </select>
       </div>
       <div class="form-row"><label>Weapon Mass (kg)</label><input type="number" min="0.3" max="50" step="0.05" name="massKg" required /></div>
@@ -427,10 +440,42 @@
           <option value="smoke">Smoke Screen (Obscurant)</option>
         </select>
       </div>
+      <div class="form-row">
+        <label>Delivery</label>
+        <select name="delivery">
+          <option value="thrown">Hand-Thrown / Placed</option>
+          <option value="launcher">Grenade Launcher (40mm)</option>
+        </select>
+      </div>
       <div class="form-row"><label>Total Mass (g)</label><input type="number" min="50" max="20000" step="1" name="totalMassG" required /></div>
       <div class="form-row"><label>Fuse Delay (s)</label><input type="number" min="0.5" max="30" step="0.1" name="fuseSec" required /></div>
       <div class="form-row"><label>Body Diameter (mm)</label><input type="number" min="20" max="250" step="1" name="diameterMm" required /></div>
       <div class="form-row"><label>Bounce Restitution</label><input type="number" min="0.05" max="0.8" step="0.01" name="restitution" required /></div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="launcher" data-launcher-exp-only="true">
+    <summary class="dm-form-summary">Launcher &amp; Impact Fuze</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row" data-launcher-exp-only="true">
+        <label>Launcher Caliber</label>
+        <select name="launcherCaliber">
+          <option value="40x46">40×46mm NATO (LV)</option>
+          <option value="vog25">VOG-25 40mm Caseless</option>
+          <option value="40x53">40×53mm HV</option>
+        </select>
+      </div>
+      <div class="form-row" data-launcher-exp-only="true"><label>Muzzle Vel (m/s)</label><input type="number" min="20" max="400" step="1" name="muzzleVelMs" /></div>
+      <div class="form-row" data-launcher-exp-only="true"><label>Proj. Mass (g)</label><input type="number" min="40" max="2000" step="1" name="projMassG" /></div>
+      <div class="form-row" data-launcher-exp-only="true"><label>Arming Dist (m)</label><input type="number" min="0" max="100" step="1" name="armingDistM" /></div>
+      <div class="form-row" data-launcher-exp-only="true">
+        <label>Impact Fuze</label>
+        <select name="detonateOnImpact">
+          <option value="true">Point-Detonating (On Impact)</option>
+          <option value="false">Timed / Jumping Airburst</option>
+        </select>
+      </div>
+      <div class="form-row" data-launcher-exp-only="true"><label>Bounce Airburst (m)</label><input type="number" min="0" max="6" step="0.1" name="bounceAirburstHeightM" /></div>
+      <div class="form-row" data-launcher-exp-only="true"><label>HEDP RHA Pen (mm)</label><input type="number" min="0" max="300" step="1" name="shapedChargePenMm" /></div>
     </div>
   </details>
   <details class="dm-form-section" data-section="blast">

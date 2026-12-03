@@ -157,6 +157,11 @@ export function computeExertionImpulseCost(combatant, spec = {}, encumbrance = n
     anaerobicCost = clamp(((2.4 + massG / 450) * loadMult) / endScale, 1.5, 8.0);
     aerobicCost = anaerobicCost * 0.20;
     adrGain = 5;
+  } else if (kind === 'gl_fire') {
+    const imp = Math.max(5, Number(spec.impulseNs) || 20);
+    anaerobicCost = clamp(((1.2 + imp / 16) * loadMult) / endScale, 0.8, 6.0);
+    aerobicCost = anaerobicCost * 0.22;
+    adrGain = 6;
   } else if (kind === 'posture_change') {
     const fromP = spec.fromPosture || 'Standing';
     const toP = spec.toPosture || 'Standing';

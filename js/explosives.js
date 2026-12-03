@@ -1,6 +1,7 @@
 import { COVER_HEIGHT_TIERS } from './terminal.js';
 import { evaluateBurnTerminal } from './burns.js';
 import { getCombatantPostureBoundsFromSpecies } from './species.js';
+import { resolveCombatantLauncherSetup } from './attachments.js';
 
 const GRAVITY = 9.80665;
 const AIR_DENSITY_SEA = 1.225;
@@ -333,6 +334,596 @@ export function simulateGrenadeThrow({
     detonationVel: flight.finalVel,
     airburst: flight.airburst
   };
+}
+
+export function computeLauncherMuzzleSpeedMs(launcher, explosive) {
+  const baseV = Number.isFinite(explosive?.muzzleVelMs) && explosive.muzzleVelMs > 10
+    ? explosive.muzzleVelMs
+    : 76.0;
+  const bLen = Number.isFinite(launcher?.barrelLengthMm) ? Math.max(120, launcher.barrelLengthMm) : 305;
+  const barrelScale = Math.min(1.08, Math.max(0.94, Math.pow(bLen / 305, 0.08)));
+  return Math.round(baseV * barrelScale * 10) / 10;
+}
+
+export function computeLauncherDragK(explosive, environment = null) {
+  const rho = computeThrowAirDensity(environment);
+  const projMassKg = Math.max(0.05, (explosive?.projMassG || explosive?.totalMassG || 185) * 0.001);
+  const diamM = Math.max(0.025, (explosive?.diameterMm || 40) * 0.001);
+  const area = Math.PI * Math.pow(diamM * 0.5, 2);
+  // 40mm spin-stabilized ogive grenade aerodynamic drag coefficient (~0.36)
+  return (0.5 * rho * 0.36 * area) / projMassKg;
+}
+
+function integrateNominalLauncherRange(originZ, speedMs, angleRad, dragK, windAlongMs, targetDistM) {
+  const dt = 0.015;
+  let r = 0;
+  let z = originZ;
+  let vr = speedMs * Math.cos(angleRad);
+  let vz = speedMs * Math.sin(angleRad);
+  let zAtTarget = -999;
+  let landedR = 0;
+  let crossedTarget = false;
+
+  for (let i = 0; i < 1600; i++) {
+    const prevR = r;
+    const prevZ = z;
+    const vRelR = vr - windAlongMs;
+    const spd = Math.hypot(vRelR, vz);
+    vr -= dragK * spd * vRelR * dt;
+    vz += (-GRAVITY - dragK * spd * vz) * dt;
+    r += vr * dt;
+    z += vz * dt;
+
+    if (!crossedTarget && r >= targetDistM) {
+      crossedTarget = true;
+      const frac = Math.max(0, Math.min(1, (targetDistM - prevR) / Math.max(1e-6, r - prevR)));
+      zAtTarget = prevZ + frac * (z - prevZ);
+    }
+    if (z <= 0) {
+      const frac = Math.max(0, Math.min(1, prevZ / Math.max(1e-6, prevZ - z)));
+      landedR = prevR + frac * (r - prevR);
+      break;
+    }
+  }
+  return { zAtTarget, landedR, crossedTarget };
+}
+
+export function computeLauncherMaxRangeM({ originZ = 1.5, speedMs = 76, dragK = 0.0015, windAlongMs = 0 } = {}) {
+  let bestR = 0;
+  for (let deg = 28; deg <= 52; deg += 2) {
+    const res = integrateNominalLauncherRange(originZ, speedMs, deg * DEG_TO_RAD, dragK, windAlongMs, 10000);
+    if (res.landedR > bestR) bestR = res.landedR;
+  }
+  return Math.round(bestR * 10) / 10;
+}
+
+export function solveLauncherElevationAngle({
+  originZ = 1.5,
+  targetDistM = 60,
+  targetZ = 0,
+  speedMs = 76,
+  dragK = 0.0015,
+  windAlongMs = 0,
+  arcMode = 'direct'
+} = {}) {
+  const maxRangeM = computeLauncherMaxRangeM({ originZ, speedMs, dragK, windAlongMs });
+  if (targetDistM > maxRangeM) {
+    return { angleRad: 43 * DEG_TO_RAD, outOfRange: true, maxRangeM };
+  }
+
+  if (arcMode === 'high') {
+    let lo = 46 * DEG_TO_RAD;
+    let hi = 84 * DEG_TO_RAD;
+    for (let i = 0; i < 18; i++) {
+      const mid = (lo + hi) * 0.5;
+      const sim = integrateNominalLauncherRange(originZ, speedMs, mid, dragK, windAlongMs, targetDistM);
+      // Higher angle decreases horizontal reach
+      if (sim.crossedTarget && sim.zAtTarget > targetZ) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    return { angleRad: (lo + hi) * 0.5, outOfRange: false, maxRangeM };
+  }
+
+  let lo = -12 * DEG_TO_RAD;
+  let hi = 43.5 * DEG_TO_RAD;
+  for (let i = 0; i < 18; i++) {
+    const mid = (lo + hi) * 0.5;
+    const sim = integrateNominalLauncherRange(originZ, speedMs, mid, dragK, windAlongMs, targetDistM);
+    if (sim.crossedTarget && sim.zAtTarget >= targetZ) {
+      hi = mid;
+    } else {
+      lo = mid;
+    }
+  }
+  return { angleRad: (lo + hi) * 0.5, outOfRange: false, maxRangeM };
+}
+
+export function computeLauncherRecoilDynamics({ shooter, launcher, explosive, muzzleVelMs }) {
+  const projKg = Math.max(0.05, (explosive?.projMassG || explosive?.totalMassG || 185) * 0.001);
+  // 40mm low-velocity high-low chamber uses ~1.2-2.0 g propellant + projectile impulse
+  const propKg = explosive?.launcherCaliber === '40x53' ? 0.018 : 0.0022;
+  const impulseNs = (projKg + 1.45 * propKg) * muzzleVelMs;
+  const effMassKg = Math.max(1.2, Number(launcher?.recoilMassKg) || Number(launcher?.effectiveMassKg) || 3.0);
+  const posture = shooter?.posture || 'Standing';
+  const stanceCoupling = posture === 'Prone' ? 2.1 : posture === 'Crouched' ? 1.45 : 1.0;
+  const shooterMassScale = Math.min(1.25, Math.max(0.75, (Number.isFinite(shooter?.massKg) ? shooter.massKg : 78) / 78));
+  const rawPitchKickMoa = (impulseNs / Math.sqrt(effMassKg)) * (15.5 / (stanceCoupling * shooterMassScale));
+  const rawSkill = shooter && Number.isFinite(shooter.skill) ? shooter.skill : 5;
+  const s = (Math.min(10, Math.max(1, rawSkill)) - 1) / 9;
+  const recoveryRatePerSec = (1.5 + 5.8 * Math.pow(s, 1.1)) * (posture === 'Prone' ? 1.35 : posture === 'Crouched' ? 1.15 : 1.0);
+  return { impulseNs, rawPitchKickMoa, recoveryRatePerSec, skillFactor: s };
+}
+
+function closestPointOnSeg2D(px, py, ax, ay, bx, by) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  if (len2 < 1e-10) return { u: 0, x: ax, y: ay, dist: Math.hypot(px - ax, py - ay) };
+  const u = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
+  const x = ax + u * dx;
+  const y = ay + u * dy;
+  return { u, x, y, dist: Math.hypot(px - x, py - y) };
+}
+
+function stepGrenadeLaunchFlight({
+  x0,
+  y0,
+  z0,
+  vx0,
+  vy0,
+  vz0,
+  windVec = { wx: 0, wy: 0 },
+  maxTimeSec = 14.0,
+  armingDistM = 14.0,
+  detonateOnImpact = true,
+  bounceAirburstHeightM = 0,
+  shooterId = null,
+  obstacles = [],
+  combatants = [],
+  restitution = 0.28,
+  dragK = 0.0015
+}) {
+  const dt = 0.01;
+  let x = x0;
+  let y = y0;
+  let z = z0;
+  let vx = vx0;
+  let vy = vy0;
+  let vz = vz0;
+  let t = 0;
+  let traveledDistM = 0;
+  let armingLockedDud = false;
+  let airburstBounced = false;
+  let onGround = false;
+
+  const points = [{ xM: x, yM: y, zM: z, t: 0, airborne: true }];
+  const bounces = [];
+  let firstBounceTimeSec = null;
+  let isDud = false;
+  let dudHit = null;
+  let directStrike = null;
+  let resolvedEndTimeSec = maxTimeSec;
+
+  const recordStep = Math.round(0.05 / dt);
+  const steps = Math.max(1, Math.round(maxTimeSec / dt));
+
+  for (let i = 1; i <= steps; i++) {
+    const prevX = x;
+    const prevY = y;
+    const prevZ = z;
+    const prevVz = vz;
+    t = i * dt;
+
+    if (!onGround) {
+      const vRelX = vx - windVec.wx;
+      const vRelY = vy - windVec.wy;
+      const vRelSpd = Math.hypot(vRelX, vRelY, vz);
+      const ax = -dragK * vRelSpd * vRelX;
+      const ay = -dragK * vRelSpd * vRelY;
+      const az = -GRAVITY - dragK * vRelSpd * vz;
+      vx += ax * dt;
+      vy += ay * dt;
+      vz += az * dt;
+    } else {
+      const hSpd = Math.hypot(vx, vy);
+      if (hSpd > 0.08) {
+        const drop = Math.min(hSpd, 9.0 * dt);
+        const s = (hSpd - drop) / hSpd;
+        vx *= s;
+        vy *= s;
+      } else {
+        vx = 0;
+        vy = 0;
+        resolvedEndTimeSec = t;
+        points.push({ xM: x, yM: y, zM: z, t, airborne: false });
+        break;
+      }
+      vz = 0;
+      z = 0;
+    }
+
+    let nextX = x + vx * dt;
+    let nextY = y + vy * dt;
+    let nextZ = onGround ? 0 : z + vz * dt;
+    traveledDistM += Math.hypot(nextX - prevX, nextY - prevY, nextZ - prevZ);
+
+    // Jumping airburst apex check after first armed bounce
+    if (airburstBounced && prevVz > 0 && vz <= 0 && nextZ >= 0.4) {
+      x = nextX;
+      y = nextY;
+      z = nextZ;
+      resolvedEndTimeSec = t;
+      points.push({ xM: x, yM: y, zM: z, t, airborne: true });
+      break;
+    }
+
+    // 1. Check 3D combatant hit along flight segment before cover unless wall is closer
+    const segDx = nextX - prevX;
+    const segDy = nextY - prevY;
+    const segHoriz = Math.hypot(segDx, segDy);
+
+    let bestWall = null;
+    if (segHoriz > 1e-6) {
+      let bestU = Infinity;
+      for (const obs of obstacles) {
+        const tierInfo = COVER_HEIGHT_TIERS[obs.heightTier] || COVER_HEIGHT_TIERS.medium;
+        const avgZ = (prevZ + nextZ) * 0.5;
+        if (avgZ > tierInfo.heightM) continue;
+        const wdx = obs.x2M - obs.x1M;
+        const wdy = obs.y2M - obs.y1M;
+        const wLen = Math.hypot(wdx, wdy);
+        if (wLen < 0.05) continue;
+        const denom = segDx * wdy - segDy * wdx;
+        if (Math.abs(denom) < 1e-9) continue;
+        const qpx = obs.x1M - prevX;
+        const qpy = obs.y1M - prevY;
+        const u = (qpx * wdy - qpy * wdx) / denom;
+        const v = (qpx * segDy - qpy * segDx) / denom;
+        if (u >= 0 && u <= 1 && v >= 0 && v <= 1 && u < bestU) {
+          bestU = u;
+          let nx = -wdy / wLen;
+          let ny = wdx / wLen;
+          if (segDx * nx + segDy * ny > 0) {
+            nx = -nx;
+            ny = -ny;
+          }
+          bestWall = {
+            u,
+            obs,
+            hitX: prevX + u * segDx,
+            hitY: prevY + u * segDy,
+            hitZ: Math.max(0, prevZ + u * (nextZ - prevZ)),
+            nx,
+            ny
+          };
+        }
+      }
+    }
+
+    let bestComb = null;
+    if (!onGround && Array.isArray(combatants) && combatants.length > 0) {
+      let bestCU = Infinity;
+      for (const c of combatants) {
+        if (!c?.pos || c.medical?.consciousness === 'dead') continue;
+        if (c.id === shooterId && traveledDistM < 0.9) continue;
+        const bounds = getCombatantPostureBoundsFromSpecies(c);
+        const bodyR = Math.max(0.18, (bounds.boxWidthCm * 0.01) * 0.42);
+        const cp = closestPointOnSeg2D(c.pos.xM, c.pos.yM, prevX, prevY, nextX, nextY);
+        if (cp.dist <= bodyR && cp.u < bestCU) {
+          const rayZ = prevZ + cp.u * (nextZ - prevZ);
+          if (rayZ >= bounds.minHeightM && rayZ <= bounds.maxHeightM) {
+            bestCU = cp.u;
+            bestComb = { combatant: c, bounds, u: cp.u, hitX: cp.x, hitY: cp.y, hitZ: rayZ };
+          }
+        }
+      }
+    }
+
+    if (bestComb && (!bestWall || bestComb.u <= bestWall.u)) {
+      const impactVelMs = Math.hypot(vx, vy, vz);
+      const isArmed = !armingLockedDud && traveledDistM >= armingDistM;
+      const fracH = Math.max(0, Math.min(1, (bestComb.hitZ - bestComb.bounds.minHeightM) / Math.max(0.25, bestComb.bounds.maxHeightM - bestComb.bounds.minHeightM)));
+      const localYCm = bestComb.hitZ * 100 + bestComb.bounds.groundYCm;
+      if (!isArmed) {
+        isDud = true;
+        armingLockedDud = true;
+        dudHit = {
+          combatantId: bestComb.combatant.id,
+          combatantName: bestComb.combatant.name,
+          impactVelMs: Math.round(impactVelMs * 10) / 10,
+          hitZ: Math.round(bestComb.hitZ * 100) / 100,
+          localYCm: Math.round(localYCm * 10) / 10,
+          hitZoneHint: fracH > 0.80 ? 'Head / Cranium' : fracH > 0.35 ? 'Thorax (Center Mass)' : 'Legs',
+          distanceM: Math.round(traveledDistM * 10) / 10,
+          xM: bestComb.hitX,
+          yM: bestComb.hitY
+        };
+        firstBounceTimeSec = firstBounceTimeSec ?? t;
+        x = bestComb.hitX;
+        y = bestComb.hitY;
+        z = bestComb.hitZ;
+        resolvedEndTimeSec = t;
+        bounces.push({ kind: 'dud_body', label: bestComb.combatant.name, xM: x, yM: y, zM: z, t });
+        points.push({ xM: x, yM: y, zM: z, t, airborne: true });
+        break;
+      }
+      if (detonateOnImpact || bounceAirburstHeightM > 0) {
+        directStrike = {
+          combatantId: bestComb.combatant.id,
+          combatantName: bestComb.combatant.name,
+          impactVelMs: Math.round(impactVelMs * 10) / 10,
+          hitZ: Math.round(bestComb.hitZ * 100) / 100,
+          localYCm: Math.round(localYCm * 10) / 10
+        };
+        x = bestComb.hitX;
+        y = bestComb.hitY;
+        z = bestComb.hitZ;
+        firstBounceTimeSec = firstBounceTimeSec ?? t;
+        resolvedEndTimeSec = t;
+        bounces.push({ kind: 'body_hit', label: bestComb.combatant.name, xM: x, yM: y, zM: z, t });
+        points.push({ xM: x, yM: y, zM: z, t, airborne: true });
+        break;
+      }
+    }
+
+    if (bestWall) {
+      const isArmed = !armingLockedDud && traveledDistM >= armingDistM;
+      if (isArmed && detonateOnImpact) {
+        x = bestWall.hitX;
+        y = bestWall.hitY;
+        z = bestWall.hitZ;
+        firstBounceTimeSec = firstBounceTimeSec ?? t;
+        resolvedEndTimeSec = t;
+        bounces.push({ kind: 'wall', label: bestWall.obs.label || 'Cover', xM: x, yM: y, zM: z, t });
+        points.push({ xM: x, yM: y, zM: z, t, airborne: true });
+        break;
+      }
+      if (!isArmed) {
+        isDud = true;
+        armingLockedDud = true;
+      }
+      const vn = vx * bestWall.nx + vy * bestWall.ny;
+      if (vn < 0) {
+        const bounceRest = Math.max(0.15, Math.min(0.65, restitution));
+        vx = (vx - (1 + bounceRest) * vn * bestWall.nx) * 0.72;
+        vy = (vy - (1 + bounceRest) * vn * bestWall.ny) * 0.72;
+        vz *= 0.75;
+        nextX = bestWall.hitX + bestWall.nx * 0.06;
+        nextY = bestWall.hitY + bestWall.ny * 0.06;
+        bounces.push({ kind: 'wall', label: bestWall.obs.label || 'Cover', xM: bestWall.hitX, yM: bestWall.hitY, zM: bestWall.hitZ, t });
+        points.push({ xM: bestWall.hitX, yM: bestWall.hitY, zM: bestWall.hitZ, t, airborne: !onGround });
+      }
+    }
+
+    // Ground impact
+    if (!onGround && nextZ <= 0) {
+      nextZ = 0;
+      firstBounceTimeSec = firstBounceTimeSec ?? t;
+      const isArmed = !armingLockedDud && traveledDistM >= armingDistM;
+
+      if (isArmed && !airburstBounced && bounceAirburstHeightM > 0) {
+        airburstBounced = true;
+        vx *= 0.35;
+        vy *= 0.35;
+        vz = Math.sqrt(2 * GRAVITY * Math.max(0.5, bounceAirburstHeightM));
+        bounces.push({ kind: 'ground', xM: nextX, yM: nextY, zM: 0, t });
+        points.push({ xM: nextX, yM: nextY, zM: 0, t, airborne: true });
+      } else if (isArmed && detonateOnImpact) {
+        x = nextX;
+        y = nextY;
+        z = 0;
+        resolvedEndTimeSec = t;
+        bounces.push({ kind: 'ground', xM: x, yM: y, zM: 0, t });
+        points.push({ xM: x, yM: y, zM: 0, t, airborne: false });
+        break;
+      } else {
+        if (!isArmed) {
+          isDud = true;
+          armingLockedDud = true;
+        }
+        if (Math.abs(vz) > 0.8) {
+          vz = Math.abs(vz) * Math.max(0.15, Math.min(0.60, restitution));
+          vx *= 0.45;
+          vy *= 0.45;
+          bounces.push({ kind: 'ground', xM: nextX, yM: nextY, zM: 0, t });
+          points.push({ xM: nextX, yM: nextY, zM: 0, t, airborne: true });
+        } else {
+          onGround = true;
+          vz = 0;
+          bounces.push({ kind: 'rest', xM: nextX, yM: nextY, zM: 0, t });
+          points.push({ xM: nextX, yM: nextY, zM: 0, t, airborne: false });
+        }
+      }
+    }
+
+    x = nextX;
+    y = nextY;
+    z = nextZ;
+
+    if (i % recordStep === 0 || i === steps) {
+      points.push({ xM: x, yM: y, zM: z, t, airborne: !onGround });
+    }
+  }
+
+  return {
+    points,
+    bounces,
+    finalPos: { xM: x, yM: y, zM: z },
+    finalVel: { vx, vy, vz },
+    firstBounceTimeSec: firstBounceTimeSec ?? resolvedEndTimeSec,
+    resolvedEndTimeSec,
+    airburst: z > 0.05,
+    isDud,
+    dudHit,
+    directStrike,
+    traveledDistM: Math.round(traveledDistM * 10) / 10
+  };
+}
+
+/**
+ * Simulate launching one or more grenades from a standalone or underbarrel grenade launcher
+ * using Shooting + Marksmanship dispersion, firearm recoil climb, quadratic drag + wind drift,
+ * arming-distance safety (dud kinetic hits < armingDistM), and direct/high-angle trajectories.
+ */
+export function simulateGrenadeLaunch({
+  shooter,
+  weapons = [],
+  launcherSetup = null,
+  explosive,
+  targetPos,
+  targetZ = 0,
+  obstacles = [],
+  combatants = [],
+  arcMode = 'direct',
+  shot = {},
+  environment = null,
+  shotCount = 1,
+  rng = Math.random
+}) {
+  const launcher = launcherSetup || resolveCombatantLauncherSetup(shooter, weapons);
+  const sx = shooter?.pos?.xM ?? 0;
+  const sy = shooter?.pos?.yM ?? 0;
+  const z0 = getThrowerReleaseHeightM(shooter);
+  const tx = Number.isFinite(targetPos?.xM) ? targetPos.xM : sx + 40;
+  const ty = Number.isFinite(targetPos?.yM) ? targetPos.yM : sy;
+
+  const dx = tx - sx;
+  const dy = ty - sy;
+  const distM = Math.max(0.5, Math.hypot(dx, dy));
+  const ux = dx / distM;
+  const uy = dy / distM;
+  const rx = uy;
+  const ry = -ux;
+
+  const muzzleVelMs = computeLauncherMuzzleSpeedMs(launcher, explosive);
+  const dragK = computeLauncherDragK(explosive, environment);
+  const windSpd = Number.isFinite(environment?.windSpeedMs) ? environment.windSpeedMs : 0;
+  const windDirRad = ((Number.isFinite(environment?.windDirDeg) ? environment.windDirDeg : 0) + 180) * DEG_TO_RAD;
+  const windVec = {
+    wx: windSpd * Math.sin(windDirRad),
+    wy: windSpd * Math.cos(windDirRad)
+  };
+  // Solve launch elevation against still air; crosswind and headwind/tailwind physically drift the 40mm flight
+  const nominalSol = solveLauncherElevationAngle({
+    originZ: z0,
+    targetDistM: distM,
+    targetZ: Number.isFinite(targetZ) ? Math.max(0, targetZ) : 0,
+    speedMs: muzzleVelMs,
+    dragK,
+    windAlongMs: 0,
+    arcMode
+  });
+
+  // Shooter dispersion in MOA (shooting skill + marksmanship long-range hold + launcher MOA)
+  const rawShoot = shooter && Number.isFinite(shooter.skill) ? shooter.skill : 5;
+  const shootSkill = Math.min(10, Math.max(1, rawShoot));
+  const sFactor = (shootSkill - 1) / 9;
+  const postureMult = shooter?.posture === 'Prone' ? 0.58 : shooter?.posture === 'Crouched' ? 0.78 : 1.0;
+  const wpnMoa = Number.isFinite(launcher?.accuracyMoa) ? launcher.accuracyMoa : 10.0;
+  const shooterSigmaMoa = (11.5 - 7.8 * Math.pow(sFactor, 0.85)) * postureMult;
+  const combSigmaMoa = Math.hypot(wpnMoa * 0.45, shooterSigmaMoa);
+
+  const armingDistM = Number.isFinite(explosive?.armingDistM) ? Math.max(0, explosive.armingDistM) : 14;
+  const detonateOnImpact = explosive?.detonateOnImpact !== undefined ? Boolean(explosive.detonateOnImpact) : true;
+  const bounceAirburstHeightM = Number.isFinite(explosive?.bounceAirburstHeightM) ? Math.max(0, explosive.bounceAirburstHeightM) : 0;
+  const restitution = Number.isFinite(explosive?.restitution) ? explosive.restitution : 0.28;
+  const maxTimeSec = Math.max(4.0, Number.isFinite(explosive?.fuseSec) ? explosive.fuseSec : 14.0);
+  const rpm = Math.max(10, Math.min(300, Number(launcher?.cyclicRpm) || 30));
+  const dtShot = 60 / rpm;
+  const dyn = computeLauncherRecoilDynamics({ shooter, launcher, explosive, muzzleVelMs });
+
+  const count = Math.max(1, Math.min(6, Math.round(shotCount || 1)));
+  const rounds = [];
+  let recoilPitchMoa = 0;
+  let recoilYawMoa = 0;
+
+  for (let i = 0; i < count; i++) {
+    if (i > 0) {
+      const pitchKick = dyn.rawPitchKickMoa * (0.85 + 0.30 * rng());
+      const yawKick = dyn.rawPitchKickMoa * ((0.12 - 0.06 * dyn.skillFactor) + (rng() - 0.5) * 0.28);
+      const decay = Math.exp(-dyn.recoveryRatePerSec * dtShot);
+      recoilPitchMoa = (recoilPitchMoa + pitchKick) * decay;
+      recoilYawMoa = (recoilYawMoa + yawKick) * decay;
+    }
+
+    const useCustomRoll = i === 0 && Number.isFinite(shot?.d100Roll);
+    const d100Roll = useCustomRoll ? Math.min(100, Math.max(1, Math.round(shot.d100Roll))) : (Math.floor(rng() * 100) + 1);
+    const q = Math.min(0.995, Math.max(0.005, (d100Roll - 0.5) / 100));
+    const radialZ = Math.sqrt(-2 * Math.log(1 - q));
+    const parsedClock = i === 0 ? clockToAngleRad(shot?.clockHour) : null;
+    const clockRad = parsedClock !== null ? parsedClock : rng() * 2 * Math.PI;
+
+    const pitchMoa = Math.cos(clockRad) * radialZ * combSigmaMoa + recoilPitchMoa;
+    const yawMoa = Math.sin(clockRad) * radialZ * combSigmaMoa + recoilYawMoa;
+
+    const launchElRad = nominalSol.angleRad + (pitchMoa / 60) * DEG_TO_RAD;
+    const yawErrRad = (yawMoa / 60) * DEG_TO_RAD;
+
+    const dirX = ux * Math.cos(yawErrRad) + rx * Math.sin(yawErrRad);
+    const dirY = uy * Math.cos(yawErrRad) + ry * Math.sin(yawErrRad);
+    const cosEl = Math.cos(launchElRad);
+    const sinEl = Math.sin(launchElRad);
+
+    const flight = stepGrenadeLaunchFlight({
+      x0: sx,
+      y0: sy,
+      z0,
+      vx0: dirX * muzzleVelMs * cosEl,
+      vy0: dirY * muzzleVelMs * cosEl,
+      vz0: muzzleVelMs * sinEl,
+      windVec,
+      maxTimeSec,
+      armingDistM,
+      detonateOnImpact,
+      bounceAirburstHeightM,
+      shooterId: shooter?.id || null,
+      obstacles,
+      combatants,
+      restitution,
+      dragK
+    });
+
+    rounds.push({
+      shotIndex: i,
+      launchDelaySec: Math.round(i * dtShot * 100) / 100,
+      origin: { xM: sx, yM: sy, zM: z0 },
+      aimTarget: { xM: tx, yM: ty },
+      intendedRangeM: Math.round(distM * 10) / 10,
+      maxRangeM: nominalSol.maxRangeM,
+      outOfRange: nominalSol.outOfRange,
+      armingDistM,
+      arcMode,
+      elevationDeg: Math.round((launchElRad / DEG_TO_RAD) * 10) / 10,
+      launchSpeedMs: muzzleVelMs,
+      recoilOffsetMoa: {
+        pitchMoa: Math.round(recoilPitchMoa * 10) / 10,
+        yawMoa: Math.round(recoilYawMoa * 10) / 10
+      },
+      impulseNs: Math.round(dyn.impulseNs * 10) / 10,
+      d100Roll,
+      isAutoRoll: !useCustomRoll,
+      fuseSec: Math.max(0.05, Math.round(flight.resolvedEndTimeSec * 100) / 100),
+      flightTimeToGroundSec: Math.round(flight.firstBounceTimeSec * 100) / 100,
+      points: flight.points,
+      bounces: flight.bounces,
+      detonationPos: flight.finalPos,
+      detonationVel: flight.finalVel,
+      airburst: flight.airburst,
+      isDud: flight.isDud,
+      dudHit: flight.dudHit,
+      directStrike: flight.directStrike,
+      traveledDistM: flight.traveledDistM
+    });
+  }
+
+  return Object.assign({}, rounds[0], {
+    rounds,
+    launcherName: launcher?.launcherName || 'Grenade Launcher',
+    impulseNs: Math.round(dyn.impulseNs * 10) / 10
+  });
 }
 
 export function createSeededRng(seedStr) {

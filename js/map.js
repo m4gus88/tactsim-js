@@ -1010,11 +1010,11 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
     if (pts.length === 0) {
       return { xM: exp?.detonationPos?.xM || 0, yM: exp?.detonationPos?.yM || 0, zM: exp?.detonationPos?.zM || 0, airborne: false };
     }
-    if (exp.status === 'detonated') {
+    if (exp.status === 'detonated' || exp.status === 'dud') {
       const last = pts[pts.length - 1];
       return { xM: exp.detonationPos?.xM ?? last.xM, yM: exp.detonationPos?.yM ?? last.yM, zM: exp.detonationPos?.zM ?? last.zM, airborne: false };
     }
-    const t = Math.max(0, Number(exp.elapsedSec) || 0);
+    const t = Math.max(0, (Number(exp.elapsedSec) || 0) - (Number(exp.launchDelaySec) || 0));
     if (t <= pts[0].t) return pts[0];
     for (let i = 1; i < pts.length; i++) {
       if (t <= pts[i].t) {
@@ -1097,12 +1097,23 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
     const gx = cur.xM;
     const gy = -cur.yM;
     const isDet = exp.status === 'detonated';
+    const isDud = exp.status === 'dud';
     const isSmoke = exp.category === 'smoke';
     const bRad = isDet && engagement?.kind === 'explosive' && engagement?.detonationId === exp.id
       ? engagement.blastRadii
       : null;
     const isIncendiary = !isSmoke && (exp.category === 'incendiary' || Boolean(bRad?.isIncendiary));
-    if (isDet) {
+    if (isDud) {
+      createSvgEl('circle', {
+        cx: gx,
+        cy: gy,
+        r: Math.max(0.24, 4.8 * pxScale),
+        fill: '#94a3b8',
+        stroke: '#0e1217',
+        'stroke-width': 1.2 * pxScale,
+        'pointer-events': 'none'
+      }, rayLayer);
+    } else if (isDet) {
       if (isSmoke) {
         // Smoke plume itself is rendered by smokeClouds; draw compact canister marker
         createSvgEl('circle', {
@@ -1203,7 +1214,7 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
       }, rayLayer);
     }
 
-    const rem = Math.max(0, (exp.fuseSec || 0) - (exp.elapsedSec || 0));
+    const rem = Math.max(0, (exp.launchDelaySec || 0) + (exp.fuseSec || 0) - (exp.elapsedSec || 0));
     if (!(isDet && isSmoke)) {
       const isIncendiaryLbl = !isSmoke && (exp.category === 'incendiary' || Boolean(exp.splashRadiusM));
       const burnLeft = Math.max(0, Math.round((exp.burnDurationSec || 45) - (exp.burnElapsedSec || 0)));
@@ -1211,16 +1222,18 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
       const lbl = createSvgEl('text', {
         x: gx,
         y: gy - Math.max(0.35, 8 * pxScale),
-        fill: isDet ? (isIncendiaryLbl ? (isBurnOut ? '#8b949e' : '#fb923c') : '#ff807c') : '#fde047',
+        fill: isDud ? '#cbd5e1' : isDet ? (isIncendiaryLbl ? (isBurnOut ? '#8b949e' : '#fb923c') : '#ff807c') : '#fde047',
         'font-size': 9 * pxScale,
         'font-weight': '700',
         'font-family': 'monospace',
         'text-anchor': 'middle',
         'pointer-events': 'none'
       }, rayLayer);
-      lbl.textContent = isDet
-        ? (isIncendiaryLbl ? (isBurnOut ? 'EXTINGUISHED' : 'BURNING (' + burnLeft + 's)') : (cur.zM > 0.1 ? 'DETONATED (' + cur.zM.toFixed(1) + 'm)' : 'DETONATED'))
-        : ('T-' + rem.toFixed(1) + 's' + (cur.zM > 0.05 ? ' (z ' + cur.zM.toFixed(1) + 'm)' : ''));
+      lbl.textContent = isDud
+        ? 'DUD'
+        : isDet
+          ? (isIncendiaryLbl ? (isBurnOut ? 'EXTINGUISHED' : 'BURNING (' + burnLeft + 's)') : (cur.zM > 0.1 ? 'DETONATED (' + cur.zM.toFixed(1) + 'm)' : 'DETONATED'))
+          : ('T-' + rem.toFixed(1) + 's' + (cur.zM > 0.05 ? ' (z ' + cur.zM.toFixed(1) + 'm)' : ''));
     }
   });
 

@@ -10,7 +10,8 @@ import {
   STOCK_PRESETS,
   GRIP_PRESETS,
   UNDERBARREL_PRESETS,
-  resolveEffectiveWeaponSetup
+  resolveEffectiveWeaponSetup,
+  resolveCombatantLauncherSetup
 } from './attachments.js';
 import { collectRayMapEvents, intersectObstacleRay, resolveRelativeAspect } from './map.js';
 import {
@@ -199,6 +200,7 @@ export function renderCombatantTracker(db, callbacks) {
       if (setup?.optic?.shortLabel) attTags.push(setup.optic.shortLabel);
       if (setup?.muzzle?.key === 'suppressor') attTags.push(setup.muzzle.shortLabel);
       if (setup?.isBipodEquipped) attTags.push(setup.isBipodDeployed ? 'Bipod On' : 'Bipod');
+      if (setup?.underbarrel?.glSpec && setup.underbarrel.shortLabel) attTags.push(setup.underbarrel.shortLabel);
       if (opticShort) attTags.push(opticShort);
       card.querySelector('.card-gear').textContent =
         (weapon ? weapon.name : 'Unarmed') +
@@ -350,17 +352,20 @@ export function renderCombatantTracker(db, callbacks) {
         const badge = ammoBar.querySelector('.card-ammo-badge');
         const isArch = isArcheryWeapon(weapon);
         const isCrossbow = weapon.weaponCategory === 'crossbow';
+        const isLauncher = weapon.weaponCategory === 'launcher';
         if (badge) {
           badge.classList.remove('is-full', 'is-low', 'is-empty');
           if (magRem <= 0) badge.classList.add('is-empty');
           else if (magCap > 0 && magRem <= Math.max(1, Math.floor(magCap * 0.25))) badge.classList.add('is-low');
           else badge.classList.add('is-full');
-          badge.textContent = isCrossbow
-            ? `BOLT ${magRem} / ${magCap}`
-            : (isArch ? `ARROW ${magRem} / ${magCap}` : `MAG ${magRem} / ${magCap}`);
+          badge.textContent = isLauncher
+            ? (magCap > 1 ? `CYL ${magRem} / ${magCap}` : `GL ${magRem} / ${magCap}`)
+            : isCrossbow
+              ? `BOLT ${magRem} / ${magCap}`
+              : (isArch ? `ARROW ${magRem} / ${magCap}` : `MAG ${magRem} / ${magCap}`);
         }
         const txt = ammoBar.querySelector('.card-ammo-text');
-        if (txt) txt.textContent = magRem <= 0 ? 'EMPTY' : (isArch ? (isCrossbow ? 'ready' : 'nocked') : 'rds');
+        if (txt) txt.textContent = magRem <= 0 ? 'EMPTY' : (isLauncher ? '40mm' : isArch ? (isCrossbow ? 'ready' : 'nocked') : 'rds');
         const input = ammoBar.querySelector('.card-ammo-input');
         if (input) {
           if (document.activeElement !== input) input.value = String(magRem);
@@ -375,6 +380,37 @@ export function renderCombatantTracker(db, callbacks) {
         ammoBar.classList.remove('hidden');
       } else {
         ammoBar.classList.add('hidden');
+      }
+    }
+
+    const glBar = card.querySelector('.card-gl-bar');
+    const launcherSetup = spSpec.canShoot ? resolveCombatantLauncherSetup(char, db.weapons) : null;
+    if (glBar) {
+      if (launcherSetup && launcherSetup.isUnderbarrel) {
+        const glCap = launcherSetup.magCapacity || 1;
+        const glRem = Number.isFinite(char.glRoundsLeft) ? Math.max(0, Math.round(char.glRoundsLeft)) : glCap;
+        const glBadge = glBar.querySelector('.card-gl-badge');
+        if (glBadge) {
+          glBadge.classList.remove('is-full', 'is-low', 'is-empty');
+          glBadge.classList.add(glRem <= 0 ? 'is-empty' : 'is-full');
+          glBadge.textContent = `GL ${glRem} / ${glCap}`;
+        }
+        const glTxt = glBar.querySelector('.card-gl-text');
+        if (glTxt) glTxt.textContent = glRem <= 0 ? 'EMPTY' : (launcherSetup.caliber === 'vog25' ? 'VOG-25' : '40mm');
+        const glInput = glBar.querySelector('.card-gl-input');
+        if (glInput) {
+          if (document.activeElement !== glInput) glInput.value = String(glRem);
+          glInput.addEventListener('change', (e) => {
+            const val = parseInt(e.target.value, 10);
+            callbacks.onSetGlAmmo?.(char.id, Number.isFinite(val) ? Math.max(0, val) : glRem);
+          });
+        }
+        glBar.querySelector('.btn-reload-gl')?.addEventListener('click', () => {
+          callbacks.onReloadGl?.(char.id);
+        });
+        glBar.classList.remove('hidden');
+      } else {
+        glBar.classList.add('hidden');
       }
     }
 
@@ -504,7 +540,10 @@ export function renderCombatantTracker(db, callbacks) {
       if (spSpec.canShoot && weapon) {
         const capS = Number.isFinite(weapon.magCapacity) && weapon.magCapacity >= 0 ? Math.round(weapon.magCapacity) : 30;
         const remS = Number.isFinite(char.ammoInMag) ? Math.max(0, Math.round(char.ammoInMag)) : capS;
-        simpleAmmo.textContent = `${remS} / ${capS}`;
+        const glNote = launcherSetup?.isUnderbarrel
+          ? ` • GL ${Number.isFinite(char.glRoundsLeft) ? Math.max(0, Math.round(char.glRoundsLeft)) : launcherSetup.magCapacity}/${launcherSetup.magCapacity}`
+          : '';
+        simpleAmmo.textContent = `${remS} / ${capS}${glNote}`;
       } else {
         simpleAmmo.textContent = meleeWpn ? (meleeWpn.name.split(' ')[0] || 'Melee') : 'Melee';
       }
@@ -533,7 +572,7 @@ export function renderTimeline(db, callbacks) {
   const rowTpl = document.getElementById('tpl-swimlane-row');
   const chipTpl = document.getElementById('tpl-action-chip');
 
-  const flyingExplosives = (db.map?.activeExplosives || []).filter((e) => e.status !== 'detonated');
+  const flyingExplosives = (db.map?.activeExplosives || []).filter((e) => e.status !== 'detonated' && e.status !== 'dud');
   const flyingBullets = (db.map?.activeBullets || []).filter((b) => b.status === 'flying');
   const inFlightCount = flyingExplosives.length + flyingBullets.length;
   const totalActions = db.combatants.reduce((acc, c) => acc + c.actionQueue.length, 0);
@@ -3438,6 +3477,9 @@ function classifyDataManagerEntry(activeTab, item) {
   }
   if (activeTab === 'weapons') {
     const cat = item?.weaponCategory || 'firearm';
+    if (cat === 'launcher') {
+      return { key: 'launchers', label: 'Grenade Launchers', order: 4 };
+    }
     if (cat === 'bow' || cat === 'crossbow') {
       return { key: 'archery', label: 'Bows & Crossbows', order: 3 };
     }
@@ -3500,6 +3542,9 @@ function classifyDataManagerEntry(activeTab, item) {
     return { key: 'body_hist', label: 'Body Armor — Historical & Hide', order: 2 };
   }
   if (activeTab === 'explosives') {
+    if (item?.delivery === 'launcher') {
+      return { key: 'launcher', label: '40mm Launcher Rounds', order: 2 };
+    }
     const cat = item?.category || 'frag';
     if (cat === 'smoke' || cat === 'incendiary') {
       return { key: 'utility', label: 'Smoke & Incendiary', order: 1 };
@@ -3536,8 +3581,13 @@ function syncConditionalFormVisibility(formEl, activeTab) {
   if (activeTab === 'characters') {
     const spKey = formEl.elements.namedItem('species')?.value || 'human';
     const spSpec = getSpeciesSpec(spKey);
+    const ubKey = formEl.elements.namedItem('underbarrel')?.value || 'none';
+    const hasUbgl = !spSpec.isAnimal && Boolean(UNDERBARREL_PRESETS[ubKey]?.glSpec);
     formEl.querySelectorAll('[data-human-only="true"]').forEach((el) => {
       el.classList.toggle('hidden', spSpec.isAnimal);
+    });
+    formEl.querySelectorAll('[data-ubgl-only="true"]').forEach((el) => {
+      el.classList.toggle('hidden', spSpec.isAnimal || !hasUbgl);
     });
     const posSel = formEl.elements.namedItem('posture');
     if (posSel) {
@@ -3551,8 +3601,10 @@ function syncConditionalFormVisibility(formEl, activeTab) {
   } else if (activeTab === 'weapons') {
     const cat = formEl.elements.namedItem('weaponCategory')?.value || 'firearm';
     const isArch = cat === 'bow' || cat === 'crossbow';
+    const isLauncher = cat === 'launcher';
     formEl.querySelectorAll('[data-archery-only="true"]').forEach((el) => el.classList.toggle('hidden', !isArch));
     formEl.querySelectorAll('[data-firearm-only="true"]').forEach((el) => el.classList.toggle('hidden', isArch));
+    formEl.querySelectorAll('[data-launcher-only="true"]').forEach((el) => el.classList.toggle('hidden', !isLauncher));
   } else if (activeTab === 'ammo') {
     const dm = formEl.elements.namedItem('dragModel')?.value || 'G1';
     const bt = formEl.elements.namedItem('bulletType')?.value || 'FMJ';
@@ -3561,11 +3613,16 @@ function syncConditionalFormVisibility(formEl, activeTab) {
     formEl.querySelectorAll('[data-firearm-ammo-only="true"]').forEach((el) => el.classList.toggle('hidden', isArr));
   } else if (activeTab === 'explosives') {
     const cat = formEl.elements.namedItem('category')?.value || 'frag';
+    const deliv = formEl.elements.namedItem('delivery')?.value || 'thrown';
     const smokeSec = formEl.querySelector('details.dm-form-section[data-section="smoke"]');
     if (smokeSec) {
       smokeSec.classList.toggle('hidden', cat !== 'smoke');
       if (cat === 'smoke') smokeSec.open = true;
     }
+    const isLauncherExp = deliv === 'launcher';
+    formEl.querySelectorAll('[data-launcher-exp-only="true"]').forEach((el) => el.classList.toggle('hidden', !isLauncherExp));
+    const launcherSec = formEl.querySelector('details.dm-form-section[data-section="launcher"]');
+    if (launcherSec && isLauncherExp) launcherSec.open = true;
   }
 }
 
@@ -3780,6 +3837,7 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
     const stockSel = formEl.querySelector('[name="stockMod"]');
     const gripSel = formEl.querySelector('[name="gripMod"]');
     const ubSel = formEl.querySelector('[name="underbarrel"]');
+    const glAmmoSel = formEl.querySelector('[name="glAmmoId"]');
     if (spSel) Object.entries(SPECIES_CATALOG).forEach(([k, s]) => spSel.add(new Option(s.label, k)));
     if (stanceSel) Object.entries(HUMAN_STANCE_PRESETS).forEach(([k, st]) => stanceSel.add(new Option(st.label, k)));
     if (wpnSel) {
@@ -3799,22 +3857,32 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
     if (stockSel) Object.values(STOCK_PRESETS).forEach((s) => stockSel.add(new Option(s.label, s.key)));
     if (gripSel) Object.values(GRIP_PRESETS).forEach((g) => gripSel.add(new Option(g.label, g.key)));
     if (ubSel) Object.values(UNDERBARREL_PRESETS).forEach((u) => ubSel.add(new Option(u.label, u.key)));
+    if (glAmmoSel) {
+      glAmmoSel.add(new Option('Auto / Caliber Default', ''));
+      (db.explosives || []).filter((e) => e.delivery === 'launcher').forEach((e) => {
+        glAmmoSel.add(new Option(e.name, e.id));
+      });
+    }
   }
 
   const firstWeapon = db.weapons.at(0) || null;
   const defaults = {
-    characters: { name: '', species: 'human', stance: 'auto', weaponId: firstWeapon?.id ?? '', ammoId: db.ammo.at(0)?.id ?? '', ammoInMag: firstWeapon ? (Number.isFinite(firstWeapon.magCapacity) ? firstWeapon.magCapacity : 30) : '', meleeWeaponId: db.meleeWeapons?.find((m) => m.id !== 'mwpn_unarmed' && m.era !== 'natural')?.id || 'mwpn_unarmed', shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, marksmanship: 5, archerySkill: 5, meleeSkill: 5, throwSkill: 5, strength: 5, agility: 5, endurance: 5, muzzleDevice: 'none', weaponOptic: 'standard', stockMod: 'standard', gripMod: 'standard', underbarrel: 'none', choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none' },
-    weapons: { name: '', weaponCategory: 'firearm', bowProfile: 'recurve', drawWeightLbs: 70, drawLengthIn: 29, braceHeightIn: 6.5, bowEfficiency: 0.78, virtualMassGrains: 220, sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0, massKg: 3.8, cyclicRpm: 600, magCapacity: 30 },
+    characters: { name: '', species: 'human', stance: 'auto', weaponId: firstWeapon?.id ?? '', ammoId: db.ammo.at(0)?.id ?? '', ammoInMag: firstWeapon ? (Number.isFinite(firstWeapon.magCapacity) ? firstWeapon.magCapacity : 30) : '', meleeWeaponId: db.meleeWeapons?.find((m) => m.id !== 'mwpn_unarmed' && m.era !== 'natural')?.id || 'mwpn_unarmed', shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, marksmanship: 5, archerySkill: 5, meleeSkill: 5, throwSkill: 5, strength: 5, agility: 5, endurance: 5, muzzleDevice: 'none', weaponOptic: 'standard', stockMod: 'standard', gripMod: 'standard', underbarrel: 'none', glAmmoId: '', glRoundsLeft: 1, choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none' },
+    weapons: { name: '', weaponCategory: 'firearm', launcherCaliber: '40x46', bowProfile: 'recurve', drawWeightLbs: 70, drawLengthIn: 29, braceHeightIn: 6.5, bowEfficiency: 0.78, virtualMassGrains: 220, sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0, massKg: 3.8, cyclicRpm: 600, magCapacity: 30 },
     ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, pelletCount: 1, boreDiameterMm: 0, wadMassGrains: 0, patternModifier: 1.0, ballisticCoefficient: 0.505, dragModel: 'G1', bulletType: 'FMJ', tipAreaMm2: 14.0, bladeWidthMm: 26.0, caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
     meleeWeapons: { name: '', era: 'modern', grip: '1h', massKg: 0.5, lengthM: 0.45, balancePct: 0.5, reachMinM: 0.25, reachMaxM: 1.25, parryRating: 0.65, swingDamageType: 'cut', swingContactLenCm: 8.5, thrustDamageType: 'pierce', thrustTipAreaMm2: 5.5 },
     shields: { name: '', era: 'modern', widthCm: 48, heightCm: 76, massKg: 3.2, parryBonus: 0.28, passiveCoverFrac: 0.40, cutDefeatJ: 600, pierceDefeatJ: 400, bluntDamping: 0.65 },
     armors: { name: '', slot: 'body', era: 'modern', coversMode: 'thorax_abd', massKg: 4.5, thicknessMm: 8.0, rho: 1440, ryieldMpa: 1350, apFactor: 0.45, spitzerCut: 0.25, bfdScale: 0.90, cutDefeatJ: 120, pierceDefeatJ: 40, pierceTipFactor: 0.45, bluntDamping: 0.25, flashAtten: 0.80, sustainedFactor: 0.36, meltRisk: 'false' },
-    explosives: { name: '', category: 'frag', totalMassG: 400, fillerMassG: 180, tntEquiv: 1.35, caseMassG: 205, fragCount: 1150, fragMeanGrains: 2.2, gurneyConstMs: 2770, fuseSec: 4.5, diameterMm: 64, restitution: 0.35, smokeRadiusM: 6.0, smokeDurationSec: 90, smokeDensity: 0.95 },
+    explosives: { name: '', category: 'frag', delivery: 'thrown', launcherCaliber: '40x46', muzzleVelMs: 76, projMassG: 185, armingDistM: 14, detonateOnImpact: 'false', bounceAirburstHeightM: 0, shapedChargePenMm: 0, totalMassG: 400, fillerMassG: 180, tntEquiv: 1.35, caseMassG: 205, fragCount: 1150, fragMeanGrains: 2.2, gurneyConstMs: 2770, fuseSec: 4.5, diameterMm: 64, restitution: 0.35, smokeRadiusM: 6.0, smokeDurationSec: 90, smokeDensity: 0.95 },
     environments: { name: '', tempC: 15, pressureHpa: 1013, humidityPct: 50, windSpeedMs: 0, windDirDeg: 0, latitudeDeg: 45, visibilityM: 5000, ambientLight: 'daylight' }
   }[activeTab];
 
   let source = currentItem || defaults;
-  if (activeTab === 'meleeWeapons' && currentItem) {
+  if (activeTab === 'explosives' && currentItem) {
+    source = Object.assign({}, currentItem, {
+      detonateOnImpact: String(Boolean(currentItem.detonateOnImpact))
+    });
+  } else if (activeTab === 'meleeWeapons' && currentItem) {
     source = Object.assign({}, currentItem, {
       swingDamageType: currentItem.swing ? currentItem.swing.damageType : 'none',
       swingContactLenCm: currentItem.swing ? currentItem.swing.contactLenCm : 8.0,
@@ -3869,6 +3937,10 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
       syncConditionalFormVisibility(formEl, 'characters');
       syncDmSectionToggleButton(toggleSectionsBtn, formEl);
     });
+    formEl.elements.namedItem('underbarrel')?.addEventListener('change', () => {
+      syncConditionalFormVisibility(formEl, 'characters');
+      syncDmSectionToggleButton(toggleSectionsBtn, formEl);
+    });
   }
 
   if (activeTab === 'weapons') {
@@ -3889,6 +3961,14 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
           setW('magCapacity', 1);
           setW('cyclicRpm', cat === 'crossbow' ? 10 : 20);
           setW('accuracyMoa', cat === 'crossbow' ? 4.0 : 7.0);
+        } else if (cat === 'launcher') {
+          setW('launcherCaliber', '40x46');
+          setW('barrelLengthMm', 356);
+          setW('barrelTwistInches', 48);
+          setW('massKg', 2.93);
+          setW('magCapacity', 1);
+          setW('cyclicRpm', 25);
+          setW('accuracyMoa', 9.0);
         } else {
           setW('magCapacity', 30);
           setW('cyclicRpm', 600);
@@ -3918,10 +3998,12 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   }
 
   if (activeTab === 'explosives') {
-    formEl.elements.namedItem('category')?.addEventListener('change', () => {
+    const onExpFormChange = () => {
       syncConditionalFormVisibility(formEl, 'explosives');
       syncDmSectionToggleButton(toggleSectionsBtn, formEl);
-    });
+    };
+    formEl.elements.namedItem('category')?.addEventListener('change', onExpFormChange);
+    formEl.elements.namedItem('delivery')?.addEventListener('change', onExpFormChange);
   }
 
   syncDmSectionToggleButton(toggleSectionsBtn, formEl);
@@ -4165,8 +4247,9 @@ export function renderActiveExplosivesList(db, callbacks) {
     const frag = tpl.content.cloneNode(true);
     frag.querySelector('.active-exp-name').textContent = exp.name;
     const timerEl = frag.querySelector('.active-exp-timer');
-    const rem = Math.max(0, (exp.fuseSec || 0) - (exp.elapsedSec || 0));
+    const rem = Math.max(0, (exp.launchDelaySec || 0) + (exp.fuseSec || 0) - (exp.elapsedSec || 0));
     const isDet = exp.status === 'detonated';
+    const isDud = exp.status === 'dud';
     const isSmoke = exp.category === 'smoke';
     const isIncendiary = !isSmoke && (exp.category === 'incendiary' || Boolean(exp.splashRadiusM));
     const burnLeft = Math.max(0, (exp.burnDurationSec || 45) - (exp.burnElapsedSec || 0));
@@ -4177,14 +4260,17 @@ export function renderActiveExplosivesList(db, callbacks) {
       : 0;
     const isSmokeDone = isSmoke && isDet && (!linkedSmoke || smokeLeft <= 0.05);
 
-    if (isDet && isSmoke) {
+    if (isDud) {
+      timerEl.textContent = 'DUD (< ' + Math.round(exp.armingDistM || 14) + 'm)';
+      timerEl.style.color = '#94a3b8';
+    } else if (isDet && isSmoke) {
       timerEl.textContent = isSmokeDone ? 'DISSIPATED' : 'SMOKE (' + Math.ceil(smokeLeft) + 's)';
       timerEl.style.color = isSmokeDone ? '#8b949e' : '#cbd5e1';
     } else if (isDet && isIncendiary) {
       timerEl.textContent = isBurnOut ? 'EXTINGUISHED' : 'BURNING (' + Math.ceil(burnLeft) + 's)';
       timerEl.style.color = isBurnOut ? '#8b949e' : '#fb923c';
     } else {
-      timerEl.textContent = isDet ? 'DETONATED' : 'Fuse T-' + rem.toFixed(1) + 's';
+      timerEl.textContent = isDet ? 'DETONATED' : (exp.subMode === 'launch' ? 'Flight T-' : 'Fuse T-') + rem.toFixed(1) + 's';
       timerEl.style.color = isDet ? '#ff807c' : '#fde047';
     }
 
@@ -4193,13 +4279,17 @@ export function renderActiveExplosivesList(db, callbacks) {
     const bounceNote = wallBounces > 0 ? ' • ' + wallBounces + ' wall bounce' : '';
     const rollNote = exp.subMode === 'place'
       ? 'Placed @ (' + pos.xM.toFixed(1) + ', ' + pos.yM.toFixed(1) + ', z=' + (pos.zM || 0).toFixed(1) + ') m'
-      : 'Lands (' + pos.xM.toFixed(1) + ', ' + pos.yM.toFixed(1) + ') m' +
+      : (exp.subMode === 'launch' ? 'Fired' : 'Lands') + ' (' + pos.xM.toFixed(1) + ', ' + pos.yM.toFixed(1) + ') m' +
         (exp.d100Roll ? ' • d100 ' + (exp.isAutoRoll ? 'Auto ' : '') + exp.d100Roll : '') +
         bounceNote;
     frag.querySelector('.active-exp-meta').textContent = rollNote;
 
     const detBtn = frag.querySelector('.btn-exp-detonate');
-    if (isDet) {
+    if (isDud) {
+      detBtn.textContent = 'View Impact';
+      detBtn.classList.remove('btn-danger');
+      detBtn.addEventListener('click', () => callbacks.onSelectDetonation?.(exp.id));
+    } else if (isDet) {
       detBtn.textContent = isSmoke ? 'View Smoke' : isIncendiary ? 'View Fire' : 'View Blast';
       detBtn.classList.remove('btn-danger');
       detBtn.addEventListener('click', () => callbacks.onSelectDetonation?.(exp.id));
@@ -4320,8 +4410,8 @@ export async function renderExplosiveDetonationResults({
   mapContext = null
 }) {
   const det =
-    (selectedDetonationId ? activeExplosives.find((x) => x.id === selectedDetonationId && x.status === 'detonated') : null) ||
-    [...activeExplosives].reverse().find((x) => x.status === 'detonated') ||
+    (selectedDetonationId ? activeExplosives.find((x) => x.id === selectedDetonationId && (x.status === 'detonated' || x.status === 'dud')) : null) ||
+    [...activeExplosives].reverse().find((x) => x.status === 'detonated' || x.status === 'dud') ||
     null;
 
   const explosive = det ? (explosives.find((ex) => ex.id === det.explosiveId) || explosives[0]) : null;
@@ -4333,7 +4423,7 @@ export async function renderExplosiveDetonationResults({
     clearReadoutFields();
     document.getElementById('res-aim').textContent = 'Explosive Mode';
     const zoneEl = document.getElementById('res-hit-zone');
-    zoneEl.textContent = explosives.length === 0 ? 'No Explosives in Database' : 'Throw or Place Explosion';
+    zoneEl.textContent = explosives.length === 0 ? 'No Explosives in Database' : 'Throw, Launch, or Place Explosion';
     zoneEl.style.color = '#8b949e';
     renderTerminalPanel(null, null, null, mapContext?.onInspectVictim);
     return null;
@@ -4345,6 +4435,134 @@ export async function renderExplosiveDetonationResults({
   const combatants = Array.isArray(mapContext?.combatants) ? mapContext.combatants : [];
   const obstacles = Array.isArray(mapContext?.obstacles) ? mapContext.obstacles : [];
   const smokeClouds = Array.isArray(mapContext?.smokeClouds) ? mapContext.smokeClouds : [];
+
+  if (det.status === 'dud') {
+    document.getElementById('burst-results-bar')?.classList.add('hidden');
+    clearReadoutFields();
+    const projMassKg = Math.max(0.05, (explosive.projMassG || explosive.totalMassG || 200) * 0.001);
+    const vImp = Number(det.dudHit?.impactVelMs) || Number(det.launchSpeedMs) || 74;
+    const eJ = Math.round(0.5 * projMassKg * vImp * vImp);
+    document.getElementById('res-burst-shot').textContent = det.name + ' (Unarmed Dud < ' + Math.round(det.armingDistM || 14) + 'm)';
+    document.getElementById('res-aim').textContent = 'Dud @ (' + gx.toFixed(1) + ', ' + gy.toFixed(1) + ', z=' + gz.toFixed(1) + ') m';
+    document.getElementById('res-muzzle-vel').textContent = (det.launchSpeedMs || vImp).toFixed(1) + ' m/s • ' + eJ + ' J Kinetic';
+
+    const hitComb = det.dudHit ? combatants.find((c) => c.id === det.dudHit.combatantId) : null;
+    if (hitComb) {
+      const cSil = resolveSilhouetteKey({ combatant: hitComb, simMode: 'direct', meleeWeapons: cachedMeleeWeaponsRef });
+      const shooterComb = mapContext?.shooter || combatants[0] || null;
+      const inAz = shooterComb?.pos
+        ? ((Math.atan2((shooterComb.pos.xM - hitComb.pos.xM), (shooterComb.pos.yM - hitComb.pos.yM)) * 180) / Math.PI + 360) % 360
+        : 0;
+      const asp = resolveRelativeAspect(hitComb.pos?.facingDeg || 0, inAz);
+      const ev = await getCachedSilhouetteEvaluator(cSil.pathPrefix, asp);
+      const yCm = Number.isFinite(det.dudHit.localYCm) ? det.dudHit.localYCm : 30;
+      const cHit = evaluateCachedSilhouetteHit(ev, hitComb, 0, yCm);
+      const hitZone = cHit.hitZone && cHit.hitZone !== 'Miss' ? cHit.hitZone : (det.dudHit.hitZoneHint || 'Thorax (Center Mass)');
+      const cOv = mapContext?.overridesByCombatant ? mapContext.overridesByCombatant[hitComb.id] : null;
+      const prot = resolveTerminalProtection(hitComb, cOv, []);
+      const term = evaluateMeleeTerminal({
+        hitZone,
+        zoneProfile: cHit.zoneProfile,
+        anatomyHits: cHit.anatomyHits,
+        target: hitComb,
+        atkWeapon: { name: det.name + ' (40mm Dud)' },
+        kinematics: {
+          attackMode: 'thrust',
+          damageType: 'blunt',
+          modeProfile: { mode: 'thrust', damageType: 'blunt', tipAreaMm2: 1257 },
+          velocityMs: vImp,
+          effectiveMassKg: projMassKg,
+          kineticEnergyJ: eJ,
+          impulseNs: projMassKg * vImp
+        },
+        exchange: {
+          outcome: 'clean_hit',
+          summary: '40mm Unarmed Dud Kinetic Impact',
+          energyMultiplier: 1.0,
+          shieldIntercepted: false
+        },
+        bodyArmorId: prot.bodyArmorId,
+        helmetId: prot.helmetId,
+        defShield: null
+      });
+      if (term?.trauma?.flags && !term.trauma.flags.includes('40mm Unarmed Dud Impact')) {
+        term.trauma.flags.unshift('40mm Unarmed Dud Impact');
+      }
+      const victimSummary = {
+        combatantId: hitComb.id,
+        combatant: hitComb,
+        isPrimaryTarget: hitComb.id === targetCombatant?.id,
+        distanceM: det.dudHit.distanceM || 0,
+        hits: [{
+          shotIdx: 0,
+          distanceM: det.dudHit.distanceM || 0,
+          hitZone,
+          terminal: term,
+          impactXCm: 0,
+          impactYCm: yCm,
+          aspect: asp,
+          entryVelMs: vImp,
+          anatomyHits: cHit.anatomyHits
+        }],
+        combined: combineBurstTerminalResults([term], null, null)
+      };
+      const eng = {
+        kind: 'explosive',
+        detonationId: det.id,
+        isDud: true,
+        blastCenter: detPos,
+        blastRadii: null,
+        rayTraces: [],
+        victimSummaries: [victimSummary],
+        activeVictimId: hitComb.id,
+        totalShots: 1,
+        selectedShotIdx: 0
+      };
+      renderMultiTargetPanel(eng, 0, targetCombatant, Object.assign({}, mapContext, { inspectedCombatantId: hitComb.id }));
+      const inspectPayload = {
+        victim: victimSummary,
+        combatant: hitComb,
+        isPrimaryTarget: victimSummary.isPrimaryTarget,
+        hitZone,
+        terminal: term,
+        pickedHit: victimSummary.hits[0]
+      };
+      await applySecondaryTargetPlaneView({
+        inspectView: inspectPayload,
+        primaryTarget: targetCombatant,
+        primaryAspect: targetAspect,
+        selectedShotIdx: 0,
+        showAnatomy,
+        renderDirect: false
+      });
+      const zoneEl = document.getElementById('res-hit-zone');
+      zoneEl.textContent = 'Dud Kinetic Strike — ' + hitComb.name + ' (' + hitZone + ')';
+      zoneEl.style.color = '#fb923c';
+      renderTerminalPanel(term, 'front', hitComb, mapContext?.onInspectVictim);
+      syncTermApplyBar({ victimSummary, terminal: term, combatant: hitComb });
+      return eng;
+    }
+
+    document.getElementById('multi-target-panel')?.classList.add('hidden');
+    await applySecondaryTargetPlaneView({ inspectView: null, primaryTarget: targetCombatant, primaryAspect: targetAspect });
+    await renderTargetSVG(null, targetCombatant, targetAspect, null, showAnatomy, true);
+    const zoneEl = document.getElementById('res-hit-zone');
+    zoneEl.textContent = 'Dud Round (< ' + Math.round(det.armingDistM || 14) + 'm Arming Distance) — Did Not Detonate';
+    zoneEl.style.color = '#94a3b8';
+    renderTerminalPanel(null, null, null, mapContext?.onInspectVictim);
+    syncTermApplyBar({ victimSummary: null, terminal: null, combatant: null });
+    return {
+      kind: 'explosive',
+      detonationId: det.id,
+      isDud: true,
+      blastCenter: detPos,
+      blastRadii: null,
+      rayTraces: [],
+      victimSummaries: [],
+      totalShots: 0,
+      selectedShotIdx: 0
+    };
+  }
 
   if (explosive?.category === 'smoke') {
     document.getElementById('burst-results-bar')?.classList.add('hidden');
@@ -4539,6 +4757,47 @@ export async function renderExplosiveDetonationResults({
             kind: term.stoppedBy === 'armor' ? 'armor_stop' : 'body_stop',
             label: c.name
           }]
+        });
+      }
+    }
+
+    if (det.directStrike && det.directStrike.combatantId === c.id && Number(explosive?.shapedChargePenMm) > 0) {
+      const yCm = Number.isFinite(det.directStrike.localYCm) ? det.directStrike.localYCm : 30;
+      const shooterComb = mapContext?.shooter || combatants[0] || null;
+      const inAz = shooterComb?.pos
+        ? ((Math.atan2((shooterComb.pos.xM - c.pos.xM), (shooterComb.pos.yM - c.pos.yM)) * 180) / Math.PI + 360) % 360
+        : 0;
+      const asp = resolveRelativeAspect(c.pos?.facingDeg || 0, inAz);
+      const evJet = silhouetteEvalCache.get(cSil.pathPrefix + '|' + asp) || await getCachedSilhouetteEvaluator(cSil.pathPrefix, asp);
+      const jHit = evaluateCachedSilhouetteHit(evJet, c, 0, yCm);
+      const jetZone = jHit.hitZone && jHit.hitZone !== 'Miss' ? jHit.hitZone : 'Thorax (Center Mass)';
+      const jetTerm = simulateTerminalBallistics({
+        ammo: { bulletType: 'AP', massGrains: 220, diameterMm: 3.6, lengthMm: 22.0 },
+        impactVelocityMs: 1450,
+        hitZone: jetZone,
+        zoneProfile: jHit.zoneProfile,
+        anatomyHits: jHit.anatomyHits,
+        angleOfFallDeg: 0,
+        target: c,
+        covers: hasManualCov ? prot.covers : [],
+        bodyArmorId: prot.bodyArmorId,
+        helmetId: prot.helmetId
+      });
+      if (jetTerm) {
+        if (jetTerm.trauma?.flags && !jetTerm.trauma.flags.includes('40mm HEDP Shaped-Charge Jet')) {
+          jetTerm.trauma.flags.unshift('40mm HEDP Shaped-Charge Jet');
+        }
+        hits.unshift({
+          shotIdx: globalRayIdx++,
+          distanceM: item.blast.distanceM,
+          hitZone: jetZone,
+          terminal: jetTerm,
+          impactXCm: 0,
+          impactYCm: yCm,
+          aspect: asp,
+          entryVelMs: 1450,
+          fragMassGrains: 220,
+          anatomyHits: jHit.anatomyHits
         });
       }
     }

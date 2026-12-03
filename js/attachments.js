@@ -373,8 +373,123 @@ export const UNDERBARREL_PRESETS = {
     deployedCalcTimeMult: 1.0,
     moveSigmaMult: 0.82,
     cqbVisBoost: true
+  },
+  ubgl_m203: {
+    key: 'ubgl_m203',
+    label: 'M203 / M320 40mm UBGL (Underbarrel)',
+    shortLabel: 'M203 GL',
+    massKg: 1.36,
+    isBipod: false,
+    undeployedSwayMult: 1.15,
+    undeployedTauMult: 1.24,
+    deployedSwayMult: 1.15,
+    deployedHandlingMult: 1.14,
+    deployedClimbMult: 0.90,
+    deployedRecoveryMult: 0.95,
+    deployedFatigueMult: 0.90,
+    deployedCalcTimeMult: 1.0,
+    moveSigmaMult: 1.12,
+    cqbVisBoost: false,
+    climbMult: 0.90,
+    panMult: 1.16,
+    glSpec: {
+      key: 'ubgl_m203',
+      name: 'M203 / M320 40mm UBGL',
+      caliber: '40x46',
+      barrelLengthMm: 305,
+      sightHeightMm: 52,
+      accuracyMoa: 12.0,
+      massKg: 1.36,
+      magCapacity: 1,
+      cyclicRpm: 25
+    }
+  },
+  ubgl_gp25: {
+    key: 'ubgl_gp25',
+    label: 'GP-25 Kostyor 40mm UBGL (Underbarrel)',
+    shortLabel: 'GP-25 GL',
+    massKg: 1.50,
+    isBipod: false,
+    undeployedSwayMult: 1.17,
+    undeployedTauMult: 1.26,
+    deployedSwayMult: 1.17,
+    deployedHandlingMult: 1.16,
+    deployedClimbMult: 0.89,
+    deployedRecoveryMult: 0.94,
+    deployedFatigueMult: 0.89,
+    deployedCalcTimeMult: 1.0,
+    moveSigmaMult: 1.14,
+    cqbVisBoost: false,
+    climbMult: 0.89,
+    panMult: 1.17,
+    glSpec: {
+      key: 'ubgl_gp25',
+      name: 'GP-25 Kostyor 40mm UBGL',
+      caliber: 'vog25',
+      barrelLengthMm: 205,
+      sightHeightMm: 54,
+      accuracyMoa: 14.0,
+      massKg: 1.50,
+      magCapacity: 1,
+      cyclicRpm: 25
+    }
   }
 };
+
+/**
+ * Resolve standalone or underbarrel grenade launcher specs for a combatant.
+ * Returns null if neither primary weaponCategory === 'launcher' nor an underbarrel GL is equipped.
+ */
+export function resolveCombatantLauncherSetup(combatant, weapons = []) {
+  if (!combatant) return null;
+  const primary = combatant.weaponId && Array.isArray(weapons)
+    ? weapons.find((w) => w.id === combatant.weaponId)
+    : null;
+
+  if (primary && primary.weaponCategory === 'launcher') {
+    const setup = resolveEffectiveWeaponSetup(primary, combatant, {});
+    return {
+      mode: 'standalone',
+      isStandalone: true,
+      isUnderbarrel: false,
+      launcherName: primary.name || 'Grenade Launcher',
+      caliber: primary.launcherCaliber || '40x46',
+      barrelLengthMm: Number.isFinite(primary.barrelLengthMm) ? Math.max(100, primary.barrelLengthMm) : 356,
+      sightHeightMm: setup.effectiveSightHeightMm,
+      accuracyMoa: Number.isFinite(primary.accuracyMoa) ? Math.max(1.0, primary.accuracyMoa) : 9.5,
+      effectiveMassKg: setup.effectiveMassKg,
+      recoilMassKg: setup.effectiveMassKg,
+      magCapacity: Number.isFinite(primary.magCapacity) && primary.magCapacity >= 1 ? Math.round(primary.magCapacity) : 1,
+      cyclicRpm: Number.isFinite(primary.cyclicRpm) ? Math.max(10, primary.cyclicRpm) : 30,
+      weapon: primary
+    };
+  }
+
+  const ubPreset = combatant.underbarrel ? UNDERBARREL_PRESETS[combatant.underbarrel] : null;
+  if (ubPreset && ubPreset.glSpec) {
+    const spec = ubPreset.glSpec;
+    const hostMassKg = primary && Number.isFinite(primary.massKg) ? Math.max(0.5, primary.massKg) : 3.2;
+    const totalRigMassKg = Math.round((hostMassKg + spec.massKg) * 100) / 100;
+    return {
+      mode: 'underbarrel',
+      isStandalone: false,
+      isUnderbarrel: true,
+      launcherName: spec.name,
+      caliber: spec.caliber || '40x46',
+      barrelLengthMm: spec.barrelLengthMm,
+      sightHeightMm: spec.sightHeightMm,
+      accuracyMoa: spec.accuracyMoa,
+      effectiveMassKg: spec.massKg,
+      recoilMassKg: totalRigMassKg,
+      magCapacity: spec.magCapacity || 1,
+      cyclicRpm: spec.cyclicRpm || 25,
+      hostWeapon: primary || null,
+      weapon: primary || null
+    };
+  }
+
+  return null;
+}
 
 /**
  * Resolve combined effective weapon geometry, mass, freebore boost, and dispersion/recoil multipliers
@@ -382,9 +497,10 @@ export const UNDERBARREL_PRESETS = {
  */
 export function resolveEffectiveWeaponSetup(weapon, combatant, opts = {}) {
   const isArchery = weapon && (weapon.weaponCategory === 'bow' || weapon.weaponCategory === 'crossbow');
-  const muzzleKey = !isArchery && combatant?.muzzleDevice && MUZZLE_DEVICE_PRESETS[combatant.muzzleDevice]
+  const isLauncher = Boolean(weapon && weapon.weaponCategory === 'launcher');
+  const muzzleKey = !isArchery && !isLauncher && combatant?.muzzleDevice && MUZZLE_DEVICE_PRESETS[combatant.muzzleDevice]
     ? combatant.muzzleDevice
-    : (!isArchery && weapon?.muzzleDevice && MUZZLE_DEVICE_PRESETS[weapon.muzzleDevice] ? weapon.muzzleDevice : 'none');
+    : (!isArchery && !isLauncher && weapon?.muzzleDevice && MUZZLE_DEVICE_PRESETS[weapon.muzzleDevice] ? weapon.muzzleDevice : 'none');
   const opticKey = !isArchery && combatant?.weaponOptic && WEAPON_OPTIC_PRESETS[combatant.weaponOptic]
     ? combatant.weaponOptic
     : 'standard';
@@ -394,7 +510,7 @@ export function resolveEffectiveWeaponSetup(weapon, combatant, opts = {}) {
   const gripKey = !isArchery && combatant?.gripMod && GRIP_PRESETS[combatant.gripMod]
     ? combatant.gripMod
     : 'standard';
-  const ubKey = !isArchery && combatant?.underbarrel && UNDERBARREL_PRESETS[combatant.underbarrel]
+  const ubKey = !isArchery && !isLauncher && combatant?.underbarrel && UNDERBARREL_PRESETS[combatant.underbarrel]
     ? combatant.underbarrel
     : 'none';
 
@@ -440,10 +556,10 @@ export function resolveEffectiveWeaponSetup(weapon, combatant, opts = {}) {
   const ubTau = hasBipod
     ? (isBipodDeployed ? 0.92 : underbarrel.undeployedTauMult)
     : underbarrel.undeployedTauMult;
-  const ubHandling = isBipodDeployed ? underbarrel.deployedHandlingMult : 1.0;
-  const ubClimb = isBipodDeployed ? underbarrel.deployedClimbMult : 1.0;
+  const ubHandling = isBipodDeployed ? underbarrel.deployedHandlingMult : (underbarrel.glSpec ? 1.12 : 1.0);
+  const ubClimb = isBipodDeployed ? underbarrel.deployedClimbMult : (underbarrel.climbMult ?? 1.0);
   const ubRecovery = isBipodDeployed ? underbarrel.deployedRecoveryMult : 1.0;
-  const ubFatigue = isBipodDeployed ? underbarrel.deployedFatigueMult : 1.0;
+  const ubFatigue = isBipodDeployed ? underbarrel.deployedFatigueMult : (underbarrel.deployedFatigueMult ?? 1.0);
   const ubCalc = isBipodDeployed ? underbarrel.deployedCalcTimeMult : 1.0;
 
   const swayMult = Math.round(clamp(muzzle.swayMult * stock.swayMult * grip.swayMult * ubSway, 0.20, 2.2) * 1000) / 1000;
@@ -453,7 +569,7 @@ export function resolveEffectiveWeaponSetup(weapon, combatant, opts = {}) {
   const recoveryMult = Math.round(clamp(stock.recoveryMult * grip.recoveryMult * ubRecovery, 0.50, 2.2) * 1000) / 1000;
   const yawWalkMult = Math.round(clamp(grip.yawWalkMult, 0.60, 1.4) * 1000) / 1000;
   const moveSigmaMult = Math.round(clamp(optic.moveSigmaMult * stock.moveSigmaMult * grip.moveSigmaMult * underbarrel.moveSigmaMult, 0.55, 1.8) * 1000) / 1000;
-  const panMult = Math.round(clamp(optic.panMult * (mag >= 4 && rangeM < 30 ? 1.15 : 1.0), 0.70, 1.8) * 1000) / 1000;
+  const panMult = Math.round(clamp(optic.panMult * (underbarrel.panMult ?? 1.0) * (mag >= 4 && rangeM < 30 ? 1.15 : 1.0), 0.70, 1.8) * 1000) / 1000;
   const visSigmaMult = Math.round(clamp(optic.visSigmaMult, 0.25, 1.5) * 1000) / 1000;
   const calcTimeMult = Math.round(clamp(optic.calcTimeMult * ubCalc, 0.55, 1.4) * 1000) / 1000;
   const rangeErrMult = Math.round(clamp(optic.rangeErrMult, 0.50, 1.4) * 1000) / 1000;

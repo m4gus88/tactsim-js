@@ -12,7 +12,16 @@ import {
 } from './data.js';
 import { simulateBurstBallistics, computeBurstShotCount } from './ballistics.js';
 import { isArcheryWeapon } from './archery.js';
-import { simulateGrenadeThrow, computeMaxThrowSpeedMs, evaluateIncendiaryOnCombatant } from './explosives.js';
+import { resolveCombatantLauncherSetup, UNDERBARREL_PRESETS } from './attachments.js';
+import {
+  simulateGrenadeThrow,
+  simulateGrenadeLaunch,
+  computeMaxThrowSpeedMs,
+  computeLauncherMuzzleSpeedMs,
+  computeLauncherDragK,
+  computeLauncherMaxRangeM,
+  evaluateIncendiaryOnCombatant
+} from './explosives.js';
 import {
   COVER_MATERIALS,
   COVER_HEIGHT_TIERS,
@@ -25,7 +34,8 @@ import {
   SPECIES_CATALOG,
   getSpeciesSpec,
   normalizePostureForSpecies,
-  canCombatantShoot
+  canCombatantShoot,
+  getCombatantPostureBoundsFromSpecies
 } from './species.js';
 import {
   SMOKE_DENSITY_PRESETS,
@@ -428,6 +438,18 @@ function reloadCombatantMag(char) {
   return true;
 }
 
+function reloadCombatantGl(char) {
+  if (!char || !canCombatantShoot(char)) return false;
+  const setup = resolveCombatantLauncherSetup(char, db.weapons);
+  if (!setup) return false;
+  if (setup.isStandalone) {
+    char.ammoInMag = setup.magCapacity || 1;
+  } else {
+    char.glRoundsLeft = setup.magCapacity || 1;
+  }
+  return true;
+}
+
 function persistAndRefresh() {
   saveDatabase(db);
   document.getElementById('encounter-clock').textContent = formatClock(db.clock);
@@ -506,6 +528,21 @@ function persistAndRefresh() {
       if (!reloadCombatantMag(char)) return;
       persistAndRefresh();
       syncFireModeControls();
+      syncExplosiveControls();
+    },
+    onSetGlAmmo(charId, count) {
+      const char = db.combatants.find((c) => c.id === charId);
+      const setup = char ? resolveCombatantLauncherSetup(char, db.weapons) : null;
+      if (!char || !setup || !setup.isUnderbarrel) return;
+      char.glRoundsLeft = Math.min(setup.magCapacity || 1, Math.max(0, Math.round(Number(count) || 0)));
+      persistAndRefresh();
+      syncExplosiveControls();
+    },
+    onReloadGl(charId) {
+      const char = db.combatants.find((c) => c.id === charId);
+      if (!reloadCombatantGl(char)) return;
+      persistAndRefresh();
+      syncExplosiveControls();
     }
   });
 
@@ -614,11 +651,15 @@ function persistAndRefresh() {
     onDetonateExplosive(expId) {
       const exp = (db.map?.activeExplosives || []).find((x) => x.id === expId);
       if (!exp) return;
-      exp.elapsedSec = exp.fuseSec;
-      exp.status = 'detonated';
-      igniteMolotovEffects(exp);
-      igniteSmokeEffects(exp);
-      applyExplosionAdrenalineStimuli(exp);
+      exp.elapsedSec = (exp.launchDelaySec || 0) + (exp.fuseSec || 0);
+      if (exp.willBeDud) {
+        exp.status = 'dud';
+      } else {
+        exp.status = 'detonated';
+        igniteMolotovEffects(exp);
+        igniteSmokeEffects(exp);
+        applyExplosionAdrenalineStimuli(exp);
+      }
       selectedDetonationId = exp.id;
       inspectedVictimId = null;
       selectedBurstShotIdx = 0;
@@ -662,14 +703,28 @@ function persistAndRefresh() {
   if (invModalCharId) refreshInventoryModalView();
 }
 
+function getMatchingLauncherExplosives(shooter) {
+  const launcher = resolveCombatantLauncherSetup(shooter, db.weapons);
+  const allLauncherExps = (db.explosives || []).filter((ex) => ex.delivery === 'launcher');
+  if (!launcher) return allLauncherExps;
+  const matched = allLauncherExps.filter((ex) => ex.launcherCaliber === launcher.caliber);
+  return matched.length > 0 ? matched : allLauncherExps;
+}
+
 function populateExplosiveDropdown() {
   const select = document.getElementById('exp-preset-select');
   if (!select) return;
-  const list = db.explosives || [];
-  const cur = db.explosiveShot?.explosiveId || list.at(0)?.id || '';
+  const subMode = db.explosiveShot?.subMode || 'throw';
+  const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
+  const list = subMode === 'launch'
+    ? getMatchingLauncherExplosives(shooter)
+    : subMode === 'throw'
+      ? (db.explosives || []).filter((ex) => ex.delivery !== 'launcher')
+      : (db.explosives || []);
+  const cur = db.explosiveShot?.explosiveId || '';
   select.replaceChildren();
   if (list.length === 0) {
-    select.add(new Option('None (No Explosives)', ''));
+    select.add(new Option(subMode === 'launch' ? 'No Launcher Rounds Available' : 'None (No Explosives)', ''));
     select.value = '';
     return;
   }
@@ -677,7 +732,10 @@ function populateExplosiveDropdown() {
   if (cur && list.some((ex) => ex.id === cur)) {
     select.value = cur;
   } else {
-    select.value = list.at(0).id;
+    const shooterDef = shooter?.glAmmoId && list.some((ex) => ex.id === shooter.glAmmoId)
+      ? shooter.glAmmoId
+      : list.at(0).id;
+    select.value = shooterDef;
     if (db.explosiveShot) db.explosiveShot.explosiveId = select.value;
   }
 }
@@ -1047,10 +1105,16 @@ function advanceClock(deltaSeconds) {
               db.uiPanels.ballistics = true;
             }
           } else if (lowLbl.startsWith('reload')) {
-            reloadCombatantMag(char);
-            if (eqWeapon?.weaponCategory === 'crossbow') {
-              applyCombatantExertion(char, { kind: 'crossbow_span', drawWeightLbs: eqWeapon.drawWeightLbs }, db);
+            if (lowLbl.includes('gl') || lowLbl.includes('launcher') || lowLbl.includes('underbarrel')) {
+              reloadCombatantGl(char);
+            } else {
+              reloadCombatantMag(char);
+              if (eqWeapon?.weaponCategory === 'crossbow') {
+                applyCombatantExertion(char, { kind: 'crossbow_span', drawWeightLbs: eqWeapon.drawWeightLbs }, db);
+              }
             }
+          } else if (lowLbl.includes('fire grenade launcher') || lowLbl.includes('launch grenade')) {
+            applyCombatantExertion(char, { kind: 'gl_fire', impulseNs: 20 }, db);
           } else if (eqWeapon?.weaponCategory === 'crossbow' && lowLbl.includes('span')) {
             reloadCombatantMag(char);
             applyCombatantExertion(char, { kind: 'crossbow_span', drawWeightLbs: eqWeapon.drawWeightLbs }, db);
@@ -1090,23 +1154,30 @@ function advanceClock(deltaSeconds) {
   });
 
   let detonatedId = null;
+  let dudImpactId = null;
   (db.map?.activeExplosives || []).forEach((exp) => {
-    if (exp.status === 'detonated') return;
+    if (exp.status === 'detonated' || exp.status === 'dud') return;
     exp.elapsedSec = Math.round(((exp.elapsedSec || 0) + deltaSeconds) * 100) / 100;
-    if (exp.elapsedSec >= (exp.fuseSec || 0) - 1e-4) {
-      exp.elapsedSec = exp.fuseSec || 0;
-      exp.status = 'detonated';
-      igniteMolotovEffects(exp);
-      igniteSmokeEffects(exp);
-      applyExplosionAdrenalineStimuli(exp);
-      detonatedId = exp.id;
-    } else if (exp.elapsedSec >= (exp.flightTimeToGroundSec || 0)) {
+    const triggerSec = (exp.launchDelaySec || 0) + (exp.fuseSec || 0);
+    if (exp.elapsedSec >= triggerSec - 1e-4) {
+      exp.elapsedSec = triggerSec;
+      if (exp.willBeDud) {
+        exp.status = 'dud';
+        dudImpactId = exp.id;
+      } else {
+        exp.status = 'detonated';
+        igniteMolotovEffects(exp);
+        igniteSmokeEffects(exp);
+        applyExplosionAdrenalineStimuli(exp);
+        detonatedId = exp.id;
+      }
+    } else if (exp.elapsedSec >= (exp.launchDelaySec || 0) + (exp.flightTimeToGroundSec || 0)) {
       exp.status = 'armed';
     }
   });
 
-  if (detonatedId) {
-    selectedDetonationId = detonatedId;
+  if (detonatedId || dudImpactId) {
+    selectedDetonationId = detonatedId || dudImpactId;
     inspectedVictimId = null;
     selectedBurstShotIdx = 0;
     db.simMode = 'explosive';
@@ -1150,7 +1221,7 @@ function advanceClock(deltaSeconds) {
   if (medModalCharId) refreshMedicalModalView();
   const anyBurning = db.combatants.some((c) => (c.medical?.activeBurns || []).length > 0);
   const anySmoke = (db.map?.smokeClouds || []).length > 0;
-  if (detonatedId || impactedBullet || meleeCompleted || calcSolutionCompleted || moveProgressed || db.simMode === 'explosive' || db.simMode === 'melee' || (db.map?.activeBullets || []).length > 0 || anyBurning || anySmoke) {
+  if (detonatedId || dudImpactId || impactedBullet || meleeCompleted || calcSolutionCompleted || moveProgressed || db.simMode === 'explosive' || db.simMode === 'melee' || (db.map?.activeBullets || []).length > 0 || anyBurning || anySmoke) {
     refreshBallisticsView();
   } else {
     drawMap();
@@ -1193,8 +1264,8 @@ function advanceToNextEvent() {
     }
   });
   (db.map?.activeExplosives || []).forEach((exp) => {
-    if (exp.status === 'detonated') return;
-    const rem = (exp.fuseSec || 0) - (exp.elapsedSec || 0);
+    if (exp.status === 'detonated' || exp.status === 'dud') return;
+    const rem = (exp.launchDelaySec || 0) + (exp.fuseSec || 0) - (exp.elapsedSec || 0);
     if (rem > 0 && rem < minRemaining) {
       minRemaining = rem;
     }
@@ -1469,6 +1540,15 @@ function syncFireModeControls() {
   }
   const magRem = getCombatantMagAmmo(shooter);
   const isArch = isArcheryWeapon(weapon);
+  const isLauncher = weapon.weaponCategory === 'launcher';
+  if (isLauncher) {
+    simBtn.disabled = true;
+    shotsEl.disabled = true;
+    fireModeEl.disabled = true;
+    if (lblEl) lblEl.textContent = 'Grenade Launcher (' + (weapon.launcherCaliber || '40×46') + ')';
+    simBtn.textContent = 'Use Explosive → Launch (GL)';
+    return;
+  }
   if (magRem <= 0) {
     simBtn.disabled = true;
     shotsEl.disabled = true;
@@ -1575,13 +1655,26 @@ function syncDirectControls(directShot) {
 }
 
 function syncExplosiveControls() {
-  const es = db.explosiveShot || { subMode: 'throw', explosiveId: 'exp_m67', targetX: 10, targetY: 0, placeZ: 0 };
+  populateExplosiveDropdown();
+  const es = db.explosiveShot || { subMode: 'throw', arcMode: 'direct', glShots: 1, explosiveId: 'exp_m67', targetX: 10, targetY: 0, placeZ: 0 };
   const isPlace = es.subMode === 'place';
-  document.getElementById('btn-exp-mode-throw')?.classList.toggle('active', !isPlace);
+  const isLaunch = es.subMode === 'launch';
+  const isThrow = !isPlace && !isLaunch;
+  document.getElementById('btn-exp-mode-throw')?.classList.toggle('active', isThrow);
+  document.getElementById('btn-exp-mode-launch')?.classList.toggle('active', isLaunch);
   document.getElementById('btn-exp-mode-place')?.classList.toggle('active', isPlace);
+
+  const thrower = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
+  const launcher = isLaunch && thrower ? resolveCombatantLauncherSetup(thrower, db.weapons) : null;
+  const isRotaryGl = Boolean(launcher && launcher.magCapacity > 1);
+
   document.getElementById('exp-place-z-wrap')?.classList.toggle('hidden', !isPlace);
+  document.getElementById('exp-gl-arc-wrap')?.classList.toggle('hidden', !isLaunch);
+  document.getElementById('exp-gl-shots-wrap')?.classList.toggle('hidden', !isLaunch || !isRotaryGl);
   document.getElementById('exp-d100-wrap')?.classList.toggle('hidden', isPlace);
   document.getElementById('exp-clock-wrap')?.classList.toggle('hidden', isPlace);
+  const d100Lbl = document.getElementById('exp-d100-lbl');
+  if (d100Lbl) d100Lbl.textContent = isLaunch ? 'Shot d100 (1–100)' : 'Throw d100 (1–100)';
 
   const setVal = (id, val) => {
     const el = document.getElementById(id);
@@ -1591,34 +1684,76 @@ function syncExplosiveControls() {
   setVal('exp-target-x', Number(es.targetX || 0).toFixed(1));
   setVal('exp-target-y', Number(es.targetY || 0).toFixed(1));
   setVal('exp-place-z', Number(es.placeZ || 0).toFixed(1));
+  setVal('exp-gl-arc', es.arcMode === 'high' ? 'high' : 'direct');
+  if (isRotaryGl) {
+    const shotsIn = document.getElementById('exp-gl-shots');
+    if (shotsIn) {
+      shotsIn.max = String(launcher.magCapacity);
+      if (document.activeElement !== shotsIn) {
+        shotsIn.value = String(Math.min(launcher.magCapacity, Math.max(1, Number(es.glShots) || 1)));
+      }
+    }
+  }
 
-  const thrower = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
   const explosive = (db.explosives || []).find((ex) => ex.id === es.explosiveId) || db.explosives?.at(0);
   const isIncendiary = explosive?.category === 'incendiary';
   const isSmoke = explosive?.category === 'smoke';
   const execBtn = document.getElementById('btn-exp-execute');
   const reachEl = document.getElementById('exp-reach-note');
+
+  const glRoundsRem = launcher
+    ? (launcher.isStandalone
+        ? getCombatantMagAmmo(thrower)
+        : (Number.isFinite(thrower?.glRoundsLeft) ? Math.max(0, Math.round(thrower.glRoundsLeft)) : launcher.magCapacity))
+    : 0;
+
   if (execBtn) {
     const noExp = !explosive;
-    const animalThrowBlocked = !isPlace && !canCombatantShoot(thrower);
-    execBtn.disabled = noExp || animalThrowBlocked;
+    const animalBlocked = !isPlace && !canCombatantShoot(thrower);
+    const noLauncher = isLaunch && !launcher;
+    const emptyGl = isLaunch && launcher && glRoundsRem <= 0;
+    execBtn.disabled = noExp || animalBlocked || noLauncher || emptyGl;
     execBtn.textContent = noExp
       ? 'No Explosives Available'
       : isPlace
         ? (isSmoke ? 'Place & Ignite Smoke' : isIncendiary ? 'Ignite Fire @ Ground' : 'Place & Detonate Now')
-        : animalThrowBlocked
-          ? 'Animals Cannot Throw Grenades'
-          : (isSmoke ? 'Throw Smoke (Fuse ' + (explosive?.fuseSec?.toFixed(1) || '2.0') + 's)' : isIncendiary ? 'Throw Molotov (Shatters on Impact)' : 'Throw Grenade (Fuse ' + (explosive?.fuseSec?.toFixed(1) || '4.5') + 's)');
+        : animalBlocked
+          ? (isLaunch ? 'Animals Cannot Fire Launchers' : 'Animals Cannot Throw Grenades')
+          : isLaunch
+            ? (noLauncher
+                ? 'No Grenade Launcher Equipped'
+                : emptyGl
+                  ? 'GL Empty — Reload Required'
+                  : (isRotaryGl && (Number(es.glShots) || 1) > 1
+                      ? `Launch ${Math.min(glRoundsRem, Number(es.glShots) || 1)}× 40mm Salvo`
+                      : `Launch ${explosive.launcherCaliber === 'vog25' ? 'VOG-25' : '40mm'} (${es.arcMode === 'high' ? 'High Arc' : 'Direct'})`))
+            : (isSmoke ? 'Throw Smoke (Fuse ' + (explosive?.fuseSec?.toFixed(1) || '2.0') + 's)' : isIncendiary ? 'Throw Molotov (Shatters on Impact)' : 'Throw Grenade (Fuse ' + (explosive?.fuseSec?.toFixed(1) || '4.5') + 's)');
   }
   if (reachEl) {
     if (!explosive) {
       reachEl.textContent = 'Add or import explosives in Manage Data';
       reachEl.style.color = '#8b949e';
-    } else if (thrower) {
-    if (isPlace) {
+    } else if (isPlace) {
       reachEl.textContent = 'Direct Blast @ (' + Number(es.targetX || 0).toFixed(1) + ', ' + Number(es.targetY || 0).toFixed(1) + ', z=' + Number(es.placeZ || 0).toFixed(1) + ') m';
       reachEl.style.color = '';
-    } else {
+    } else if (isLaunch) {
+      if (!launcher) {
+        reachEl.textContent = 'Equip M79 / MGL-140 or mount M203 / GP-25 Underbarrel GL';
+        reachEl.style.color = '#f0ad4e';
+      } else if (thrower) {
+        const dist = Math.hypot((es.targetX || 0) - (thrower.pos?.xM || 0), (es.targetY || 0) - (thrower.pos?.yM || 0));
+        const v0 = computeLauncherMuzzleSpeedMs(launcher, explosive);
+        const dragK = computeLauncherDragK(explosive, db.environment);
+        const maxRangeM = computeLauncherMaxRangeM({ originZ: 1.4, speedMs: v0, dragK });
+        const armM = Number.isFinite(explosive.armingDistM) ? explosive.armingDistM : 14;
+        const cap = launcher.magCapacity || 1;
+        const warnDud = dist < armM;
+        const warnFar = dist > maxRangeM;
+        reachEl.textContent =
+          `${launcher.launcherName} • Ready ${glRoundsRem}/${cap} • Dist ${dist.toFixed(1)} / Max ${maxRangeM.toFixed(0)} m • Arm ≥ ${armM} m`;
+        reachEl.style.color = warnDud ? '#fb923c' : warnFar ? '#f0ad4e' : '';
+      }
+    } else if (thrower) {
       const throwerCaps = computeEffectiveCapabilities(thrower, db);
       const dist = Math.hypot((es.targetX || 0) - (thrower.pos?.xM || 0), (es.targetY || 0) - (thrower.pos?.yM || 0));
       const vMax = computeMaxThrowSpeedMs(buildEffectiveCombatant(thrower, db), explosive);
@@ -1634,7 +1769,6 @@ function syncExplosiveControls() {
         strLbl + ' • ' + thrLbl + ' (' + thrower.posture + ') • Dist ' + dist.toFixed(1) + ' / Max ' + maxRangeM.toFixed(1) + ' m';
       reachEl.title = throwerCaps.deltaSummary || '';
       reachEl.style.color = overMax ? '#f0ad4e' : '';
-    }
     }
   }
 }
@@ -2120,10 +2254,10 @@ function openActionModal(charId, initialTrack = 'action') {
 }
 
 const DM_STRING_FIELDS = new Set([
-  'id', 'name', 'species', 'stance', 'weaponId', 'ammoId', 'meleeWeaponId', 'shieldId',
+  'id', 'name', 'species', 'stance', 'weaponId', 'ammoId', 'glAmmoId', 'meleeWeaponId', 'shieldId',
   'posture', 'twistDirection', 'muzzleDevice', 'weaponOptic', 'stockMod', 'gripMod', 'underbarrel',
   'choke', 'dragModel', 'propellantClass', 'bulletType', 'bodyArmor', 'helmet', 'visionOptic',
-  'ambientLight', 'category', 'era', 'grip', 'material',
+  'ambientLight', 'category', 'delivery', 'launcherCaliber', 'detonateOnImpact', 'era', 'grip', 'material',
   'swingDamageType', 'thrustDamageType', 'slot', 'coversMode', 'meltRisk',
   'weaponCategory', 'bowProfile'
 ]);
@@ -2137,7 +2271,7 @@ function parseDataManagerFormEntry(targetKey, id, formData, prev = null, cloneFr
   });
 
     if (targetKey === 'weapons') {
-      const cat = ['firearm', 'bow', 'crossbow'].includes(entry.weaponCategory) ? entry.weaponCategory : 'firearm';
+      const cat = ['firearm', 'bow', 'crossbow', 'launcher'].includes(entry.weaponCategory) ? entry.weaponCategory : 'firearm';
       entry.weaponCategory = cat;
       if (cat === 'bow' || cat === 'crossbow') {
         entry.barrelTwistInches = 0;
@@ -2147,6 +2281,7 @@ function parseDataManagerFormEntry(targetKey, id, formData, prev = null, cloneFr
         entry.braceHeightIn = Number.isFinite(entry.braceHeightIn) && entry.braceHeightIn > 0 ? entry.braceHeightIn : (cat === 'crossbow' ? 4.5 : 6.5);
         entry.bowEfficiency = Number.isFinite(entry.bowEfficiency) ? Math.min(0.94, Math.max(0.45, entry.bowEfficiency)) : 0.78;
         entry.virtualMassGrains = Number.isFinite(entry.virtualMassGrains) && entry.virtualMassGrains >= 20 ? entry.virtualMassGrains : (cat === 'crossbow' ? 360 : 220);
+        delete entry.launcherCaliber;
       } else {
         delete entry.bowProfile;
         delete entry.drawWeightLbs;
@@ -2154,7 +2289,17 @@ function parseDataManagerFormEntry(targetKey, id, formData, prev = null, cloneFr
         delete entry.braceHeightIn;
         delete entry.bowEfficiency;
         delete entry.virtualMassGrains;
+        if (cat === 'launcher') {
+          entry.launcherCaliber = ['40x46', 'vog25', '40x53'].includes(entry.launcherCaliber) ? entry.launcherCaliber : '40x46';
+        } else {
+          delete entry.launcherCaliber;
+        }
       }
+    }
+    if (targetKey === 'explosives') {
+      entry.delivery = entry.delivery === 'launcher' ? 'launcher' : 'thrown';
+      entry.detonateOnImpact = entry.detonateOnImpact === 'true' || entry.detonateOnImpact === true;
+      entry.launcherCaliber = ['40x46', 'vog25', '40x53'].includes(entry.launcherCaliber) ? entry.launcherCaliber : '40x46';
     }
     if (targetKey === 'ammo') {
       if (entry.dragModel === 'ARROW' || ['Broadhead', 'Bodkin', 'FieldPoint'].includes(entry.bulletType)) {
@@ -2235,6 +2380,14 @@ function parseDataManagerFormEntry(targetKey, id, formData, prev = null, cloneFr
         entry.ammoInMag = Math.max(0, Math.round(entry.ammoInMag));
       } else {
         entry.ammoInMag = getWeaponMagCapacity(entry.weaponId);
+      }
+      const ubSpec = UNDERBARREL_PRESETS[entry.underbarrel]?.glSpec;
+      if (ubSpec) {
+        entry.glRoundsLeft = Number.isFinite(entry.glRoundsLeft) ? Math.min(ubSpec.magCapacity || 1, Math.max(0, Math.round(entry.glRoundsLeft))) : (ubSpec.magCapacity || 1);
+        if (!entry.glAmmoId) entry.glAmmoId = ubSpec.caliber === 'vog25' ? 'exp_vog25' : 'exp_40mm_he';
+      } else {
+        entry.glRoundsLeft = 0;
+        entry.glAmmoId = entry.glAmmoId || null;
       }
     }
     if (prev) {
@@ -2586,6 +2739,17 @@ function refreshInventoryModalView() {
           char.ammoInMag = null;
         } else if (char.weaponId !== prevWeaponId) {
           char.ammoInMag = getWeaponMagCapacity(char.weaponId);
+          const newW = (db.weapons || []).find((w) => w.id === char.weaponId);
+          if (newW?.weaponCategory === 'launcher') {
+            char.glAmmoId = newW.launcherCaliber === 'vog25' ? 'exp_vog25' : 'exp_40mm_he';
+          }
+        }
+      }
+      if (field === 'underbarrel') {
+        const ub = UNDERBARREL_PRESETS[value];
+        if (ub && ub.glSpec) {
+          char.glRoundsLeft = ub.glSpec.magCapacity || 1;
+          char.glAmmoId = ub.glSpec.caliber === 'vog25' ? 'exp_vog25' : 'exp_40mm_he';
         }
       }
       if (charId === db.shooterId || charId === db.targetId) {
@@ -3617,11 +3781,31 @@ function bindEvents() {
     drawMap();
   });
 
+  document.getElementById('btn-exp-mode-launch')?.addEventListener('click', () => {
+    db.explosiveShot.subMode = 'launch';
+    syncExplosiveControls();
+    saveDatabase(db);
+    drawMap();
+  });
+
   document.getElementById('btn-exp-mode-place')?.addEventListener('click', () => {
     db.explosiveShot.subMode = 'place';
     syncExplosiveControls();
     saveDatabase(db);
     drawMap();
+  });
+
+  document.getElementById('exp-gl-arc')?.addEventListener('change', (e) => {
+    db.explosiveShot.arcMode = e.target.value === 'high' ? 'high' : 'direct';
+    syncExplosiveControls();
+    saveDatabase(db);
+  });
+
+  document.getElementById('exp-gl-shots')?.addEventListener('input', (e) => {
+    const val = parseInt(e.target.value, 10);
+    db.explosiveShot.glShots = Number.isFinite(val) ? Math.min(6, Math.max(1, val)) : 1;
+    syncExplosiveControls();
+    saveDatabase(db);
   });
 
   document.getElementById('exp-preset-select')?.addEventListener('change', (e) => {
@@ -3711,6 +3895,105 @@ function bindEvents() {
       selectedDetonationId = newExpId;
       inspectedVictimId = null;
       selectedBurstShotIdx = 0;
+    } else if (es.subMode === 'launch') {
+      const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
+      const launcher = shooter ? resolveCombatantLauncherSetup(shooter, db.weapons) : null;
+      if (!shooter || !canCombatantShoot(shooter) || !launcher) {
+        syncExplosiveControls();
+        return;
+      }
+      const glRem = launcher.isStandalone
+        ? getCombatantMagAmmo(shooter)
+        : (Number.isFinite(shooter.glRoundsLeft) ? Math.max(0, Math.round(shooter.glRoundsLeft)) : launcher.magCapacity);
+      if (glRem <= 0) {
+        syncExplosiveControls();
+        return;
+      }
+      const shotsToFire = launcher.magCapacity > 1
+        ? Math.min(glRem, Math.max(1, Math.round(Number(es.glShots) || 1)))
+        : 1;
+      if (launcher.isStandalone) {
+        shooter.ammoInMag = Math.max(0, glRem - shotsToFire);
+      } else {
+        shooter.glRoundsLeft = Math.max(0, glRem - shotsToFire);
+      }
+      shooter.glAmmoId = explosive.id;
+
+      const rawD100 = parseFloat(document.getElementById('exp-d100')?.value);
+      const clockVal = document.getElementById('exp-clock-dir')?.value || 'random';
+      const parsedClock = parseInt(clockVal, 10);
+      syncEnvDomToState();
+      const environment = Object.assign({
+        tempC: 15,
+        pressureHpa: 1013,
+        humidityPct: 50,
+        windSpeedMs: 0,
+        windDirDeg: 0
+      }, db.environment || {});
+
+      const isDirectArc = (es.arcMode || 'direct') === 'direct';
+      const targetAtAim = isDirectArc
+        ? db.combatants.find((c) => c?.pos && c.id !== shooter.id && c.medical?.consciousness !== 'dead' && Math.hypot(c.pos.xM - es.targetX, c.pos.yM - es.targetY) <= 0.85)
+        : null;
+      const aimTargetZ = targetAtAim ? getCombatantPostureBoundsFromSpecies(targetAtAim).midHeightM : 0;
+
+      const sim = simulateGrenadeLaunch({
+        shooter: buildEffectiveCombatant(shooter, db),
+        weapons: db.weapons,
+        launcherSetup: launcher,
+        explosive,
+        targetPos: { xM: es.targetX, yM: es.targetY },
+        targetZ: aimTargetZ,
+        obstacles: db.map?.obstacles || [],
+        combatants: db.combatants,
+        arcMode: es.arcMode || 'direct',
+        shot: {
+          d100Roll: Number.isFinite(rawD100) ? rawD100 : null,
+          clockHour: clockVal !== 'random' && Number.isFinite(parsedClock) ? parsedClock : null
+        },
+        environment,
+        shotCount: shotsToFire
+      });
+
+      (sim.rounds || [sim]).forEach((rd, idx) => {
+        const rdId = shotsToFire > 1 ? `${newExpId}_${idx + 1}` : newExpId;
+        db.map.activeExplosives.push({
+          id: rdId,
+          subMode: 'launch',
+          explosiveId: explosive.id,
+          launcherName: launcher.launcherName,
+          category: explosive.category || 'frag',
+          splashRadiusM: explosive.splashRadiusM || 0,
+          burnDurationSec: explosive.burnDurationSec || 0,
+          smokeRadiusM: explosive.smokeRadiusM || 5.5,
+          smokeDurationSec: explosive.smokeDurationSec || 60,
+          smokeColor: explosive.smokeColor || '#cbd5e1',
+          name: shotsToFire > 1 ? `${explosive.name} #${idx + 1}` : explosive.name,
+          throwerId: shooter.id,
+          throwerName: shooter.name,
+          thrownAtClock: db.clock,
+          launchDelaySec: rd.launchDelaySec || 0,
+          elapsedSec: 0,
+          fuseSec: rd.fuseSec,
+          flightTimeToGroundSec: rd.flightTimeToGroundSec,
+          armingDistM: rd.armingDistM,
+          launchSpeedMs: rd.launchSpeedMs,
+          elevationDeg: rd.elevationDeg,
+          recoilOffsetMoa: rd.recoilOffsetMoa,
+          willBeDud: Boolean(rd.isDud),
+          dudHit: rd.dudHit || null,
+          directStrike: rd.directStrike || null,
+          status: 'flying',
+          points: rd.points,
+          bounces: rd.bounces,
+          aimTarget: rd.aimTarget,
+          detonationPos: rd.detonationPos,
+          d100Roll: rd.d100Roll,
+          isAutoRoll: rd.isAutoRoll
+        });
+      });
+      applyCombatantExertion(shooter, { kind: 'gl_fire', impulseNs: (sim.impulseNs || 20) * shotsToFire }, db);
+      triggerCombatantAdrenaline(shooter, Math.min(20, 6 + shotsToFire * 3), 65);
     } else {
       const thrower = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
       if (!thrower || !canCombatantShoot(thrower)) {
