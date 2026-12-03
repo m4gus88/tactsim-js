@@ -22,23 +22,25 @@ tactsim-js/
 ├── partials/
 │   ├── map.html                  # Main 2D overhead 1m-grid tactical map + token bar
 │   ├── tracker.html              # Hideable Combatant Tracker right-dock panel + card template
-│   ├── ballistics.html           # Workbench inputs (Full / Direct / Explosive / Melee), Readout & Terminal panel
+│   ├── ballistics.html           # Ranged Workbench (Full / Direct / Explosive), Readout & Terminal panel
+│   ├── melee.html                # Dedicated Melee & Close-Quarters Grappling dock panel (Standing Exchange & Clinch/Ground)
 │   ├── timeline.html             # Collapsible Action Timeline drawer + swimlane/chip templates
 │   └── modals/                   # Modular modal partials + skills/ standalone skill-solver modals + form <template>s
-│       ├── data-manager.html     # Data Manager modal & entity form <template>s
+│       ├── data-manager.html     # Data Manager modal (with AI Autofill & global Delete All Data) & entity form <template>s
 │       ├── action-queue.html     # Action & Move queue modal
 │       ├── medical.html          # Medical trauma & vitals modal
 │       ├── transfer.html         # Selective JSON Export & Import modals
 │       ├── inventory.html        # Equipment Weight & Inventory modal
 │       ├── atmosphere.html       # Environment & Atmosphere modal
-│       └── skills/               # Standalone skill-solver modals (detection.html, lockpicking.html)
+│       └── skills/               # Standalone skill-solver modals (detection.html, lockpicking.html, hotwiring.html)
 ├── assets/
 │   └── silhouettes/              # Subdirectories by species (human/, canine/, feline/, boar/, bear/, deer/, horse/) with 8 directional SVGs per pose (shooter, melee-1h/2h/shield, crouched-melee, standing, prone, reared)
 ├── css/                          # Modular dark tactical stylesheets (#12161b bg, #1b2128 panels, #d99b38 amber)
 │   ├── base.css                  # Theme tokens, layout shell, top bar, buttons & forms
 │   ├── map.css                   # 2D SVG map viewport, toolbar & selection bar
 │   ├── tracker.css               # Combatant tracker dock & cards
-│   ├── workbench.css             # Ballistics/Explosives/Melee workbench, readouts & terminal panels
+│   ├── workbench.css             # Ballistics/Explosives workbench, readouts & terminal panels
+│   ├── melee.css                 # Dedicated Melee & Grappling dock panel styling
 │   ├── timeline.css              # Collapsible Action Timeline drawer & swimlanes
 │   ├── modals.css                # Shared modal chrome, Data Manager, Medical, Inventory & Transfer modals
 │   └── skills.css                # Standalone skill-solver modal styling
@@ -47,6 +49,7 @@ tactsim-js/
     ├── species.js                # Species catalog (human + 6 animals), melee stance resolution & posture bounds
     ├── data.js                   # schemaVersion migration, localStorage & JSON I/O (imports js/data/defaults.js)
     ├── data/                     # Extracted default database catalog (defaults.js)
+    ├── ai-fill.js                # Shared Gemini REST API structured-JSON autofill (Data Manager, Vehicles, Locks)
     ├── map.js                    # Barrel re-exporting 2D overhead map modules (js/map/*.js)
     ├── map/                      # Split map geometry/raytracing (geometry.js), shared SVG state (state.js), renderer (render.js) & pointer controls (interactions.js)
     ├── internal-ballistics.js    # Nobel–Abel + Vieille + Lagrange RK4 chamber/barrel solver (zero DOM)
@@ -54,15 +57,18 @@ tactsim-js/
     ├── explosives.js             # 3D grenade throw/bounce, Kinney–Graham blast, Gurney frags & Molotov incendiary solver
     ├── visibility.js             # Beer–Lambert sightline/melee visibility, smoke grenades & wind-drifted Gaussian plumes
     ├── melee.js                  # Swing/thrust kinematics, hit vs parry/shield/dodge d100 & Cut/Pierce/Blunt solver
+    ├── melee-exchange.js         # Dynamic 2D map footwork, wall-cornering, multi-fighter flank/overload, Initiative & Stop-Hit/Double-Hit
+    ├── grappling.js              # 1v1 & 2v1 clinch clusters, position ladder, 2-on-1 weapon pinning, takedowns & clock chokes/locks
     ├── burns.js                  # Stoll–Chianta/Henriques thermal burn dose, TBSA %, Parkland leak & Modified Baux solver
     ├── detection.js              # Standalone Stealth / Spotting & Acoustic Detection solver
-    ├── lockpicking.js            # Standalone Lockpicking & Mechanical Bypass solver
+    ├── lockpicking.js            # Standalone Lockpicking & Mechanical Bypass solver (with Gemini AI Lock Autofill)
+    ├── hotwiring.js              # Standalone Vehicle Hotwiring & Electronic Ignition Bypass solver (with Gemini AI Vehicle Autofill)
     ├── terminal.js               # Cover/Armor/Poncelet tissue solver, wound profile & medical prognosis
     ├── medical.js                # Persistent wounds, ATLS/Parkland hemorrhage/HR/BP/SpO2 physiology, roll-under & care
     ├── ui.js                     # Barrel re-exporting modular UI renderers & template cloners (js/ui/*.js)
-    ├── ui/                       # Split UI modules (tracker, timeline, target-svg, terminal-panel, workbench-*, modals-*)
+    ├── ui/                       # Split UI modules (tracker, timeline, target-svg, terminal-panel, workbench-*, melee-panel, modals-*)
     ├── app.js                    # Slim startup shell, top-bar chrome & partial bootstrapper orchestrating js/app/*.js
-    └── app/                      # Split controller modules (state, clock, workbench, workbench-combat, map-events, modals-char, modals-data)
+    └── app/                      # Split controller modules (state, clock, workbench, workbench-combat, melee-panel, map-events, modals-char, modals-data, modals-lockpicking, modals-hotwiring)
 ```
 
 ## SVG Hit-Zone & Anatomy Contract (`assets/silhouettes/*.svg`)
@@ -81,7 +87,8 @@ tactsim-js/
   * Solves barriers sequentially (`Cover(s) → Body Armor/Helmet → Body Tissues`), supporting `Auto (From Map)` chronological 3D obstacle + combatant raytracing across the entire map (via `collectRayMapEvents()`, `evaluateSingleCoverBarrier()`, and cached silhouette SVG hit-testing), including overpenetration continuation with residual exit velocity/destabilization, per-combatant terminal overrides (`terminalOverridesByCombatant`), Target Plane silhouette switching across struck victims, `Bullet Retained / Lodged` trauma flagging on non-exiting tissue impacts, and manual terminal recalculation (`#btn-rerun-terminal`) without re-rolling external coordinates.
   * Computes permanent crush cavity, temporary cavitation envelope, Behind-Armor Blunt Trauma (BFD), incapacitation %, critical window before survival roll, healing time, and 4-tier survival (`Untreated`, `First Aid / TCCC`, `Aid Station / Trauma`, `Hospital / Surgery`), plus cumulative multi-hit aggregation via `combineBurstTerminalResults()`.
 * **Combatant-Owned Gear & Setup:** `zeroRangeM`, `muzzleDevice`, `choke`, `bodyArmor`, `helmet`, `meleeWeaponId`, `shieldId`, `meleeSkill`, and `strength` (`1–10`) belong to each `combatant` object, not weapon templates; `meleeWeapons` & `shields` remain cleanly separated from firearm `weapons` & `ammo`.
-* **Melee Combat (`js/melee.js`):** Models rotational swing & linear thrust kinematics with **Telegraphing** (`0.0–1.0`), skill-gated **Feinting**, four timed **Melee Preparation** actions (`seme`, `tame`, `bind`, `step` via `MELEE_PREP_PRESETS`, voided on real trauma or non-shield defense while preserved by off-hand shield blocks), and automatic after-strike **Recover Guard** (`computeMeleeRecoverySec`) actions on the timeline that penalize weapon parry, dodge, shield block, and reaction delay (`defRecovery`) while active, alongside dual `d100` roll-under **Attacker Hit vs Defender Parry / Shield Block / Dodge** against human choice reaction latency, glancing hit redirection onto peripheral SVG coordinates, non-ballistic armor resistance (`cutDefeatJ`, `pierceDefeatJ` scaled by `tipAreaMm2`, `bluntDamping` across modern & historical armors), and Cut / Pierce / Blunt terminal tissue trauma integrated into `js/medical.js`.
+* **Dedicated Melee & Grappling Panel (`js/melee.js`, `js/melee-exchange.js`, `js/grappling.js`):** Lives in its own top-level dock panel (`partials/melee.html`, `css/melee.css`). Models rotational swing & linear thrust kinematics, Commitment/Telegraphing, skill-gated Feinting, plain-English timed setups (**Draw Opening**, **Coiled Stance**, **Weapon Bind**, **Angle Step**), automatic after-strike **Recover Guard** actions, 2D-map spatial awareness (**Measure Band**, **Frontal / Flank / Rear Blind Arc**, **Wall-Behind Cornering**, **Allied Swing Crowding**, **Multi-Fighter Defense Overload**, and **Third-Party Clinch Exposure**), live **Initiative / Counter-Opening** handoff (`⇄ Counter / Swap`), **Stop-Hit / Simultaneous Double-Hit** exchanges, **Entry Intercepts**, automatic map stepping, and a full **Clinch & Ground Grappling** sub-view (1v1 & 2v1 clinch clusters, 7-step positional ladder, 2-on-1 weapon pinning, takedown slams, disarms, anaerobic drain, and Encounter-Clock-driven blood chokes & joint locks integrated into `js/medical.js`).
+* **Standalone Skill Solvers & Shared Gemini AI Autofill (`js/ai-fill.js`, `js/detection.js`, `js/lockpicking.js`, `js/hotwiring.js`):** Standalone GM modals under `Skill Solvers ▾` covering **Stealth / Spot** (Beer–Lambert optical/IR + acoustic SNR/Mach crack), **Lockpicking** (modern/historical locks, cumulative progress/false sets, breakage/noise + `queryGeminiForLock()`), and **Hotwiring / Bypass** (multi-gate steering lock, electrical ignition, VATS/transponder/CAN/UWB/SGW immobilizers, RF relay attenuation, 112–118 dB alarms + `queryGeminiForVehicle()`), sharing the same browser-local Gemini API key as Data Manager (`tactsim_gemini_cfg_v1`).
 * **Explosives, Grenade Flight & Detonation Physics (`js/explosives.js`):**
   * **3D Throw & Ricochet:** Models throw impulse vs grenade mass from thrower `strength`, Rayleigh `d100Roll`/`clockHour` angular throw error from `skill`, RK2/Euler air-drag flight with 2D cover wall intersection (`HeightTier`) and ground bounce restitution, synchronized against `fuseSec` on the top-bar Encounter Clock. `incendiary` munitions (`exp_molotov`) shatter on first wall or ground contact (`breakOnFirstImpact`).
   * **Kinney–Graham Airblast & Cover Shielding:** Scales TNT-equivalent mass (`chargeKg * reFactor`) via Hopkinson–Cranz scaled distance $Z = R / W^{1/3}$ with height-of-burst surface reflection boost (`1.6x` near ground) and obstacle line-of-sight diffraction shielding (`0.42x` behind tall walls, `0.65x` behind crouching cover), feeding Tympanic Rupture (`>= 35 kPa`), Blast Concussion (`>= 45 kPa`), and Pulmonary Blast Injury (`>= 110 kPa`) into `combineBurstTerminalResults(shotTerminals, blastOutcome)`.

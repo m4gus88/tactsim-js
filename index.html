@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="css/map.css" />
   <link rel="stylesheet" href="css/tracker.css" />
   <link rel="stylesheet" href="css/workbench.css" />
+  <link rel="stylesheet" href="css/melee.css" />
   <link rel="stylesheet" href="css/timeline.css" />
   <link rel="stylesheet" href="css/modals.css" />
   <link rel="stylesheet" href="css/skills.css" />
@@ -25,7 +26,8 @@
     <div class="topbar-right">
       <div class="mode-switch">
         <button class="btn btn-sm toggle-btn active" id="btn-toggle-tracker" title="Show/Hide Combatant Tracker panel">Combatants</button>
-        <button class="btn btn-sm toggle-btn" id="btn-toggle-ballistics" title="Open/Hide Attack &amp; Resolution Workbench">Resolve Attack</button>
+        <button class="btn btn-sm toggle-btn" id="btn-toggle-ballistics" title="Open/Hide Ballistics &amp; Ranged Attack Workbench">Ballistics</button>
+        <button class="btn btn-sm toggle-btn" id="btn-toggle-melee" title="Open/Hide Dedicated Melee &amp; Grappling panel">Melee</button>
       </div>
       <button class="btn btn-sm" id="btn-open-atmosphere" title="Open Environment, Weather, Wind &amp; Ambient Light settings">Atmosphere</button>
       <div class="topbar-menu-wrap" id="skills-menu-wrap">
@@ -55,6 +57,7 @@
     <aside class="right-dock" id="right-dock">
       <div id="mount-tracker" class="dock-slot"></div>
       <div id="mount-ballistics" class="dock-slot"></div>
+      <div id="mount-melee" class="dock-slot"></div>
     </aside>
   </main>
 

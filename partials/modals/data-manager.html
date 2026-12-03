@@ -2,7 +2,10 @@
   <div class="modal-window">
     <div class="modal-header">
       <h2>Data Manager</h2>
-      <button class="btn btn-sm" id="btn-close-data">✕ Close</button>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <button type="button" class="btn btn-sm btn-danger" id="btn-dm-delete-all-data" title="Delete all non-protected entries across every category (keeps core Unarmed, Natural Attacks, No Shield, and 1 combatant)">Delete All Data</button>
+        <button class="btn btn-sm" id="btn-close-data">✕ Close</button>
+      </div>
     </div>
     <div class="modal-tabs" id="modal-tabs">
       <button class="tab-btn active" data-tab="characters">Characters</button>

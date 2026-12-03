@@ -5,6 +5,7 @@ import { bindClockEvents } from './app/clock.js';
 import { bindMapPanelEvents } from './app/map-events.js';
 import { bindWorkbenchEvents, syncEnvStateToDom, syncTargetControls, refreshBallisticsView } from './app/workbench.js';
 import { bindCombatWorkbenchEvents } from './app/workbench-combat.js';
+import { bindMeleePanelEvents, refreshMeleePanelView } from './app/melee-panel.js';
 import { bindCharModalsEvents } from './app/modals-char.js';
 import { bindLockpickingModalEvents } from './app/modals-lockpicking.js';
 import { bindHotwiringModalEvents } from './app/modals-hotwiring.js';
@@ -80,6 +81,7 @@ async function init() {
     { url: 'partials/map.html', mountId: 'mount-map' },
     { url: 'partials/tracker.html', mountId: 'mount-tracker' },
     { url: 'partials/ballistics.html', mountId: 'mount-ballistics' },
+    { url: 'partials/melee.html', mountId: 'mount-melee' },
     { url: 'partials/timeline.html', mountId: 'mount-timeline' },
     {
       mountId: 'mount-modals',
@@ -102,6 +104,7 @@ async function init() {
   bindMapPanelEvents();
   bindWorkbenchEvents();
   bindCombatWorkbenchEvents();
+  bindMeleePanelEvents();
   bindCharModalsEvents();
   bindLockpickingModalEvents();
   bindHotwiringModalEvents();
@@ -109,6 +112,7 @@ async function init() {
   syncEnvStateToDom();
   syncTargetControls();
   persistAndRefresh();
+  refreshMeleePanelView();
   await refreshBallisticsView();
 }
 

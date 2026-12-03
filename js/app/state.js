@@ -35,6 +35,7 @@ export const appState = {
   lastSimResult: null,
   lastMapEngagement: null,
   lastMeleeOutcome: null,
+  lastMeleePanelResult: null,
   inspectedVictimId: null,
   selectedDetonationId: null,
   selectedBurstShotIdx: 0,
@@ -97,18 +98,21 @@ export function getCombatantOverrides(combatantId) {
 export function syncDockVisibility() {
   const showTracker = db.uiPanels?.tracker !== false;
   const showBallistics = db.uiPanels?.ballistics !== false;
+  const showMelee = Boolean(db.uiPanels?.melee);
   const isAdv = Boolean(db.uiPanels?.workbenchAdvanced);
   const isTlCollapsed = Boolean(db.uiPanels?.timelineCollapsed);
 
   document.getElementById('mount-tracker')?.classList.toggle('hidden', !showTracker);
   document.getElementById('mount-ballistics')?.classList.toggle('hidden', !showBallistics);
+  document.getElementById('mount-melee')?.classList.toggle('hidden', !showMelee);
 
-  const dockEmpty = !showTracker && !showBallistics;
+  const dockEmpty = !showTracker && !showBallistics && !showMelee;
   document.getElementById('right-dock')?.classList.toggle('hidden', dockEmpty);
   document.getElementById('workbench')?.classList.toggle('dock-hidden', dockEmpty);
 
   document.getElementById('btn-toggle-tracker')?.classList.toggle('active', showTracker);
   document.getElementById('btn-toggle-ballistics')?.classList.toggle('active', showBallistics);
+  document.getElementById('btn-toggle-melee')?.classList.toggle('active', showMelee);
 
   const simPanel = document.getElementById('simulator-panel');
   if (simPanel) simPanel.classList.toggle('is-advanced', isAdv);
@@ -448,6 +452,7 @@ export function persistAndRefresh() {
   syncDockVisibility();
   const target = db.combatants.find((c) => c.id === db.targetId) || null;
   populateTerminalOverrideOptions(target, db.terminalOverrides);
+  if (db.uiPanels?.melee && appHooks.refreshMeleePanelView) appHooks.refreshMeleePanelView();
   if (appState.medModalCharId) appHooks.refreshMedicalModalView();
   if (appState.invModalCharId) appHooks.refreshInventoryModalView();
 }

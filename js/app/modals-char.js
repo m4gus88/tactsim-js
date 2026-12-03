@@ -220,7 +220,7 @@ export function syncActionModalFields() {
     const lbl = document.getElementById('action-label')?.value.trim() || 'Action';
     const domVal = document.getElementById('action-domain')?.value || 'auto';
     const formEl = document.getElementById('action-form');
-    const prepType = formEl?.dataset?.prepType && lbl.toLowerCase().includes('melee prep') ? formEl.dataset.prepType : null;
+    const prepType = formEl?.dataset?.prepType && (lbl.toLowerCase().includes('melee prep') || lbl.toLowerCase().includes('melee setup')) ? formEl.dataset.prepType : null;
     const item = { label: lbl, duration: parseFloat(document.getElementById('action-duration')?.value) || 1.0 };
     if (prepType) item.meleePrepType = prepType;
     item.domain = (domVal && domVal !== 'auto') ? domVal : resolveCharActionDomain(char, item);
@@ -803,7 +803,7 @@ export function bindCharModalsEvents() {
     const duration = parseFloat(document.getElementById('action-duration').value);
     const domainVal = document.getElementById('action-domain')?.value || 'auto';
     const formEl = e.currentTarget;
-    const prepType = formEl.dataset.prepType && MELEE_PREP_PRESETS[formEl.dataset.prepType] && label.toLowerCase().includes('melee prep')
+    const prepType = formEl.dataset.prepType && MELEE_PREP_PRESETS[formEl.dataset.prepType] && (label.toLowerCase().includes('melee prep') || label.toLowerCase().includes('melee setup'))
       ? formEl.dataset.prepType
       : null;
     if (!label) {

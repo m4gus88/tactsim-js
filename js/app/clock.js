@@ -5,6 +5,8 @@ import {
   resolveMeleeExchange,
   MELEE_PREP_PRESETS
 } from '../melee.js';
+import { normalizeCombatantMeleeState } from '../melee-exchange.js';
+import { stepActiveClinches } from '../grappling.js';
 import {
   evaluateMeleeVisibility,
   stepSmokeClouds
@@ -209,10 +211,32 @@ export function executeMeleeOrder(order = null) {
 
   appState.lastMeleeOutcome = { exchange, probs, defenderId: defender.id, terminal: null };
   if (order) {
-    db.shooterId = attacker.id;
-    db.targetId = defender.id;
-    db.simMode = 'melee';
-    appHooks.syncTargetControls();
+    if (!db.meleePanel) db.meleePanel = {};
+    db.meleePanel.actorId = attacker.id;
+    db.meleePanel.targetId = defender.id;
+    db.uiPanels.melee = true;
+    const panelRes = {
+      summary: exchange.summary,
+      moveNotes: [],
+      recommendSwap: exchange.outcome === 'parried' || exchange.outcome === 'dodged' || exchange.outcome === 'attacker_miss',
+      traumaCards: []
+    };
+    appState.lastMeleePanelResult = panelRes;
+    const aspect = (attacker?.pos && defender?.pos && attacker.id !== defender.id)
+      ? computeShooterTargetGeometry(attacker, defender).aspect
+      : 'front';
+    if (appHooks.populateQueuedMeleeTrauma) {
+      appHooks.populateQueuedMeleeTrauma({
+        attacker,
+        defender,
+        atkWeapon,
+        probs,
+        exchange,
+        aspect,
+        targetRegion: order.targetRegion || 'torso',
+        panelResultRef: panelRes
+      });
+    }
   }
   return appState.lastMeleeOutcome;
 }
@@ -396,6 +420,7 @@ export function advanceClock(deltaSeconds) {
   db.clock = Math.round((db.clock + deltaSeconds) * 1000) / 1000;
 
   stepIncendiaryPools(deltaSeconds);
+  const clinchStepped = stepActiveClinches(db, deltaSeconds);
   if (Array.isArray(db.map?.smokeClouds)) {
     db.map.smokeClouds = stepSmokeClouds(db.map.smokeClouds, deltaSeconds);
   }
@@ -468,7 +493,16 @@ export function advanceClock(deltaSeconds) {
             };
             meleeCompleted = true;
           } else if (current.meleeOrder) {
-            executeMeleeOrder(current.meleeOrder);
+            if (appHooks.executeDynamicMeleeOrder) {
+              appHooks.executeDynamicMeleeOrder(current.meleeOrder);
+            } else {
+              executeMeleeOrder(current.meleeOrder);
+            }
+            meleeCompleted = true;
+          } else if (current.grappleOrder) {
+            if (appHooks.executeQueuedGrappleOrder) {
+              appHooks.executeQueuedGrappleOrder(current.grappleOrder);
+            }
             meleeCompleted = true;
           } else if (current.calcSolution || lowLbl.includes('firing solution') || lowLbl.includes('calc hold')) {
             appHooks.computeAndStoreFiringSolution(char, current.calcSolution || {});
@@ -523,6 +557,7 @@ export function advanceClock(deltaSeconds) {
         meleeCompleted = true;
       }
     }
+    normalizeCombatantMeleeState(char, db.clock);
   });
 
   let detonatedId = null;
@@ -580,8 +615,8 @@ export function advanceClock(deltaSeconds) {
     db.uiPanels.ballistics = true;
     appHooks.syncTargetControls();
   }
-  if (meleeCompleted) {
-    db.uiPanels.ballistics = true;
+  if (meleeCompleted || clinchStepped) {
+    db.uiPanels.melee = true;
   }
 
   if (moveProgressed) {

@@ -449,6 +449,64 @@ export function bindDataModalsEvents() {
     document.getElementById('data-modal').classList.add('hidden');
   });
 
+  document.getElementById('btn-dm-delete-all-data')?.addEventListener('click', () => {
+    const allKeys = ['weapons', 'ammo', 'meleeWeapons', 'shields', 'armors', 'explosives', 'environments', 'combatants'];
+    const plan = [];
+    let totalDelete = 0;
+    let totalKeep = 0;
+    allKeys.forEach((key) => {
+      const list = Array.isArray(db[key]) ? db[key] : [];
+      let toKeep = [];
+      let toDelete = [];
+      if (key === 'combatants') {
+        if (list.length > 0) {
+          const keepItem = list.find((c) => c.id === db.shooterId) || list[0];
+          toKeep = [keepItem];
+          toDelete = list.filter((c) => c.id !== keepItem.id);
+        }
+      } else {
+        toKeep = list.filter((item) => isProtectedDataEntry(key, item));
+        toDelete = list.filter((item) => !isProtectedDataEntry(key, item));
+      }
+      totalDelete += toDelete.length;
+      totalKeep += toKeep.length;
+      plan.push({ key, toKeep, toDelete });
+    });
+
+    if (totalDelete === 0) {
+      alert('No non-protected entries remain to delete.');
+      return;
+    }
+
+    const msg = `Delete ALL ${totalDelete} non-protected entries across every Data Manager category?\n\n` +
+      `(${totalKeep} protected core entries — Unarmed, Animal natural weapons, No Shield, and 1 remaining combatant — will be kept so the workbench stays intact.)`;
+    if (!window.confirm(msg)) return;
+
+    appState.dmStagedAmmo = [];
+    appState.dmAiStatus = { msg: '', kind: '' };
+
+    plan.forEach(({ key, toKeep, toDelete }) => {
+      if (toDelete.length === 0) return;
+      const deletedIds = new Set(toDelete.map((x) => x.id));
+      db[key] = toKeep;
+      cleanupDeletedDataReferences(key, deletedIds);
+    });
+
+    if (db.map) {
+      db.map.meleeClinches = [];
+      db.map.activeExplosives = [];
+      db.map.activeBullets = [];
+    }
+    clearSimState();
+    appState.lastMeleePanelResult = null;
+    const activeTargetKey = appState.dmActiveTab === 'characters' ? 'combatants' : appState.dmActiveTab;
+    appState.dmSelectedId = (db[activeTargetKey] || []).at(0)?.id || null;
+    appHooks.syncTargetControls();
+    persistAndRefresh();
+    refreshDataManager();
+    appHooks.refreshBallisticsView();
+  });
+
   document.querySelectorAll('.tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       appState.dmActiveTab = btn.dataset.tab;

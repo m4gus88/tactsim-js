@@ -20,6 +20,7 @@ import { normalizeTerrainFeaturesList, TERRAIN_PRESETS } from './terrain.js';
 import { createDefaultDetectionState, normalizeDetectionState } from './detection.js';
 import { createDefaultLockpickingState, normalizeLockpickingState } from './lockpicking.js';
 import { normalizeHotwiringState } from './hotwiring.js';
+import { normalizeClinchesList } from './grappling.js';
 
 export { normalizeInventoryList, computeCombatantInventorySummary, normalizeMoveQueue, normalizeDecisionState };
 
@@ -159,11 +160,16 @@ function normalizeDatabase(parsed) {
   merged.uiPanels = {
     tracker: ui.tracker !== undefined ? Boolean(ui.tracker) : defUi.tracker,
     ballistics: ui.ballistics !== undefined ? Boolean(ui.ballistics) : defUi.ballistics,
+    melee: ui.melee !== undefined ? Boolean(ui.melee) : Boolean(defUi.melee),
     cardMode: ui.cardMode === 'all' ? 'all' : 'selected',
     cardDetailsOpen: ui.cardDetailsOpen !== undefined ? Boolean(ui.cardDetailsOpen) : defUi.cardDetailsOpen,
     workbenchAdvanced: ui.workbenchAdvanced !== undefined ? Boolean(ui.workbenchAdvanced) : defUi.workbenchAdvanced,
     timelineCollapsed: ui.timelineCollapsed !== undefined ? Boolean(ui.timelineCollapsed) : defUi.timelineCollapsed
   };
+  if (merged.simMode === 'melee') {
+    merged.simMode = 'full';
+    merged.uiPanels.melee = true;
+  }
   const defMap = DEFAULT_DATABASE.map;
   const mp = merged.map && typeof merged.map === 'object' ? merged.map : {};
   const rawObs = Array.isArray(mp.obstacles) ? mp.obstacles : defMap.obstacles;
@@ -253,6 +259,7 @@ function normalizeDatabase(parsed) {
     },
     activeExplosives: Array.isArray(mp.activeExplosives) ? mp.activeExplosives : [],
     activeBullets: Array.isArray(mp.activeBullets) ? mp.activeBullets : [],
+    meleeClinches: normalizeClinchesList(mp.meleeClinches, merged.combatants),
     smokeClouds: normSmoke,
     terrainFeatures: normalizeTerrainFeaturesList(mp.terrainFeatures),
     obstacles: normObstacles

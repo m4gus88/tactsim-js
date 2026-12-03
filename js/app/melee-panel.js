@@ -1,0 +1,626 @@
+import { saveDatabase } from '../data.js';
+import { MELEE_PREP_PRESETS } from '../melee.js';
+import { evaluateMeleeVisibility } from '../visibility.js';
+import { getCombatantMotionState, getCombatantTerrainProfile } from '../movement.js';
+import {
+  buildEffectiveCombatant,
+  applyCombatantExertion,
+  applyWoundSpecToCombatant
+} from '../medical.js';
+import {
+  MELEE_LEAD_ACTIONS,
+  MELEE_TARGET_REGIONS,
+  MELEE_COMMITMENT_PRESETS,
+  resolveDynamicMeleeExchange
+} from '../melee-exchange.js';
+import {
+  GRAPPLE_ACTIONS,
+  findCombatantClinch,
+  areCombatantsClinchedTogether,
+  createClinchBetween,
+  dissolveClinch,
+  resolveGrappleAction
+} from '../grappling.js';
+import {
+  renderMeleePanel,
+  resolveMeleeWeaponsForCombatant,
+  resolveAimCoordsOnEvaluator,
+  evaluateMeleeHitToTraumaCard
+} from '../ui/melee-panel.js';
+import { getCachedSilhouetteEvaluator } from '../ui/target-svg.js';
+import { resolveSilhouetteKey } from '../species.js';
+import { computeShooterTargetGeometry } from '../map.js';
+import {
+  appHooks,
+  appState,
+  db,
+  drawMap,
+  persistAndRefresh,
+  togglePanel
+} from './state.js';
+
+function ensureMeleePanelState() {
+  if (!db.meleePanel || typeof db.meleePanel !== 'object') {
+    db.meleePanel = {};
+  }
+  const mp = db.meleePanel;
+  if (!mp.actorId || !db.combatants.some((c) => c.id === mp.actorId)) {
+    mp.actorId = db.shooterId || db.combatants.at(0)?.id || null;
+  }
+  if (!mp.targetId || mp.targetId === mp.actorId || !db.combatants.some((c) => c.id === mp.targetId)) {
+    mp.targetId = (db.targetId && db.targetId !== mp.actorId)
+      ? db.targetId
+      : (db.combatants.find((c) => c.id !== mp.actorId)?.id || null);
+  }
+  mp.leadAction = mp.leadAction || 'strike';
+  mp.attackMode = mp.attackMode || 'thrust';
+  mp.swingClock = mp.swingClock || '1:30';
+  mp.targetRegion = mp.targetRegion || 'torso';
+  mp.commitment = mp.commitment || 'balanced';
+  mp.prepType = mp.prepType || 'seme';
+  mp.responseMode = mp.responseMode || 'parry';
+  mp.footworkIntent = mp.footworkIntent || 'hold';
+  mp.grappleAction = mp.grappleAction || 'advance_pos';
+  mp.viewMode = mp.viewMode || 'standing';
+  return mp;
+}
+
+export function refreshMeleePanelView() {
+  const mp = ensureMeleePanelState();
+  renderMeleePanel({
+    db,
+    meleePanelState: mp,
+    lastResult: appState.lastMeleePanelResult || null,
+    onSetActor(id) {
+      if (mp.targetId === id) mp.targetId = mp.actorId;
+      mp.actorId = id;
+      const cl = areCombatantsClinchedTogether(db.map?.meleeClinches, mp.actorId, mp.targetId);
+      mp.viewMode = cl ? 'clinch' : 'standing';
+      saveDatabase(db);
+      refreshMeleePanelView();
+    },
+    onSetTarget(id) {
+      if (mp.actorId === id) mp.actorId = mp.targetId;
+      mp.targetId = id;
+      const cl = areCombatantsClinchedTogether(db.map?.meleeClinches, mp.actorId, mp.targetId);
+      mp.viewMode = cl ? 'clinch' : 'standing';
+      saveDatabase(db);
+      refreshMeleePanelView();
+    },
+    onApplyTrauma(card, customRoll) {
+      const vic = db.combatants.find((c) => c.id === card.victimId);
+      if (!vic || !card.woundSpec) return;
+      const applied = applyWoundSpecToCombatant(vic, card.woundSpec, customRoll, Math.random, db.clock);
+      if (applied) {
+        vic.meleePrep = null;
+        if (applied.rollResult) {
+          const rr = applied.rollResult;
+          card.appliedText = `d100=${rr.roll} (<= ${card.woundSpec.incapPct}%) → ${rr.label}`;
+        } else {
+          card.appliedText = 'Wound applied';
+        }
+      }
+      persistAndRefresh();
+      drawMap();
+      refreshMeleePanelView();
+    }
+  });
+}
+
+function swapMeleeLeadTarget() {
+  const mp = ensureMeleePanelState();
+  if (!mp.actorId || !mp.targetId) return;
+  const prev = mp.actorId;
+  mp.actorId = mp.targetId;
+  mp.targetId = prev;
+  saveDatabase(db);
+  refreshMeleePanelView();
+}
+
+export function bindMeleePanelEvents() {
+  document.getElementById('btn-toggle-melee')?.addEventListener('click', () => {
+    togglePanel('melee');
+    if (db.uiPanels?.melee) refreshMeleePanelView();
+  });
+  document.getElementById('btn-hide-melee')?.addEventListener('click', () => togglePanel('melee'));
+  document.getElementById('btn-ml-swap')?.addEventListener('click', swapMeleeLeadTarget);
+  document.getElementById('btn-ml-swap-cta')?.addEventListener('click', swapMeleeLeadTarget);
+
+  document.getElementById('btn-ml-view-standing')?.addEventListener('click', () => {
+    ensureMeleePanelState().viewMode = 'standing';
+    saveDatabase(db);
+    refreshMeleePanelView();
+  });
+  document.getElementById('btn-ml-view-clinch')?.addEventListener('click', () => {
+    ensureMeleePanelState().viewMode = 'clinch';
+    saveDatabase(db);
+    refreshMeleePanelView();
+  });
+
+  const bindField = (id, key, afterFn = null) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const ev = el.tagName === 'SELECT' ? 'change' : 'input';
+    el.addEventListener(ev, () => {
+      const mp = ensureMeleePanelState();
+      mp[key] = el.value;
+      if (afterFn) afterFn(mp);
+      saveDatabase(db);
+      refreshMeleePanelView();
+    });
+  };
+  bindField('ml-actor-select', 'actorId', (mp) => {
+    if (mp.actorId === mp.targetId) {
+      mp.targetId = db.combatants.find((c) => c.id !== mp.actorId)?.id || null;
+    }
+  });
+  bindField('ml-target-select', 'targetId', (mp) => {
+    if (mp.targetId === mp.actorId) {
+      mp.actorId = db.combatants.find((c) => c.id !== mp.targetId)?.id || null;
+    }
+  });
+  bindField('ml-lead-action', 'leadAction');
+  bindField('ml-attack-mode', 'attackMode');
+  bindField('ml-swing-clock', 'swingClock');
+  bindField('ml-target-region', 'targetRegion');
+  bindField('ml-commitment', 'commitment');
+  bindField('ml-prep-type', 'prepType');
+  bindField('ml-response-mode', 'responseMode');
+  bindField('ml-footwork', 'footworkIntent');
+  bindField('ml-grapple-action', 'grappleAction');
+
+  // Queue Setup (Plain-English Prep) on Encounter Clock
+  document.getElementById('btn-ml-queue-prep')?.addEventListener('click', () => {
+    const mp = ensureMeleePanelState();
+    const actor = db.combatants.find((c) => c.id === mp.actorId);
+    const target = db.combatants.find((c) => c.id === mp.targetId);
+    const preset = MELEE_PREP_PRESETS[mp.prepType || 'seme'];
+    if (!actor || !preset) return;
+    const prevSnap = appHooks.getCombatantOrderSnapshot(actor);
+    actor.actionQueue.push({
+      id: 'act_prep_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      label: 'Melee Setup: ' + preset.label,
+      duration: preset.durationSec,
+      elapsed: 0.0,
+      domain: 'melee',
+      meleePrepType: preset.key,
+      meleePrepTargetId: preset.key === 'tame' ? null : (target?.id || null)
+    });
+    appHooks.applyDecisionForQueuedOrder(actor, prevSnap);
+    persistAndRefresh();
+    refreshMeleePanelView();
+  });
+
+  document.getElementById('btn-ml-clear-prep')?.addEventListener('click', () => {
+    const mp = ensureMeleePanelState();
+    const actor = db.combatants.find((c) => c.id === mp.actorId);
+    if (!actor) return;
+    actor.meleePrep = null;
+    persistAndRefresh();
+    refreshMeleePanelView();
+  });
+
+  // Shared executor for both instant "Resolve Exchange" and queued Encounter Clock melee orders!
+  const executeStandingMeleeAction = async (order, { fromClock = false } = {}) => {
+    const mp = ensureMeleePanelState();
+    const actor = db.combatants.find((c) => c.id === (order?.attackerId || mp.actorId));
+    const target = db.combatants.find((c) => c.id === (order?.defenderId || mp.targetId));
+    if (!actor || !target) return null;
+
+    const leadAction = order?.leadAction || mp.leadAction || 'strike';
+    const attackMode = order?.attackMode || mp.attackMode || 'thrust';
+    const swingClock = order?.swingClock || mp.swingClock || '1:30';
+    const commitment = order?.commitment || mp.commitment || 'balanced';
+    const targetRegion = order?.targetRegion || mp.targetRegion || 'torso';
+    const responseMode = order?.responseMode || order?.defenseMode || mp.responseMode || 'parry';
+    const footworkIntent = order?.footworkIntent || mp.footworkIntent || 'hold';
+
+    const { weapon: atkWeapon } = resolveMeleeWeaponsForCombatant(db, actor);
+    const { weapon: defWeapon, shield: defShield } = resolveMeleeWeaponsForCombatant(db, target);
+    const effAtk = buildEffectiveCombatant(actor, db);
+    const effDef = buildEffectiveCombatant(target, db);
+    const reg = MELEE_TARGET_REGIONS[targetRegion] || MELEE_TARGET_REGIONS.torso;
+    let aimXCm = Number.isFinite(order?.xCm) ? order.xCm : reg.xCm;
+    let aimYCm = Number.isFinite(order?.yCm) ? order.yCm : reg.yCm;
+    try {
+      const geo = (actor.pos && target.pos && actor.id !== target.id)
+        ? computeShooterTargetGeometry(actor, target)
+        : { aspect: 'front' };
+      const sil = resolveSilhouetteKey({
+        combatant: target,
+        simMode: 'melee',
+        meleeWeapons: db.meleeWeapons || [],
+        shield: defShield
+      });
+      const evalSvg = await getCachedSilhouetteEvaluator(sil.pathPrefix, geo.aspect || 'front');
+      const resolvedAim = resolveAimCoordsOnEvaluator(evalSvg, target, targetRegion);
+      aimXCm = resolvedAim.xCm;
+      aimYCm = resolvedAim.yCm;
+    } catch {
+      // Fall back to region coordinates
+    }
+
+    const vis = evaluateMeleeVisibility({
+      attacker: actor,
+      defender: target,
+      distanceM: (actor.pos && target.pos) ? Math.hypot(target.pos.xM - actor.pos.xM, target.pos.yM - actor.pos.yM) : 1.0,
+      environment: db.environment,
+      smokeClouds: db.map?.smokeClouds || [],
+      obstacles: db.map?.obstacles || [],
+      terrainFeatures: db.map?.terrainFeatures || []
+    });
+
+    const res = resolveDynamicMeleeExchange({
+      db,
+      attacker: actor,
+      defender: target,
+      effAtk,
+      effDef,
+      atkWeapon,
+      defWeapon,
+      defShield,
+      leadAction,
+      attackMode,
+      swingClock,
+      commitment,
+      telegraphOverride: Number.isFinite(order?.telegraph) ? order.telegraph : null,
+      aimXCm,
+      aimYCm,
+      responseMode,
+      footworkIntent,
+      d100Atk: order?.d100Atk ?? null,
+      d100Def: order?.d100Def ?? null,
+      visibility: vis,
+      motion: {
+        atkMotion: getCombatantMotionState(actor, db),
+        defMotion: getCombatantMotionState(target, db)
+      },
+      terrain: {
+        atkTerrain: getCombatantTerrainProfile(actor, db),
+        defTerrain: getCombatantTerrainProfile(target, db)
+      }
+    });
+
+    const commitSpec = MELEE_COMMITMENT_PRESETS[commitment] || MELEE_COMMITMENT_PRESETS.balanced;
+    applyCombatantExertion(actor, {
+      kind: 'melee_strike',
+      weaponMassKg: atkWeapon?.massKg || 0.5,
+      grip: atkWeapon?.grip || '1h',
+      telegraph: commitSpec.telegraph
+    }, db);
+    if (responseMode !== 'none') {
+      applyCombatantExertion(target, { kind: 'melee_defend', defenseMode: responseMode === 'shield' ? 'shield' : 'parry' }, db);
+    }
+
+    if (res.primaryHit?.exchange?.recoverySec > 0) {
+      const ex = res.primaryHit.exchange;
+      if (actor.actionQueue.at(0)?.meleeRecovery) actor.actionQueue.shift();
+      const kLbl = ex.recoveryKind === 'whiff' ? 'Whiff' : ex.recoveryKind === 'parried' ? 'Rebound' : 'Guard';
+      actor.actionQueue.unshift({
+        id: 'act_recov_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+        label: `Recover Guard (${kLbl})`,
+        duration: ex.recoverySec,
+        elapsed: 0.0,
+        meleeRecovery: { kind: ex.recoveryKind || 'contact' }
+      });
+    }
+    // Clear any synced reactive placeholder chip on the defender once the exchange resolves
+    if (target.actionQueue?.at(0)?.meleeReaction) {
+      target.actionQueue.shift();
+    }
+
+    const traumaCards = [];
+    if (res.primaryHit) {
+      const c1 = await evaluateMeleeHitToTraumaCard({
+        db,
+        attacker: res.primaryHit.attacker,
+        defender: res.primaryHit.defender,
+        weapon: res.primaryHit.weapon,
+        probs: res.primaryHit.probs,
+        exchange: res.primaryHit.exchange,
+        aspect: res.situation?.aspect || 'front',
+        targetRegion
+      });
+      if (c1) traumaCards.push(c1);
+    }
+    if (res.counterHit) {
+      const c2 = await evaluateMeleeHitToTraumaCard({
+        db,
+        attacker: res.counterHit.attacker,
+        defender: res.counterHit.defender,
+        weapon: res.counterHit.weapon,
+        probs: res.counterHit.probs,
+        exchange: res.counterHit.exchange,
+        aspect: 'front',
+        targetRegion: 'torso'
+      });
+      if (c2) traumaCards.push(c2);
+    }
+
+    if (fromClock) {
+      mp.actorId = actor.id;
+      mp.targetId = target.id;
+      db.uiPanels.melee = true;
+    }
+    if (res.enteredClinch) {
+      mp.viewMode = 'clinch';
+    }
+
+    appState.lastMeleePanelResult = {
+      summary: res.summary,
+      moveNotes: res.moveNotes || [],
+      recommendSwap: Boolean(res.recommendSwap),
+      traumaCards
+    };
+    persistAndRefresh();
+    drawMap();
+    refreshMeleePanelView();
+    return res;
+  };
+
+  // Resolve Standing Exchange Now!
+  document.getElementById('btn-ml-resolve')?.addEventListener('click', async () => {
+    const atkIn = document.getElementById('ml-atk-d100');
+    const defIn = document.getElementById('ml-def-d100');
+    const rawA = parseFloat(atkIn?.value);
+    const rawD = parseFloat(defIn?.value);
+    const d100Atk = Number.isFinite(rawA) && rawA >= 1 && rawA <= 100 ? Math.round(rawA) : null;
+    const d100Def = Number.isFinite(rawD) && rawD >= 1 && rawD <= 100 ? Math.round(rawD) : null;
+    await executeStandingMeleeAction({ d100Atk, d100Def }, { fromClock: false });
+    if (atkIn) atkIn.value = '';
+    if (defIn) defIn.value = '';
+  });
+
+  // Queue ANY Standing Melee Action (Strike, Feint, Press & Close, Beat/Bind, Crash to Clinch) on Encounter Clock
+  document.getElementById('btn-ml-queue')?.addEventListener('click', () => {
+    const mp = ensureMeleePanelState();
+    const actor = db.combatants.find((c) => c.id === mp.actorId);
+    const target = db.combatants.find((c) => c.id === mp.targetId);
+    if (!actor || !target) return;
+    const { weapon: atkWeapon } = resolveMeleeWeaponsForCombatant(db, actor);
+    const actKey = mp.leadAction || 'strike';
+    const actSpec = MELEE_LEAD_ACTIONS[actKey] || MELEE_LEAD_ACTIONS.strike;
+    const reg = MELEE_TARGET_REGIONS[mp.targetRegion || 'torso'] || MELEE_TARGET_REGIONS.torso;
+    const commitSpec = MELEE_COMMITMENT_PRESETS[mp.commitment || 'balanced'] || MELEE_COMMITMENT_PRESETS.balanced;
+    const isStrike = actKey === 'strike' || actKey === 'feint_strike';
+    const dur = isStrike
+      ? Math.max(0.18, Math.round((0.22 + commitSpec.telegraph * 0.42 + (actKey === 'feint_strike' ? 0.22 : 0)) * 100) / 100)
+      : (actSpec.durationSec || 0.70);
+    const actLabel = isStrike
+      ? `Melee ${actKey === 'feint_strike' ? 'Feint ' : ''}${mp.attackMode === 'swing' ? 'Swing' : 'Thrust'} (${atkWeapon?.name || 'Melee'})`
+      : `Melee: ${actSpec.label}`;
+    const prevSnap = appHooks.getCombatantOrderSnapshot(actor);
+    actor.actionQueue.push({
+      id: 'act_melee_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      label: actLabel,
+      duration: dur,
+      elapsed: 0.0,
+      domain: 'melee',
+      meleeOrder: {
+        attackerId: actor.id,
+        defenderId: target.id,
+        leadAction: actKey,
+        attackMode: mp.attackMode || 'thrust',
+        swingClock: mp.swingClock || '1:30',
+        commitment: mp.commitment || 'balanced',
+        responseMode: mp.responseMode || 'parry',
+        defenseMode: mp.responseMode || 'parry',
+        footworkIntent: mp.footworkIntent || 'hold',
+        telegraph: commitSpec.telegraph,
+        feint: actKey === 'feint_strike',
+        targetRegion: mp.targetRegion || 'torso',
+        xCm: reg.xCm,
+        yCm: reg.yCm
+      }
+    });
+    appHooks.applyDecisionForQueuedOrder(actor, prevSnap);
+
+    // If defender is idle and actively responding/stepping, queue a synced reactive chip on their swimlane
+    // (if they already have an independent action like Reload/Aim/Medical, leave their independent queue untouched!)
+    const respKey = mp.responseMode || 'parry';
+    const fwKey = mp.footworkIntent || 'hold';
+    const hasActiveResponse = respKey !== 'none' || fwKey !== 'hold';
+    if (hasActiveResponse && (!Array.isArray(target.actionQueue) || target.actionQueue.length === 0)) {
+      const respLbl = actKey === 'press_close'
+        ? (fwKey === 'step_in' ? 'Step In / Circle' : fwKey === 'give_ground' ? 'Give Ground' : 'Hold Measure')
+        : (respKey === 'stop_hit' ? 'Stop-Hit / Counter' : respKey === 'crash_clinch' ? 'Crash Inside' : respKey === 'dodge' ? 'Slip / Evade' : respKey === 'shield' ? 'Shield Block' : 'Weapon Parry');
+      target.actionQueue = Array.isArray(target.actionQueue) ? target.actionQueue : [];
+      target.actionQueue.push({
+        id: 'act_mreact_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+        label: `React: ${respLbl}`,
+        duration: dur,
+        elapsed: 0.0,
+        domain: 'melee',
+        meleeReaction: true
+      });
+    }
+
+    persistAndRefresh();
+    refreshMeleePanelView();
+  });
+
+  // Clinch & Ground Actions
+  document.getElementById('btn-ml-enter-clinch')?.addEventListener('click', () => {
+    const mp = ensureMeleePanelState();
+    if (!mp.actorId || !mp.targetId) return;
+    createClinchBetween({ db, controllerId: mp.actorId, targetId: mp.targetId, position: 'standing_tieup' });
+    mp.viewMode = 'clinch';
+    appState.lastMeleePanelResult = {
+      summary: 'Entered Standing Tie-Up Clinch (tokens pulled into close clinch spacing).',
+      moveNotes: [],
+      recommendSwap: false,
+      traumaCards: []
+    };
+    persistAndRefresh();
+    drawMap();
+    refreshMeleePanelView();
+  });
+
+  document.getElementById('btn-ml-join-clinch')?.addEventListener('click', () => {
+    const mp = ensureMeleePanelState();
+    if (!mp.actorId || !mp.targetId) return;
+    createClinchBetween({ db, controllerId: mp.actorId, targetId: mp.targetId });
+    mp.viewMode = 'clinch';
+    appState.lastMeleePanelResult = {
+      summary: 'Joined active clinch as a 2v1 assistant for combined leverage!',
+      moveNotes: [],
+      recommendSwap: false,
+      traumaCards: []
+    };
+    persistAndRefresh();
+    drawMap();
+    refreshMeleePanelView();
+  });
+
+  document.getElementById('btn-ml-dissolve-clinch')?.addEventListener('click', () => {
+    const mp = ensureMeleePanelState();
+    const cl = areCombatantsClinchedTogether(db.map?.meleeClinches, mp.actorId, mp.targetId);
+    if (cl) dissolveClinch(db, cl.id);
+    mp.viewMode = 'standing';
+    persistAndRefresh();
+    drawMap();
+    refreshMeleePanelView();
+  });
+
+  document.getElementById('btn-ml-release-hold')?.addEventListener('click', () => {
+    const mp = ensureMeleePanelState();
+    const cl = areCombatantsClinchedTogether(db.map?.meleeClinches, mp.actorId, mp.targetId);
+    if (cl) cl.activeHold = null;
+    persistAndRefresh();
+    refreshMeleePanelView();
+  });
+
+  const executeGrapple = (actionOverride = null, orderOverride = null) => {
+    const mp = ensureMeleePanelState();
+    const actorId = orderOverride?.actorId || mp.actorId;
+    const targetId = orderOverride?.targetId || mp.targetId;
+    const cl = areCombatantsClinchedTogether(db.map?.meleeClinches, actorId, targetId);
+    const actor = db.combatants.find((c) => c.id === actorId);
+    const target = db.combatants.find((c) => c.id === targetId);
+    if (!cl || !actor || !target) return;
+    const actKey = actionOverride || orderOverride?.actionKey || mp.grappleAction || 'advance_pos';
+    mp.grappleAction = actKey;
+    const d100In = document.getElementById('ml-grapple-d100');
+    const raw = orderOverride ? orderOverride.d100Roll : parseFloat(d100In?.value);
+    const roll = Number.isFinite(raw) && raw >= 1 && raw <= 100 ? Math.round(raw) : null;
+
+    const gRes = resolveGrappleAction({
+      db,
+      clinch: cl,
+      actor: buildEffectiveCombatant(actor, db),
+      opponent: buildEffectiveCombatant(target, db),
+      actionKey: actKey,
+      d100Roll: roll
+    });
+    if (!orderOverride && d100In) d100In.value = '';
+    if (target.actionQueue?.at(0)?.meleeReaction) {
+      target.actionQueue.shift();
+    }
+    if (orderOverride) {
+      mp.actorId = actor.id;
+      mp.targetId = target.id;
+      db.uiPanels.melee = true;
+    }
+    mp.viewMode = gRes.dissolved ? 'standing' : 'clinch';
+
+    const traumaCards = [];
+    if (gRes.traumaSpec && gRes.traumaTargetId) {
+      const vic = db.combatants.find((c) => c.id === gRes.traumaTargetId);
+      traumaCards.push({
+        id: 'ml_grapple_' + Date.now(),
+        victimId: gRes.traumaTargetId,
+        victimName: vic?.name || 'Target',
+        attackerName: actor.name,
+        weaponName: gRes.traumaSpec.label,
+        hitZone: gRes.traumaSpec.hitZone,
+        energyJ: 0,
+        damageType: 'grapple',
+        stoppedBy: null,
+        incapPct: gRes.traumaSpec.incapPct,
+        unconsciousPct: gRes.traumaSpec.unconsciousPct,
+        bleedMlSec: (gRes.traumaSpec.bleedPackableMlSec || 0) + (gRes.traumaSpec.bleedInternalMlSec || 0),
+        flags: gRes.traumaSpec.flags || [],
+        woundSpec: gRes.traumaSpec,
+        appliedText: ''
+      });
+    }
+
+    appState.lastMeleePanelResult = {
+      summary: gRes.summary,
+      moveNotes: [],
+      recommendSwap: !gRes.success,
+      traumaCards
+    };
+    persistAndRefresh();
+    drawMap();
+    refreshMeleePanelView();
+  };
+
+  document.getElementById('btn-ml-grapple-exec')?.addEventListener('click', () => executeGrapple());
+  document.getElementById('btn-ml-grapple-queue')?.addEventListener('click', () => {
+    const mp = ensureMeleePanelState();
+    const actor = db.combatants.find((c) => c.id === mp.actorId);
+    const target = db.combatants.find((c) => c.id === mp.targetId);
+    const cl = areCombatantsClinchedTogether(db.map?.meleeClinches, mp.actorId, mp.targetId);
+    if (!actor || !target || !cl) return;
+    const actKey = mp.grappleAction || 'advance_pos';
+    const actSpec = GRAPPLE_ACTIONS[actKey] || GRAPPLE_ACTIONS.advance_pos;
+    const prevSnap = appHooks.getCombatantOrderSnapshot(actor);
+    actor.actionQueue.push({
+      id: 'act_grapple_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      label: 'Grapple: ' + actSpec.label,
+      duration: actSpec.durationSec || 1.2,
+      elapsed: 0.0,
+      domain: 'melee',
+      grappleOrder: {
+        actorId: actor.id,
+        targetId: target.id,
+        actionKey: actKey
+      }
+    });
+    appHooks.applyDecisionForQueuedOrder(actor, prevSnap);
+    if (!Array.isArray(target.actionQueue) || target.actionQueue.length === 0) {
+      target.actionQueue = [];
+      target.actionQueue.push({
+        id: 'act_greact_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+        label: 'React: Resist Grapple',
+        duration: actSpec.durationSec || 1.2,
+        elapsed: 0.0,
+        domain: 'melee',
+        meleeReaction: true
+      });
+    }
+    persistAndRefresh();
+    refreshMeleePanelView();
+  });
+  document.querySelectorAll('#ml-grapple-quick-bar [data-gact]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mp = ensureMeleePanelState();
+      mp.grappleAction = btn.dataset.gact;
+      const sel = document.getElementById('ml-grapple-action');
+      if (sel) sel.value = btn.dataset.gact;
+      saveDatabase(db);
+      refreshMeleePanelView();
+    });
+  });
+
+  appHooks.refreshMeleePanelView = refreshMeleePanelView;
+  appHooks.executeDynamicMeleeOrder = (order) => executeStandingMeleeAction(order, { fromClock: true });
+  appHooks.executeQueuedGrappleOrder = (order) => executeGrapple(order?.actionKey, order);
+  appHooks.populateQueuedMeleeTrauma = async ({ attacker, defender, atkWeapon, probs, exchange, aspect = 'front', targetRegion = 'torso', panelResultRef = null }) => {
+    const card = await evaluateMeleeHitToTraumaCard({
+      db,
+      attacker,
+      defender,
+      weapon: atkWeapon,
+      probs,
+      exchange,
+      aspect,
+      targetRegion
+    });
+    if (card && panelResultRef && appState.lastMeleePanelResult === panelResultRef) {
+      panelResultRef.traumaCards = [card];
+      refreshMeleePanelView();
+    }
+  };
+}

@@ -1,0 +1,719 @@
+import { getSpeciesSpec, getCombatantScale, resolveSilhouetteKey } from '../species.js';
+import { buildEffectiveCombatant, buildWoundSpecFromOutcome } from '../medical.js';
+import { evaluateMeleeVisibility } from '../visibility.js';
+import { getCombatantTerrainProfile, getCombatantMotionState } from '../movement.js';
+import {
+  MELEE_PREP_PRESETS,
+  computeMeleeProbabilities,
+  evaluateMeleeTerminal
+} from '../melee.js';
+import {
+  MELEE_LEAD_ACTIONS,
+  MELEE_RESPONSES,
+  MELEE_FOOTWORK_INTENTS,
+  MELEE_COMMITMENT_PRESETS,
+  MELEE_TARGET_REGIONS,
+  analyzeMeleeSituation,
+  evaluateTacticalClashOdds
+} from '../melee-exchange.js';
+import {
+  GRAPPLE_POSITIONS,
+  GRAPPLE_WEAPON_STATES,
+  GRAPPLE_ACTIONS,
+  findCombatantClinch,
+  areCombatantsClinchedTogether,
+  evaluateGrappleAction
+} from '../grappling.js';
+import {
+  getCachedSilhouetteEvaluator,
+  evaluateCachedSilhouetteHit
+} from './target-svg.js';
+
+let meleeSelectsPopulated = false;
+
+function fillSelectMap(id, mapObj) {
+  const el = document.getElementById(id);
+  if (!el || el.options.length > 0) return;
+  Object.entries(mapObj).forEach(([k, spec]) => {
+    el.add(new Option(spec.label || k, k));
+  });
+}
+
+function ensureMeleePanelSelects() {
+  if (meleeSelectsPopulated) return;
+  if (!document.getElementById('ml-lead-action')) return;
+  fillSelectMap('ml-lead-action', MELEE_LEAD_ACTIONS);
+  fillSelectMap('ml-target-region', MELEE_TARGET_REGIONS);
+  fillSelectMap('ml-commitment', MELEE_COMMITMENT_PRESETS);
+  fillSelectMap('ml-response-mode', MELEE_RESPONSES);
+  fillSelectMap('ml-footwork', MELEE_FOOTWORK_INTENTS);
+  fillSelectMap('ml-grapple-action', GRAPPLE_ACTIONS);
+  meleeSelectsPopulated = true;
+}
+
+export function resolveMeleeWeaponsForCombatant(db, char) {
+  const list = db?.meleeWeapons || [];
+  const unarmed = list.find((w) => w.id === 'mwpn_unarmed') || list.at(0) || null;
+  const weapon = list.find((w) => w.id === char?.meleeWeaponId) || unarmed;
+  const shield = (db?.shields || []).find((s) => s.id === char?.shieldId) || null;
+  return { weapon, shield };
+}
+
+const REGION_ZONE_PREFS = {
+  torso: ['Thorax (Center Mass)', 'Thorax / Shoulders', 'Upper Thorax / Shoulders'],
+  head: ['Head / Cranium'],
+  neck: ['Neck', 'Head / Cranium'],
+  arm: ['Arms / Weapon', 'Thorax / Shoulders', 'Upper Thorax / Shoulders'],
+  pelvis: ['Abdomen / Pelvis', 'Pelvis / Legs', 'Upper Thorax / Shoulders'],
+  leg: ['Legs', 'Legs (Crouched)', 'Pelvis / Legs', 'Abdomen / Pelvis']
+};
+
+/**
+ * Resolve posture- and species-accurate (xCm, yCm) aim coordinates on the target's actual SVG silhouette
+ * so strikes against Standing, Crouched, Prone, or Animal targets always aim at the real body zone.
+ */
+export function resolveAimCoordsOnEvaluator(evaluator, combatant, regionKey = 'torso') {
+  const sp = getSpeciesSpec(combatant);
+  const posture = combatant?.posture || 'Standing';
+  const scale = getCombatantScale(combatant);
+  const fallbackY = Math.round(((sp.defaultAimYByPosture?.[posture] ?? 33) * scale) * 10) / 10;
+  if (!evaluator || !Array.isArray(evaluator.zoneEntries) || evaluator.zoneEntries.length === 0) {
+    return { xCm: 0, yCm: fallbackY };
+  }
+  const prefs = REGION_ZONE_PREFS[regionKey] || REGION_ZONE_PREFS.torso;
+  const ampSet = combatant?.medical?.amputatedLimbs?.length ? new Set(combatant.medical.amputatedLimbs) : null;
+  let chosen = null;
+  for (const zName of prefs) {
+    chosen = evaluator.zoneEntries.find((e) => e.zone === zName && !(e.limbKey && ampSet && ampSet.has(e.limbKey)));
+    if (chosen) break;
+  }
+  if (!chosen) {
+    chosen = evaluator.zoneEntries.find((e) => !(e.limbKey && ampSet && ampSet.has(e.limbKey))) || evaluator.zoneEntries[0];
+  }
+  if (chosen?.shape && typeof chosen.shape.getBBox === 'function') {
+    try {
+      const bb = chosen.shape.getBBox();
+      if (bb && bb.width > 0.5 && bb.height > 0.5) {
+        const cx = (bb.x + bb.width * 0.5) * scale;
+        const cy = -(bb.y + bb.height * 0.5) * scale;
+        return { xCm: Math.round(cx * 10) / 10, yCm: Math.round(cy * 10) / 10 };
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+  return { xCm: 0, yCm: fallbackY };
+}
+
+/**
+ * Evaluate exact SVG silhouette anatomy & terminal tissue trauma for a resolved melee strike
+ * using the offscreen cached silhouette evaluator (works even when Ballistics panel is hidden).
+ */
+export async function evaluateMeleeHitToTraumaCard({
+  db,
+  attacker,
+  defender,
+  weapon,
+  probs,
+  exchange,
+  aspect = 'front',
+  targetRegion = 'torso'
+}) {
+  if (!defender || !weapon || !probs || !exchange) return null;
+  if (exchange.outcome !== 'clean_hit' && exchange.outcome !== 'deflected_hit' && exchange.outcome !== 'shield_blocked') {
+    return null;
+  }
+  const { shield: defShield } = resolveMeleeWeaponsForCombatant(db, defender);
+  const sil = resolveSilhouetteKey({
+    combatant: defender,
+    simMode: 'melee',
+    meleeWeapons: db?.meleeWeapons || [],
+    shield: defShield
+  });
+  let evaluator = null;
+  let hit = { hitZone: 'Miss', hitLimb: null, zoneProfile: null, anatomyHits: [], impactXCm: exchange.impactXCm, impactYCm: exchange.impactYCm };
+  try {
+    evaluator = await getCachedSilhouetteEvaluator(sil.pathPrefix, aspect || 'front');
+    hit = evaluateCachedSilhouetteHit(evaluator, defender, exchange.impactXCm, exchange.impactYCm);
+  } catch (err) {
+    console.warn('Melee silhouette lookup fell back to zone profile:', err);
+  }
+
+  // If a confirmed Direct/Clean hit landed outside a tight posture silhouette (e.g. Prone/Crouched/Animal),
+  // re-sample at the combatant's actual posture-scaled target region center so confirmed hits always resolve real tissue trauma.
+  if (hit.hitZone === 'Miss' && exchange.outcome === 'clean_hit') {
+    const center = resolveAimCoordsOnEvaluator(evaluator, defender, targetRegion);
+    const retry = evaluator ? evaluateCachedSilhouetteHit(evaluator, defender, center.xCm, center.yCm) : null;
+    if (retry && retry.hitZone !== 'Miss') {
+      hit = retry;
+    } else if (evaluator?.zoneEntries?.length > 0) {
+      const z0 = evaluator.zoneEntries[0];
+      hit = {
+        hitZone: z0.zone,
+        hitLimb: z0.limbKey || null,
+        zoneProfile: z0.zoneProfile,
+        anatomyHits: [],
+        impactXCm: center.xCm,
+        impactYCm: center.yCm
+      };
+    } else {
+      const fallbackZoneName = (REGION_ZONE_PREFS[targetRegion] && REGION_ZONE_PREFS[targetRegion][0]) || 'Thorax (Center Mass)';
+      hit = {
+        hitZone: fallbackZoneName,
+        hitLimb: null,
+        zoneProfile: { depthCm: 24.0, skinCm: 0.25, fillTissue: 'muscle' },
+        anatomyHits: [],
+        impactXCm: center.xCm,
+        impactYCm: center.yCm
+      };
+    }
+  }
+
+  const terminal = evaluateMeleeTerminal({
+    hitZone: hit.hitZone,
+    hitLimb: hit.hitLimb || null,
+    zoneProfile: hit.zoneProfile,
+    anatomyHits: hit.anatomyHits || [],
+    target: defender,
+    atkWeapon: weapon,
+    kinematics: probs.kinematics,
+    exchange,
+    bodyArmorId: defender.bodyArmor || 'none',
+    helmetId: defender.helmet || 'none',
+    defShield
+  });
+
+  const organs = [...new Set((hit.anatomyHits || []).map((a) => a.organ))];
+  const zoneTitle = hit.hitZone + (organs.length > 0 ? ` (${organs.join(', ')})` : '');
+  const woundSpec = buildWoundSpecFromOutcome({
+    hitZone: hit.hitZone,
+    terminal,
+    label: `${attacker?.name || 'Attacker'} ${weapon.name} (${probs.kinematics.damageType})`
+  });
+
+  return {
+    id: 'ml_hit_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+    victimId: defender.id,
+    victimName: defender.name,
+    attackerName: attacker?.name || 'Attacker',
+    weaponName: weapon.name,
+    hitZone: zoneTitle,
+    energyJ: Math.round((probs.kinematics.kineticEnergyJ || 0) * (exchange.energyMultiplier ?? 1)),
+    penetrationCm: Number.isFinite(terminal?.penetrationCm) ? Math.round(terminal.penetrationCm * 10) / 10 : 0,
+    damageType: probs.kinematics.damageType,
+    stoppedBy: terminal?.stoppedBy || null,
+    bfdMm: terminal?.armorResult?.bfdMm || 0,
+    incapPct: woundSpec?.incapPct ?? terminal?.prognosis?.incapacitationPct ?? 0,
+    unconsciousPct: woundSpec?.unconsciousPct ?? 0,
+    bleedMlSec: woundSpec?.totalBleedMlSec ?? 0,
+    flags: woundSpec?.flags || terminal?.trauma?.flags || [],
+    woundSpec,
+    appliedText: ''
+  };
+}
+
+export function renderMeleePanel({
+  db,
+  meleePanelState,
+  lastResult = null,
+  onSetActor = null,
+  onSetTarget = null,
+  onApplyTrauma = null
+}) {
+  const panel = document.getElementById('melee-panel');
+  if (!panel || !db) return null;
+  ensureMeleePanelSelects();
+
+  const s = meleePanelState || {};
+  const combatants = db.combatants || [];
+  const actor = combatants.find((c) => c.id === s.actorId) || combatants.at(0) || null;
+  let target = combatants.find((c) => c.id === s.targetId && c.id !== actor?.id)
+    || combatants.find((c) => c.id !== actor?.id)
+    || null;
+  if (actor) s.actorId = actor.id;
+  if (target) s.targetId = target.id;
+
+  // Populate actor & target dropdowns
+  const fillCombatantSelect = (id, selectedId) => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    sel.replaceChildren();
+    combatants.forEach((c) => {
+      const deadTag = c.medical?.consciousness === 'dead' ? ' [KIA]' : c.medical?.consciousness === 'unconscious' ? ' [Uncon]' : '';
+      sel.add(new Option(c.name + deadTag, c.id));
+    });
+    if (selectedId) sel.value = selectedId;
+  };
+  fillCombatantSelect('ml-actor-select', actor?.id);
+  fillCombatantSelect('ml-target-select', target?.id);
+
+  // Render multi-fighter engagement chips (sorted by proximity to Lead Fighter!)
+  const chipsWrap = document.getElementById('ml-roster-chips');
+  const chipTpl = document.getElementById('tpl-melee-fighter-chip');
+  const clinches = db.map?.meleeClinches || [];
+  if (chipsWrap && chipTpl) {
+    chipsWrap.replaceChildren();
+    const sorted = [...combatants].sort((a, b) => {
+      if (a.id === actor?.id) return -1;
+      if (b.id === actor?.id) return 1;
+      if (a.id === target?.id) return -1;
+      if (b.id === target?.id) return 1;
+      const da = actor?.pos && a.pos ? Math.hypot(a.pos.xM - actor.pos.xM, a.pos.yM - actor.pos.yM) : 999;
+      const dbd = actor?.pos && b.pos ? Math.hypot(b.pos.xM - actor.pos.xM, b.pos.yM - actor.pos.yM) : 999;
+      return da - dbd;
+    });
+    sorted.forEach((c) => {
+      const frag = chipTpl.content.cloneNode(true);
+      const chip = frag.querySelector('.ml-fighter-chip');
+      const isAct = c.id === actor?.id;
+      const isTgt = c.id === target?.id;
+      const cl = findCombatantClinch(clinches, c.id);
+      chip.classList.toggle('is-actor', isAct);
+      chip.classList.toggle('is-target', isTgt);
+      chip.classList.toggle('is-clinched', Boolean(cl));
+
+      const distM = (actor?.pos && c.pos && !isAct)
+        ? Math.hypot(c.pos.xM - actor.pos.xM, c.pos.yM - actor.pos.yM)
+        : null;
+      frag.querySelector('.ml-chip-name').textContent = c.name;
+      frag.querySelector('.ml-chip-dist').textContent = isAct ? 'LEAD' : (distM !== null ? distM.toFixed(1) + 'm' : '—');
+
+      const { weapon } = resolveMeleeWeaponsForCombatant(db, c);
+      const tags = [weapon ? weapon.name.split(' (')[0] : 'Unarmed'];
+      if (cl) tags.push('CLINCH');
+      if (c.meleeState?.counterOpening && (c.meleeState.counterOpening.expiresAtSec ?? 0) > (db.clock || 0)) {
+        tags.push('COUNTER!');
+      }
+      const rec = c.actionQueue?.at(0)?.meleeRecovery;
+      if (rec) {
+        const rem = Math.max(0, (c.actionQueue[0].duration || 0) - (c.actionQueue[0].elapsed || 0));
+        tags.push(`Recov ${rem.toFixed(1)}s`);
+      }
+      if (c.posture === 'Prone') tags.push('Prone');
+      frag.querySelector('.ml-chip-meta').textContent = tags.join(' • ');
+
+      const btnA = frag.querySelector('.btn-ml-set-actor');
+      const btnT = frag.querySelector('.btn-ml-set-target');
+      btnA.classList.toggle('active', isAct);
+      btnT.classList.toggle('active', isTgt);
+      btnA.addEventListener('click', () => onSetActor && onSetActor(c.id));
+      btnT.addEventListener('click', () => onSetTarget && onSetTarget(c.id));
+      chipsWrap.appendChild(frag);
+    });
+  }
+
+  const { weapon: atkWeapon } = resolveMeleeWeaponsForCombatant(db, actor);
+  const { weapon: defWeapon, shield: defShield } = resolveMeleeWeaponsForCombatant(db, target);
+  const effAtk = buildEffectiveCombatant(actor, db);
+  const effDef = buildEffectiveCombatant(target, db);
+
+  // Sync attack mode availability
+  const atkModeEl = document.getElementById('ml-attack-mode');
+  if (atkModeEl && atkWeapon) {
+    const canSw = Boolean(atkWeapon.swing);
+    const canTh = Boolean(atkWeapon.thrust);
+    [...atkModeEl.options].forEach((o) => {
+      if (o.value === 'swing') o.disabled = !canSw;
+      if (o.value === 'thrust') o.disabled = !canTh;
+    });
+    if (s.attackMode === 'swing' && !canSw && canTh) s.attackMode = 'thrust';
+    if (s.attackMode === 'thrust' && !canTh && canSw) s.attackMode = 'swing';
+  }
+
+  const setVal = (id, v) => {
+    const el = document.getElementById(id);
+    if (el && document.activeElement !== el && v !== undefined && v !== null) el.value = String(v);
+  };
+  setVal('ml-lead-action', s.leadAction || 'strike');
+  setVal('ml-attack-mode', s.attackMode || 'thrust');
+  setVal('ml-swing-clock', s.swingClock || '1:30');
+  setVal('ml-target-region', s.targetRegion || 'torso');
+  setVal('ml-commitment', s.commitment || 'balanced');
+  setVal('ml-prep-type', s.prepType || 'seme');
+  setVal('ml-response-mode', s.responseMode || 'parry');
+  setVal('ml-footwork', s.footworkIntent || 'hold');
+  setVal('ml-grapple-action', s.grappleAction || 'advance_pos');
+
+  const swClockEl = document.getElementById('ml-swing-clock');
+  if (swClockEl) swClockEl.disabled = (s.attackMode || 'thrust') !== 'swing';
+
+  const isStrikeAction = (s.leadAction || 'strike') === 'strike' || s.leadAction === 'feint_strike';
+  document.getElementById('ml-strike-fields')?.classList.toggle('hidden', !isStrikeAction);
+
+  // Live tactical situation analysis (2D map arc, distance, walls, overload, crowding, clinch!)
+  const sit = analyzeMeleeSituation({
+    db,
+    attacker: actor,
+    defender: target,
+    atkWeapon,
+    defWeapon,
+    attackMode: s.attackMode || 'thrust',
+    footworkIntent: s.footworkIntent || 'hold'
+  });
+
+  // Disable Give Ground option if defender is backed against a wall
+  const fwEl = document.getElementById('ml-footwork');
+  if (fwEl) {
+    const ggOpt = [...fwEl.options].find((o) => o.value === 'give_ground');
+    if (ggOpt) {
+      ggOpt.disabled = sit.defenderCornered;
+      ggOpt.textContent = sit.defenderCornered
+        ? `Give Ground (Blocked: ${sit.corneredLabel || 'Wall'})`
+        : MELEE_FOOTWORK_INTENTS.give_ground.label;
+    }
+  }
+
+  // Disable unavailable shield / parry responses cleanly
+  const respEl = document.getElementById('ml-response-mode');
+  if (respEl && target) {
+    const defSpec = getSpeciesSpec(target);
+    const defCaps = effDef?._medCaps;
+    const hasShield = Boolean(defSpec.canUseShield && defShield && defShield.id !== 'shd_none' && defWeapon?.grip !== '2h' && (!defCaps || defCaps.canUseTwoHanded));
+    const canParry = Boolean(defSpec.canParryWeapon && (!defCaps || defCaps.canUseOneHanded) && !sit.exchangeContext.parryBlocked);
+    [...respEl.options].forEach((o) => {
+      if (o.value === 'shield') o.disabled = !hasShield || sit.exchangeContext.shieldBlocked;
+      if (o.value === 'parry') o.disabled = !canParry;
+    });
+    if (s.responseMode === 'shield' && (!hasShield || sit.exchangeContext.shieldBlocked)) {
+      s.responseMode = canParry ? 'parry' : 'dodge';
+      respEl.value = s.responseMode;
+    }
+    if (s.responseMode === 'parry' && !canParry) {
+      s.responseMode = 'dodge';
+      respEl.value = s.responseMode;
+    }
+  }
+
+  // Situation badges
+  const measEl = document.getElementById('ml-measure-badge');
+  if (measEl) {
+    const dStr = Number.isFinite(sit.distanceM) ? `${sit.distanceM.toFixed(1)}m` : '—';
+    measEl.textContent = `${sit.measureLabel} (${dStr})`;
+    measEl.style.color = sit.measureBand === 'out_of_reach'
+      ? '#ff807c'
+      : (sit.measureBand === 'clinch_range' || sit.measureBand === 'inside_reach')
+        ? '#fde047'
+        : '#3fb950';
+  }
+  const arcEl = document.getElementById('ml-arc-badge');
+  if (arcEl) {
+    arcEl.textContent = sit.arcKind === 'rear'
+      ? `Rear Blind (${sit.arcAngleDeg}°)`
+      : sit.arcKind === 'flank'
+        ? `Flank (${sit.arcAngleDeg}°)`
+        : `Frontal (${sit.arcAngleDeg}°)`;
+    arcEl.style.color = sit.arcKind === 'rear' ? '#ff6b6b' : sit.arcKind === 'flank' ? '#fde047' : '';
+  }
+  const initEl = document.getElementById('ml-init-badge');
+  if (initEl) {
+    initEl.title = 'Anyone can always act. Initiative (+5% Hit, Bind/Clinch edge) and Counter-Openings (-22% wind-up, +10% Hit, -10% enemy Def) are earned dynamically via Press, Bind, Hits, or Clean Parries/Slips.';
+    if (sit.atkCounter) {
+      initEl.textContent = `${actor?.name}: Counter-Opening!`;
+      initEl.style.color = '#3fb950';
+    } else if (sit.defCounter) {
+      initEl.textContent = `${target?.name}: Counter-Opening!`;
+      initEl.style.color = '#fde047';
+    } else if (sit.atkHasInit) {
+      initEl.textContent = `${actor?.name}: Initiative`;
+      initEl.style.color = '#3fb950';
+    } else if (sit.defHasInit) {
+      initEl.textContent = `${target?.name}: Initiative`;
+      initEl.style.color = '#fde047';
+    } else {
+      initEl.textContent = 'Neutral Tempo (Anyone May Act)';
+      initEl.style.color = '';
+    }
+  }
+
+  const tagsEl = document.getElementById('ml-situation-tags');
+  if (tagsEl) {
+    const tList = [...sit.tags];
+    if (sit.entryInterceptRisk) tList.push(`Entry Intercept Risk (${target?.name} has longer reach!)`);
+    if (actor?.meleePrep && (actor.meleePrep.expiresAtClockSec ?? 0) > (db.clock || 0)) {
+      const pSpec = MELEE_PREP_PRESETS[actor.meleePrep.type];
+      if (pSpec) tList.push(`Active Setup: ${pSpec.shortLabel}`);
+    }
+    tagsEl.textContent = tList.length > 0 ? tList.join('  •  ') : 'Clean frontal measure — no flanking, wall, or overload modifiers.';
+  }
+
+  // Card titles & weapon tags
+  const aTitle = document.getElementById('ml-actor-card-title');
+  if (aTitle) aTitle.textContent = actor ? actor.name : 'Lead Fighter';
+  const aWpn = document.getElementById('ml-actor-weapon-tag');
+  if (aWpn) aWpn.textContent = atkWeapon ? `${atkWeapon.name} (${atkWeapon.reachMinM.toFixed(1)}–${atkWeapon.reachMaxM.toFixed(1)}m)` : 'Unarmed';
+  const tTitle = document.getElementById('ml-target-card-title');
+  if (tTitle) tTitle.textContent = target ? target.name : 'Opponent';
+  const tWpn = document.getElementById('ml-target-weapon-tag');
+  if (tWpn) {
+    const shTxt = defShield && defShield.id !== 'shd_none' && defWeapon?.grip !== '2h' ? ' + ' + defShield.name : '';
+    tWpn.textContent = (defWeapon ? defWeapon.name : 'Unarmed') + shTxt;
+  }
+
+  const prepAlive = Boolean(actor?.meleePrep && (actor.meleePrep.expiresAtClockSec ?? 0) > (db.clock || 0));
+  document.getElementById('btn-ml-clear-prep')?.classList.toggle('hidden', !prepAlive);
+  const selPrep = MELEE_PREP_PRESETS[s.prepType || 'seme'] || MELEE_PREP_PRESETS.seme;
+  const prepBtn = document.getElementById('btn-ml-queue-prep');
+  if (prepBtn) prepBtn.textContent = `Queue Setup (${selPrep.durationSec.toFixed(1)}s)`;
+
+  // Standing vs Clinch view switching
+  const sharedClinch = areCombatantsClinchedTogether(clinches, actor?.id, target?.id);
+  const targetOtherClinch = !sharedClinch ? findCombatantClinch(clinches, target?.id) : null;
+  const viewMode = s.viewMode || (sharedClinch ? 'clinch' : 'standing');
+  document.getElementById('btn-ml-view-standing')?.classList.toggle('active', viewMode !== 'clinch');
+  document.getElementById('btn-ml-view-clinch')?.classList.toggle('active', viewMode === 'clinch');
+  document.getElementById('ml-standing-view')?.classList.toggle('hidden', viewMode === 'clinch');
+  document.getElementById('ml-clinch-view')?.classList.toggle('hidden', viewMode !== 'clinch');
+
+  // Standing odds preview
+  const commitSpec = MELEE_COMMITMENT_PRESETS[s.commitment || 'balanced'] || MELEE_COMMITMENT_PRESETS.balanced;
+  const visInfo = evaluateMeleeVisibility({
+    attacker: actor,
+    defender: target,
+    distanceM: Number.isFinite(sit.distanceM) ? sit.distanceM : 1.0,
+    environment: db.environment,
+    smokeClouds: db.map?.smokeClouds || [],
+    obstacles: db.map?.obstacles || [],
+    terrainFeatures: db.map?.terrainFeatures || []
+  });
+  const defFirstAct = target?.actionQueue?.at(0) || null;
+  const defRecovery = defFirstAct?.meleeRecovery
+    ? { active: true, kind: defFirstAct.meleeRecovery.kind || 'contact', remainingSec: Math.max(0, defFirstAct.duration - defFirstAct.elapsed) }
+    : null;
+  const probs = (actor && target && atkWeapon)
+    ? computeMeleeProbabilities({
+        attacker: effAtk,
+        defender: effDef,
+        atkWeapon,
+        defWeapon,
+        defShield,
+        attackMode: s.attackMode || 'thrust',
+        defenseMode: (s.responseMode === 'stop_hit' || s.responseMode === 'crash_clinch') ? 'none' : (s.responseMode || 'parry'),
+        telegraph: commitSpec.telegraph,
+        feint: s.leadAction === 'feint_strike',
+        distanceM: sit.distanceM,
+        defCaps: effDef?._medCaps,
+        atkPrep: prepAlive ? actor.meleePrep : null,
+        defRecovery,
+        visibility: visInfo,
+        motion: {
+          atkMotion: getCombatantMotionState(actor, db),
+          defMotion: getCombatantMotionState(target, db),
+          lineUx: sit.ux,
+          lineUy: sit.uy
+        },
+        terrain: {
+          atkTerrain: getCombatantTerrainProfile(actor, db),
+          defTerrain: getCombatantTerrainProfile(target, db)
+        },
+        exchangeContext: sit.exchangeContext
+      })
+    : null;
+
+  const prevEl = document.getElementById('ml-preview-bar');
+  const qBtn = document.getElementById('btn-ml-queue');
+  if (prevEl) {
+    if (!actor || !target) {
+      prevEl.textContent = 'Select two combatants to resolve melee exchange.';
+    } else if (!isStrikeAction) {
+      const clash = evaluateTacticalClashOdds({
+        sit,
+        effAtk,
+        effDef,
+        atkWeapon,
+        defWeapon,
+        leadAction: s.leadAction || 'press_close',
+        responseMode: s.responseMode || 'parry'
+      });
+      prevEl.textContent = clash.label;
+    } else if (probs) {
+      const k = probs.kinematics;
+      const respLbl = MELEE_RESPONSES[s.responseMode]?.label || 'Parry';
+      prevEl.textContent = (s.responseMode === 'stop_hit' || s.responseMode === 'crash_clinch')
+        ? `Hit ${probs.hitChancePct}% • ${respLbl} • Wind-up ${k.windupSec.toFixed(2)}s • ${Math.round(k.kineticEnergyJ)} J`
+        : `Hit ${probs.hitChancePct}% (Exact ${probs.exactPct}%) • ${respLbl} ${probs.defenseChancePct}% (Clean ${probs.cleanDefPct}%) • Wind-up ${k.windupSec.toFixed(2)}s • ${Math.round(k.kineticEnergyJ)} J`;
+    }
+  }
+  if (qBtn) {
+    const actKey = s.leadAction || 'strike';
+    const actSpec = MELEE_LEAD_ACTIONS[actKey] || MELEE_LEAD_ACTIONS.strike;
+    const dur = isStrikeAction && probs
+      ? probs.kinematics.windupSec
+      : (actSpec.durationSec || 0.7);
+    const shortAct = actKey === 'strike'
+      ? 'Strike'
+      : actKey === 'feint_strike'
+        ? 'Feint'
+        : actKey === 'press_close'
+          ? 'Press'
+          : actKey === 'beat_bind'
+            ? 'Bind'
+            : 'Clinch';
+    qBtn.textContent = `Queue ${shortAct} (${dur.toFixed(2)}s)`;
+    qBtn.disabled = !actor || !target;
+  }
+
+  const respHintEl = document.getElementById('ml-resp-hint');
+  if (respHintEl) {
+    const defBusy = target?.actionQueue?.at(0) || null;
+    if (defBusy && !defBusy.meleeReaction) {
+      const rem = Math.max(0, (defBusy.duration || 0) - (defBusy.elapsed || 0));
+      respHintEl.textContent = `${target.name} is busy (${defBusy.label}, ${rem.toFixed(1)}s left) — independent action kept; pick No Defense if they don't abort.`;
+      respHintEl.style.color = '#fde047';
+    } else {
+      respHintEl.textContent = 'Queueing an active response also queues a synced reaction on an idle defender (removable via ×). Step In / Circle moves offline on the map.';
+      respHintEl.style.color = '';
+    }
+  }
+
+  // Highlight Swap / Counter-Opening CTA when defender has an active Counter-Opening or swap recommended
+  const swapCta = document.getElementById('btn-ml-swap-cta');
+  if (swapCta) {
+    const showSwap = Boolean(sit.defCounter || lastResult?.recommendSwap);
+    swapCta.classList.toggle('hidden', !showSwap);
+    swapCta.classList.toggle('btn-ml-counter-ready', showSwap);
+    if (showSwap && target) {
+      swapCta.textContent = `⇄ ${target.name} Counter-Attack!`;
+    }
+  }
+
+  // Clinch & Ground Sub-View Rendering
+  document.getElementById('ml-clinch-empty')?.classList.toggle('hidden', Boolean(sharedClinch));
+  document.getElementById('ml-clinch-active')?.classList.toggle('hidden', !sharedClinch);
+  if (!sharedClinch) {
+    const emptyMsg = document.getElementById('ml-clinch-empty-msg');
+    const joinBtn = document.getElementById('btn-ml-join-clinch');
+    if (targetOtherClinch && target) {
+      if (emptyMsg) emptyMsg.textContent = `${target.name} is currently clinched with another fighter! ${actor?.name} can strike them from outside (Standing Exchange) or join the clinch (2v1).`;
+      if (joinBtn) joinBtn.classList.remove('hidden');
+    } else {
+      if (emptyMsg) emptyMsg.textContent = 'Selected fighters are not in a clinch. Crash to Clinch in Standing Exchange or start a clinch directly below.';
+      if (joinBtn) joinBtn.classList.add('hidden');
+    }
+  } else {
+    const posSpec = GRAPPLE_POSITIONS[sharedClinch.position] || GRAPPLE_POSITIONS.standing_tieup;
+    const ctrlChar = combatants.find((c) => c.id === sharedClinch.controllerId);
+    const tgtChar = combatants.find((c) => c.id === sharedClinch.targetId);
+    const assists = (sharedClinch.assistIds || []).map((id) => combatants.find((c) => c.id === id)?.name).filter(Boolean);
+    const posLbl = document.getElementById('ml-clinch-pos-label');
+    if (posLbl) posLbl.textContent = posSpec.label;
+    const rolesEl = document.getElementById('ml-clinch-roles');
+    if (rolesEl) {
+      rolesEl.textContent = `Control: ${ctrlChar?.name || '—'}${assists.length ? ' + ' + assists.join(', ') + ' (2v1)' : ''}  vs  ${tgtChar?.name || '—'}`;
+    }
+    const wpnBadge = document.getElementById('ml-clinch-weapon-badge');
+    if (wpnBadge) {
+      const wSpec = GRAPPLE_WEAPON_STATES[sharedClinch.weaponControl] || GRAPPLE_WEAPON_STATES.free;
+      const pinName = sharedClinch.pinnedCombatantId ? combatants.find((c) => c.id === sharedClinch.pinnedCombatantId)?.name : null;
+      wpnBadge.textContent = pinName && sharedClinch.weaponControl === 'pinned' ? `${pinName}'s Arm Pinned (2-on-1)` : wSpec.label;
+      wpnBadge.style.color = sharedClinch.weaponControl === 'pinned' ? '#fde047' : '';
+    }
+
+    const hold = sharedClinch.activeHold;
+    const holdStrip = document.getElementById('ml-hold-strip');
+    if (holdStrip) {
+      holdStrip.classList.toggle('hidden', !hold);
+      if (hold) {
+        const vic = combatants.find((c) => c.id === hold.victimId);
+        const pct = Math.min(100, Math.round((hold.elapsedSec / Math.max(1, hold.thresholdSec)) * 100));
+        const hLbl = document.getElementById('ml-hold-label');
+        if (hLbl) {
+          hLbl.textContent = hold.resolved
+            ? `${hold.kind === 'blood_choke' ? 'BLOOD CHOKE COMPLETED' : 'JOINT BROKEN'} — ${vic?.name || 'Victim'}!`
+            : `${hold.kind === 'blood_choke' ? 'Blood Choke' : 'Joint Lock'} on ${vic?.name || 'Victim'}: ${hold.elapsedSec.toFixed(1)}s / ${hold.thresholdSec.toFixed(1)}s (Advance Clock)`;
+        }
+        const hFill = document.getElementById('ml-hold-fill');
+        if (hFill) {
+          hFill.style.width = pct + '%';
+          hFill.style.backgroundColor = hold.resolved ? '#d9534f' : '#f97316';
+        }
+      }
+    }
+
+    const gEval = evaluateGrappleAction({
+      clinch: sharedClinch,
+      actor: effAtk,
+      opponent: effDef,
+      actionKey: s.grappleAction || 'advance_pos',
+      db
+    });
+    const gPrev = document.getElementById('ml-grapple-preview');
+    const gBtn = document.getElementById('btn-ml-grapple-exec');
+    const gQBtn = document.getElementById('btn-ml-grapple-queue');
+    if (gPrev) {
+      gPrev.textContent = gEval.allowed
+        ? `${actor?.name}: ${gEval.action.label} — ${gEval.successPct}% Success (Decisive <= ${gEval.critPct}%) • Power ${gEval.actorPower} vs ${gEval.oppPower}`
+        : gEval.reason;
+      gPrev.style.color = gEval.allowed ? '' : '#ff807c';
+    }
+    if (gBtn) gBtn.disabled = !gEval.allowed;
+    if (gQBtn) {
+      gQBtn.disabled = !gEval.allowed;
+      gQBtn.textContent = `Queue (${(gEval.action?.durationSec || 1.0).toFixed(1)}s)`;
+    }
+  }
+
+  // Render Exchange Narrative & Inline Trauma Cards (supports Single & Double Hits!)
+  const outBox = document.getElementById('ml-outcome-box');
+  if (outBox) {
+    outBox.classList.toggle('hidden', !lastResult);
+    if (lastResult) {
+      const banner = document.getElementById('ml-outcome-banner');
+      if (banner) {
+        banner.textContent = lastResult.summary || '';
+        banner.classList.remove('is-defended', 'is-deflect', 'is-hit');
+        const hasCards = Array.isArray(lastResult.traumaCards) && lastResult.traumaCards.length > 0;
+        banner.classList.add(hasCards ? 'is-hit' : (lastResult.recommendSwap ? 'is-deflect' : 'is-defended'));
+      }
+      const mvEl = document.getElementById('ml-outcome-moves');
+      if (mvEl) {
+        const mvTxt = Array.isArray(lastResult.moveNotes) && lastResult.moveNotes.length > 0
+          ? 'Map Footwork: ' + lastResult.moveNotes.join('  •  ')
+          : '';
+        mvEl.textContent = mvTxt;
+        mvEl.classList.toggle('hidden', !mvTxt);
+      }
+      const cardsWrap = document.getElementById('ml-trauma-cards');
+      const cardTpl = document.getElementById('tpl-melee-trauma-card');
+      if (cardsWrap && cardTpl) {
+        cardsWrap.replaceChildren();
+        (lastResult.traumaCards || []).forEach((tc) => {
+          const frag = cardTpl.content.cloneNode(true);
+          frag.querySelector('.ml-trauma-victim').textContent = tc.victimName + ' struck by ' + tc.attackerName;
+          frag.querySelector('.ml-trauma-zone').textContent = tc.hitZone;
+          frag.querySelector('.ml-trauma-incap').textContent = tc.stoppedBy
+            ? `Stopped (${tc.stoppedBy})`
+            : `Incap ${tc.incapPct}%${tc.unconsciousPct > 0 ? ' • Uncon ' + tc.unconsciousPct + '%' : ''}`;
+          const metaParts = [];
+          if (tc.energyJ) metaParts.push(`${tc.energyJ} J (${String(tc.damageType || 'trauma').toUpperCase()})`);
+          if (tc.penetrationCm > 0) metaParts.push(`Depth ${tc.penetrationCm.toFixed(1)} cm`);
+          if (tc.stoppedBy === 'armor' && tc.bfdMm > 0) metaParts.push(`Armor BFD ${Math.round(tc.bfdMm)} mm`);
+          if (tc.bleedMlSec > 0) metaParts.push(`Bleed ${tc.bleedMlSec.toFixed(1)} mL/s`);
+          if (tc.flags?.length) metaParts.push(tc.flags.slice(0, 3).join(', '));
+          frag.querySelector('.ml-trauma-meta').textContent = metaParts.join(' • ') || 'Superficial contact';
+
+          const statusEl = frag.querySelector('.ml-trauma-status');
+          const d100In = frag.querySelector('.ml-trauma-d100');
+          const applyBtn = frag.querySelector('.btn-ml-apply-wound');
+          if (tc.appliedText) {
+            statusEl.textContent = tc.appliedText;
+            applyBtn.disabled = true;
+            applyBtn.textContent = 'Applied';
+          } else if (!tc.woundSpec) {
+            statusEl.textContent = 'No penetrating/harmful trauma to apply';
+            applyBtn.disabled = true;
+          } else {
+            statusEl.textContent = `Roll <= ${tc.incapPct}% Incap`;
+            applyBtn.addEventListener('click', () => {
+              const raw = parseFloat(d100In.value);
+              const roll = Number.isFinite(raw) && raw >= 1 && raw <= 100 ? Math.round(raw) : null;
+              if (onApplyTrauma) onApplyTrauma(tc, roll);
+            });
+          }
+          cardsWrap.appendChild(frag);
+        });
+      }
+    }
+  }
+
+  return { sit, probs, sharedClinch };
+}

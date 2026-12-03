@@ -1,0 +1,230 @@
+<section class="panel melee-panel" id="melee-panel">
+  <div class="panel-header">
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+      <h2>Melee &amp; Close Quarters</h2>
+      <div class="mode-switch">
+        <button type="button" class="toggle-btn active" id="btn-ml-view-standing">Standing Exchange</button>
+        <button type="button" class="toggle-btn" id="btn-ml-view-clinch">Clinch &amp; Ground</button>
+      </div>
+    </div>
+    <div style="display:flex; gap:6px; align-items:center;">
+      <button type="button" class="btn btn-sm" id="btn-ml-swap" title="Swap Acting Fighter and Target">⇄ Swap</button>
+      <button type="button" class="btn btn-sm" id="btn-hide-melee" title="Hide Melee Combat panel">Hide</button>
+    </div>
+  </div>
+
+  <!-- Multi-Fighter Engagement Strip (supports 1v1 and 2v3 / 3v2 brawls) -->
+  <div class="ml-roster-box">
+    <div class="ml-pair-selects">
+      <div class="ml-pair-field">
+        <label for="ml-actor-select">Acting / Lead</label>
+        <select id="ml-actor-select" class="input-sm"></select>
+      </div>
+      <span class="ml-vs-arrow">→</span>
+      <div class="ml-pair-field">
+        <label for="ml-target-select">Target / Opponent</label>
+        <select id="ml-target-select" class="input-sm"></select>
+      </div>
+    </div>
+    <div class="ml-roster-chips" id="ml-roster-chips"></div>
+  </div>
+
+  <template id="tpl-melee-fighter-chip">
+    <div class="ml-fighter-chip">
+      <div class="ml-chip-top">
+        <strong class="ml-chip-name"></strong>
+        <span class="ml-chip-dist"></span>
+      </div>
+      <div class="ml-chip-meta"></div>
+      <div class="ml-chip-actions">
+        <button type="button" class="btn btn-tiny btn-ml-set-actor">Lead</button>
+        <button type="button" class="btn btn-tiny btn-ml-set-target">Target</button>
+      </div>
+    </div>
+  </template>
+
+  <!-- Live Tactical Situation Strip -->
+  <div class="ml-situation-box" id="ml-situation-box">
+    <div class="ml-sit-badges">
+      <span class="badge ml-badge" id="ml-measure-badge">Sweet Spot</span>
+      <span class="badge ml-badge" id="ml-arc-badge">Frontal</span>
+      <span class="badge ml-badge" id="ml-init-badge">Neutral Tempo</span>
+    </div>
+    <div class="ml-sit-tags" id="ml-situation-tags"></div>
+  </div>
+
+  <!-- Standing Exchange Sub-View -->
+  <div id="ml-standing-view">
+    <div class="ml-cards-grid">
+      <div class="input-group-box ml-fighter-card">
+        <div class="ml-card-head">
+          <strong id="ml-actor-card-title">Lead Fighter</strong>
+          <span class="muted-text ml-weapon-tag" id="ml-actor-weapon-tag">—</span>
+        </div>
+        <div class="form-row">
+          <label for="ml-lead-action">Action</label>
+          <select id="ml-lead-action"></select>
+        </div>
+        <div class="ml-strike-only" id="ml-strike-fields">
+          <div class="ml-inline-2">
+            <div class="shot-param-field">
+              <label for="ml-attack-mode">Delivery</label>
+              <select id="ml-attack-mode">
+                <option value="thrust">Thrust / Stab</option>
+                <option value="swing">Swing / Strike</option>
+              </select>
+            </div>
+            <div class="shot-param-field">
+              <label for="ml-swing-clock">Swing Line</label>
+              <select id="ml-swing-clock">
+                <option value="12:00">12:00 Overhead</option>
+                <option value="1:30">1:30 High Forehand</option>
+                <option value="3:00">3:00 Horizontal R→L</option>
+                <option value="4:30">4:30 Low Rising R→L</option>
+                <option value="6:00">6:00 Uppercut</option>
+                <option value="7:30">7:30 Low Rising L→R</option>
+                <option value="9:00">9:00 Horizontal L→R</option>
+                <option value="10:30">10:30 High Backhand</option>
+              </select>
+            </div>
+          </div>
+          <div class="ml-inline-2">
+            <div class="shot-param-field">
+              <label for="ml-target-region">Target Region</label>
+              <select id="ml-target-region"></select>
+            </div>
+            <div class="shot-param-field">
+              <label for="ml-commitment">Commitment</label>
+              <select id="ml-commitment"></select>
+            </div>
+          </div>
+        </div>
+        <div class="ml-prep-mini-row">
+          <select id="ml-prep-type" class="input-sm" title="Queue a brief tactical setup on the Encounter Clock">
+            <option value="seme">Draw Opening (1.4s • +15% Hit)</option>
+            <option value="tame">Coiled Stance (1.8s • -28% Wind-up)</option>
+            <option value="bind">Weapon Bind (0.9s • -18% Def Parry)</option>
+            <option value="step">Angle Step (1.1s • +12% Exact)</option>
+          </select>
+          <button type="button" class="btn btn-tiny btn-accent-outline" id="btn-ml-queue-prep">Queue Setup</button>
+          <button type="button" class="btn btn-tiny hidden" id="btn-ml-clear-prep">Clear</button>
+        </div>
+      </div>
+
+      <div class="input-group-box ml-fighter-card">
+        <div class="ml-card-head">
+          <strong id="ml-target-card-title">Responding Fighter</strong>
+          <span class="muted-text ml-weapon-tag" id="ml-target-weapon-tag">—</span>
+        </div>
+        <div class="form-row">
+          <label for="ml-response-mode">Response</label>
+          <select id="ml-response-mode"></select>
+        </div>
+        <div class="form-row">
+          <label for="ml-footwork">Footwork Intent</label>
+          <select id="ml-footwork"></select>
+        </div>
+        <div class="ml-inline-2">
+          <div class="shot-param-field">
+            <label for="ml-atk-d100">Lead d100</label>
+            <input type="number" id="ml-atk-d100" min="1" max="100" step="1" placeholder="Auto" />
+          </div>
+          <div class="shot-param-field">
+            <label for="ml-def-d100">Resp d100</label>
+            <input type="number" id="ml-def-d100" min="1" max="100" step="1" placeholder="Auto" />
+          </div>
+        </div>
+        <div class="muted-text ml-resp-hint" id="ml-resp-hint">Clean Parry or Slip earns a Counter-Opening and shifts map positions.</div>
+      </div>
+    </div>
+
+    <div class="melee-preview-bar" id="ml-preview-bar">Hit —% • Defense —% • Wind-up —s • — J</div>
+
+    <div class="ml-action-bar">
+      <button type="button" class="btn btn-primary" id="btn-ml-resolve">Resolve Exchange</button>
+      <button type="button" class="btn btn-accent-outline" id="btn-ml-queue">Queue on Clock</button>
+      <button type="button" class="btn hidden" id="btn-ml-swap-cta" title="Swap Lead &amp; Target to follow up on Counter-Opening">⇄ Counter / Swap</button>
+    </div>
+  </div>
+
+  <!-- Clinch & Ground Grapple Sub-View -->
+  <div id="ml-clinch-view" class="hidden">
+    <div class="input-group-box ml-clinch-empty" id="ml-clinch-empty">
+      <div class="ml-clinch-empty-msg" id="ml-clinch-empty-msg">Selected fighters are not currently in a clinch.</div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-ml-enter-clinch">Start Standing Clinch</button>
+        <button type="button" class="btn btn-accent-outline btn-sm hidden" id="btn-ml-join-clinch">Join Target's Clinch (2v1)</button>
+      </div>
+    </div>
+
+    <div class="input-group-box ml-clinch-active hidden" id="ml-clinch-active">
+      <div class="ml-clinch-head">
+        <div>
+          <strong id="ml-clinch-pos-label">Standing Tie-Up</strong>
+          <div class="muted-text ml-clinch-sub" id="ml-clinch-roles">—</div>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+          <span class="badge" id="ml-clinch-weapon-badge">Weapon Contested</span>
+          <button type="button" class="btn btn-tiny" id="btn-ml-dissolve-clinch" title="Force-separate clinch (GM override)">Separate</button>
+        </div>
+      </div>
+
+      <div class="ml-hold-strip hidden" id="ml-hold-strip">
+        <div class="ml-hold-top">
+          <strong id="ml-hold-label">Blood Choke Locked</strong>
+          <button type="button" class="btn btn-tiny" id="btn-ml-release-hold">Release Hold</button>
+        </div>
+        <div class="lock-prog-track">
+          <div class="lock-prog-fill" id="ml-hold-fill" style="width: 0%;"></div>
+        </div>
+      </div>
+
+      <div class="ml-grapple-controls">
+        <div class="ml-grapple-row">
+          <select id="ml-grapple-action" class="input-sm"></select>
+          <input type="number" id="ml-grapple-d100" class="input-sm" min="1" max="100" step="1" placeholder="d100" style="width:68px;" />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-ml-grapple-exec">Resolve Grapple</button>
+          <button type="button" class="btn btn-accent-outline btn-sm" id="btn-ml-grapple-queue">Queue (1.0s)</button>
+        </div>
+        <div class="melee-preview-bar" id="ml-grapple-preview">—</div>
+        <div class="ml-grapple-quick-bar" id="ml-grapple-quick-bar">
+          <button type="button" class="btn btn-tiny" data-gact="control_weapon">Pin Weapon</button>
+          <button type="button" class="btn btn-tiny" data-gact="takedown">Takedown</button>
+          <button type="button" class="btn btn-tiny" data-gact="advance_pos">Advance / Sweep</button>
+          <button type="button" class="btn btn-tiny" data-gact="clinch_strike">Clinch Strike</button>
+          <button type="button" class="btn btn-tiny" data-gact="blood_choke">Blood Choke</button>
+          <button type="button" class="btn btn-tiny" data-gact="joint_lock">Joint Lock</button>
+          <button type="button" class="btn btn-tiny" data-gact="disarm">Disarm</button>
+          <button type="button" class="btn btn-tiny" data-gact="break_free">Break Free</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Exchange Narrative & Inline Wound Application (supports Single & Double Hits) -->
+  <div class="ml-outcome-box hidden" id="ml-outcome-box">
+    <div class="melee-outcome-banner" id="ml-outcome-banner"></div>
+    <div class="muted-text ml-outcome-moves hidden" id="ml-outcome-moves"></div>
+    <div class="ml-trauma-cards" id="ml-trauma-cards"></div>
+  </div>
+
+  <template id="tpl-melee-trauma-card">
+    <div class="ml-trauma-card">
+      <div class="ml-trauma-top">
+        <div>
+          <strong class="ml-trauma-victim"></strong>
+          <span class="badge ml-trauma-zone"></span>
+        </div>
+        <span class="ml-trauma-incap"></span>
+      </div>
+      <div class="ml-trauma-meta"></div>
+      <div class="ml-trauma-apply-row">
+        <span class="ml-trauma-status"></span>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <input type="number" class="input-sm ml-trauma-d100" min="1" max="100" step="1" placeholder="d100" style="width:58px;" />
+          <button type="button" class="btn btn-sm btn-danger btn-ml-apply-wound">Apply Wound</button>
+        </div>
+      </div>
+    </div>
+  </template>
+</section>
