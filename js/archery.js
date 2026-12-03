@@ -74,15 +74,16 @@ export function simulateBowLaunch({ shooter = null, weapon, ammo, tempC = 15.0 }
   const powerStrokeM = powerStrokeIn * IN_TO_M;
 
   const effStr = shooter && Number.isFinite(shooter.strength) ? clamp(shooter.strength, 1, 10) : 5;
-  const maxComfortDrawLbs = 28 + effStr * 14;
+  const bowFatigueMult = shooter?._medCaps?.fatigue?.bowDrawForceMult ?? 1.0;
+  const maxComfortDrawLbs = (28 + effStr * 14) * bowFatigueMult;
 
-  // Hand bows lose usable draw length/force and develop tremor when over-bowed; crossbows lock mechanically
+  // Hand bows lose usable draw length/force and develop tremor when over-bowed or fatigued; crossbows lock mechanically
   let effDrawRatio = 1.0;
-  let overbowedSwayMoa = 0;
+  let overbowedSwayMoa = !isCrossbow && bowFatigueMult < 0.96 ? (1.0 - bowFatigueMult) * 14.0 : 0;
   if (!isCrossbow && nominalDrawLbs > maxComfortDrawLbs) {
     const ratio = nominalDrawLbs / maxComfortDrawLbs;
     effDrawRatio = clamp(Math.sqrt(maxComfortDrawLbs / nominalDrawLbs), 0.52, 1.0);
-    overbowedSwayMoa = clamp((ratio - 1.0) * 14.0, 0, 28.0);
+    overbowedSwayMoa += clamp((ratio - 1.0) * 14.0, 0, 28.0);
   }
 
   const drawForceUsedLbs = nominalDrawLbs * effDrawRatio;

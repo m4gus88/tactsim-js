@@ -34,6 +34,7 @@ import {
   stepSmokeClouds
 } from './visibility.js';
 import {
+  FATIGUE_PRESETS,
   normalizeMedicalState,
   buildWoundSpecFromOutcome,
   buildCombinedWoundSpec,
@@ -41,6 +42,10 @@ import {
   stepCombatantPhysiology,
   applyMedicalTreatment,
   resetCombatantMedical,
+  applyCombatantFatiguePreset,
+  setCombatantFatigueValues,
+  triggerCombatantAdrenaline,
+  applyCombatantExertion,
   healSingleWound,
   resolveSurvivalRoll,
   computeEffectiveCapabilities,
@@ -251,6 +256,20 @@ function executeMeleeOrder(order = null) {
 
   // Executing a strike consumes any pre-strike preparation on the attacker.
   attacker.meleePrep = null;
+
+  // Apply anaerobic/aerobic exertion and combat adrenaline from melee exchange
+  applyCombatantExertion(attacker, {
+    kind: 'melee_strike',
+    weaponMassKg: atkWeapon.massKg,
+    grip: atkWeapon.grip,
+    telegraph: m.telegraph ?? 0.35
+  }, db);
+  if (probs.defenseMode !== 'none' && probs.reachStatus !== 'out_of_reach' && effDef?._medCaps?.canAct) {
+    applyCombatantExertion(defender, {
+      kind: 'melee_defend',
+      defenseMode: probs.defenseMode
+    }, db);
+  }
 
   // Forced weapon parry, deflection, or dodge breaks the defender's own preparation;
   // off-hand/shield defense keeps the defender's main-weapon preparation intact.
@@ -559,6 +578,7 @@ function persistAndRefresh() {
       exp.status = 'detonated';
       igniteMolotovEffects(exp);
       igniteSmokeEffects(exp);
+      applyExplosionAdrenalineStimuli(exp);
       selectedDetonationId = exp.id;
       inspectedVictimId = null;
       selectedBurstShotIdx = 0;
@@ -718,6 +738,20 @@ function applyEnvironmentPreset(envId) {
   lastSimResult = null;
   saveDatabase(db);
   refreshBallisticsView();
+}
+
+function applyExplosionAdrenalineStimuli(exp) {
+  if (!exp || exp.category === 'smoke' || exp.adrApplied) return;
+  exp.adrApplied = true;
+  const detPos = exp.detonationPos || { xM: 0, yM: 0, zM: 0 };
+  (db.combatants || []).forEach((c) => {
+    if (!c?.pos || c.medical?.consciousness === 'dead') return;
+    const dist = Math.hypot(c.pos.xM - detPos.xM, c.pos.yM - detPos.yM);
+    if (dist <= 24) {
+      const add = Math.round(46 * Math.max(0.18, 1 - dist / 26));
+      triggerCombatantAdrenaline(c, add, 94);
+    }
+  });
 }
 
 function igniteSmokeEffects(exp) {
@@ -892,6 +926,10 @@ function advanceClock(deltaSeconds) {
   let moveProgressed = false;
   db.combatants.forEach((char) => {
     const caps = computeEffectiveCapabilities(char, db);
+    const mvBefore = getCombatantMotionState(char, db);
+    const actBefore = char.actionQueue.at(0) || null;
+    const terProfile = getCombatantTerrainProfile(char, db);
+    const eqWeapon = char.weaponId ? ((db.weapons || []).find((w) => w.id === char.weaponId) || null) : null;
     let execDelta = deltaSeconds;
     if (char.decision) {
       if (!caps.canAct || caps.actionSpeedMult <= 0) {
@@ -934,6 +972,7 @@ function advanceClock(deltaSeconds) {
         if (realTimeLeft >= remRealSec - 0.0001) {
           realTimeLeft -= remRealSec;
           char.actionQueue.shift();
+          const lowLbl = String(current.label || '').trim().toLowerCase();
           if (current.treatmentKey) {
             const medTarget = db.combatants.find((t) => t.id === (current.medicalTargetId || char.id));
             if (medTarget) applyMedicalTreatment(medTarget, current.treatmentKey, true);
@@ -952,8 +991,18 @@ function advanceClock(deltaSeconds) {
           } else if (current.meleeOrder) {
             executeMeleeOrder(current.meleeOrder);
             meleeCompleted = true;
-          } else if (typeof current.label === 'string' && current.label.trim().toLowerCase().startsWith('reload')) {
+          } else if (lowLbl.startsWith('reload')) {
             reloadCombatantMag(char);
+            if (eqWeapon?.weaponCategory === 'crossbow') {
+              applyCombatantExertion(char, { kind: 'crossbow_span', drawWeightLbs: eqWeapon.drawWeightLbs }, db);
+            }
+          } else if (eqWeapon?.weaponCategory === 'crossbow' && lowLbl.includes('span')) {
+            reloadCombatantMag(char);
+            applyCombatantExertion(char, { kind: 'crossbow_span', drawWeightLbs: eqWeapon.drawWeightLbs }, db);
+          } else if (eqWeapon?.weaponCategory === 'bow' && (lowLbl.includes('draw') || lowLbl.includes('loose'))) {
+            applyCombatantExertion(char, { kind: 'bow_draw', drawWeightLbs: eqWeapon.drawWeightLbs }, db);
+          } else if (lowLbl.includes('throw')) {
+            applyCombatantExertion(char, { kind: 'throw', massG: 400 }, db);
           }
         } else {
           current.elapsed = Math.round((current.elapsed + realTimeLeft * speedMult) * 1000) / 1000;
@@ -969,7 +1018,14 @@ function advanceClock(deltaSeconds) {
       }
     }
 
-    stepCombatantPhysiology(char, deltaSeconds, db.clock);
+    stepCombatantPhysiology(char, deltaSeconds, db.clock, {
+      db,
+      moving: mvBefore.active,
+      movePace: mvBefore.pace,
+      terrainMoveMult: terProfile?.moveMult ?? 1.0,
+      currentAction: actBefore,
+      equippedWeapon: eqWeapon
+    });
     if (char.meleePrep) {
       if ((char.meleePrep.expiresAtClockSec ?? Infinity) <= db.clock || char.medical?.consciousness !== 'conscious') {
         char.meleePrep = null;
@@ -987,6 +1043,7 @@ function advanceClock(deltaSeconds) {
       exp.status = 'detonated';
       igniteMolotovEffects(exp);
       igniteSmokeEffects(exp);
+      applyExplosionAdrenalineStimuli(exp);
       detonatedId = exp.id;
     } else if (exp.elapsedSec >= (exp.flightTimeToGroundSec || 0)) {
       exp.status = 'armed';
@@ -1618,8 +1675,20 @@ function runBallistics() {
   });
 
   shooter.ammoInMag = Math.max(0, magRem - shotCount);
+  if (weapon.weaponCategory === 'bow') {
+    applyCombatantExertion(shooter, { kind: 'bow_draw', drawWeightLbs: weapon.drawWeightLbs }, db);
+  }
+  triggerCombatantAdrenaline(shooter, Math.min(28, 10 + shotCount * 2.5), 72);
 
   const shots = Array.isArray(simResult?.shots) ? simResult.shots : [];
+  if (target && target.id !== shooter.id && target.medical?.consciousness !== 'dead') {
+    const aimX = Number(db.aimPoint?.xCm) || 0;
+    const aimY = Number(db.aimPoint?.yCm) || 33;
+    const anyCloseOrHit = shots.some((s) => s.hit || Math.hypot((s.impactXCm || 0) - aimX, (s.impactYCm || 0) - aimY) <= 130);
+    if (anyCloseOrHit || geometry.rangeM <= 45) {
+      triggerCombatantAdrenaline(target, anyCloseOrHit ? 34 : 20, 88);
+    }
+  }
   const maxTofSec = shots.reduce((mx, s) => Math.max(mx, s.timeOfFlight || 0), 0);
   if (maxTofSec >= 0.2) {
     const target = db.combatants.find((c) => c.id === db.targetId) || null;
@@ -1765,17 +1834,31 @@ function syncActionModalFields() {
   const charId = document.getElementById('action-combatant-id')?.value;
   const char = db.combatants.find((c) => c.id === charId) || null;
   const track = document.getElementById('action-track-select')?.value || 'action';
-  document.getElementById('action-track-fields')?.classList.toggle('hidden', track !== 'action');
-  document.getElementById('move-track-fields')?.classList.toggle('hidden', track !== 'move');
+  const actFields = document.getElementById('action-track-fields');
+  const mvFields = document.getElementById('move-track-fields');
+  actFields?.classList.toggle('hidden', track !== 'action');
+  mvFields?.classList.toggle('hidden', track !== 'move');
+  actFields?.querySelectorAll('input, select').forEach((el) => {
+    el.disabled = track !== 'action';
+  });
+  mvFields?.querySelectorAll('input, select').forEach((el) => {
+    el.disabled = track !== 'move';
+  });
 
   const previewActions = Array.isArray(char?.actionQueue) ? [...char.actionQueue] : [];
   const previewMoves = Array.isArray(char?.moveQueue) ? [...char.moveQueue] : [];
 
   if (track === 'move') {
     const kind = document.getElementById('move-kind-select')?.value || 'waypoint';
-    document.getElementById('move-waypoint-fields')?.classList.toggle('hidden', kind !== 'waypoint');
-    document.getElementById('move-posture-fields')?.classList.toggle('hidden', kind !== 'posture');
-    document.getElementById('move-turn-fields')?.classList.toggle('hidden', kind !== 'turn');
+    const wpFields = document.getElementById('move-waypoint-fields');
+    const posFields = document.getElementById('move-posture-fields');
+    const trnFields = document.getElementById('move-turn-fields');
+    wpFields?.classList.toggle('hidden', kind !== 'waypoint');
+    posFields?.classList.toggle('hidden', kind !== 'posture');
+    trnFields?.classList.toggle('hidden', kind !== 'turn');
+    wpFields?.querySelectorAll('input, select').forEach((el) => { el.disabled = kind !== 'waypoint'; });
+    posFields?.querySelectorAll('input, select').forEach((el) => { el.disabled = kind !== 'posture'; });
+    trnFields?.querySelectorAll('input, select').forEach((el) => { el.disabled = kind !== 'turn'; });
 
     const pace = document.getElementById('move-pace-select')?.value || 'tactical';
     if (kind === 'waypoint') {
@@ -1842,7 +1925,11 @@ function openActionModal(charId, initialTrack = 'action') {
   const trackSel = document.getElementById('action-track-select');
   if (trackSel) trackSel.value = initialTrack === 'move' ? 'move' : 'action';
   document.getElementById('action-preset').value = '';
-  document.getElementById('action-label').value = '';
+  const lblIn = document.getElementById('action-label');
+  if (lblIn) {
+    lblIn.value = '';
+    lblIn.setCustomValidity('');
+  }
   const domSel = document.getElementById('action-domain');
   if (domSel) domSel.value = 'auto';
   document.getElementById('action-duration').value = '1.0';
@@ -3261,6 +3348,7 @@ function bindEvents() {
       db.map.activeExplosives.push(placedExp);
       igniteMolotovEffects(placedExp);
       igniteSmokeEffects(placedExp);
+      applyExplosionAdrenalineStimuli(placedExp);
       selectedDetonationId = newExpId;
       inspectedVictimId = null;
       selectedBurstShotIdx = 0;
@@ -3317,6 +3405,7 @@ function bindEvents() {
         d100Roll: sim.d100Roll,
         isAutoRoll: sim.isAutoRoll
       });
+      applyCombatantExertion(thrower, { kind: 'throw', massG: explosive.totalMassG }, db);
     }
     db.map.tool = 'select';
     persistAndRefresh();
@@ -3620,6 +3709,7 @@ function bindEvents() {
       throwSkill: sp.defaultThrowSkill ?? 1,
       strength: sp.defaultStrength,
       agility: sp.defaultAgility ?? 5,
+      endurance: sp.defaultEndurance ?? 5,
       muzzleDevice: 'none',
       choke: 'none',
       bodyArmor: 'none',
@@ -3905,6 +3995,42 @@ function bindEvents() {
     drawMap();
   });
 
+  const refreshAfterFatigueEdit = () => {
+    persistAndRefresh();
+    refreshMedicalModalView();
+    drawMap();
+    if (db.simMode === 'melee' || db.simMode === 'full') {
+      refreshBallisticsView();
+    }
+  };
+  document.querySelectorAll('[data-fatigue-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const char = db.combatants.find((c) => c.id === medModalCharId);
+      if (!char) return;
+      applyCombatantFatiguePreset(char, btn.dataset.fatiguePreset);
+      refreshAfterFatigueEdit();
+    });
+  });
+  document.getElementById('btn-med-adr-surge')?.addEventListener('click', () => {
+    const char = db.combatants.find((c) => c.id === medModalCharId);
+    if (!char) return;
+    triggerCombatantAdrenaline(char, 40, 100);
+    refreshAfterFatigueEdit();
+  });
+  [
+    ['med-fat-aero-input', 'aerobicFatiguePct'],
+    ['med-fat-ana-input', 'anaerobicReservePct'],
+    ['med-fat-adr-input', 'adrenalinePct']
+  ].forEach(([elId, field]) => {
+    document.getElementById(elId)?.addEventListener('input', (e) => {
+      const char = db.combatants.find((c) => c.id === medModalCharId);
+      const val = parseFloat(e.target.value);
+      if (!char || !Number.isFinite(val)) return;
+      setCombatantFatigueValues(char, { [field]: Math.min(100, Math.max(0, val)), intensityTag: 'GM Override' });
+      refreshAfterFatigueEdit();
+    });
+  });
+
   document.getElementById('btn-med-roll-survival')?.addEventListener('click', () => {
     const char = db.combatants.find((c) => c.id === medModalCharId);
     if (!char) return;
@@ -3980,7 +4106,11 @@ function bindEvents() {
   document.getElementById('action-preset').addEventListener('change', (e) => {
     if (!e.target.value) return;
     const parts = e.target.value.split('|');
-    document.getElementById('action-label').value = parts.at(0);
+    const lblEl = document.getElementById('action-label');
+    if (lblEl) {
+      lblEl.value = parts.at(0);
+      lblEl.setCustomValidity('');
+    }
     document.getElementById('action-duration').value = parts.at(1);
     const formEl = document.getElementById('action-form');
     if (formEl) formEl.dataset.prepType = parts.at(2) || '';
@@ -3991,6 +4121,10 @@ function bindEvents() {
       domSel.value = resolveCharActionDomain(char, { label: parts.at(0), meleePrepType: parts.at(2) || null });
     }
     syncActionModalFields();
+  });
+
+  document.getElementById('action-label')?.addEventListener('input', (e) => {
+    e.currentTarget.setCustomValidity('');
   });
 
   document.getElementById('action-form').addEventListener('submit', (e) => {
@@ -4046,14 +4180,21 @@ function bindEvents() {
       return;
     }
 
-    const label = document.getElementById('action-label').value.trim();
+    const labelEl = document.getElementById('action-label');
+    const label = labelEl.value.trim();
     const duration = parseFloat(document.getElementById('action-duration').value);
     const domainVal = document.getElementById('action-domain')?.value || 'auto';
     const formEl = e.currentTarget;
     const prepType = formEl.dataset.prepType && MELEE_PREP_PRESETS[formEl.dataset.prepType] && label.toLowerCase().includes('melee prep')
       ? formEl.dataset.prepType
       : null;
-    if (label && Number.isFinite(duration) && duration > 0) {
+    if (!label) {
+      labelEl.setCustomValidity('Enter an action name or select a Preset above.');
+      labelEl.reportValidity();
+      labelEl.focus();
+      return;
+    }
+    if (Number.isFinite(duration) && duration > 0) {
       const prevSnap = getCombatantOrderSnapshot(char);
       const item = {
         id: 'act_' + Date.now() + '_' + Math.floor(Math.random() * 1000),

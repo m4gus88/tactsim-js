@@ -2538,3 +2538,112 @@ input:focus, select:focus {
   border-radius: 4px;
 }
 
+/* Aerobic / Anaerobic Fatigue & Adrenaline UI */
+.card-fatigue-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 7px;
+  margin-bottom: 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+}
+
+.fat-meters-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.fat-meter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.67rem;
+}
+
+.fat-lbl {
+  width: 34px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.fat-track {
+  flex: 1;
+  height: 5px;
+  background: rgba(0, 0, 0, 0.42);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.fat-fill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.15s ease, background-color 0.15s ease;
+}
+
+.fat-fill-aero {
+  background: #3fb950;
+}
+
+.fat-fill-ana {
+  background: #38bdf8;
+}
+
+.fat-val {
+  width: 30px;
+  text-align: right;
+  color: var(--text-main);
+  flex-shrink: 0;
+}
+
+.card-adr-badge {
+  font-size: 0.66rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.card-adr-badge.is-calm { color: var(--text-muted); }
+.card-adr-badge.is-alert { color: #fde047; border-color: rgba(253, 224, 71, 0.45); }
+.card-adr-badge.is-surge { color: #fb923c; border-color: rgba(251, 146, 60, 0.65); background: rgba(251, 146, 60, 0.12); }
+.card-adr-badge.is-crash { color: #ff807c; border-color: rgba(255, 128, 124, 0.55); }
+
+.med-fat-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.med-fat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.med-fat-ctrl {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 6px 8px;
+}
+
+.med-fat-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.med-fat-ctrl input {
+  width: 100%;
+}
+
+

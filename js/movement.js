@@ -1,5 +1,5 @@
 import { getSpeciesSpec, normalizePostureForSpecies } from './species.js';
-import { computeEffectiveCapabilities } from './medical.js';
+import { computeEffectiveCapabilities, applyCombatantExertion } from './medical.js';
 import { evaluateTerrainAtPoint } from './terrain.js';
 
 export const MOVE_PACE_PRESETS = {
@@ -97,13 +97,15 @@ export function computeCombatantMoveSpeedMs(combatant, pace = 'tactical', capsOr
   const spSpec = getSpeciesSpec(combatant);
   const posture = normalizePostureForSpecies(spSpec.key, combatant.posture);
   const paceMap = spSpec.moveSpeedsMs || { walk: 1.45, tactical: 2.85, sprint: 5.80 };
-  const basePaceMs = paceMap[pace] ?? paceMap.tactical ?? 2.85;
+  const effectivePace = pace === 'sprint' && caps.sprintThrottled ? 'tactical' : pace;
+  const basePaceMs = paceMap[effectivePace] ?? paceMap.tactical ?? 2.85;
   const postureMult = spSpec.postureSpeedMult?.[posture] ?? 1.0;
   const moveDomainMult = caps.speedByDomain?.movement ?? caps.actionSpeedMult ?? 1.0;
+  const fatigueMoveMult = caps.fatigue?.moveSpeedMult ?? 1.0;
   const ter = getCombatantTerrainProfile(combatant, terrainFeatures || capsOrDb);
   const terrainMult = ter && Number.isFinite(ter.moveMult) ? ter.moveMult : 1.0;
 
-  return Math.round(clamp(basePaceMs * postureMult * moveDomainMult * terrainMult, 0, 22) * 100) / 100;
+  return Math.round(clamp(basePaceMs * postureMult * moveDomainMult * fatigueMoveMult * terrainMult, 0, 22) * 100) / 100;
 }
 
 /**
@@ -194,9 +196,13 @@ export function getCombatantMotionState(combatant, db = null) {
     };
   }
 
+  const effectivePace = (moveItem.pace || 'tactical') === 'sprint' && caps.sprintThrottled
+    ? 'tactical'
+    : (moveItem.pace || 'tactical');
   return {
     active: true,
-    pace: moveItem.pace || 'tactical',
+    pace: effectivePace,
+    sprintThrottled: Boolean(moveItem.pace === 'sprint' && caps.sprintThrottled),
     speedMs,
     vx: (dx / dist) * speedMs,
     vy: (dy / dist) * speedMs,
@@ -305,9 +311,15 @@ export function stepCombatantMovement(combatant, deltaSeconds, db = null) {
       if (timeLeft >= remReal - 0.0001) {
         timeLeft -= remReal;
         combatant.moveQueue.shift();
+        const prevPosture = combatant.posture || 'Standing';
         const normP = normalizePostureForSpecies(combatant.species, item.targetPosture);
         combatant.posture = caps.maxPosture === 'Prone' ? 'Prone' : normP;
         postureChanged = true;
+        applyCombatantExertion(combatant, {
+          kind: 'posture_change',
+          fromPosture: prevPosture,
+          toPosture: combatant.posture
+        }, db);
       } else {
         item.elapsed = Math.round((item.elapsed + timeLeft * domSpd) * 1000) / 1000;
         timeLeft = 0;

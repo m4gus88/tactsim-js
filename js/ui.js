@@ -166,13 +166,58 @@ export function renderCombatantTracker(db, callbacks) {
           'HR ' + v.hrBpm + ' • ' + v.sbpMmHg + '/' + v.dbpMmHg + ' • SpO2 ' + v.spO2Pct + '%' + bleedPart;
       }
     }
+    const fatBar = card.querySelector('.card-fatigue-bar');
+    if (fatBar) {
+      const fat = caps.fatigue?.fatigue || med.fatigue || { aerobicFatiguePct: 0, anaerobicReservePct: 100, adrenalinePct: 0, adrenalineCrashPct: 0 };
+      const stamPct = Math.round(Math.max(0, 100 - (fat.aerobicFatiguePct || 0)));
+      const burstPct = Math.round(fat.anaerobicReservePct ?? 100);
+      const adrPct = Math.round(fat.adrenalinePct ?? 0);
+      const crashPct = Math.round(fat.adrenalineCrashPct ?? 0);
+
+      const aeroFill = fatBar.querySelector('.fat-fill-aero');
+      const aeroVal = fatBar.querySelector('.fat-val-aero');
+      const anaFill = fatBar.querySelector('.fat-fill-ana');
+      const anaVal = fatBar.querySelector('.fat-val-ana');
+      const adrBadge = fatBar.querySelector('.card-adr-badge');
+
+      if (aeroFill) {
+        aeroFill.style.width = (med.consciousness === 'dead' ? 0 : stamPct) + '%';
+        aeroFill.style.backgroundColor = stamPct <= 25 ? '#d9534f' : stamPct <= 60 ? '#d99b38' : '#3fb950';
+      }
+      if (aeroVal) aeroVal.textContent = med.consciousness === 'dead' ? '0%' : `${stamPct}%`;
+      if (anaFill) {
+        anaFill.style.width = (med.consciousness === 'dead' ? 0 : burstPct) + '%';
+        anaFill.style.backgroundColor = burstPct < 15 ? '#d9534f' : burstPct < 40 ? '#d99b38' : '#38bdf8';
+      }
+      if (anaVal) anaVal.textContent = med.consciousness === 'dead' ? '0%' : `${burstPct}%`;
+      if (adrBadge) {
+        adrBadge.classList.remove('is-calm', 'is-alert', 'is-surge', 'is-crash');
+        if (med.consciousness === 'dead') {
+          adrBadge.textContent = '—';
+          adrBadge.classList.add('is-calm');
+        } else if (adrPct >= 65) {
+          adrBadge.textContent = `Surge ${adrPct}%`;
+          adrBadge.classList.add('is-surge');
+        } else if (adrPct >= 20) {
+          adrBadge.textContent = `Adr ${adrPct}%`;
+          adrBadge.classList.add('is-alert');
+        } else if (crashPct >= 14) {
+          adrBadge.textContent = 'Crash';
+          adrBadge.classList.add('is-crash');
+        } else {
+          adrBadge.textContent = 'Calm';
+          adrBadge.classList.add('is-calm');
+        }
+      }
+    }
+
     const capsLine = card.querySelector('.card-caps-line');
     if (capsLine) {
       if (!caps.canAct) {
         capsLine.textContent = caps.deltaSummary;
         capsLine.title = caps.deltaSummary;
         capsLine.classList.remove('hidden');
-      } else if (caps.isImpaired && (caps.drivers.length > 0 || caps.effectiveSkill < caps.baseSkill || caps.effectiveArcherySkill < caps.baseArcherySkill || caps.effectiveThrowSkill < caps.baseThrowSkill || caps.effectiveMeleeSkill < caps.baseMeleeSkill || caps.effectiveStrength < caps.baseStrength)) {
+      } else if ((caps.isImpaired || caps.drivers.length > 0) && (caps.drivers.length > 0 || caps.effectiveSkill < caps.baseSkill || caps.effectiveArcherySkill < caps.baseArcherySkill || caps.effectiveThrowSkill < caps.baseThrowSkill || caps.effectiveMeleeSkill < caps.baseMeleeSkill || caps.effectiveStrength < caps.baseStrength || caps.effectiveAgility < caps.baseAgility || caps.actionSpeedMult < 0.98)) {
         const extraTag = med.paralyzed || med.legsDisabled ? ' • Prone' : (med.armsDisabled ? ' • Arm Dis.' : '');
         const shootPart = spSpec.canShoot ? `Shoot ${caps.baseSkill}→${caps.effectiveSkill} • Arch ${caps.baseArcherySkill}→${caps.effectiveArcherySkill} • Throw ${caps.baseThrowSkill}→${caps.effectiveThrowSkill} • ` : '';
         capsLine.textContent =
@@ -3294,7 +3339,7 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
 
   const firstWeapon = db.weapons.at(0) || null;
   const defaults = {
-    characters: { name: '', species: 'human', stance: 'auto', weaponId: firstWeapon?.id ?? '', ammoId: db.ammo.at(0)?.id ?? '', ammoInMag: firstWeapon ? (Number.isFinite(firstWeapon.magCapacity) ? firstWeapon.magCapacity : 30) : '', meleeWeaponId: db.meleeWeapons?.find((m) => m.id !== 'mwpn_unarmed' && m.era !== 'natural')?.id || 'mwpn_unarmed', shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, archerySkill: 5, meleeSkill: 5, throwSkill: 5, strength: 5, agility: 5, muzzleDevice: 'none', choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none' },
+    characters: { name: '', species: 'human', stance: 'auto', weaponId: firstWeapon?.id ?? '', ammoId: db.ammo.at(0)?.id ?? '', ammoInMag: firstWeapon ? (Number.isFinite(firstWeapon.magCapacity) ? firstWeapon.magCapacity : 30) : '', meleeWeaponId: db.meleeWeapons?.find((m) => m.id !== 'mwpn_unarmed' && m.era !== 'natural')?.id || 'mwpn_unarmed', shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, archerySkill: 5, meleeSkill: 5, throwSkill: 5, strength: 5, agility: 5, endurance: 5, muzzleDevice: 'none', choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none' },
     weapons: { name: '', weaponCategory: 'firearm', bowProfile: 'recurve', drawWeightLbs: 70, drawLengthIn: 29, braceHeightIn: 6.5, bowEfficiency: 0.78, virtualMassGrains: 220, sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0, massKg: 3.8, cyclicRpm: 600, magCapacity: 30 },
     ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, pelletCount: 1, boreDiameterMm: 0, wadMassGrains: 0, patternModifier: 1.0, ballisticCoefficient: 0.505, dragModel: 'G1', bulletType: 'FMJ', tipAreaMm2: 14.0, bladeWidthMm: 26.0, caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
     meleeWeapons: { name: '', era: 'modern', grip: '1h', massKg: 0.5, lengthM: 0.45, balancePct: 0.5, reachMinM: 0.25, reachMaxM: 1.25, parryRating: 0.65, swingDamageType: 'cut', swingContactLenCm: 8.5, thrustDamageType: 'pierce', thrustTipAreaMm2: 5.5 },
@@ -3356,6 +3401,7 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
         setF('massKg', spSpec.defaultMassKg);
         setF('strength', spSpec.defaultStrength);
         setF('agility', spSpec.defaultAgility ?? 5);
+        setF('endurance', spSpec.defaultEndurance ?? 5);
         setF('meleeSkill', spSpec.defaultMeleeSkill);
         setF('throwSkill', spSpec.defaultThrowSkill ?? 5);
         setF('archerySkill', spSpec.defaultArcherySkill ?? 5);
@@ -4334,6 +4380,41 @@ export function renderMedicalModal(db, combatantId, callbacks) {
   const shockNames = ['None (0)', 'Class I (Compensated)', 'Class II (Mild Shock)', 'Class III (Decompensating)', 'Class IV (Critical)'];
   document.getElementById('med-shock-class').textContent = shockNames[v.shockClass] || 'Class 0';
 
+  const fat = caps.fatigue?.fatigue || med.fatigue || { aerobicFatiguePct: 0, anaerobicReservePct: 100, oxygenDebtPct: 0, adrenalinePct: 0, adrenalineCrashPct: 0, intensityTag: 'Rested' };
+  const fatTagEl = document.getElementById('med-fat-tag');
+  const aeroValEl = document.getElementById('med-fat-aero-val');
+  const anaValEl = document.getElementById('med-fat-ana-val');
+  const adrValEl = document.getElementById('med-fat-adr-val');
+  const aeroInEl = document.getElementById('med-fat-aero-input');
+  const anaInEl = document.getElementById('med-fat-ana-input');
+  const adrInEl = document.getElementById('med-fat-adr-input');
+  const debtTxtEl = document.getElementById('med-fat-debt-text');
+  const isDead = med.consciousness === 'dead';
+  if (fatTagEl) {
+    fatTagEl.textContent = isDead ? 'Dead' : (fat.intensityTag || 'Rested');
+  }
+  if (aeroValEl) aeroValEl.textContent = `${Math.round(fat.aerobicFatiguePct)}% (${Math.max(0, Math.round(100 - fat.aerobicFatiguePct))}% Stam)`;
+  if (anaValEl) anaValEl.textContent = `${Math.round(fat.anaerobicReservePct)}%`;
+  if (adrValEl) adrValEl.textContent = `${Math.round(fat.adrenalinePct)}%`;
+  if (aeroInEl) {
+    aeroInEl.disabled = isDead;
+    if (document.activeElement !== aeroInEl) aeroInEl.value = Math.round(fat.aerobicFatiguePct);
+  }
+  if (anaInEl) {
+    anaInEl.disabled = isDead;
+    if (document.activeElement !== anaInEl) anaInEl.value = Math.round(fat.anaerobicReservePct);
+  }
+  if (adrInEl) {
+    adrInEl.disabled = isDead;
+    if (document.activeElement !== adrInEl) adrInEl.value = Math.round(fat.adrenalinePct);
+  }
+  if (debtTxtEl) {
+    debtTxtEl.textContent = `O2 Debt: ${Math.round(fat.oxygenDebtPct || 0)}% • Rebound Crash: ${Math.round(fat.adrenalineCrashPct || 0)}% • Endurance: ${caps.baseEndurance ?? (char.endurance || 5)}`;
+  }
+  document.querySelectorAll('[data-fatigue-preset]').forEach((btn) => { btn.disabled = isDead; });
+  const surgeBtn = document.getElementById('btn-med-adr-surge');
+  if (surgeBtn) surgeBtn.disabled = isDead;
+
   const agg = computeAggregateWoundPrognosis(med);
   const critEl = document.getElementById('med-comb-crit');
   const stabEl = document.getElementById('med-comb-stab');
@@ -4816,10 +4897,21 @@ export function syncMeleeControls(meleeStrike, {
       const obsNote = obsList.length > 0 ? ', ' + obsList.join('+') : '';
       statusParts.push(`Visibility (Atk ${v.contrastPct}% [${v.atkOpticShort}] / Def ${v.defContrastPct}% [${v.defOpticShort}]${obsNote}): -${v.hitPenPct}% Hit, -${v.defPenPct}% Def, +${v.reactAddSec.toFixed(2)}s React`);
     }
+    if (probs?.fatigue) {
+      const ft = probs.fatigue;
+      const fParts = [];
+      if (ft.atkHitModPct !== 0) fParts.push(`${ft.atkHitModPct}% Hit`);
+      if (ft.defModPct !== 0) fParts.push(`${ft.defModPct}% Def`);
+      if (Math.abs((ft.atkPowerMult ?? 1) - 1) > 0.03) fParts.push(`${ft.atkPowerMult.toFixed(2)}x Pwr`);
+      if ((ft.atkRecovMult ?? 1) > 1.05) fParts.push(`${ft.atkRecovMult.toFixed(2)}x Recov`);
+      if (fParts.length > 0) {
+        statusParts.push(`Stamina (${ft.atkTag} / Def ${ft.defTag}: ${fParts.join(', ')})`);
+      }
+    }
     if (statusParts.length > 0) {
       prepStatusEl.textContent = statusParts.join('  |  ');
       prepStatusEl.classList.remove('hidden');
-      prepStatusEl.classList.toggle('is-recovering', Boolean(probs?.defRecovery || probs?.visibility || (probs?.terrain && (probs.terrain.atkHitModPct < 0 || probs.terrain.defModPct < 0))));
+      prepStatusEl.classList.toggle('is-recovering', Boolean(probs?.defRecovery || probs?.visibility || (probs?.terrain && (probs.terrain.atkHitModPct < 0 || probs.terrain.defModPct < 0)) || (probs?.fatigue && (probs.fatigue.atkHitModPct < 0 || probs.fatigue.defModPct < 0))));
     } else {
       prepStatusEl.classList.add('hidden');
       prepStatusEl.classList.remove('is-recovering');

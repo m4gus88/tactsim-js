@@ -349,7 +349,7 @@ export function buildAiTabSchemaSpec(tab, { includeAmmo = true, ammoCount = 3, d
       properties: {
         entry: {
           type: 'OBJECT',
-          required: ['name', 'species', 'posture', 'heightCm', 'massKg', 'zeroRangeM', 'skill', 'archerySkill', 'meleeSkill', 'throwSkill', 'strength', 'agility', 'muzzleDevice', 'choke', 'weaponId', 'ammoId', 'meleeWeaponId', 'shieldId', 'bodyArmor', 'helmet', 'visionOptic'],
+          required: ['name', 'species', 'posture', 'heightCm', 'massKg', 'zeroRangeM', 'skill', 'archerySkill', 'meleeSkill', 'throwSkill', 'strength', 'agility', 'endurance', 'muzzleDevice', 'choke', 'weaponId', 'ammoId', 'meleeWeaponId', 'shieldId', 'bodyArmor', 'helmet', 'visionOptic'],
           properties: {
             name: { type: 'STRING' },
             species: { type: 'STRING', enum: ['human', 'canine', 'feline', 'boar', 'bear', 'deer', 'horse'] },
@@ -364,6 +364,7 @@ export function buildAiTabSchemaSpec(tab, { includeAmmo = true, ammoCount = 3, d
             throwSkill: { type: 'NUMBER', description: 'Grenade/object throwing skill 1-10' },
             strength: { type: 'NUMBER', description: 'Physical strength 1-10' },
             agility: { type: 'NUMBER', description: 'Physical agility/speed 1-10' },
+            endurance: { type: 'NUMBER', description: 'Cardiorespiratory stamina & anaerobic conditioning 1-10' },
             muzzleDevice: { type: 'STRING', enum: ['none', 'flash_hider', 'brake', 'suppressor'] },
             choke: { type: 'STRING', enum: ['none', 'cylinder', 'improved_cylinder', 'modified', 'full'] },
             weaponId: { type: 'STRING', enum: weaponIds },

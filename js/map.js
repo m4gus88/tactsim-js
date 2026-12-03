@@ -14,6 +14,7 @@ import {
   VISION_OPTIC_PRESETS
 } from './visibility.js';
 import { computeCombatantMoveSpeedMs } from './movement.js';
+import { computeEffectiveCapabilities } from './medical.js';
 import { TERRAIN_PRESETS, evaluateTerrainAtPoint } from './terrain.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -1782,10 +1783,12 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
   if (mvAutoEl && document.activeElement !== mvAutoEl) mvAutoEl.checked = mapState.moveAutoFace !== false;
   if (mvComb) {
     if (mvHintEl) mvHintEl.textContent = `Route ${mvComb.name} (${mvComb.posture}):`;
-    const spdMs = computeCombatantMoveSpeedMs(mvComb, activePace, db);
+    const mvCaps = computeEffectiveCapabilities(mvComb, db);
+    const spdMs = computeCombatantMoveSpeedMs(mvComb, activePace, mvCaps, terrainFeatures);
     const mvTer = mvComb.pos ? evaluateTerrainAtPoint(terrainFeatures, mvComb.pos.xM, mvComb.pos.yM) : null;
     const mvTerTag = mvTer ? ` (${mvTer.shortLabel})` : '';
-    if (mvSpdEl) mvSpdEl.textContent = spdMs > 0 ? `Speed: ${spdMs.toFixed(2)} m/s${mvTerTag}` : 'Immobilized (0.0 m/s)';
+    const gasTag = activePace === 'sprint' && mvCaps.sprintThrottled ? ' [Gassed — Sprint Throttled]' : '';
+    if (mvSpdEl) mvSpdEl.textContent = spdMs > 0 ? `Speed: ${spdMs.toFixed(2)} m/s${mvTerTag}${gasTag}` : 'Immobilized (0.0 m/s)';
     if (mvClrEl) mvClrEl.disabled = !Array.isArray(mvComb.moveQueue) || mvComb.moveQueue.length === 0;
   }
 
