@@ -202,311 +202,444 @@
 </div>
 
 <template id="tpl-form-characters">
-  <div class="form-row"><label>Character Name</label><input name="name" required /></div>
-  <div class="form-row"><label>Species / Silhouette</label><select name="species"></select></div>
-  <div class="form-row" data-human-only="true"><label>Combat Stance</label><select name="stance"></select></div>
-  <div class="form-row" data-human-only="true"><label>Equipped Firearm</label><select name="weaponId"></select></div>
-  <div class="form-row" data-human-only="true"><label>Loaded Ammo</label><select name="ammoId"></select></div>
-  <div class="form-row" data-human-only="true"><label>Mag Rounds Left</label><input type="number" min="0" max="999" step="1" name="ammoInMag" /></div>
-  <div class="form-row"><label>Melee / Natural Weapon</label><select name="meleeWeaponId"></select></div>
-  <div class="form-row" data-human-only="true"><label>Held Shield</label><select name="shieldId"></select></div>
-  <div class="form-row">
-    <label>Default Posture</label>
-    <select name="posture">
-      <option value="Standing">Standing</option>
-      <option value="Crouched">Crouched</option>
-      <option value="Reared">Reared</option>
-      <option value="Prone">Prone</option>
-    </select>
-  </div>
-  <div class="form-row"><label>Height / Shoulder (cm)</label><input type="number" name="heightCm" required /></div>
-  <div class="form-row"><label>Body Mass (kg)</label><input type="number" name="massKg" required /></div>
-  <div class="form-row" data-human-only="true"><label>Zero Range (m)</label><input type="number" step="5" name="zeroRangeM" required /></div>
-  <div class="form-row" data-human-only="true"><label>Shooting Skill (1-10)</label><input type="number" min="1" max="10" step="0.5" name="skill" required /></div>
-  <div class="form-row" data-human-only="true"><label>Marksmanship (1-10)</label><input type="number" min="1" max="10" step="0.5" name="marksmanship" required /></div>
-  <div class="form-row" data-human-only="true"><label>Archery Skill (1-10)</label><input type="number" min="1" max="10" step="0.5" name="archerySkill" required /></div>
-  <div class="form-row"><label>Melee Skill (1-10)</label><input type="number" min="1" max="10" step="0.5" name="meleeSkill" required /></div>
-  <div class="form-row" data-human-only="true"><label>Throw Skill (1-10)</label><input type="number" min="1" max="10" step="0.5" name="throwSkill" required /></div>
-  <div class="form-row"><label>Strength (1-10)</label><input type="number" min="1" max="10" step="0.5" name="strength" required /></div>
-  <div class="form-row"><label>Agility (1-10)</label><input type="number" min="1" max="10" step="0.5" name="agility" required /></div>
-  <div class="form-row"><label>Endurance (1-10)</label><input type="number" min="1" max="10" step="0.5" name="endurance" required /></div>
-  <div class="form-row" data-human-only="true">
-    <label>Muzzle Device</label>
-    <select name="muzzleDevice">
-      <option value="none">Bare Muzzle</option>
-      <option value="flash_hider">Flash Hider</option>
-      <option value="brake">Muzzle Brake / Comp</option>
-      <option value="suppressor">Suppressor</option>
-    </select>
-  </div>
-  <div class="form-row" data-human-only="true">
-    <label>Shotgun Choke</label>
-    <select name="choke">
-      <option value="none">None / Rifle Bore</option>
-      <option value="cylinder">Cylinder (Open)</option>
-      <option value="improved_cylinder">Improved Cylinder</option>
-      <option value="modified">Modified</option>
-      <option value="full">Full Choke</option>
-    </select>
-  </div>
-  <div class="form-row"><label>Body Armor / Hide</label><select name="bodyArmor"></select></div>
-  <div class="form-row" data-human-only="true"><label>Helmet</label><select name="helmet"></select></div>
-  <div class="form-row" data-human-only="true"><label>Vision Optic</label><select name="visionOptic"></select></div>
+  <details class="dm-form-section" data-section="identity" open>
+    <summary class="dm-form-summary">Identity &amp; Physique</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Character Name</label><input name="name" required /></div>
+      <div class="form-row"><label>Species / Silhouette</label><select name="species"></select></div>
+      <div class="form-row"><label>Default Posture</label>
+        <select name="posture">
+          <option value="Standing">Standing</option>
+          <option value="Crouched">Crouched</option>
+          <option value="Reared">Reared</option>
+          <option value="Prone">Prone</option>
+        </select>
+      </div>
+      <div class="form-row" data-human-only="true"><label>Combat Stance</label><select name="stance"></select></div>
+      <div class="form-row"><label>Height / Shoulder (cm)</label><input type="number" name="heightCm" required /></div>
+      <div class="form-row"><label>Body Mass (kg)</label><input type="number" name="massKg" required /></div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="weapons" open>
+    <summary class="dm-form-summary">Weapons &amp; Combat Loadout</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row" data-human-only="true"><label>Equipped Firearm</label><select name="weaponId"></select></div>
+      <div class="form-row" data-human-only="true"><label>Loaded Ammo</label><select name="ammoId"></select></div>
+      <div class="form-row" data-human-only="true"><label>Mag Rounds Left</label><input type="number" min="0" max="999" step="1" name="ammoInMag" /></div>
+      <div class="form-row" data-human-only="true"><label>Zero Range (m)</label><input type="number" step="5" name="zeroRangeM" required /></div>
+      <div class="form-row"><label>Melee / Natural Weapon</label><select name="meleeWeaponId"></select></div>
+      <div class="form-row" data-human-only="true"><label>Held Shield</label><select name="shieldId"></select></div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="skills">
+    <summary class="dm-form-summary">Skills &amp; Physical Attributes</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row" data-human-only="true"><label>Shooting Skill (1-10)</label><input type="number" min="1" max="10" step="0.5" name="skill" required /></div>
+      <div class="form-row" data-human-only="true"><label>Marksmanship (1-10)</label><input type="number" min="1" max="10" step="0.5" name="marksmanship" required /></div>
+      <div class="form-row" data-human-only="true"><label>Archery Skill (1-10)</label><input type="number" min="1" max="10" step="0.5" name="archerySkill" required /></div>
+      <div class="form-row"><label>Melee Skill (1-10)</label><input type="number" min="1" max="10" step="0.5" name="meleeSkill" required /></div>
+      <div class="form-row" data-human-only="true"><label>Throw Skill (1-10)</label><input type="number" min="1" max="10" step="0.5" name="throwSkill" required /></div>
+      <div class="form-row"><label>Strength (1-10)</label><input type="number" min="1" max="10" step="0.5" name="strength" required /></div>
+      <div class="form-row"><label>Agility (1-10)</label><input type="number" min="1" max="10" step="0.5" name="agility" required /></div>
+      <div class="form-row"><label>Endurance (1-10)</label><input type="number" min="1" max="10" step="0.5" name="endurance" required /></div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="attachments" data-human-only="true">
+    <summary class="dm-form-summary">Weapon Attachments &amp; Muzzle</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row" data-human-only="true"><label>Day Sight / Scope</label><select name="weaponOptic"></select></div>
+      <div class="form-row" data-human-only="true"><label>Stock</label><select name="stockMod"></select></div>
+      <div class="form-row" data-human-only="true"><label>Grip / Foregrip</label><select name="gripMod"></select></div>
+      <div class="form-row" data-human-only="true"><label>Underbarrel / Bipod</label><select name="underbarrel"></select></div>
+      <div class="form-row" data-human-only="true">
+        <label>Muzzle Device</label>
+        <select name="muzzleDevice">
+          <option value="none">Bare Muzzle</option>
+          <option value="flash_hider">Flash Hider</option>
+          <option value="brake">Muzzle Brake / Comp</option>
+          <option value="suppressor">Suppressor (+Freebore Boost)</option>
+        </select>
+      </div>
+      <div class="form-row" data-human-only="true">
+        <label>Shotgun Choke</label>
+        <select name="choke">
+          <option value="none">None / Rifle Bore</option>
+          <option value="cylinder">Cylinder (Open)</option>
+          <option value="improved_cylinder">Improved Cylinder</option>
+          <option value="modified">Modified</option>
+          <option value="full">Full Choke</option>
+        </select>
+      </div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="protection">
+    <summary class="dm-form-summary">Armor &amp; Vision Optics</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Body Armor / Hide</label><select name="bodyArmor"></select></div>
+      <div class="form-row" data-human-only="true"><label>Helmet</label><select name="helmet"></select></div>
+      <div class="form-row" data-human-only="true"><label>Vision Optic</label><select name="visionOptic"></select></div>
+    </div>
+  </details>
 </template>
 
 <template id="tpl-form-weapons">
-  <div class="form-row"><label>Weapon Name</label><input name="name" required /></div>
-  <div class="form-row">
-    <label>Weapon Class</label>
-    <select name="weaponCategory">
-      <option value="firearm">Firearm (Chamber / Barrel)</option>
-      <option value="bow">Bow (Hand-Drawn Limbs)</option>
-      <option value="crossbow">Crossbow (Latched Prod)</option>
-    </select>
-  </div>
-  <div class="form-row" data-archery-only="true">
-    <label>Draw Curve Profile</label>
-    <select name="bowProfile">
-      <option value="longbow">Self / Longbow (k=0.47)</option>
-      <option value="recurve">Composite / Recurve (k=0.58)</option>
-      <option value="compound">Modern Compound Cams (k=0.74)</option>
-      <option value="crossbow">Crossbow Prod (k=0.62)</option>
-    </select>
-  </div>
-  <div class="form-row" data-archery-only="true"><label>Draw Weight (lbs)</label><input type="number" min="10" max="1600" step="1" name="drawWeightLbs" /></div>
-  <div class="form-row" data-archery-only="true"><label>Draw Length (in)</label><input type="number" min="6" max="42" step="0.5" name="drawLengthIn" /></div>
-  <div class="form-row" data-archery-only="true"><label>Brace Height (in)</label><input type="number" min="1.5" max="12" step="0.2" name="braceHeightIn" /></div>
-  <div class="form-row" data-archery-only="true"><label>Limb Efficiency</label><input type="number" min="0.45" max="0.94" step="0.01" name="bowEfficiency" /></div>
-  <div class="form-row" data-archery-only="true"><label>Virtual Limb Mass (gr)</label><input type="number" min="30" max="2500" step="10" name="virtualMassGrains" /></div>
-  <div class="form-row"><label>Sight Height (mm)</label><input type="number" step="0.5" name="sightHeightMm" required /></div>
-  <div class="form-row" data-firearm-only="true"><label>Barrel Length (mm)</label><input type="number" min="40" max="2500" step="1" name="barrelLengthMm" required /></div>
-  <div class="form-row" data-firearm-only="true"><label>Barrel Twist (in, 0=Smooth)</label><input type="number" min="0" max="60" step="0.05" name="barrelTwistInches" required /></div>
-  <div class="form-row" data-firearm-only="true">
-    <label>Twist Direction</label>
-    <select name="twistDirection">
-      <option value="right">Right-Hand</option>
-      <option value="left">Left-Hand</option>
-    </select>
-  </div>
-  <div class="form-row"><label>Accuracy (MOA)</label><input type="number" min="0.1" max="30" step="0.1" name="accuracyMoa" required /></div>
-  <div class="form-row"><label>Weapon Mass (kg)</label><input type="number" min="0.3" max="50" step="0.05" name="massKg" required /></div>
-  <div class="form-row"><label>Cyclic Rate (RPM)</label><input type="number" min="1" max="2000" step="1" name="cyclicRpm" required /></div>
-  <div class="form-row"><label>Mag / Ready Cap (rds)</label><input type="number" min="0" max="1000" step="1" name="magCapacity" required /></div>
+  <details class="dm-form-section" data-section="general" open>
+    <summary class="dm-form-summary">General &amp; Ergonomics</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Weapon Name</label><input name="name" required /></div>
+      <div class="form-row">
+        <label>Weapon Class</label>
+        <select name="weaponCategory">
+          <option value="firearm">Firearm (Chamber / Barrel)</option>
+          <option value="bow">Bow (Hand-Drawn Limbs)</option>
+          <option value="crossbow">Crossbow (Latched Prod)</option>
+        </select>
+      </div>
+      <div class="form-row"><label>Weapon Mass (kg)</label><input type="number" min="0.3" max="50" step="0.05" name="massKg" required /></div>
+      <div class="form-row"><label>Accuracy (MOA)</label><input type="number" min="0.1" max="30" step="0.1" name="accuracyMoa" required /></div>
+      <div class="form-row"><label>Sight Height (mm)</label><input type="number" step="0.5" name="sightHeightMm" required /></div>
+      <div class="form-row"><label>Cyclic Rate (RPM)</label><input type="number" min="1" max="2000" step="1" name="cyclicRpm" required /></div>
+      <div class="form-row"><label>Mag / Ready Cap (rds)</label><input type="number" min="0" max="1000" step="1" name="magCapacity" required /></div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="barrel" data-firearm-only="true" open>
+    <summary class="dm-form-summary">Barrel &amp; Rifling</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row" data-firearm-only="true"><label>Barrel Length (mm)</label><input type="number" min="40" max="2500" step="1" name="barrelLengthMm" required /></div>
+      <div class="form-row" data-firearm-only="true"><label>Barrel Twist (in, 0=Smooth)</label><input type="number" min="0" max="60" step="0.05" name="barrelTwistInches" required /></div>
+      <div class="form-row" data-firearm-only="true">
+        <label>Twist Direction</label>
+        <select name="twistDirection">
+          <option value="right">Right-Hand</option>
+          <option value="left">Left-Hand</option>
+        </select>
+      </div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="archery" data-archery-only="true" open>
+    <summary class="dm-form-summary">Archery Limb Geometry</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row" data-archery-only="true">
+        <label>Draw Curve Profile</label>
+        <select name="bowProfile">
+          <option value="longbow">Self / Longbow (k=0.47)</option>
+          <option value="recurve">Composite / Recurve (k=0.58)</option>
+          <option value="compound">Modern Compound Cams (k=0.74)</option>
+          <option value="crossbow">Crossbow Prod (k=0.62)</option>
+        </select>
+      </div>
+      <div class="form-row" data-archery-only="true"><label>Draw Weight (lbs)</label><input type="number" min="10" max="1600" step="1" name="drawWeightLbs" /></div>
+      <div class="form-row" data-archery-only="true"><label>Draw Length (in)</label><input type="number" min="6" max="42" step="0.5" name="drawLengthIn" /></div>
+      <div class="form-row" data-archery-only="true"><label>Brace Height (in)</label><input type="number" min="1.5" max="12" step="0.2" name="braceHeightIn" /></div>
+      <div class="form-row" data-archery-only="true"><label>Limb Efficiency</label><input type="number" min="0.45" max="0.94" step="0.01" name="bowEfficiency" /></div>
+      <div class="form-row" data-archery-only="true"><label>Virtual Limb Mass (gr)</label><input type="number" min="30" max="2500" step="10" name="virtualMassGrains" /></div>
+    </div>
+  </details>
 </template>
 
 <template id="tpl-form-ammo">
-  <div class="form-row"><label>Cartridge / Arrow Name</label><input name="name" required /></div>
-  <div class="form-row"><label>Proj. Mass (gr, each)</label><input type="number" min="0.1" step="0.5" name="massGrains" required /></div>
-  <div class="form-row"><label>Shaft / Proj. Diam (mm)</label><input type="number" min="0.5" step="0.01" name="diameterMm" required /></div>
-  <div class="form-row"><label>Proj. Length (mm)</label><input type="number" min="0.5" step="0.1" name="lengthMm" required /></div>
-  <div class="form-row" data-firearm-ammo-only="true"><label>Pellet Count (1=Single)</label><input type="number" min="1" max="600" step="1" name="pelletCount" required /></div>
-  <div class="form-row" data-firearm-ammo-only="true"><label>Bore Diam (mm, 0=Auto)</label><input type="number" min="0" max="50" step="0.01" name="boreDiameterMm" /></div>
-  <div class="form-row" data-firearm-ammo-only="true"><label>Wad Mass (gr)</label><input type="number" min="0" max="200" step="0.5" name="wadMassGrains" /></div>
-  <div class="form-row" data-firearm-ammo-only="true"><label>Pattern Mult</label><input type="number" min="0.2" max="3" step="0.05" name="patternModifier" /></div>
-  <div class="form-row"><label>BC / Arrow Aero Scale</label><input type="number" step="0.001" name="ballisticCoefficient" required /></div>
-  <div class="form-row">
-    <label>Drag Model</label>
-    <select name="dragModel">
-      <option value="G1">G1</option>
-      <option value="G7">G7</option>
-      <option value="SPHERE">SPHERE (Shot Pellet)</option>
-      <option value="ARROW">ARROW (Fletched Shaft / Bolt)</option>
-    </select>
-  </div>
-  <div class="form-row">
-    <label>Projectile Type</label>
-    <select name="bulletType">
-      <option value="FMJ">FMJ (Full Metal Jacket)</option>
-      <option value="OTM">OTM / Match HPBT</option>
-      <option value="JHP">JHP / Soft Point</option>
-      <option value="AP">AP (Armor-Piercing)</option>
-      <option value="Pellet">Buckshot / Birdshot Pellet</option>
-      <option value="Slug">Shotgun Lead Slug</option>
-      <option value="Broadhead">Broadhead Arrow / Bolt</option>
-      <option value="Bodkin">Bodkin AP Arrow / Quarrel</option>
-      <option value="FieldPoint">Field / Target Arrow</option>
-    </select>
-  </div>
-  <div class="form-row" data-arrow-only="true"><label>Tip Point Area (mm²)</label><input type="number" min="1" max="60" step="0.5" name="tipAreaMm2" /></div>
-  <div class="form-row" data-arrow-only="true"><label>Blade Cut Width (mm)</label><input type="number" min="2" max="60" step="0.5" name="bladeWidthMm" /></div>
-  <div class="form-row" data-firearm-ammo-only="true"><label>Case Cap (gr H2O)</label><input type="number" min="2" max="400" step="0.5" name="caseCapacityGrH2O" required /></div>
-  <div class="form-row" data-firearm-ammo-only="true"><label>Charge Mass (gr)</label><input type="number" min="0" max="250" step="0.1" name="propellantMassGrains" required /></div>
-  <div class="form-row" data-firearm-ammo-only="true">
-    <label>Propellant Class</label>
-    <select name="propellantClass">
-      <option value="black_powder_coarse">Black Powder FFg (Musket / Rifle)</option>
-      <option value="black_powder_fine">Black Powder FFFg (Pistol / Lever BP)</option>
-      <option value="shotgun_flake">Shotgun Flake (12ga Low-P)</option>
-      <option value="fast_pistol">Fast Pistol / SMG</option>
-      <option value="intermediate_rifle">Intermediate Rifle (5.45 / 5.56)</option>
-      <option value="medium_rifle">Medium Rifle (7.62 NATO / .308)</option>
-      <option value="slow_magnum">Slow Magnum (.300 WM / .338 LM)</option>
-    </select>
-  </div>
+  <details class="dm-form-section" data-section="projectile" open>
+    <summary class="dm-form-summary">Identity &amp; Projectile Geometry</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Cartridge / Arrow Name</label><input name="name" required /></div>
+      <div class="form-row">
+        <label>Projectile Type</label>
+        <select name="bulletType">
+          <option value="FMJ">FMJ (Full Metal Jacket)</option>
+          <option value="OTM">OTM / Match HPBT</option>
+          <option value="JHP">JHP / Soft Point</option>
+          <option value="AP">AP (Armor-Piercing)</option>
+          <option value="Pellet">Buckshot / Birdshot Pellet</option>
+          <option value="Slug">Shotgun Lead Slug</option>
+          <option value="Broadhead">Broadhead Arrow / Bolt</option>
+          <option value="Bodkin">Bodkin AP Arrow / Quarrel</option>
+          <option value="FieldPoint">Field / Target Arrow</option>
+        </select>
+      </div>
+      <div class="form-row"><label>Proj. Mass (gr, each)</label><input type="number" min="0.1" step="0.5" name="massGrains" required /></div>
+      <div class="form-row"><label>Shaft / Proj. Diam (mm)</label><input type="number" min="0.5" step="0.01" name="diameterMm" required /></div>
+      <div class="form-row"><label>Proj. Length (mm)</label><input type="number" min="0.5" step="0.1" name="lengthMm" required /></div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="aero">
+    <summary class="dm-form-summary">External Aerodynamics</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row">
+        <label>Drag Model</label>
+        <select name="dragModel">
+          <option value="G1">G1</option>
+          <option value="G7">G7</option>
+          <option value="SPHERE">SPHERE (Shot Pellet)</option>
+          <option value="ARROW">ARROW (Fletched Shaft / Bolt)</option>
+        </select>
+      </div>
+      <div class="form-row"><label>BC / Arrow Aero Scale</label><input type="number" step="0.001" name="ballisticCoefficient" required /></div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="propellant" data-firearm-ammo-only="true">
+    <summary class="dm-form-summary">Internal Propellant &amp; Chamber</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row" data-firearm-ammo-only="true">
+        <label>Propellant Class</label>
+        <select name="propellantClass">
+          <option value="black_powder_coarse">Black Powder FFg (Musket / Rifle)</option>
+          <option value="black_powder_fine">Black Powder FFFg (Pistol / Lever BP)</option>
+          <option value="shotgun_flake">Shotgun Flake (12ga Low-P)</option>
+          <option value="fast_pistol">Fast Pistol / SMG</option>
+          <option value="intermediate_rifle">Intermediate Rifle (5.45 / 5.56)</option>
+          <option value="medium_rifle">Medium Rifle (7.62 NATO / .308)</option>
+          <option value="slow_magnum">Slow Magnum (.300 WM / .338 LM)</option>
+        </select>
+      </div>
+      <div class="form-row" data-firearm-ammo-only="true"><label>Case Cap (gr H2O)</label><input type="number" min="2" max="400" step="0.5" name="caseCapacityGrH2O" required /></div>
+      <div class="form-row" data-firearm-ammo-only="true"><label>Charge Mass (gr)</label><input type="number" min="0" max="250" step="0.1" name="propellantMassGrains" required /></div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="shotgun" data-firearm-ammo-only="true">
+    <summary class="dm-form-summary">Shotgun Payload &amp; Pattern</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row" data-firearm-ammo-only="true"><label>Pellet Count (1=Single)</label><input type="number" min="1" max="600" step="1" name="pelletCount" required /></div>
+      <div class="form-row" data-firearm-ammo-only="true"><label>Bore Diam (mm, 0=Auto)</label><input type="number" min="0" max="50" step="0.01" name="boreDiameterMm" /></div>
+      <div class="form-row" data-firearm-ammo-only="true"><label>Wad Mass (gr)</label><input type="number" min="0" max="200" step="0.5" name="wadMassGrains" /></div>
+      <div class="form-row" data-firearm-ammo-only="true"><label>Pattern Mult</label><input type="number" min="0.2" max="3" step="0.05" name="patternModifier" /></div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="arrowtip" data-arrow-only="true" open>
+    <summary class="dm-form-summary">Arrowhead &amp; Broadhead Geometry</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row" data-arrow-only="true"><label>Tip Point Area (mm²)</label><input type="number" min="1" max="60" step="0.5" name="tipAreaMm2" /></div>
+      <div class="form-row" data-arrow-only="true"><label>Blade Cut Width (mm)</label><input type="number" min="2" max="60" step="0.5" name="bladeWidthMm" /></div>
+    </div>
+  </details>
 </template>
 
 <template id="tpl-form-explosives">
-  <div class="form-row"><label>Explosive Name</label><input name="name" required /></div>
-  <div class="form-row">
-    <label>Category</label>
-    <select name="category">
-      <option value="frag">Fragmentation</option>
-      <option value="concussion">Offensive Concussion / Blast</option>
-      <option value="incendiary">Incendiary (Molotov / Fire)</option>
-      <option value="smoke">Smoke Screen (Obscurant)</option>
-    </select>
-  </div>
-  <div class="form-row"><label>Total Mass (g)</label><input type="number" min="50" max="20000" step="1" name="totalMassG" required /></div>
-  <div class="form-row"><label>Explosive Filler (g)</label><input type="number" min="10" max="15000" step="1" name="fillerMassG" required /></div>
-  <div class="form-row"><label>TNT Equivalence (RE)</label><input type="number" min="0" max="2.0" step="0.05" name="tntEquiv" required /></div>
-  <div class="form-row"><label>Casing Mass (g)</label><input type="number" min="0" max="15000" step="1" name="caseMassG" required /></div>
-  <div class="form-row"><label>Fragment Count</label><input type="number" min="0" max="10000" step="10" name="fragCount" required /></div>
-  <div class="form-row"><label>Mean Frag Mass (gr)</label><input type="number" min="0" max="500" step="0.1" name="fragMeanGrains" required /></div>
-  <div class="form-row"><label>Gurney Const (m/s)</label><input type="number" min="0" max="3500" step="10" name="gurneyConstMs" required /></div>
-  <div class="form-row"><label>Fuse Delay (s)</label><input type="number" min="0.5" max="30" step="0.1" name="fuseSec" required /></div>
-  <div class="form-row"><label>Body Diameter (mm)</label><input type="number" min="20" max="250" step="1" name="diameterMm" required /></div>
-  <div class="form-row"><label>Bounce Restitution</label><input type="number" min="0.05" max="0.8" step="0.01" name="restitution" required /></div>
-  <div class="form-row"><label>Smoke Base Radius (m)</label><input type="number" min="1.5" max="25" step="0.5" name="smokeRadiusM" /></div>
-  <div class="form-row"><label>Smoke Burn Time (s)</label><input type="number" min="5" max="600" step="5" name="smokeDurationSec" /></div>
-  <div class="form-row"><label>Smoke Density (κ m⁻¹)</label><input type="number" min="0.1" max="3" step="0.05" name="smokeDensity" /></div>
+  <details class="dm-form-section" data-section="general" open>
+    <summary class="dm-form-summary">Classification &amp; Detonation</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Explosive Name</label><input name="name" required /></div>
+      <div class="form-row">
+        <label>Category</label>
+        <select name="category">
+          <option value="frag">Fragmentation</option>
+          <option value="concussion">Offensive Concussion / Blast</option>
+          <option value="incendiary">Incendiary (Molotov / Fire)</option>
+          <option value="smoke">Smoke Screen (Obscurant)</option>
+        </select>
+      </div>
+      <div class="form-row"><label>Total Mass (g)</label><input type="number" min="50" max="20000" step="1" name="totalMassG" required /></div>
+      <div class="form-row"><label>Fuse Delay (s)</label><input type="number" min="0.5" max="30" step="0.1" name="fuseSec" required /></div>
+      <div class="form-row"><label>Body Diameter (mm)</label><input type="number" min="20" max="250" step="1" name="diameterMm" required /></div>
+      <div class="form-row"><label>Bounce Restitution</label><input type="number" min="0.05" max="0.8" step="0.01" name="restitution" required /></div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="blast">
+    <summary class="dm-form-summary">Blast &amp; Fragmentation Physics</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Explosive Filler (g)</label><input type="number" min="10" max="15000" step="1" name="fillerMassG" required /></div>
+      <div class="form-row"><label>TNT Equivalence (RE)</label><input type="number" min="0" max="2.0" step="0.05" name="tntEquiv" required /></div>
+      <div class="form-row"><label>Casing Mass (g)</label><input type="number" min="0" max="15000" step="1" name="caseMassG" required /></div>
+      <div class="form-row"><label>Fragment Count</label><input type="number" min="0" max="10000" step="10" name="fragCount" required /></div>
+      <div class="form-row"><label>Mean Frag Mass (gr)</label><input type="number" min="0" max="500" step="0.1" name="fragMeanGrains" required /></div>
+      <div class="form-row"><label>Gurney Const (m/s)</label><input type="number" min="0" max="3500" step="10" name="gurneyConstMs" required /></div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="smoke">
+    <summary class="dm-form-summary">Smoke Plume Parameters</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Smoke Base Radius (m)</label><input type="number" min="1.5" max="25" step="0.5" name="smokeRadiusM" /></div>
+      <div class="form-row"><label>Smoke Burn Time (s)</label><input type="number" min="5" max="600" step="5" name="smokeDurationSec" /></div>
+      <div class="form-row"><label>Smoke Density (κ m⁻¹)</label><input type="number" min="0.1" max="3" step="0.05" name="smokeDensity" /></div>
+    </div>
+  </details>
 </template>
 
 <template id="tpl-form-environments">
-  <div class="form-row"><label>Preset Name</label><input name="name" required /></div>
-  <div class="form-row"><label>Temp (°C)</label><input type="number" step="0.5" name="tempC" required /></div>
-  <div class="form-row"><label>Pressure (hPa)</label><input type="number" step="0.5" name="pressureHpa" required /></div>
-  <div class="form-row"><label>Humidity (%)</label><input type="number" step="1" name="humidityPct" required /></div>
-  <div class="form-row"><label>Wind Speed (m/s)</label><input type="number" step="0.1" name="windSpeedMs" required /></div>
-  <div class="form-row"><label>Wind Dir (° From)</label><input type="number" step="1" name="windDirDeg" required /></div>
-  <div class="form-row"><label>Latitude (°)</label><input type="number" step="0.5" name="latitudeDeg" required /></div>
-  <div class="form-row"><label>Visibility (m)</label><input type="number" min="1" max="10000" step="10" name="visibilityM" required /></div>
-  <div class="form-row">
-    <label>Ambient Light</label>
-    <select name="ambientLight">
-      <option value="daylight">Daylight (Full)</option>
-      <option value="twilight">Twilight / Dusk</option>
-      <option value="starlight">Night (Starlight)</option>
-      <option value="pitch_dark">Pitch Dark / Blackout</option>
-    </select>
-  </div>
+  <details class="dm-form-section" data-section="atmosphere" open>
+    <summary class="dm-form-summary">Atmosphere &amp; Wind</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Preset Name</label><input name="name" required /></div>
+      <div class="form-row"><label>Temp (°C)</label><input type="number" step="0.5" name="tempC" required /></div>
+      <div class="form-row"><label>Pressure (hPa)</label><input type="number" step="0.5" name="pressureHpa" required /></div>
+      <div class="form-row"><label>Humidity (%)</label><input type="number" step="1" name="humidityPct" required /></div>
+      <div class="form-row"><label>Wind Speed (m/s)</label><input type="number" step="0.1" name="windSpeedMs" required /></div>
+      <div class="form-row"><label>Wind Dir (° From)</label><input type="number" step="1" name="windDirDeg" required /></div>
+      <div class="form-row"><label>Latitude (°)</label><input type="number" step="0.5" name="latitudeDeg" required /></div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="visibility" open>
+    <summary class="dm-form-summary">Visibility &amp; Ambient Light</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Visibility (m)</label><input type="number" min="1" max="10000" step="10" name="visibilityM" required /></div>
+      <div class="form-row">
+        <label>Ambient Light</label>
+        <select name="ambientLight">
+          <option value="daylight">Daylight (Full)</option>
+          <option value="twilight">Twilight / Dusk</option>
+          <option value="starlight">Night (Starlight)</option>
+          <option value="pitch_dark">Pitch Dark / Blackout</option>
+        </select>
+      </div>
+    </div>
+  </details>
 </template>
 
 <template id="tpl-form-meleeWeapons">
-  <div class="form-row"><label>Weapon Name</label><input name="name" required /></div>
-  <div class="form-row">
-    <label>Era</label>
-    <select name="era">
-      <option value="modern">Modern / Tactical</option>
-      <option value="ww2">World War II</option>
-      <option value="1800s">1800s / Frontier</option>
-      <option value="historical">Historical / Medieval</option>
-      <option value="natural">Natural / Biological</option>
-    </select>
-  </div>
-  <div class="form-row">
-    <label>Grip</label>
-    <select name="grip">
-      <option value="1h">One-Handed (1H)</option>
-      <option value="2h">Two-Handed (2H)</option>
-    </select>
-  </div>
-  <div class="form-row"><label>Mass (kg)</label><input type="number" min="0.05" max="20" step="0.05" name="massKg" required /></div>
-  <div class="form-row"><label>Length (m)</label><input type="number" min="0.05" max="4" step="0.05" name="lengthM" required /></div>
-  <div class="form-row"><label>Balance CoM (0.1–0.9)</label><input type="number" min="0.1" max="0.95" step="0.02" name="balancePct" required /></div>
-  <div class="form-row"><label>Min Reach (m)</label><input type="number" min="0.1" max="3" step="0.05" name="reachMinM" required /></div>
-  <div class="form-row"><label>Max Reach (m)</label><input type="number" min="0.4" max="4.5" step="0.05" name="reachMaxM" required /></div>
-  <div class="form-row"><label>Parry Rating (0.2–1.3)</label><input type="number" min="0.1" max="1.5" step="0.05" name="parryRating" required /></div>
-  <div class="form-row">
-    <label>Swing Damage</label>
-    <select name="swingDamageType">
-      <option value="none">None (Thrust-Only)</option>
-      <option value="cut">Cut / Slash</option>
-      <option value="blunt">Blunt / Crush</option>
-    </select>
-  </div>
-  <div class="form-row"><label>Swing Contact Len (cm)</label><input type="number" min="1" max="40" step="0.5" name="swingContactLenCm" /></div>
-  <div class="form-row">
-    <label>Thrust Damage</label>
-    <select name="thrustDamageType">
-      <option value="none">None (Swing-Only)</option>
-      <option value="pierce">Pierce / Stab</option>
-      <option value="blunt">Blunt / Jab</option>
-    </select>
-  </div>
-  <div class="form-row"><label>Thrust Tip Area (mm²)</label><input type="number" min="1" max="3000" step="0.5" name="thrustTipAreaMm2" /></div>
+  <details class="dm-form-section" data-section="general" open>
+    <summary class="dm-form-summary">Classification, Reach &amp; Balance</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Weapon Name</label><input name="name" required /></div>
+      <div class="form-row">
+        <label>Era</label>
+        <select name="era">
+          <option value="modern">Modern / Tactical</option>
+          <option value="ww2">World War II</option>
+          <option value="1800s">1800s / Frontier</option>
+          <option value="historical">Historical / Medieval</option>
+          <option value="natural">Natural / Biological</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>Grip</label>
+        <select name="grip">
+          <option value="1h">One-Handed (1H)</option>
+          <option value="2h">Two-Handed (2H)</option>
+        </select>
+      </div>
+      <div class="form-row"><label>Mass (kg)</label><input type="number" min="0.05" max="20" step="0.05" name="massKg" required /></div>
+      <div class="form-row"><label>Length (m)</label><input type="number" min="0.05" max="4" step="0.05" name="lengthM" required /></div>
+      <div class="form-row"><label>Balance CoM (0.1–0.9)</label><input type="number" min="0.1" max="0.95" step="0.02" name="balancePct" required /></div>
+      <div class="form-row"><label>Min Reach (m)</label><input type="number" min="0.1" max="3" step="0.05" name="reachMinM" required /></div>
+      <div class="form-row"><label>Max Reach (m)</label><input type="number" min="0.4" max="4.5" step="0.05" name="reachMaxM" required /></div>
+      <div class="form-row"><label>Parry Rating (0.2–1.3)</label><input type="number" min="0.1" max="1.5" step="0.05" name="parryRating" required /></div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="damage">
+    <summary class="dm-form-summary">Swing &amp; Thrust Geometry</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row">
+        <label>Swing Damage</label>
+        <select name="swingDamageType">
+          <option value="none">None (Thrust-Only)</option>
+          <option value="cut">Cut / Slash</option>
+          <option value="blunt">Blunt / Crush</option>
+        </select>
+      </div>
+      <div class="form-row"><label>Swing Contact Len (cm)</label><input type="number" min="1" max="40" step="0.5" name="swingContactLenCm" /></div>
+      <div class="form-row">
+        <label>Thrust Damage</label>
+        <select name="thrustDamageType">
+          <option value="none">None (Swing-Only)</option>
+          <option value="pierce">Pierce / Stab</option>
+          <option value="blunt">Blunt / Jab</option>
+        </select>
+      </div>
+      <div class="form-row"><label>Thrust Tip Area (mm²)</label><input type="number" min="1" max="3000" step="0.5" name="thrustTipAreaMm2" /></div>
+    </div>
+  </details>
 </template>
 
 <template id="tpl-form-shields">
-  <div class="form-row"><label>Shield Name</label><input name="name" required /></div>
-  <div class="form-row">
-    <label>Era</label>
-    <select name="era">
-      <option value="modern">Modern / Tactical</option>
-      <option value="ww2">World War II</option>
-      <option value="1800s">1800s / Frontier</option>
-      <option value="historical">Historical / Medieval</option>
-      <option value="all">Universal</option>
-    </select>
-  </div>
-  <div class="form-row"><label>Width (cm)</label><input type="number" min="0" max="120" step="1" name="widthCm" required /></div>
-  <div class="form-row"><label>Height (cm)</label><input type="number" min="0" max="180" step="1" name="heightCm" required /></div>
-  <div class="form-row"><label>Mass (kg)</label><input type="number" min="0" max="30" step="0.1" name="massKg" required /></div>
-  <div class="form-row"><label>Parry Bonus (0–0.5)</label><input type="number" min="0" max="0.6" step="0.02" name="parryBonus" required /></div>
-  <div class="form-row"><label>Passive Cover (0–0.85)</label><input type="number" min="0" max="0.85" step="0.02" name="passiveCoverFrac" required /></div>
-  <div class="form-row"><label>Cut Defeat (J)</label><input type="number" min="0" max="5000" step="10" name="cutDefeatJ" required /></div>
-  <div class="form-row"><label>Pierce Defeat (J)</label><input type="number" min="0" max="5000" step="10" name="pierceDefeatJ" required /></div>
-  <div class="form-row"><label>Blunt Damping (0–0.95)</label><input type="number" min="0" max="0.95" step="0.02" name="bluntDamping" required /></div>
+  <details class="dm-form-section" data-section="general" open>
+    <summary class="dm-form-summary">Classification &amp; Dimensions</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Shield Name</label><input name="name" required /></div>
+      <div class="form-row">
+        <label>Era</label>
+        <select name="era">
+          <option value="modern">Modern / Tactical</option>
+          <option value="ww2">World War II</option>
+          <option value="1800s">1800s / Frontier</option>
+          <option value="historical">Historical / Medieval</option>
+          <option value="all">Universal</option>
+        </select>
+      </div>
+      <div class="form-row"><label>Width (cm)</label><input type="number" min="0" max="120" step="1" name="widthCm" required /></div>
+      <div class="form-row"><label>Height (cm)</label><input type="number" min="0" max="180" step="1" name="heightCm" required /></div>
+      <div class="form-row"><label>Mass (kg)</label><input type="number" min="0" max="30" step="0.1" name="massKg" required /></div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="protection">
+    <summary class="dm-form-summary">Defense &amp; Trauma Resistance</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Parry Bonus (0–0.5)</label><input type="number" min="0" max="0.6" step="0.02" name="parryBonus" required /></div>
+      <div class="form-row"><label>Passive Cover (0–0.85)</label><input type="number" min="0" max="0.85" step="0.02" name="passiveCoverFrac" required /></div>
+      <div class="form-row"><label>Cut Defeat (J)</label><input type="number" min="0" max="5000" step="10" name="cutDefeatJ" required /></div>
+      <div class="form-row"><label>Pierce Defeat (J)</label><input type="number" min="0" max="5000" step="10" name="pierceDefeatJ" required /></div>
+      <div class="form-row"><label>Blunt Damping (0–0.95)</label><input type="number" min="0" max="0.95" step="0.02" name="bluntDamping" required /></div>
+    </div>
+  </details>
 </template>
 
 <template id="tpl-form-armors">
-  <div class="form-row"><label>Armor / Helmet Name</label><input name="name" required /></div>
-  <div class="form-row">
-    <label>Slot</label>
-    <select name="slot">
-      <option value="body">Body Armor / Vest / Plate</option>
-      <option value="helmet">Helmet / Headgear</option>
-    </select>
-  </div>
-  <div class="form-row">
-    <label>Era</label>
-    <select name="era">
-      <option value="modern">Modern / Tactical</option>
-      <option value="ww2">World War II</option>
-      <option value="1800s">1800s / Frontier</option>
-      <option value="historical">Historical / Medieval</option>
-      <option value="all">Universal</option>
-    </select>
-  </div>
-  <div class="form-row">
-    <label>Coverage Zone</label>
-    <select name="coversMode">
-      <option value="thorax">Chest Plate (Thorax)</option>
-      <option value="thorax_abd">Vest / Cuirass (Thorax + Abdomen)</option>
-      <option value="thorax_abd_arms">Hauberk / Gambeson (Thorax + Abdomen + Arms)</option>
-      <option value="full_body">Full Suit / Hide (Torso + Limbs)</option>
-      <option value="head">Head / Cranium (Helmet)</option>
-    </select>
-  </div>
-  <div class="form-row"><label>Weight (kg)</label><input type="number" min="0" max="80" step="0.1" name="massKg" required /></div>
-  <div class="form-row"><label>Thickness (mm)</label><input type="number" min="0.1" max="100" step="0.1" name="thicknessMm" required /></div>
-  <div class="form-row"><label>Density (kg/m³)</label><input type="number" min="100" max="20000" step="1" name="rho" required /></div>
-  <div class="form-row"><label>Yield Stress (MPa)</label><input type="number" min="1" max="20000" step="1" name="ryieldMpa" required /></div>
-  <div class="form-row"><label>AP Factor (0.1–1.2)</label><input type="number" min="0.1" max="1.2" step="0.01" name="apFactor" required /></div>
-  <div class="form-row"><label>Spitzer Cut (0.05–1)</label><input type="number" min="0.05" max="1.0" step="0.01" name="spitzerCut" required /></div>
-  <div class="form-row"><label>BFD Scale (0.01–1.5)</label><input type="number" min="0" max="1.5" step="0.01" name="bfdScale" required /></div>
-  <div class="form-row"><label>Cut Defeat (J)</label><input type="number" min="0" max="5000" step="1" name="cutDefeatJ" required /></div>
-  <div class="form-row"><label>Pierce Defeat (J)</label><input type="number" min="0" max="5000" step="1" name="pierceDefeatJ" required /></div>
-  <div class="form-row"><label>Pierce Tip Factor</label><input type="number" min="0.1" max="1.0" step="0.01" name="pierceTipFactor" required /></div>
-  <div class="form-row"><label>Blunt Damping (0–0.95)</label><input type="number" min="0" max="0.95" step="0.01" name="bluntDamping" required /></div>
-  <div class="form-row"><label>Flash Shielding (0–0.98)</label><input type="number" min="0" max="0.98" step="0.01" name="flashAtten" required /></div>
-  <div class="form-row"><label>Heat Soak Pass (0.05–1)</label><input type="number" min="0.05" max="1.0" step="0.01" name="sustainedFactor" required /></div>
-  <div class="form-row">
-    <label>Synthetic Melt Risk</label>
-    <select name="meltRisk">
-      <option value="false">No (Aramid / Metal / Ceramic)</option>
-      <option value="true">Yes (UHMWPE / Polymer Melt)</option>
-    </select>
-  </div>
+  <details class="dm-form-section" data-section="general" open>
+    <summary class="dm-form-summary">Classification &amp; Coverage</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Armor / Helmet Name</label><input name="name" required /></div>
+      <div class="form-row">
+        <label>Slot</label>
+        <select name="slot">
+          <option value="body">Body Armor / Vest / Plate</option>
+          <option value="helmet">Helmet / Headgear</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>Era</label>
+        <select name="era">
+          <option value="modern">Modern / Tactical</option>
+          <option value="ww2">World War II</option>
+          <option value="1800s">1800s / Frontier</option>
+          <option value="historical">Historical / Medieval</option>
+          <option value="all">Universal</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>Coverage Zone</label>
+        <select name="coversMode">
+          <option value="thorax">Chest Plate (Thorax)</option>
+          <option value="thorax_abd">Vest / Cuirass (Thorax + Abdomen)</option>
+          <option value="thorax_abd_arms">Hauberk / Gambeson (Thorax + Abdomen + Arms)</option>
+          <option value="full_body">Full Suit / Hide (Torso + Limbs)</option>
+          <option value="head">Head / Cranium (Helmet)</option>
+        </select>
+      </div>
+      <div class="form-row"><label>Weight (kg)</label><input type="number" min="0" max="80" step="0.1" name="massKg" required /></div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="ballistic">
+    <summary class="dm-form-summary">Ballistic Resistance (Poncelet / BFD)</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Thickness (mm)</label><input type="number" min="0.1" max="100" step="0.1" name="thicknessMm" required /></div>
+      <div class="form-row"><label>Density (kg/m³)</label><input type="number" min="100" max="20000" step="1" name="rho" required /></div>
+      <div class="form-row"><label>Yield Stress (MPa)</label><input type="number" min="1" max="20000" step="1" name="ryieldMpa" required /></div>
+      <div class="form-row"><label>AP Factor (0.1–1.2)</label><input type="number" min="0.1" max="1.2" step="0.01" name="apFactor" required /></div>
+      <div class="form-row"><label>Spitzer Cut (0.05–1)</label><input type="number" min="0.05" max="1.0" step="0.01" name="spitzerCut" required /></div>
+      <div class="form-row"><label>BFD Scale (0.01–1.5)</label><input type="number" min="0" max="1.5" step="0.01" name="bfdScale" required /></div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="melee">
+    <summary class="dm-form-summary">Melee &amp; Blunt Resistance</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Cut Defeat (J)</label><input type="number" min="0" max="5000" step="1" name="cutDefeatJ" required /></div>
+      <div class="form-row"><label>Pierce Defeat (J)</label><input type="number" min="0" max="5000" step="1" name="pierceDefeatJ" required /></div>
+      <div class="form-row"><label>Pierce Tip Factor</label><input type="number" min="0.1" max="1.0" step="0.01" name="pierceTipFactor" required /></div>
+      <div class="form-row"><label>Blunt Damping (0–0.95)</label><input type="number" min="0" max="0.95" step="0.01" name="bluntDamping" required /></div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="thermal">
+    <summary class="dm-form-summary">Thermal &amp; Flame Protection</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Flash Shielding (0–0.98)</label><input type="number" min="0" max="0.98" step="0.01" name="flashAtten" required /></div>
+      <div class="form-row"><label>Heat Soak Pass (0.05–1)</label><input type="number" min="0.05" max="1.0" step="0.01" name="sustainedFactor" required /></div>
+      <div class="form-row">
+        <label>Synthetic Melt Risk</label>
+        <select name="meltRisk">
+          <option value="false">No (Aramid / Metal / Ceramic)</option>
+          <option value="true">Yes (UHMWPE / Polymer Melt)</option>
+        </select>
+      </div>
+    </div>
+  </details>
 </template>
 
 <template id="tpl-form-actions">

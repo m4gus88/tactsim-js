@@ -1,6 +1,13 @@
 import { getSpeciesSpec } from './species.js';
 import { BODY_ARMOR_PRESETS, HELMET_PRESETS, resolveDefaultArmorMassKg } from './terminal.js';
 import { VISION_OPTIC_PRESETS } from './visibility.js';
+import {
+  MUZZLE_DEVICE_PRESETS,
+  WEAPON_OPTIC_PRESETS,
+  STOCK_PRESETS,
+  GRIP_PRESETS,
+  UNDERBARREL_PRESETS
+} from './attachments.js';
 
 function clamp(val, min, max) {
   return Math.min(max, Math.max(min, val));
@@ -130,6 +137,29 @@ export function computeCombatantInventorySummary(combatant, db = null) {
       massKg: optMass
     });
     if (opt) equippedItems.push({ slot: 'Vision Optic', itemName: opt.label || opt.shortLabel || optId, massKg: optMass });
+
+    if (spSpec.canShoot) {
+      const addAttachmentSlot = (field, slotLabel, catalog, curKey, fallbackKey) => {
+        const key = curKey && catalog[curKey] ? curKey : fallbackKey;
+        const spec = catalog[key];
+        const m = spec && Number.isFinite(spec.massKg) ? spec.massKg : 0;
+        equippedSlots.push({
+          field,
+          slot: slotLabel,
+          itemId: key,
+          itemName: spec ? spec.label : fallbackKey,
+          massKg: m
+        });
+        if (spec && Math.abs(m) > 0.001) {
+          equippedItems.push({ slot: slotLabel, itemName: spec.label, massKg: m });
+        }
+      };
+      addAttachmentSlot('weaponOptic', 'Day Sight / Scope', WEAPON_OPTIC_PRESETS, combatant.weaponOptic, 'standard');
+      addAttachmentSlot('stockMod', 'Stock', STOCK_PRESETS, combatant.stockMod, 'standard');
+      addAttachmentSlot('gripMod', 'Grip / Foregrip', GRIP_PRESETS, combatant.gripMod, 'standard');
+      addAttachmentSlot('underbarrel', 'Underbarrel', UNDERBARREL_PRESETS, combatant.underbarrel, 'none');
+      addAttachmentSlot('muzzleDevice', 'Muzzle Device', MUZZLE_DEVICE_PRESETS, combatant.muzzleDevice, 'none');
+    }
   }
 
   const equippedMassKg = Math.round(equippedItems.reduce((sum, it) => sum + (it.massKg || 0), 0) * 100) / 100;

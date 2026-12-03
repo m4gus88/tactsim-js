@@ -1,5 +1,6 @@
 import { simulateInternalBallistics, getTotalPayloadGrains } from './internal-ballistics.js';
 import { isArcheryWeapon, simulateBowLaunch } from './archery.js';
+import { resolveEffectiveWeaponSetup } from './attachments.js';
 
 const G1_TABLE = [
   [0.0, 0.2629], [0.5, 0.2558], [0.7, 0.2487], [0.8, 0.2497],
@@ -138,7 +139,7 @@ function sampleWeaponDispersionMoa(accuracyMoa, rng) {
   };
 }
 
-function computeShooterDispersionParams(shooter, aimTimeSec, visibility = null, motion = null, weapon = null) {
+function computeShooterDispersionParams(shooter, aimTimeSec, visibility = null, motion = null, weapon = null, shotOpts = null) {
   const archeryMode = isArcheryWeapon(weapon);
   const rawSkill = shooter
     ? (archeryMode && Number.isFinite(shooter.archerySkill)
@@ -165,6 +166,13 @@ function computeShooterDispersionParams(shooter, aimTimeSec, visibility = null, 
   const shooterSpeedMs = shooterMotion && shooterMotion.active && Number.isFinite(shooterMotion.speedMs)
     ? Math.max(0, shooterMotion.speedMs)
     : 0;
+  const setup = !archeryMode && weapon
+    ? resolveEffectiveWeaponSetup(weapon, shooter, {
+        speedMs: shooterSpeedMs,
+        bipodDeployed: shotOpts?.bipodDeployed,
+        rangeM: shotOpts?.rangeM ?? motion?.rangeM
+      })
+    : null;
 
   // Heart rate & breathing wobble (1-sigma MOA), mitigated by skill and stable posture; moving caps aim settling
   const baseProneSway = 0.35 + 2.15 * Math.pow(1 - s, 1.5);
@@ -172,7 +180,8 @@ function computeShooterDispersionParams(shooter, aimTimeSec, visibility = null, 
   const safeAimTime = shooterSpeedMs > 0.15
     ? Math.min(rawAimTime, shooterSpeedMs > 3.5 ? 0.25 : shooterSpeedMs > 1.8 ? 0.55 : 0.90)
     : rawAimTime;
-  const fatigueThreshold = posture === 'Prone' ? 10.0 : posture === 'Crouched' ? 6.0 : 4.0;
+  const baseThreshold = posture === 'Prone' ? 10.0 : posture === 'Crouched' ? 6.0 : 4.0;
+  const fatigueThreshold = baseThreshold * (setup?.fatigueThresholdMult ?? 1.0);
   const fatigueRate = posture === 'Prone' ? 0.03 : 0.08;
   const fatigueMult =
     safeAimTime > fatigueThreshold
@@ -180,25 +189,28 @@ function computeShooterDispersionParams(shooter, aimTimeSec, visibility = null, 
       : 1.0;
   const medCaps = shooter && shooter._medCaps ? shooter._medCaps : null;
   const medSwayMult = medCaps && Number.isFinite(medCaps.extraSwayMult) ? medCaps.extraSwayMult : 1.0;
-  const swaySigmaMoa = baseProneSway * postureMult * fatigueMult * medSwayMult * visSwayMult;
+  const swaySigmaMoa = baseProneSway * postureMult * fatigueMult * medSwayMult * visSwayMult * (setup?.swayMult ?? 1.0);
 
   // Grip, trigger control, and recoil anticipation/overcompensation
-  const handlingSigmaMoa = (0.15 + 3.0 * Math.pow(1 - s, 1.8)) * (medCaps && medSwayMult > 1 ? 1 + (medSwayMult - 1) * 0.55 : 1.0);
+  const handlingSigmaMoa =
+    (0.15 + 3.0 * Math.pow(1 - s, 1.8)) *
+    (medCaps && medSwayMult > 1 ? 1 + (medSwayMult - 1) * 0.55 : 1.0) *
+    (setup?.handlingMult ?? 1.0);
 
   // Sight-picture acquisition settling curve over aim time
   const snapSigmaMoa = 6.0 + 24.0 * Math.pow(1 - s, 1.4);
-  const tauSec = 0.25 + 0.55 * (1 - s);
+  const tauSec = (0.25 + 0.55 * (1 - s)) * (setup?.tauMult ?? 1.0);
   const aimAcquireSigmaMoa = snapSigmaMoa * Math.exp(-safeAimTime / tauSec);
 
   // Optical / smoke obscuration pointing uncertainty (MOA)
   let visSigmaMoa = 0;
   if (visibility && Number.isFinite(visibility.visSigmaMoa)) {
-    visSigmaMoa = Math.max(0, visibility.visSigmaMoa);
+    visSigmaMoa = Math.max(0, visibility.visSigmaMoa) * (setup?.visSigmaMult ?? 1.0);
   } else if (visImpair > 0.005) {
     const hazeSigma = 4.0 * Math.pow(visImpair, 1.6);
     const silSigma = visImpair > 0.55 ? 28.0 * Math.pow((visImpair - 0.55) / 0.45, 1.7) : 0;
     const blindSigma = visImpair > 0.90 ? 68.0 * Math.pow((visImpair - 0.90) / 0.10, 1.6) : 0;
-    visSigmaMoa = Math.round((hazeSigma + silSigma + blindSigma) * 100) / 100;
+    visSigmaMoa = Math.round((hazeSigma + silSigma + blindSigma) * (setup?.visSigmaMult ?? 1.0) * 100) / 100;
   }
 
   // Moving-shooter stride/bob weapon instability (MOA), mitigated by skill + agility
@@ -212,7 +224,7 @@ function computeShooterDispersionParams(shooter, aimTimeSec, visibility = null, 
       : shooterSpeedMs <= 3.6
         ? 14.0 + (shooterSpeedMs - 1.8) * 11.0
         : 34.0 + (shooterSpeedMs - 3.6) * 20.0;
-    moveSigmaMoa = Math.round(paceBase * agiControl * skillMoveControl * postureMovePen * 100) / 100;
+    moveSigmaMoa = Math.round(paceBase * agiControl * skillMoveControl * postureMovePen * (setup?.moveSigmaMult ?? 1.0) * 100) / 100;
   }
 
   // Moving-target tracking & shooter lead uncertainty over bullet time-of-flight (MOA)
@@ -236,7 +248,7 @@ function computeShooterDispersionParams(shooter, aimTimeSec, visibility = null, 
     const tofSec = Math.max(0.01, Number(motion?.nominalTofSec) || rangeM / 750);
 
     const omegaDegPerSec = (targetCrossSpeedMs / rangeM) * RAD_TO_DEG;
-    const panMoa = omegaDegPerSec * 60 * 0.14;
+    const panMoa = omegaDegPerSec * 60 * 0.14 * (setup?.panMult ?? 1.0);
     const leadErrM = targetCrossSpeedMs * tofSec * 0.22 + targetRadialSpeedMs * tofSec * 0.06;
     const leadErrMoa = (leadErrM / rangeM) * 3437.74677;
     const skillLeadMult = 1.25 - 0.055 * skill;
@@ -286,7 +298,7 @@ function angleRadToClockLabel(thetaRad) {
 
 function sampleShooterDispersionMoa(shooter, shot, rng, weapon = null) {
   const aimTimeSec = shot && Number.isFinite(shot.aimTimeSec) ? shot.aimTimeSec : 1.2;
-  const params = computeShooterDispersionParams(shooter, aimTimeSec, shot?.visibility || null, shot?.motion || null, weapon);
+  const params = computeShooterDispersionParams(shooter, aimTimeSec, shot?.visibility || null, shot?.motion || null, weapon, shot);
   const extraSigma = shot && Number.isFinite(shot.extraSigmaMoa) ? Math.max(0, shot.extraSigmaMoa) : 0;
   const bowSway = shot && Number.isFinite(shot.extraBowSwayMoa) ? Math.max(0, shot.extraBowSwayMoa) : 0;
   const effectiveSigmaMoa = Math.hypot(params.totalSigmaMoa, extraSigma, bowSway);
@@ -451,20 +463,30 @@ function resolveExternalAerodynamics(ammo) {
 
 function prepareExternalShotContext({ shooter, weapon, ammo, geometry, environment }) {
   const archeryMode = isArcheryWeapon(weapon);
+  const setup = !archeryMode && weapon
+    ? resolveEffectiveWeaponSetup(weapon, shooter, { rangeM: geometry?.rangeM })
+    : null;
+  const effWeapon = setup
+    ? Object.assign({}, weapon, {
+        freeboreBoostMm: setup.freeboreBoostMm,
+        sightHeightMm: setup.effectiveSightHeightMm,
+        massKg: setup.effectiveMassKg
+      })
+    : weapon;
   const actualInternal = archeryMode
     ? simulateBowLaunch({ shooter, weapon, ammo, tempC: environment.tempC })
-    : simulateInternalBallistics({ weapon, ammo, tempC: environment.tempC });
+    : simulateInternalBallistics({ weapon: effWeapon, ammo, tempC: environment.tempC });
   const zeroInternal =
     Math.abs((environment.tempC ?? 15) - 15) < 0.05
       ? actualInternal
       : (archeryMode
           ? simulateBowLaunch({ shooter, weapon, ammo, tempC: 15.0 })
-          : simulateInternalBallistics({ weapon, ammo, tempC: 15.0 }));
+          : simulateInternalBallistics({ weapon: effWeapon, ammo, tempC: 15.0 }));
 
   const muzzleVel = actualInternal.muzzleVelocityMs;
   const zeroMuzzleVel = zeroInternal.muzzleVelocityMs;
   const { massKg, bcMetric, dragTable } = resolveExternalAerodynamics(ammo);
-  const sightHeightM = (weapon.sightHeightMm || 45) / 1000;
+  const sightHeightM = ((setup ? setup.effectiveSightHeightMm : weapon.sightHeightMm) || 45) / 1000;
 
   const atm = computeAtmosphere(
     environment.tempC,
@@ -753,7 +775,7 @@ export function computeBurstShotCount(weapon, fireMode = 'single', customShotCou
 }
 
 /** Compute weapon recoil impulse, uncompensated angular climb per shot, and shooter recovery rate. */
-export function computeRecoilDynamics({ shooter, weapon, ammo, muzzleVelMs }) {
+export function computeRecoilDynamics({ shooter, weapon, ammo, muzzleVelMs, bipodDeployed = undefined, speedMs = 0 }) {
   if (isArcheryWeapon(weapon)) {
     const ejectaMassKg = getTotalPayloadGrains(ammo) * 0.00006479891;
     const rawSkill = shooter && Number.isFinite(shooter.archerySkill) ? shooter.archerySkill : (shooter?.skill ?? 5);
@@ -763,21 +785,21 @@ export function computeRecoilDynamics({ shooter, weapon, ammo, muzzleVelMs }) {
       impulseNs: ejectaMassKg * muzzleVelMs,
       rawPitchKickMoa: 0.25,
       recoveryRatePerSec: 4.5 + 4.0 * s,
+      yawWalkMult: 1.0,
       skillFactor: s
     };
   }
-  const devKey = (shooter && shooter.muzzleDevice) || (weapon && weapon.muzzleDevice) || 'none';
-  const dev = MUZZLE_DEVICE_MODIFIERS[devKey] || MUZZLE_DEVICE_MODIFIERS.none;
+  const setup = resolveEffectiveWeaponSetup(weapon, shooter, { bipodDeployed, speedMs });
   const ejectaMassKg = getTotalPayloadGrains(ammo) * 0.00006479891;
   const propMassKg = (Number.isFinite(ammo?.propellantMassGrains) ? ammo.propellantMassGrains : 40) * 0.00006479891;
-  const impulseNs = (ejectaMassKg + dev.kGas * propMassKg) * muzzleVelMs;
+  const impulseNs = (ejectaMassKg + setup.kGas * propMassKg) * muzzleVelMs;
 
-  const weaponMassKg = Math.max(0.5, Number.isFinite(weapon?.massKg) ? weapon.massKg : 3.8);
+  const weaponMassKg = setup.effectiveMassKg;
   const posture = shooter && shooter.posture ? shooter.posture : 'Standing';
   const stanceCoupling = posture === 'Prone' ? 2.1 : posture === 'Crouched' ? 1.45 : 1.0;
   const shooterMassScale = Math.min(1.25, Math.max(0.75, ((shooter && Number.isFinite(shooter.massKg) ? shooter.massKg : 78) / 78)));
   const rawPitchKickMoa =
-    dev.climbMult * (impulseNs / Math.sqrt(weaponMassKg)) * (18.0 / (stanceCoupling * shooterMassScale));
+    setup.climbMult * (impulseNs / Math.sqrt(weaponMassKg)) * (18.0 / (stanceCoupling * shooterMassScale));
 
   const rawSkill = shooter && Number.isFinite(shooter.skill) ? shooter.skill : 5;
   const skill = Math.min(10, Math.max(1, rawSkill));
@@ -788,12 +810,14 @@ export function computeRecoilDynamics({ shooter, weapon, ammo, muzzleVelMs }) {
   const recoveryRatePerSec =
     (1.6 + 6.8 * Math.pow(s, 1.1)) *
     (posture === 'Prone' ? 1.35 : posture === 'Crouched' ? 1.15 : 1.0) *
-    medRecMult;
+    medRecMult *
+    setup.recoveryMult;
 
   return {
     impulseNs,
     rawPitchKickMoa,
     recoveryRatePerSec,
+    yawWalkMult: setup.yawWalkMult,
     skillFactor: s
   };
 }
@@ -831,11 +855,21 @@ export function simulateBurstBallistics({
         nominalTofSec: ctx.nominalZeroedImpact.t
       })
     : null;
+  const shooterSpd = motion?.shooterMotion?.active ? (Number(motion.shooterMotion.speedMs) || 0) : 0;
+  const weaponSetup = !isArcheryWeapon(weapon)
+    ? resolveEffectiveWeaponSetup(weapon, shooter, {
+        speedMs: shooterSpd,
+        bipodDeployed: shot?.bipodDeployed,
+        rangeM: geometry?.rangeM
+      })
+    : null;
   const dynamics = computeRecoilDynamics({
     shooter,
     weapon,
     ammo,
-    muzzleVelMs: ctx.muzzleVel
+    muzzleVelMs: ctx.muzzleVel,
+    bipodDeployed: shot?.bipodDeployed,
+    speedMs: shooterSpd
   });
 
   const rawChoke = (shooter && shooter.choke) || (weapon && weapon.choke);
@@ -856,8 +890,9 @@ export function simulateBurstBallistics({
     let extraSigmaMoa = 0;
     if (i > 0) {
       const pitchKick = dynamics.rawPitchKickMoa * (0.85 + 0.30 * rng());
-      const yawBias = 0.14 * (1.15 - 0.65 * dynamics.skillFactor);
-      const yawJitter = 0.28 * sampleStandardNormal(rng) * (1.15 - 0.55 * dynamics.skillFactor);
+      const yawWalkMult = dynamics.yawWalkMult ?? 1.0;
+      const yawBias = 0.14 * (1.15 - 0.65 * dynamics.skillFactor) * yawWalkMult;
+      const yawJitter = 0.28 * sampleStandardNormal(rng) * (1.15 - 0.55 * dynamics.skillFactor) * yawWalkMult;
       const yawKick = dynamics.rawPitchKickMoa * (yawBias + yawJitter);
 
       const pitchDecay = Math.exp(-dynamics.recoveryRatePerSec * dt);
@@ -884,7 +919,8 @@ export function simulateBurstBallistics({
             recoilOffsetMoa: { pitchMoa: recoilPitchMoa, yawMoa: recoilYawMoa },
             extraSigmaMoa,
             visibility: visibility || shot?.visibility || null,
-            motion: shotMotionCtx || shot?.motion || null
+            motion: shotMotionCtx || shot?.motion || null,
+            bipodDeployed: shot?.bipodDeployed
           };
 
     const sharedWeaponDisp = sampleWeaponDispersionMoa(weapon.accuracyMoa, rng);
@@ -984,6 +1020,7 @@ export function simulateBurstBallistics({
     chokeKey,
     patternSigmaMoa,
     shellPois,
+    weaponSetup,
     holdoverAppliedMoa: shot && shot.holdoverMoa
       ? {
           elevMoa: Math.round((Number(shot.holdoverMoa.elevMoa) || 0) * 100) / 100,

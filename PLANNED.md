@@ -1,5 +1,4 @@
 ### Planned
-* Weapon attachments
 * Grenade launchers
 * More activities based on real life physics simulation: stealth and noise detection, lockpicking/breaching, etc.
 * Dynamic cover (damage, breaches, etc)

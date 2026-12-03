@@ -86,6 +86,7 @@ export function simulateInternalBallistics({ weapon, ammo, tempC = 15.0 }) {
   const prop = PROPELLANT_CLASSES[propKey];
 
   const barrelLengthMm = weapon && Number.isFinite(weapon.barrelLengthMm) ? Math.max(40, weapon.barrelLengthMm) : 508;
+  const freeboreBoostMm = weapon && Number.isFinite(weapon.freeboreBoostMm) ? Math.max(0, weapon.freeboreBoostMm) : 0;
   const rawTwist = weapon && Number.isFinite(weapon.barrelTwistInches) ? weapon.barrelTwistInches : 11.25;
   const twistInches = rawTwist > 0 ? Math.max(1, rawTwist) : 0;
 
@@ -130,7 +131,7 @@ export function simulateInternalBallistics({ weapon, ammo, tempC = 15.0 }) {
 
   const cylCaseLenMm = Math.max(45.0, (vCase / boreAreaM2) * 1000.0 * 1.15);
   const estCaseLenMm = Math.min(barrelLengthMm * 0.4, 15.0 + 0.68 * caseCapGrH2O, cylCaseLenMm);
-  const travelM = Math.max(0.03, (barrelLengthMm - estCaseLenMm) * MM_TO_M);
+  const travelM = Math.max(0.03, (barrelLengthMm + freeboreBoostMm - estCaseLenMm) * MM_TO_M);
 
   const safeTempC = Number.isFinite(tempC) ? tempC : 15.0;
   const tempFactor = Math.max(0.8, Math.min(1.25, 1.0 + 0.0012 * (safeTempC - 15.0)));

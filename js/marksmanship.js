@@ -1,4 +1,5 @@
 import { solveExactBallisticHoldover } from './ballistics.js';
+import { resolveEffectiveWeaponSetup } from './attachments.js';
 
 const DEG_TO_RAD = Math.PI / 180;
 const MOA_TO_RAD = Math.PI / (180 * 60);
@@ -132,13 +133,15 @@ export function computeCalcSolutionDurationSec({
     sec += 0.45;
   }
 
-  // Skilled marksmen work faster and recognize dope holds immediately
+  // Skilled marksmen work faster and recognize dope holds immediately; scopes/bipods help steady the read
+  const setup = weapon ? resolveEffectiveWeaponSetup(weapon, shooter, { rangeM }) : null;
   const skillTimeMult = 1.45 - 0.80 * Math.pow(p, 0.85);
   const effortMult = effort === 'hasty' ? 0.45 : effort === 'manual' ? 0.35 : 1.0;
-  // Slightly faster if using night/thermal imaging contrast aids at range
+  // Slightly faster if using night/thermal imaging contrast aids or magnified scope reticle
   const opticBonus = shooter?.visionOptic && shooter.visionOptic !== 'none' ? 0.94 : 1.0;
+  const attBonus = setup ? setup.calcTimeMult : 1.0;
 
-  return Math.round(clamp(sec * skillTimeMult * effortMult * opticBonus, 0.6, 12.0) * 10) / 10;
+  return Math.round(clamp(sec * skillTimeMult * effortMult * opticBonus * attBonus, 0.6, 12.0) * 10) / 10;
 }
 
 /**
@@ -203,12 +206,13 @@ export function computeFiringSolution({
     includeCoriolis: true
   });
 
-  // Determine estimation error multipliers from Marksmanship skill, effort, & visibility
+  // Determine estimation error multipliers from Marksmanship skill, effort, scope optics & visibility
+  const setup = weapon ? resolveEffectiveWeaponSetup(weapon, shooter, { rangeM: trueRangeM }) : null;
   const effortErrMult = effort === 'hasty' ? 1.65 : 1.0;
   const contrastPct = visibility && Number.isFinite(visibility.contrastPct) ? visibility.contrastPct : 100;
   const visErrMult = contrastPct < 100 ? clamp(1 + (100 - contrastPct) * 0.0085, 1.0, 2.1) : 1.0;
 
-  const rangeSigmaFrac = (0.12 - 0.102 * Math.pow(p, 0.90)) * effortErrMult * visErrMult;
+  const rangeSigmaFrac = (0.12 - 0.102 * Math.pow(p, 0.90)) * effortErrMult * visErrMult * (setup?.rangeErrMult ?? 1.0);
   const windSigmaMs = (0.35 + 2.15 * Math.pow(1 - p, 1.35)) * effortErrMult * visErrMult;
 
   const densityCompFrac = clamp((0.18 + 0.82 * Math.pow(p, 0.85)) * (effort === 'hasty' ? 0.72 : 1.0), 0.12, 1.0);

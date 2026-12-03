@@ -439,6 +439,7 @@ function persistAndRefresh() {
         const caps = computeEffectiveCapabilities(char, db);
         const normP = normalizePostureForSpecies(char.species, newPosture);
         char.posture = caps.maxPosture === 'Prone' ? 'Prone' : normP;
+        char.bipodDeployed = null;
         if (charId === db.shooterId || charId === db.targetId) clearSimState();
         persistAndRefresh();
         refreshBallisticsView();
@@ -1774,10 +1775,14 @@ function runBallistics() {
   const clockVal = document.getElementById('sim-clock-dir').value;
   const parsedClock = parseInt(clockVal, 10);
   const activeSol = shooter?.firingSolution;
+  const bipodChk = document.getElementById('wb-bipod-deployed');
   const shot = {
     aimTimeSec: Number.isFinite(rawAimTime) ? Math.max(0, rawAimTime) : 1.2,
     d100Roll: Number.isFinite(rawD100) ? rawD100 : null,
     clockHour: clockVal !== 'random' && Number.isFinite(parsedClock) ? parsedClock : null,
+    bipodDeployed: typeof shooter?.bipodDeployed === 'boolean'
+      ? shooter.bipodDeployed
+      : (bipodChk && !document.getElementById('wb-bipod-wrap')?.classList.contains('hidden') ? Boolean(bipodChk.checked) : undefined),
     holdoverMoa: activeSol?.active && activeSol.applyHold !== false
       ? { elevMoa: activeSol.elevMoa || 0, windMoa: activeSol.windMoa || 0 }
       : { elevMoa: 0, windMoa: 0 }
@@ -2116,8 +2121,8 @@ function openActionModal(charId, initialTrack = 'action') {
 
 const DM_STRING_FIELDS = new Set([
   'id', 'name', 'species', 'stance', 'weaponId', 'ammoId', 'meleeWeaponId', 'shieldId',
-  'posture', 'twistDirection', 'muzzleDevice', 'choke', 'dragModel',
-  'propellantClass', 'bulletType', 'bodyArmor', 'helmet', 'visionOptic',
+  'posture', 'twistDirection', 'muzzleDevice', 'weaponOptic', 'stockMod', 'gripMod', 'underbarrel',
+  'choke', 'dragModel', 'propellantClass', 'bulletType', 'bodyArmor', 'helmet', 'visionOptic',
   'ambientLight', 'category', 'era', 'grip', 'material',
   'swingDamageType', 'thrustDamageType', 'slot', 'coversMode', 'meltRisk',
   'weaponCategory', 'bowProfile'
@@ -2569,7 +2574,10 @@ function refreshInventoryModalView() {
     onChangeEquipped(charId, field, value) {
       const char = db.combatants.find((c) => c.id === charId);
       if (!char) return;
-      const allowedFields = new Set(['weaponId', 'meleeWeaponId', 'shieldId', 'bodyArmor', 'helmet', 'visionOptic']);
+      const allowedFields = new Set([
+        'weaponId', 'meleeWeaponId', 'shieldId', 'bodyArmor', 'helmet', 'visionOptic',
+        'weaponOptic', 'stockMod', 'gripMod', 'underbarrel', 'muzzleDevice'
+      ]);
       if (!allowedFields.has(field)) return;
       const prevWeaponId = char.weaponId;
       char[field] = field === 'weaponId' && !value ? null : value;
@@ -3273,6 +3281,14 @@ function bindEvents() {
   window.addEventListener('resize', () => drawMap());
 
   document.getElementById('btn-simulate').addEventListener('click', runBallistics);
+  document.getElementById('wb-bipod-deployed')?.addEventListener('change', (e) => {
+    const shooter = db.combatants.find((c) => c.id === db.shooterId);
+    if (!shooter) return;
+    shooter.bipodDeployed = Boolean(e.target.checked);
+    lastSimResult = null;
+    persistAndRefresh();
+    refreshBallisticsView();
+  });
   document.getElementById('mk-calc-effort')?.addEventListener('change', () => syncMarksmanshipControls());
   document.getElementById('sim-apply-hold-chk')?.addEventListener('change', (e) => {
     const shooter = db.combatants.find((c) => c.id === db.shooterId);

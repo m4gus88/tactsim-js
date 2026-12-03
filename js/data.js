@@ -9,6 +9,13 @@ import { normalizeInventoryList, computeCombatantInventorySummary } from './inve
 import { normalizeMoveQueue } from './movement.js';
 import { normalizeDecisionState } from './decision.js';
 import { normalizeFiringSolution } from './marksmanship.js';
+import {
+  MUZZLE_DEVICE_PRESETS,
+  WEAPON_OPTIC_PRESETS,
+  STOCK_PRESETS,
+  GRIP_PRESETS,
+  UNDERBARREL_PRESETS
+} from './attachments.js';
 import { normalizeTerrainFeaturesList, TERRAIN_PRESETS } from './terrain.js';
 
 export { normalizeInventoryList, computeCombatantInventorySummary, normalizeMoveQueue, normalizeDecisionState };
@@ -16,7 +23,7 @@ export { normalizeInventoryList, computeCombatantInventorySummary, normalizeMove
 const STORAGE_KEY = 'ballistica_ttrpg_db_v1';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 28,
+  schemaVersion: 29,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -1726,7 +1733,12 @@ function normalizeDatabase(parsed) {
       })(),
       meleeWeaponId: c.meleeWeaponId || spSpec.defaultMeleeWeaponId || 'mwpn_combat_knife',
       shieldId: spSpec.canUseShield ? (c.shieldId || 'shd_none') : 'shd_none',
-      muzzleDevice: canShoot ? (c.muzzleDevice || 'none') : 'none',
+      muzzleDevice: canShoot ? (MUZZLE_DEVICE_PRESETS[c.muzzleDevice] ? c.muzzleDevice : 'none') : 'none',
+      weaponOptic: canShoot ? (WEAPON_OPTIC_PRESETS[c.weaponOptic] ? c.weaponOptic : 'standard') : 'standard',
+      stockMod: canShoot ? (STOCK_PRESETS[c.stockMod] ? c.stockMod : 'standard') : 'standard',
+      gripMod: canShoot ? (GRIP_PRESETS[c.gripMod] ? c.gripMod : 'standard') : 'standard',
+      underbarrel: canShoot ? (UNDERBARREL_PRESETS[c.underbarrel] ? c.underbarrel : 'none') : 'none',
+      bipodDeployed: typeof c.bipodDeployed === 'boolean' ? c.bipodDeployed : null,
       choke: canShoot ? (c.choke || 'none') : 'none',
       bodyArmor: spSpec.isAnimal ? (c.bodyArmor || 'none') : (c.bodyArmor || 'none'),
       helmet: spSpec.isAnimal ? 'none' : (c.helmet || 'none'),
