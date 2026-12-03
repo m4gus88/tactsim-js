@@ -143,6 +143,12 @@ Combat skills in `tactsim-js` (`skill`, `marksmanship`, `archerySkill`, `meleeSk
   * **Humans**: **1 Arm Lost** blocks all 2-handed firearms, bows, crossbows, grenade launchers, 2H melee weapons, and weapon + off-hand shield while allowing 1H sidearms/1H melee/throws with dominant-hand penalties and slower reloads (`1.6x`); **2 Arms Lost** blocks all ranged, launcher, melee, and thrown attacks. **1 Leg Lost** forces **Prone** (`0.55x` crawl speed, no sprint); **2 Legs Lost** locks **Prone** (`Immobile`).
   * **Quadruped Animals**: **1 Leg Lost** imposes a 3-leg limp (`0.48x` speed, no **Sprint**, bears cannot **Rear**); **2+ Legs Lost** collapses the quadruped **Prone** (`Immobile`).
 
+### 13. Stealth, Spotting & Noise Detection Tool (`Stealth / Spot`)
+* Click **Stealth / Spot** on the top bar to open the standalone GM detection calculator (`js/detection.js`, independent of the combat timeline/map loops unless you click **Pull Scene / Atmo** to prefill distance, light, fog, optics, posture, and suppressor state).
+* **Visual Spotting**: Models observation window (`s`), observer perception (`1–10`), alert state, species vision (`Human`, `Canine`, `Deer`), look angle (`Foveal` to `Blind Arc`), optics (`Unaided`, `NVG Gen 2+/3`, `Thermal`, `ENVG-B Fusion`, plus day scope magnification), target posture/area, movement motion contrast, camouflage, and intervening foliage, smoke (`Standard` vs `IR-Block`), or solid cover.
+* **Acoustic / Noise Detection**: Models source `dB SPL @ 1 m` across `Footsteps` (scaled by `Pace` + `Ground Surface` + heavy gear rattle), speech, bows, suppressed subsonic vs. supersonic gunfire (including ballistic **Supersonic Mach Crack Ambiguity**), launchers, and explosives against background noise floor, wind direction (`Downwind` / `Upwind`), air absorption, foliage/wall insertion loss, and ear protection / blast ringing.
+* **Outputs & `d100` Check**: Displays **Visual Spot %** (plus mean recognition time & max spot range), **Audio Hear %** (plus received `dB`, SNR, bearing uncertainty `±°`, and max audible range), and a **Combined Verdict** with interactive **`Roll d100`** / manual roll-under resolution.
+
 ---
 
 ## Architecture Notes

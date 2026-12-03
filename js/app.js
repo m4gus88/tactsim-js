@@ -106,8 +106,11 @@ import {
   renderWorkbenchImpairmentCallout,
   populateTerminalOverrideOptions,
   populateVisionOpticSelect,
-  renderMarksmanshipPanel
+  renderMarksmanshipPanel,
+  renderDetectionModal,
+  readDetectionModalInputs
 } from './ui.js';
+import { createDefaultDetectionState, normalizeDetectionState } from './detection.js';
 import {
   computeCalcSolutionDurationSec,
   computeFiringSolution
@@ -2922,6 +2925,81 @@ function bindEvents() {
   document.getElementById('btn-open-atmosphere')?.addEventListener('click', openAtmosphereModal);
   document.getElementById('btn-close-atmosphere')?.addEventListener('click', closeAtmosphereModal);
   document.getElementById('btn-done-atmosphere')?.addEventListener('click', closeAtmosphereModal);
+
+  const openDetectionModal = () => {
+    db.detectionCalc = normalizeDetectionState(db.detectionCalc);
+    renderDetectionModal(db.detectionCalc);
+    document.getElementById('detection-modal')?.classList.remove('hidden');
+  };
+  const closeDetectionModal = () => {
+    document.getElementById('detection-modal')?.classList.add('hidden');
+  };
+  const updateDetectionFromModal = () => {
+    db.detectionCalc = readDetectionModalInputs(db.detectionCalc);
+    saveDatabase(db);
+    renderDetectionModal(db.detectionCalc);
+  };
+  document.getElementById('btn-open-detection')?.addEventListener('click', openDetectionModal);
+  document.getElementById('btn-close-detection')?.addEventListener('click', closeDetectionModal);
+  document.getElementById('btn-done-detection')?.addEventListener('click', closeDetectionModal);
+  document.getElementById('btn-det-reset')?.addEventListener('click', () => {
+    db.detectionCalc = createDefaultDetectionState();
+    saveDatabase(db);
+    renderDetectionModal(db.detectionCalc);
+  });
+  document.getElementById('btn-det-roll')?.addEventListener('click', () => {
+    const roll = Math.floor(Math.random() * 100) + 1;
+    const rollIn = document.getElementById('det-d100-input');
+    if (rollIn) rollIn.value = String(roll);
+    db.detectionCalc = readDetectionModalInputs(db.detectionCalc);
+    db.detectionCalc.d100Roll = roll;
+    saveDatabase(db);
+    renderDetectionModal(db.detectionCalc);
+  });
+  document.getElementById('btn-det-pull-scene')?.addEventListener('click', () => {
+    const obs = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0) || null;
+    const subj = db.combatants.find((c) => c.id === db.targetId) || null;
+    const { geometry, environment } = getWorkbenchGeometryAndEnv();
+    const cur = normalizeDetectionState(db.detectionCalc);
+    if (environment) {
+      cur.ambientLight = environment.ambientLight || cur.ambientLight;
+      cur.visibilityM = Number.isFinite(environment.visibilityM) ? environment.visibilityM : cur.visibilityM;
+      cur.tempC = Number.isFinite(environment.tempC) ? environment.tempC : cur.tempC;
+      cur.humidityPct = Number.isFinite(environment.humidityPct) ? environment.humidityPct : cur.humidityPct;
+    }
+    if (Number.isFinite(geometry?.rangeM)) cur.rangeM = Math.max(0.5, Math.round(geometry.rangeM));
+    if (obs) {
+      cur.visionOptic = obs.visionOptic || 'none';
+      cur.observerSpecies = ['canine', 'feline'].includes(obs.species) ? 'canine' : obs.species === 'deer' ? 'deer' : 'human';
+      cur.perceptionSkill = Number.isFinite(obs.marksmanship) ? obs.marksmanship : 5;
+    }
+    if (subj) {
+      if (subj.species === 'canine') cur.targetProfile = 'canine';
+      else if (subj.species === 'bear') cur.targetProfile = 'bear';
+      else if (subj.species === 'horse') cur.targetProfile = 'horse';
+      else cur.targetProfile = subj.posture === 'Prone' ? 'prone' : subj.posture === 'Crouched' ? 'crouched' : 'standing';
+      const mv = subj.moveQueue?.at(0);
+      cur.pace = mv?.type === 'waypoint' ? (mv.pace === 'sprint' ? 'sprint' : mv.pace === 'tactical' ? 'tactical' : 'walk') : 'stationary';
+      cur.heavyGearRattle = Boolean(subj.bodyArmor && subj.bodyArmor !== 'none' && subj.bodyArmor !== 'kevlar_iiia');
+      const subjLauncher = resolveCombatantLauncherSetup(subj, db.weapons);
+      if (subj.muzzleDevice === 'suppressor') {
+        cur.noiseSource = 'suppressed_super';
+      } else if (subjLauncher) {
+        cur.noiseSource = 'gl_launch';
+      } else if (cur.pace !== 'stationary') {
+        cur.noiseSource = 'footsteps';
+      } else {
+        cur.noiseSource = 'none';
+      }
+    }
+    db.detectionCalc = normalizeDetectionState(cur);
+    saveDatabase(db);
+    renderDetectionModal(db.detectionCalc);
+  });
+  document.getElementById('detection-modal')?.querySelectorAll('input, select').forEach((el) => {
+    const ev = el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input';
+    el.addEventListener(ev, updateDetectionFromModal);
+  });
   const mapEnvBadge = document.getElementById('map-env-badge');
   mapEnvBadge?.addEventListener('click', openAtmosphereModal);
   mapEnvBadge?.addEventListener('keydown', (e) => {

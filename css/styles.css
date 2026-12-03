@@ -2293,6 +2293,118 @@ input:focus, select:focus {
   font-weight: 700;
 }
 
+.modal-window.modal-detection {
+  max-width: 1060px;
+  max-height: 92vh;
+}
+
+.det-header-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.det-modal-body {
+  padding: 12px 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.det-results-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.det-out-card {
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.det-out-card.det-out-combined {
+  border-color: rgba(217, 155, 56, 0.45);
+}
+
+.det-out-title {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.det-out-primary {
+  font-family: var(--font-mono);
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.det-out-sub {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--accent-amber);
+}
+
+.det-out-detail {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.det-roll-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 0 2px;
+}
+
+.det-roll-bar input {
+  width: 68px;
+  padding: 3px 6px;
+  font-size: 0.78rem;
+}
+
+.det-inputs-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+
+.det-inputs-grid .input-group-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.det-chk-row {
+  margin-top: 2px;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.det-footer-actions {
+  padding: 10px 16px;
+  border-top: 1px solid var(--border-color);
+  display: flex;
+  justify-content: flex-end;
+}
+
+@media (max-width: 900px) {
+  .det-results-grid,
+  .det-inputs-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .impairment-callout {
   margin-top: 8px;
   padding: 6px 8px;

@@ -17,6 +17,7 @@ import {
   UNDERBARREL_PRESETS
 } from './attachments.js';
 import { normalizeTerrainFeaturesList, TERRAIN_PRESETS } from './terrain.js';
+import { createDefaultDetectionState, normalizeDetectionState } from './detection.js';
 
 export { normalizeInventoryList, computeCombatantInventorySummary, normalizeMoveQueue, normalizeDecisionState };
 
@@ -2231,6 +2232,7 @@ function normalizeDatabase(parsed) {
     }
   }
   merged.terminalOverridesByCombatant = normOvMap;
+  merged.detectionCalc = normalizeDetectionState(merged.detectionCalc);
   const prevVersion = Number(parsed && parsed.schemaVersion) || 1;
   if (prevVersion < 27) {
     merged.uiPanels = structuredClone(defUi);

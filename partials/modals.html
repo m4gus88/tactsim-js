@@ -1184,3 +1184,175 @@
     </div>
   </div>
 </div>
+
+<div class="modal-backdrop hidden" id="detection-modal">
+  <div class="modal-window modal-detection">
+    <div class="modal-header">
+      <div class="inv-header-title">
+        <h3>Stealth, Spotting &amp; Noise Detection Tool</h3>
+        <span class="badge" id="det-verdict-badge">Marginal</span>
+      </div>
+      <div class="det-header-tools">
+        <button type="button" class="btn btn-tiny" id="btn-det-pull-scene" title="Optionally prefill Range, Optics, Light, Visibility, and Muzzle Suppressor from current Map / Atmosphere">Pull Scene / Atmo</button>
+        <button type="button" class="btn btn-tiny" id="btn-det-reset" title="Reset detection calculator inputs to neutral defaults">Reset</button>
+        <button type="button" class="btn btn-sm" id="btn-close-detection">✕</button>
+      </div>
+    </div>
+
+    <div class="det-modal-body">
+      <div class="det-results-grid">
+        <div class="det-out-card">
+          <div class="det-out-title">Visual Spotting</div>
+          <div class="det-out-primary" id="det-out-vis-pct">—</div>
+          <div class="det-out-sub" id="det-out-vis-meta">Mean Time: — • Max Range: —</div>
+          <div class="det-out-detail" id="det-out-vis-detail">—</div>
+        </div>
+        <div class="det-out-card">
+          <div class="det-out-title">Acoustic / Noise</div>
+          <div class="det-out-primary" id="det-out-aud-pct">—</div>
+          <div class="det-out-sub" id="det-out-aud-meta">Rx: — • Max Audible: —</div>
+          <div class="det-out-detail" id="det-out-aud-detail">—</div>
+        </div>
+        <div class="det-out-card det-out-combined">
+          <div class="det-out-title">Combined Verdict</div>
+          <div class="det-out-primary" id="det-out-comb-pct">—</div>
+          <div class="det-out-sub" id="det-out-comb-title">—</div>
+          <div class="det-roll-bar">
+            <input type="number" id="det-d100-input" min="1" max="100" step="1" placeholder="d100" title="Enter manual d100 or click Roll d100" />
+            <button type="button" class="btn btn-primary btn-tiny" id="btn-det-roll">Roll d100</button>
+          </div>
+          <div class="det-out-detail" id="det-out-roll-result">Roll &lt;= Spot % / Hear % to check detection</div>
+        </div>
+      </div>
+
+      <div class="det-inputs-grid">
+        <div class="input-group-box">
+          <div class="group-title">Engagement, Observer &amp; Optics</div>
+          <div class="form-row">
+            <label for="det-range">Range (m)</label>
+            <input type="number" id="det-range" min="0.5" max="4000" step="1" value="60" />
+          </div>
+          <div class="form-row">
+            <label for="det-window">Observation Window (s)</label>
+            <input type="number" id="det-window" min="0.5" max="300" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="det-perc-skill">Observer Perception (1–10)</label>
+            <input type="number" id="det-perc-skill" min="1" max="10" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="det-obs-species">Observer Species</label>
+            <select id="det-obs-species"></select>
+          </div>
+          <div class="form-row">
+            <label for="det-obs-alert">Alert State</label>
+            <select id="det-obs-alert"></select>
+          </div>
+          <div class="form-row">
+            <label for="det-obs-arc">Look Angle / FOV Arc</label>
+            <select id="det-obs-arc"></select>
+          </div>
+          <div class="form-row">
+            <label for="det-vision-optic">Night / Thermal Optic</label>
+            <select id="det-vision-optic"></select>
+          </div>
+          <div class="form-row">
+            <label for="det-day-zoom">Day Scope Zoom (×)</label>
+            <input type="number" id="det-day-zoom" min="1" max="25" step="0.5" value="1" />
+          </div>
+          <div class="form-row">
+            <label for="det-obs-ear">Observer Hearing / Earpro</label>
+            <select id="det-obs-ear"></select>
+          </div>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Subject Stealth &amp; Concealment</div>
+          <div class="form-row">
+            <label for="det-target-profile">Target Size / Posture</label>
+            <select id="det-target-profile"></select>
+          </div>
+          <div class="form-row hidden" id="det-custom-area-row">
+            <label for="det-custom-area">Custom Area (m²)</label>
+            <input type="number" id="det-custom-area" min="0.01" max="25" step="0.05" value="0.5" />
+          </div>
+          <div class="form-row">
+            <label for="det-stealth-skill">Subject Stealth Skill (1–10)</label>
+            <input type="number" id="det-stealth-skill" min="1" max="10" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="det-pace">Movement Pace</label>
+            <select id="det-pace"></select>
+          </div>
+          <div class="form-row">
+            <label for="det-camo">Camouflage / Pattern</label>
+            <select id="det-camo"></select>
+          </div>
+          <div class="form-row">
+            <label for="det-thermal-state">Thermal Signature</label>
+            <select id="det-thermal-state"></select>
+          </div>
+          <div class="form-row">
+            <label for="det-concealment">Intervening Cover / Foliage</label>
+            <select id="det-concealment"></select>
+          </div>
+          <div class="form-row">
+            <label for="det-ambient-light">Ambient Light</label>
+            <select id="det-ambient-light"></select>
+          </div>
+          <div class="form-row">
+            <label for="det-visibility">Fog / Atmos Vis (m)</label>
+            <input type="number" id="det-visibility" min="1" max="10000" step="10" value="5000" />
+          </div>
+          <label class="inline-check det-chk-row">
+            <input type="checkbox" id="det-flash-spike" />
+            Muzzle Flash / Visible Light Spike
+          </label>
+        </div>
+
+        <div class="input-group-box det-acoustic-box">
+          <div class="group-title">Noise Event &amp; Acoustic Conditions</div>
+          <div class="form-row">
+            <label for="det-noise-source">Noise Source</label>
+            <select id="det-noise-source"></select>
+          </div>
+          <div class="form-row hidden" id="det-custom-noise-row">
+            <label for="det-custom-noise">Custom Noise (dB @ 1 m)</label>
+            <input type="number" id="det-custom-noise" min="15" max="210" step="1" value="70" />
+          </div>
+          <div class="form-row" id="det-surface-row">
+            <label for="det-surface">Ground Surface</label>
+            <select id="det-surface"></select>
+          </div>
+          <div class="form-row">
+            <label for="det-noise-floor">Background Noise Floor</label>
+            <select id="det-noise-floor"></select>
+          </div>
+          <div class="form-row hidden" id="det-custom-floor-row">
+            <label for="det-custom-floor">Custom Floor (dB SPL)</label>
+            <input type="number" id="det-custom-floor" min="15" max="120" step="1" value="40" />
+          </div>
+          <div class="form-row">
+            <label for="det-wind-rel">Wind Direction (Acoustic)</label>
+            <select id="det-wind-rel"></select>
+          </div>
+          <div class="form-row">
+            <label for="det-temp-hum">Temp (°C) / Humidity (%)</label>
+            <div class="split-input">
+              <input type="number" id="det-temp" min="-50" max="55" step="1" value="18" />
+              <input type="number" id="det-humidity" min="5" max="100" step="1" value="55" />
+            </div>
+          </div>
+          <label class="inline-check det-chk-row">
+            <input type="checkbox" id="det-heavy-gear" />
+            Heavy Gear / Armor Rattle (+6 dB Steps)
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-actions det-footer-actions">
+      <button type="button" class="btn btn-primary btn-sm" id="btn-done-detection">Close</button>
+    </div>
+  </div>
+</div>
