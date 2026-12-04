@@ -103,6 +103,32 @@ export function computeMaxBloodVolumeMl(combatant) {
   return Math.round(70 * massKg);
 }
 
+export function createDefaultSurvivalState() {
+  return {
+    kcalReserve: 2000,
+    kcalDeficitTotal: 0,
+    dehydrationPct: 0,
+    awakeHours: 6,
+    sleepDebtHours: 0,
+    frostbitePct: 0,
+    clothing: 'combat_bdu'
+  };
+}
+
+export function normalizeSurvivalState(rawSurv) {
+  const def = createDefaultSurvivalState();
+  if (!rawSurv || typeof rawSurv !== 'object') return def;
+  return {
+    kcalReserve: Number.isFinite(Number(rawSurv.kcalReserve)) ? clamp(Number(rawSurv.kcalReserve), 0, 2600) : def.kcalReserve,
+    kcalDeficitTotal: Number.isFinite(Number(rawSurv.kcalDeficitTotal)) ? Math.max(0, Number(rawSurv.kcalDeficitTotal)) : 0,
+    dehydrationPct: Number.isFinite(Number(rawSurv.dehydrationPct)) ? clamp(Number(rawSurv.dehydrationPct), 0, 15) : 0,
+    awakeHours: Number.isFinite(Number(rawSurv.awakeHours)) ? clamp(Number(rawSurv.awakeHours), 0, 160) : def.awakeHours,
+    sleepDebtHours: Number.isFinite(Number(rawSurv.sleepDebtHours)) ? clamp(Number(rawSurv.sleepDebtHours), 0, 96) : 0,
+    frostbitePct: Number.isFinite(Number(rawSurv.frostbitePct)) ? clamp(Number(rawSurv.frostbitePct), 0, 100) : 0,
+    clothing: typeof rawSurv.clothing === 'string' && rawSurv.clothing ? rawSurv.clothing : def.clothing
+  };
+}
+
 export function createDefaultMedicalState(combatant = null) {
   const maxVol = computeMaxBloodVolumeMl(combatant);
   return {
@@ -123,6 +149,7 @@ export function createDefaultMedicalState(combatant = null) {
     wetnessPct: 0,
     lastRollSummary: null,
     fatigue: createDefaultFatigueState(),
+    survival: createDefaultSurvivalState(),
     vitals: {
       hrBpm: 72,
       sbpMmHg: 120,
@@ -207,6 +234,7 @@ export function normalizeMedicalState(rawMed, combatant = null) {
     lastRollSummary: rawMed.lastRollSummary || null,
     lastSurvivalRoll: rawMed.lastSurvivalRoll || null,
     fatigue: normalizeFatigueState(rawMed.fatigue),
+    survival: normalizeSurvivalState(rawMed.survival),
     vitals: Object.assign({}, def.vitals, rawMed.vitals && typeof rawMed.vitals === 'object' ? rawMed.vitals : {}),
     wounds: Array.isArray(rawMed.wounds) ? rawMed.wounds : [],
     activeBurns: normBurns,
@@ -798,6 +826,10 @@ export function recomputeVitalsSnapshot(med) {
     tempHrShift = (coreTempC - 38.2) * 14;
     if (coreTempC > 39.8) tempBpMult = clamp(1.0 - (coreTempC - 39.8) * 0.12, 0.65, 1.0);
   }
+  const surv = normalizeSurvivalState(med.survival);
+  med.survival = surv;
+  const dehHrAdd = surv.dehydrationPct >= 2 ? (surv.dehydrationPct - 1.5) * 2.1 : 0;
+  const dehBpMult = surv.dehydrationPct >= 4.5 ? clamp(1 - (surv.dehydrationPct - 4.5) * 0.048, 0.45, 1.0) : 1.0;
   const fatigueHrAdd = fatState.oxygenDebtPct * 0.58 + (100 - fatState.anaerobicReservePct) * 0.22 + fatState.aerobicFatiguePct * 0.20 + fatState.adrenalinePct * 0.50;
   const adrSbpAdd = lossFrac < 0.30 ? fatState.adrenalinePct * 0.22 : 0;
 
@@ -808,24 +840,24 @@ export function recomputeVitalsSnapshot(med) {
   } else {
     if (lossFrac < 0.15) {
       const f = lossFrac / 0.15;
-      hrBpm = 74 + 26 * f + 32 * stressBoost + fatigueHrAdd + tempHrShift;
-      sbpMmHg = (120 + 16 * stressBoost + adrSbpAdd - 6 * f) * tempBpMult;
-      dbpMmHg = (80 + 8 * stressBoost + adrSbpAdd * 0.35 + 2 * f) * tempBpMult;
+      hrBpm = 74 + 26 * f + 32 * stressBoost + fatigueHrAdd + tempHrShift + dehHrAdd;
+      sbpMmHg = (120 + 16 * stressBoost + adrSbpAdd - 6 * f) * tempBpMult * dehBpMult;
+      dbpMmHg = (80 + 8 * stressBoost + adrSbpAdd * 0.35 + 2 * f) * tempBpMult * dehBpMult;
     } else if (lossFrac < 0.30) {
       const f = (lossFrac - 0.15) / 0.15;
-      hrBpm = 100 + 28 * f + 15 * stressBoost + fatigueHrAdd * 0.72 + tempHrShift * 0.85;
-      sbpMmHg = (116 - 18 * f + 6 * stressBoost + adrSbpAdd * 0.5) * tempBpMult;
-      dbpMmHg = (82 - 6 * f) * tempBpMult;
+      hrBpm = 100 + 28 * f + 15 * stressBoost + fatigueHrAdd * 0.72 + tempHrShift * 0.85 + dehHrAdd * 0.8;
+      sbpMmHg = (116 - 18 * f + 6 * stressBoost + adrSbpAdd * 0.5) * tempBpMult * dehBpMult;
+      dbpMmHg = (82 - 6 * f) * tempBpMult * dehBpMult;
     } else if (lossFrac < 0.42) {
       const f = (lossFrac - 0.30) / 0.12;
-      hrBpm = 128 + 24 * f + fatigueHrAdd * 0.35 + tempHrShift * 0.65;
-      sbpMmHg = (98 - 36 * f) * tempBpMult;
-      dbpMmHg = (76 - 30 * f) * tempBpMult;
+      hrBpm = 128 + 24 * f + fatigueHrAdd * 0.35 + tempHrShift * 0.65 + dehHrAdd * 0.5;
+      sbpMmHg = (98 - 36 * f) * tempBpMult * dehBpMult;
+      dbpMmHg = (76 - 30 * f) * tempBpMult * dehBpMult;
     } else {
       const f = clamp((lossFrac - 0.42) / 0.14, 0, 1);
       hrBpm = Math.max(20, 152 - 115 * f + tempHrShift * 0.4);
-      sbpMmHg = Math.max(20, (62 - 42 * f) * tempBpMult);
-      dbpMmHg = Math.max(10, (46 - 36 * f) * tempBpMult);
+      sbpMmHg = Math.max(20, (62 - 42 * f) * tempBpMult * dehBpMult);
+      dbpMmHg = Math.max(10, (46 - 36 * f) * tempBpMult * dehBpMult);
     }
     hrBpm = clamp(hrBpm, coreTempC < 30 ? 16 : 20, 196);
 
@@ -1361,36 +1393,31 @@ export function stepCombatantPhysiology(combatant, dtSec, clockSec = 0, activity
       med.concussionLoad = Math.max(0, med.concussionLoad - 0.08 * h);
     }
 
-    // Air drying + thermoregulation / active rewarming on Encounter Clock
+    // Air drying + single-source thermoregulation shared with Campaign Survival
     const envTempC = Number.isFinite(activityCtx?.environment?.tempC) ? activityCtx.environment.tempC : 18;
+    const envHumPct = Number.isFinite(activityCtx?.environment?.humidityPct) ? activityCtx.environment.humidityPct : 50;
     const envWindMs = Math.max(0, Number.isFinite(activityCtx?.environment?.windSpeedMs) ? activityCtx.environment.windSpeedMs : 3);
-    if ((med.wetnessPct || 0) > 0) {
-      const dryRate = (med.treatments.thermalBlanket ? 0.55 : 0.16) * (envTempC >= 20 ? 1.35 : 0.85);
-      med.wetnessPct = Math.max(0, med.wetnessPct - dryRate * h);
-    }
-    const wetFrac = clamp((med.wetnessPct || 0) / 100, 0, 1);
-    const moveHeat = activityCtx?.moving ? (activityCtx.movePace === 'sprint' ? 0.0042 : 0.0022) : 0;
-    const shiverHeat = (med.coreTempC >= 32.0 && med.coreTempC < 36.2) ? 0.0016 * ((36.2 - med.coreTempC) / 3.0 + 0.3) : 0;
-    const blanketHeat = med.treatments.thermalBlanket ? 0.0055 : 0;
-    const coldAirDeficit = Math.max(0, 18 - envTempC);
-    const windCoolFactor = (med.treatments.thermalBlanket ? 0.15 : 1.0) * (1 + Math.min(2.5, envWindMs * 0.14)) * (1 + wetFrac * 2.1);
-    const envCoolRate = (coldAirDeficit / 18) * 0.0014 * windCoolFactor + (wetFrac * 0.0007 * (med.treatments.thermalBlanket ? 0.1 : 1.0));
-    const netThermRate = (0.0009 + moveHeat + shiverHeat + blanketHeat) - envCoolRate;
-    if (med.coreTempC < 37.0) {
-      if (netThermRate >= 0) {
-        med.coreTempC = Math.min(37.0, med.coreTempC + netThermRate * h);
-      } else {
-        med.coreTempC = Math.max(22.0, med.coreTempC + netThermRate * h);
-      }
-    } else if (med.coreTempC > 37.0) {
-      const coolTargetRate = envTempC < 35 ? -0.0018 * (1 + Math.max(0, 35 - envTempC) * 0.04) : -0.0004;
-      med.coreTempC = Math.max(37.0, med.coreTempC + coolTargetRate * h);
-    }
-    if (envTempC < 2 && (wetFrac > 0.25 || !med.treatments.thermalBlanket) && !activityCtx?.moving) {
-      // Prolonged freezing exposure can initiate hypothermia below normothermia
-      const freezePull = netThermRate < 0 ? netThermRate * h : 0;
-      med.coreTempC = clamp(med.coreTempC + freezePull, 22.0, 43.0);
-    }
+    const hasHeavyArmor = combatant?.bodyArmor && combatant.bodyArmor !== 'none';
+    const actIntensity = activityCtx?.moving
+      ? (activityCtx.movePace === 'sprint' ? 540 : activityCtx.movePace === 'tactical' ? 280 : 140)
+      : (activityCtx?.currentAction ? 115 : 0);
+    const combatClo = med.survival?.clothing === 'arctic_parka' ? 2.8 : med.survival?.clothing === 'winter_parka' ? 1.9 : (hasHeavyArmor ? 1.25 : 0.85);
+    const combatVapor = hasHeavyArmor ? 0.42 : (med.survival?.clothing === 'arctic_parka' ? 0.45 : 0.85);
+    stepThermalBalanceSec({
+      med,
+      dtSec: h,
+      bodyMassKg: combatant?.massKg ?? spSpec.defaultMassKg ?? 78,
+      envTempC,
+      envHumidityPct: envHumPct,
+      envWindMs,
+      clothingClo: combatClo,
+      vaporPerm: combatVapor,
+      windShield: med.treatments.thermalBlanket ? 0.12 : 1.0,
+      sunLoad: envTempC >= 26 ? 0.65 : 0.25,
+      shelterHeatW: med.treatments.thermalBlanket ? 380 : 0,
+      activityWatts: actIntensity,
+      isCombatTick: true
+    });
 
     if (med.consciousness === 'stunned') {
       med.stunRemainingSec = Math.max(0, med.stunRemainingSec - h);
@@ -1402,8 +1429,9 @@ export function stepCombatantPhysiology(combatant, dtSec, clockSec = 0, activity
 
     const updated = recomputeVitalsSnapshot(med);
     const lossFrac = med.bloodLossMl / Math.max(1000, med.bloodVolumeMaxMl);
+    const dehPct = med.survival?.dehydrationPct || 0;
 
-    if (updated.cerebralDO2Pct < 52 || updated.mapMmHg < 55 || updated.spO2Pct < 75 || (med.coreTempC || 37) < 30.5 || (med.coreTempC || 37) > 41.2) {
+    if (updated.cerebralDO2Pct < 52 || updated.mapMmHg < 55 || updated.spO2Pct < 75 || (med.coreTempC || 37) < 30.5 || (med.coreTempC || 37) > 41.2 || dehPct >= 11.5) {
       if (med.consciousness !== 'unconscious') {
         med.consciousness = 'unconscious';
         med.stunRemainingSec = 0;
@@ -1418,7 +1446,7 @@ export function stepCombatantPhysiology(combatant, dtSec, clockSec = 0, activity
       med.anoxiaSec = Math.max(0, med.anoxiaSec - h * 0.5);
     }
 
-    if (lossFrac >= 0.52 || updated.mapMmHg <= 26 || med.anoxiaSec >= 180 || ((med.coreTempC || 37) < 26.0 && !med.treatments.thermalBlanket) || (med.coreTempC || 37) >= 42.6) {
+    if (lossFrac >= 0.52 || updated.mapMmHg <= 26 || med.anoxiaSec >= 180 || dehPct >= 14.2 || ((med.coreTempC || 37) < 26.0 && !med.treatments.thermalBlanket) || (med.coreTempC || 37) >= 42.6) {
       med.consciousness = 'dead';
       med.stunRemainingSec = 0;
       combatant.posture = 'Prone';
@@ -1527,6 +1555,99 @@ export function setCombatantThermalState(combatant, { coreTempC, wetnessPct } = 
     recomputeVitalsSnapshot(med);
   }
   return med;
+}
+
+/**
+ * Unified single-source thermodynamic coreTempC + wetnessPct step (shared by Combat Encounter Clock and Campaign Survival).
+ */
+export function stepThermalBalanceSec({
+  med,
+  dtSec = 1,
+  bodyMassKg = 78,
+  envTempC = 18,
+  envHumidityPct = 50,
+  envWindMs = 3,
+  clothingClo = 0.85,
+  vaporPerm = 0.85,
+  windShield = 1.0,
+  sunLoad = 0.4,
+  shelterHeatW = 0,
+  activityWatts = 0,
+  isCombatTick = false
+} = {}) {
+  if (!med || dtSec <= 0) return med?.coreTempC ?? 37.0;
+  const dt = Math.max(0, dtSec);
+  const thermalMass = Math.max(15000, bodyMassKg * 3470);
+  const bsa = clamp(0.024265 * Math.pow(Math.max(12, bodyMassKg), 0.5378) * Math.pow(176, 0.3964), 0.7, 3.0);
+
+  // Air drying of soaked clothing
+  if ((med.wetnessPct || 0) > 0) {
+    const dryRate = (med.treatments?.thermalBlanket || shelterHeatW >= 150 ? 0.55 : 0.14) *
+      (envTempC >= 20 ? 1.35 : 0.85) * (1 - clamp(envHumidityPct / 150, 0, 0.55));
+    med.wetnessPct = Math.max(0, med.wetnessPct - dryRate * dt);
+  }
+  const wetFrac = clamp((med.wetnessPct || 0) / 100, 0, 1);
+  const surv = med.survival || {};
+  const dehPct = surv.dehydrationPct || 0;
+  const starvedColdPen = (surv.kcalReserve ?? 2000) < 400 ? 0.82 : 1.0;
+
+  const core = Number.isFinite(med.coreTempC) ? med.coreTempC : 37.0;
+  const effWind = envWindMs * windShield;
+  // Windchill lowers effective air skin-boundary temp; solar radiation adds radiant load
+  const effAirTempC = envTempC + sunLoad * 6.5 - (envTempC < 15 ? Math.min(18, effWind * 0.75 * (15 - envTempC) * 0.04) : 0);
+
+  // Wet clothing + wind degrades garment clo; add intrinsic vasoconstricted tissue shell resistance in cold (vasodilated in heat) + outer boundary air layer
+  const effClo = Math.max(0.16, clothingClo * (1 - wetFrac * 0.68) * (1 / (1 + effWind * 0.045)));
+  const rVasocon = effAirTempC < 24
+    ? clamp(0.055 + (24 - effAirTempC) * 0.0022, 0.055, 0.145) * (1 - wetFrac * 0.28)
+    : 0.028;
+  const rAirBoundary = 1 / (8.5 + 11.5 * Math.sqrt(Math.max(0.1, effWind)));
+  const rTotal = effClo * 0.155 + rVasocon + rAirBoundary;
+
+  // Metabolic heat generation (Watts) + shivering + exertion
+  const basalW = 86 * (bodyMassKg / 78) * starvedColdPen;
+  const shiverW = (core >= 31.8 && core < 36.2) ? 245 * clamp((36.2 - core) / 2.2, 0.25, 1.0) * starvedColdPen : 0;
+  const totalGenW = basalW + shiverW + activityWatts + shelterHeatW;
+
+  // Sensible convection/radiation flux (>0 heats body, <0 cools body)
+  const sensibleFluxW = ((effAirTempC - core) * bsa) / Math.max(0.08, rTotal);
+
+  // Evaporative sweat cooling: hypothalamus suppresses sweat below ~36.85 C and loses cooling capacity as humidity, vapor barrier, or dehydration rise
+  const humBlock = clamp(1 - (envHumidityPct / 100) * 0.65, 0.24, 1.0);
+  const dehSweatCap = dehPct >= 4 ? clamp(1 - (dehPct - 4) * 0.085, 0.30, 1.0) : 1.0;
+  const coreWarmGate = clamp((core - 36.85) / 0.35, 0, 1);
+  const sweatDrive = coreWarmGate * clamp(
+    Math.max(0, core - 37.0) * 1.1 + Math.max(0, effAirTempC - 26) * 0.030 + activityWatts / 540,
+    0,
+    2.2
+  );
+  const evapCoolW = 365 * sweatDrive * humBlock * vaporPerm * dehSweatCap * (med.treatments?.thermalBlanket ? 0.25 : 1.0);
+
+  // Hypothalamic homeostasis setpoint buffer near 37.0 C prevents unrealistic bounce inside ordinary temperatures
+  const netWatts = totalGenW + sensibleFluxW - evapCoolW;
+  let dT = (netWatts * dt) / thermalMass;
+
+  // Gentle homeostatic pull toward 37.0 C when stress isn't extreme; prevent overshoot across 37.0 C
+  if (Math.abs(core - 37.0) > 0.01 && !isCombatTick && envTempC >= 12 && envTempC <= 29 && wetFrac < 0.2) {
+    dT += (37.0 - core) * Math.min(1, dt / 1800);
+  } else if (core < 37.0 && dT > 0) {
+    dT = Math.min(dT, 37.0 - core);
+  } else if (core >= 37.0 && dT < 0 && effAirTempC >= 20) {
+    dT = Math.max(dT, 37.0 - core);
+  }
+
+  // Only allow normal clothed body in combat ticks to climb/drop beyond 37.0 when real thermal imbalance exists
+  if (isCombatTick) {
+    if (core <= 37.05 && dT > 0 && activityWatts < 300 && envTempC < 30) {
+      dT = Math.min(dT, Math.max(0, 37.0 - core));
+    }
+    if (core >= 36.95 && dT < 0 && envTempC > 6 && wetFrac < 0.2) {
+      dT = Math.max(dT, Math.min(0, 37.0 - core));
+    }
+  }
+
+  med.coreTempC = clamp(core + dT, 22.0, 43.0);
+  return med.coreTempC;
 }
 
 /**
@@ -2067,10 +2188,28 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
       ? (dominantArmLost ? 2.0 : 0.8) + (effectiveBrokenArm ? 1.6 : 0)
       : (effectiveBrokenArm ? 2.4 : 0);
 
-  const totalSkillPen = painPen + concPen + hrPen + hypoxiaPen + hypoMapPen + thermalSkillPen + armSkillPen;
+  // Campaign Survival penalties (Hunger, Dehydration, Sleep Debt, Frostbite)
+  const surv = normalizeSurvivalState(med.survival);
+  const dehPct = surv.dehydrationPct || 0;
+  const awakeExcess = Math.max(0, (surv.awakeHours || 0) - 18) + Math.max(0, (surv.sleepDebtHours || 0) - 6) * 0.55;
+  const frostPct = surv.frostbitePct || 0;
+  const hungryFrac = surv.kcalReserve < 900 ? clamp((900 - surv.kcalReserve) / 900, 0, 1) : 0;
+
+  const dehSkillPen = dehPct >= 2.0 ? (dehPct - 1.5) * 0.34 : 0;
+  const sleepSkillPen = awakeExcess > 0 ? clamp(awakeExcess * 0.11, 0, 3.8) : 0;
+  const frostSkillPen = frostPct >= 8 ? (frostPct / 100) * 2.8 : 0;
+  const survSkillPen = dehSkillPen + sleepSkillPen * 0.8 + frostSkillPen;
+  const survMkPen = dehSkillPen + sleepSkillPen * 1.25 + frostSkillPen * 0.4;
+  const survStrMult = (1 - hungryFrac * 0.22) * (dehPct >= 3 ? clamp(1 - (dehPct - 2.5) * 0.035, 0.55, 1) : 1.0);
+  const survAgiMult = (frostPct >= 10 ? clamp(1 - (frostPct / 100) * 0.28, 0.65, 1) : 1.0) * (sleepSkillPen > 0.5 ? clamp(1 - sleepSkillPen * 0.06, 0.72, 1) : 1.0);
+  const survSpeedMult = clamp(1 - (dehPct >= 3 ? (dehPct - 2.5) * 0.035 : 0) - sleepSkillPen * 0.05 - (frostPct / 100) * 0.18, 0.45, 1.0);
+  const survSwayAdd = sleepSkillPen * 0.12 + (frostPct / 100) * 0.35;
+  const survReactAdd = awakeExcess > 0 ? clamp(awakeExcess * 0.012, 0, 0.45) : 0;
+
+  const totalSkillPen = painPen + concPen + hrPen + hypoxiaPen + hypoMapPen + thermalSkillPen + armSkillPen + survSkillPen;
   const effectiveSkill = Math.round(clamp(baseSkill - totalSkillPen, 1, 10) * 10) / 10;
-  // Mental calculation (Marksmanship) degrades slightly steeper with concussion/hypoxia/fatigue focus loss
-  const totalMkPen = painPen * 0.90 + concPen * 1.15 + hrPen * 0.85 + hypoxiaPen * 1.15 + hypoMapPen;
+  // Mental calculation (Marksmanship) degrades slightly steeper with concussion/hypoxia/fatigue/sleep focus loss
+  const totalMkPen = painPen * 0.90 + concPen * 1.15 + hrPen * 0.85 + hypoxiaPen * 1.15 + hypoMapPen + thermalSkillPen * 0.9 + survMkPen;
   const effectiveMarksmanship = Math.round(clamp(baseMarksmanship - totalMkPen, 1, 10) * 10) / 10;
   const effectiveArcherySkill = Math.round(clamp(baseArcherySkill - totalSkillPen - (lostArmCount > 0 ? 4.0 : 0), 1, 10) * 10) / 10;
   const legThrowPen = (lostLegCount >= 1 || effectiveBrokenLeg) ? 0.6 : 0;
@@ -2094,6 +2233,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
       armStrFactor *
       animalLegStrFactor *
       thermalStrMult *
+      survStrMult *
       fCaps.strMult,
     0.2,
     1.04
@@ -2112,6 +2252,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
       (v.spO2Pct < 92 ? 0.85 : 1.0) *
       legAgiFactor *
       thermalAgiMult *
+      survAgiMult *
       fCaps.agiMult,
     0.15,
     1.0
@@ -2136,7 +2277,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   const armSwayAdd = lostArmCount >= 2 ? 1.50 : lostArmCount === 1 ? (dominantArmLost ? 0.65 : 0.45) : (effectiveBrokenArm ? 0.8 : 0);
   const extraSwayMult = Math.round(
     clamp(
-      1 + (med.painLoad / 100) * 0.65 * fCaps.painMaskMult + (med.concussionLoad / 100) * 0.6 + (v.hrBpm > 115 ? (v.hrBpm - 115) / 80 : 0) + armSwayAdd + thermalSwayAdd + fCaps.swayMultAdd,
+      1 + (med.painLoad / 100) * 0.65 * fCaps.painMaskMult + (med.concussionLoad / 100) * 0.6 + (v.hrBpm > 115 ? (v.hrBpm - 115) / 80 : 0) + armSwayAdd + thermalSwayAdd + survSwayAdd + fCaps.swayMultAdd,
       1.0,
       3.5
     ) * 100
@@ -2150,7 +2291,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   const legSpeedPen = (lostLegCount >= 1 || effectiveBrokenLeg) ? 0.25 : 0;
   const medActionSpeedMult = !canAct
     ? 0
-    : Math.round(clamp((1 - lossFrac * 0.6 - (med.painLoad / 100) * 0.25 * fCaps.painMaskMult - (med.concussionLoad / 100) * 0.3 - legSpeedPen) * thermalSpeedMult * fCaps.actionSpeedMult, 0.25, 1.0) * 100) / 100;
+    : Math.round(clamp((1 - lossFrac * 0.6 - (med.painLoad / 100) * 0.25 * fCaps.painMaskMult - (med.concussionLoad / 100) * 0.3 - legSpeedPen) * thermalSpeedMult * survSpeedMult * fCaps.actionSpeedMult, 0.25, 1.0) * 100) / 100;
 
   const speedCtx = {
     agility: effectiveAgility,
@@ -2175,7 +2316,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   };
   const actionSpeedMult = speedByDomain.general;
 
-  const reactDelayAddSec = Math.round(Math.max(-0.06, ((med.concussionLoad / 100) * 0.16 + (med.painLoad / 100) * 0.08 * fCaps.painMaskMult + thermalReactAdd + fCaps.reactDelayAddSec)) * 100) / 100;
+  const reactDelayAddSec = Math.round(Math.max(-0.06, ((med.concussionLoad / 100) * 0.16 + (med.painLoad / 100) * 0.08 * fCaps.painMaskMult + thermalReactAdd + survReactAdd + fCaps.reactDelayAddSec)) * 100) / 100;
 
   // Build exact human-readable physiological impairment drivers & net deltas
   const drivers = [];
@@ -2247,6 +2388,35 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
       label: 'Soaked Clothing',
       valueText: `${Math.round(med.wetnessPct)}% Wet`,
       detail: 'Chills rapidly in cold air or wind'
+    });
+  }
+  if (dehPct >= 2.0) {
+    const dehHrEst = (dehPct - 1.5) * 2.1;
+    drivers.push({
+      label: dehPct >= 8 ? 'Severe Dehydration' : dehPct >= 4.5 ? 'Moderate Dehydration' : 'Thirsty / Mild Deh.',
+      valueText: `-${dehPct.toFixed(1)}% Mass`,
+      detail: `-${dehSkillPen.toFixed(1)} Skill, +${Math.round(dehHrEst)} HR`
+    });
+  }
+  if (hungryFrac >= 0.15) {
+    drivers.push({
+      label: hungryFrac >= 0.7 ? 'Starvation / Catabolic' : 'Caloric Deficit',
+      valueText: `${Math.round(surv.kcalReserve)} kcal`,
+      detail: `-${Math.round(hungryFrac * 22)}% Str, faster cold loss`
+    });
+  }
+  if (awakeExcess >= 2) {
+    drivers.push({
+      label: awakeExcess >= 22 ? 'Severe Sleep Deprivation' : 'Fatigued / Sleep Debt',
+      valueText: `${Math.round(surv.awakeHours)}h Awake`,
+      detail: `-${(sleepSkillPen * 1.25).toFixed(1)} Marks, +${survReactAdd.toFixed(2)}s React, +${(sleepSkillPen * 0.12).toFixed(2)}x Sway`
+    });
+  }
+  if (frostPct >= 8) {
+    drivers.push({
+      label: frostPct >= 50 ? 'Severe Frostbite' : 'Frostbite / Numb Hands',
+      valueText: `${Math.round(frostPct)}%`,
+      detail: `-${frostSkillPen.toFixed(1)} Skill, -${Math.round((frostPct / 100) * 28)}% Agi/Hands`
     });
   }
   if (limbStats.amputated.length > 0) {

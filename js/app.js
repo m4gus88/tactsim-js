@@ -14,6 +14,7 @@ import { bindClimbingModalEvents } from './app/modals-climbing.js';
 import { bindSwimmingModalEvents } from './app/modals-swimming.js';
 import { bindEodModalEvents } from './app/modals-eod.js';
 import { bindBreachingModalEvents } from './app/modals-breaching.js';
+import { bindSurvivalModalEvents } from './app/modals-survival.js';
 import { bindDataModalsEvents } from './app/modals-data.js';
 
 function bindTopbarShellEvents() {
@@ -68,6 +69,7 @@ function bindTopbarShellEvents() {
       }
     });
   };
+  bindTopbarMenu('survival-menu-wrap', 'btn-survival-menu', 'survival-menu-dropdown');
   bindTopbarMenu('skills-menu-wrap', 'btn-skills-menu', 'skills-menu-dropdown');
   bindTopbarMenu('data-menu-wrap', 'btn-data-menu', 'data-menu-dropdown');
   document.addEventListener('click', (e) => {
@@ -97,6 +99,7 @@ async function init() {
         'partials/modals/transfer.html',
         'partials/modals/inventory.html',
         'partials/modals/physique.html',
+        'partials/modals/survival.html',
         'partials/modals/atmosphere.html',
         'partials/modals/skills/detection.html',
         'partials/modals/skills/lockpicking.html',
@@ -124,6 +127,7 @@ async function init() {
   bindSwimmingModalEvents();
   bindEodModalEvents();
   bindBreachingModalEvents();
+  bindSurvivalModalEvents();
   bindDataModalsEvents();
   syncEnvStateToDom();
   syncTargetControls();

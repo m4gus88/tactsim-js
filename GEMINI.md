@@ -35,6 +35,7 @@ tactsim-js/
 │       ├── transfer.html         # Selective JSON Export & Import modals
 │       ├── inventory.html        # Equipment Weight & Inventory modal (with live encumbrance limits bar)
 │       ├── physique.html         # Combatant Physical Profile modal (Baseline vs Live Strength/Agility/Endurance)
+│       ├── survival.html         # Survival Metabolism, Hydration, Sleep & Extreme Climate modal (with Gemini Nutrition Lookup)
 │       ├── atmosphere.html       # Environment & Atmosphere modal
 │       └── skills/               # Standalone skill-solver modals (detection.html, lockpicking.html, hotwiring.html, comms.html, climbing.html, swimming.html, eod.html, breaching.html)
 ├── assets/
@@ -53,7 +54,7 @@ tactsim-js/
     ├── species.js                # Species catalog (human + 6 animals), melee stance resolution & posture bounds
     ├── data.js                   # schemaVersion migration, localStorage & JSON I/O (imports js/data/defaults.js)
     ├── data/                     # Extracted default database catalog (defaults.js)
-    ├── ai-fill.js                # Shared Gemini REST API structured-JSON autofill (Data Manager, Atmosphere, Vehicles, Locks, Comms/Drones, Climbing, Water, EOD, Breaching)
+    ├── ai-fill.js                # Shared Gemini REST API structured-JSON autofill (Data Manager, Atmosphere, Nutrition, Vehicles, Locks, Comms/Drones, Climbing, Water, EOD, Breaching)
     ├── map.js                    # Barrel re-exporting 2D overhead map modules (js/map/*.js)
     ├── map/                      # Split map geometry/raytracing (geometry.js), shared SVG state (state.js), renderer (render.js) & pointer controls (interactions.js)
     ├── internal-ballistics.js    # Nobel–Abel + Vieille + Lagrange RK4 chamber/barrel solver (zero DOM)
@@ -75,7 +76,8 @@ tactsim-js/
     ├── cover-damage.js           # Dynamic / Destroyable Cover, Door Swing States, Gunfire/Blast Wear & Breach Gap Engine
     ├── terminal.js               # Cover/Armor/Poncelet tissue solver, wound profile & medical prognosis
     ├── physique.js               # Strength/Agility/Endurance capability readout (lift, carry, speed, jump, sprint endurance)
-    ├── medical.js                # Persistent wounds, ATLS/Parkland hemorrhage/HR/BP/SpO2 physiology, roll-under & care
+    ├── survival.js               # Campaign hourly/daily metabolism, hydration, sleep debt, extreme heat/cold & custom intake solver
+    ├── medical.js                # Persistent wounds, ATLS/Parkland hemorrhage/HR/BP/SpO2, single-source coreTempC & care
     ├── ui.js                     # Barrel re-exporting modular UI renderers & template cloners (js/ui/*.js)
     ├── ui/                       # Split UI modules (tracker, timeline, target-svg, terminal-panel, workbench-*, melee-panel, modals-*)
     ├── app.js                    # Slim startup shell, top-bar chrome & partial bootstrapper orchestrating js/app/*.js

@@ -66,3 +66,8 @@ export {
   renderBreachingModal,
   renderBreachingAiState
 } from './ui/modals-breaching.js';
+export {
+  readSurvivalConfigInputs,
+  renderSurvivalModal,
+  renderSurvivalAiState
+} from './ui/modals-survival.js';

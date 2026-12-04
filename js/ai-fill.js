@@ -1408,3 +1408,50 @@ export async function queryGeminiForBreaching({ apiKey, model = DEFAULT_GEMINI_M
     model: chosenModel
   };
 }
+
+/**
+ * Use Gemini API to look up realistic portion nutrition (kcal, water content in mL, warm/hot drink status)
+ * for any described food ration, meal, fruit, soup, or beverage.
+ */
+export async function queryGeminiForNutrition({ apiKey, model, query, fetchImpl }) {
+  const schema = {
+    type: 'OBJECT',
+    required: ['itemName', 'kcal', 'waterMl', 'isWarmDrink', 'notes'],
+    properties: {
+      itemName: { type: 'STRING', description: 'Clean short portion name including weight/volume (e.g., "Chicken MRE Entree (340 g)" or "Hot Mug of Sweet Tea (350 mL)")' },
+      kcal: { type: 'NUMBER', description: 'Total metabolizable energy in kilocalories (kcal) for this exact portion (0-6000)' },
+      waterMl: { type: 'NUMBER', description: 'Total free + moisture water content in milliliters (mL) delivered by this portion (0-4000)' },
+      isWarmDrink: { type: 'BOOLEAN', description: 'True ONLY if this portion is a hot beverage, hot broth, or steaming hot meal that provides minor warming' },
+      notes: { type: 'STRING', description: 'Brief 1-sentence breakdown of portion size, macros/hydration, or electrolyte note.' }
+    }
+  };
+
+  const systemText = [
+    'You are a field nutritionist and military rations analyst populating a survival metabolism tracker.',
+    'Given ANY food item, ration pack, cooked meal, wild forage, or drink with an optional quantity/portion size, estimate realistic total kilocalories (kcal) and total water/moisture content (mL) for the WHOLE described portion.',
+    'Respect specified sizes (e.g., "1 L canteen", "half an apple", "2 MREs", "bowl of chicken soup 400g"). If no size is specified, assume 1 realistic single serving.',
+    'Remember high-moisture foods (stews, fruits, melons, soups, wet vegetables) carry meaningful waterMl; dry crackers/jerky carry near-zero waterMl.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  return {
+    nutrition: {
+      itemName: String(parsed?.itemName || cleanQuery).trim(),
+      kcal: cleanNum(parsed?.kcal, 0, 8000, 350, 0),
+      waterMl: cleanNum(parsed?.waterMl, 0, 5000, 150, 0),
+      isWarmDrink: Boolean(parsed?.isWarmDrink),
+      notes: String(parsed?.notes || '').trim()
+    },
+    notes: String(parsed?.notes || '').trim(),
+    model: chosenModel
+  };
+}
