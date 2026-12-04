@@ -1,4 +1,4 @@
-# Standalone Skill Solvers (Detection, Lockpicking & Hotwiring)
+# Standalone Skill Solvers (Detection, Lockpicking, Hotwiring & Comms/EW)
 
 > **GM Guide:** [Standalone Skill Solvers](../guides/skill-solvers.md) · [Technical Index](../../TECHNICAL.md)
 
@@ -23,6 +23,17 @@
   * `rf_relay` requires `smart_can` + active proximity fob within wall-attenuated range (`open_air 28 m`, `wood_wall 18 m`, `masonry 10 m`); blocked by UWB time-of-flight (`hardened_uwb_sgw`), motion-sleep, or Faraday shielding, and flags a **no-restart warning** once started.
   * `obd_programmer` is heavily penalized by Security Gateways (`SGW`) on `2020+` vehicles, while authenticated CAN-FD blocks `can_inject`.
 * **Two-Stage Steering & Setback Resolution (`applyHotwiringRoll`)**: Electrical bypasses on vehicles with mechanical steering pins resolve as **Engine Started — Steering Still Locked** until the column lock is sheared/pulled. Tracks blown main fuses (`fuseBlown`, `+25 s` bridge), ECU/VATS lockout cooldown timers (`lockoutSec`), tripped alarms (`alarmTripped`, `+12 s` horn cut), and schema-validated **Gemini AI Vehicle Autofill** (`queryGeminiForVehicle()` in `js/ai-fill.js`).
+
+---
+
+## 4. Radio Comms, Drone Links & EW Jamming / SIGINT (`js/comms.js`)
+* **RF Link Budget, Two-Ray Ground Loss & Radio Horizon (`evaluateCommsScenario`)**: Converts TX power to $\text{dBm}$ ($10\log_{10}(1000 P_{\text{W}})$) and sums antenna gains (`stubby`, `whip`, `long_whip`, `vehicle_mast`, `directional_patch`, `yagi_high_gain`), body/cable loss, and operator Comms/EW fieldcraft against:
+  * **Free-Space Path Loss**: $\text{FSPL} = 32.44 + 20\log_{10}(d_{\text{km}}) + 20\log_{10}(f_{\text{MHz}})$ plus two-ray ground-bounce excess loss beyond Fresnel break-point $d_b = 4 h_1 h_2 / \lambda$ (negligible for elevated drones/masts).
+  * **4/3-Earth Radio Horizon**: $d_{\text{horizon}} = 4.12(\sqrt{h_{\text{TX}}} + \sqrt{h_{\text{RX}}})\text{ km}$; HF (`10 MHz`) bypasses Earth curvature via NVIS/Skywave bounce while VHF/UHF/GHz accumulate frequency-scaled diffraction loss beyond the horizon.
+  * **Frequency-Scaled Obstacles & Weather**: Differentiates penetration across `open_los`, `light_foliage`, `dense_forest`, `urban_streets`, `concrete_interior`, `basement_bunker`, and `hill_nlos`, plus `heavy_rain`, `storm_snow`, and `ionospheric_disturbance`. Binary-searches max clean unjammed range.
+* **Drone Dual-Link & GNSS Failsafe**: Evaluates wideband Video margin (`10–15 dB` tighter than narrowband C2) and weak `1575 MHz` GNSS/GPS margin under structural shielding or GPS jamming, resolving `Full C2 + Video`, `Video Lost / Telemetry Only`, `GPS Return-to-Home (RTH)`, or `Drift / Forced Landing / Crash`.
+* **EW Jamming (`J/S` Ratio & Burn-Through)**: Computes received jammer power (barrage spectral dilution vs. spot/follower concentration, terrain shielding, and directional RX side-lobe rejection), comparing $J/S = P_{\text{J,rx}} - P_{\text{S,rx}}$ against modulation anti-jam resistance (`analog_fm` vs. `fhss_enc` processing gain) and binary-searching exact burn-through distance $d_{\text{BT}}$.
+* **SIGINT Intercept & Direction Finding (`DF`)**: Combines enemy receiver sensitivity (`patrol_scanner`, `tactical_df_team`, `ew_array_airborne`), LPI/FHSS and directional antenna side-lobe suppression, and $\log_{10}(t_{\text{TX}})$ transmission duration to compute Intercept %, DF Lock %, triangulation CEP radius ($d \tan\theta_{\text{err}}$ in `±m`), plaintext vs. encrypted content status, unified `d100` roll resolution (`applyCommsRoll`), and **Gemini AI Radio/Drone Autofill** (`queryGeminiForComms()` in `js/ai-fill.js`).
 
 ---
 [← Medical & Visibility](medical-and-visibility.md) · [Technical Index](../../TECHNICAL.md)

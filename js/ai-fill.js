@@ -862,3 +862,131 @@ export async function queryGeminiForLock({
     model: chosenModel
   };
 }
+
+/**
+ * Call Gemini generateContent REST API with strict JSON schema to populate
+ * radio transceiver or drone RF link architecture (band, TX power, antenna, modulation, drone mode).
+ */
+export async function queryGeminiForComms({
+  apiKey,
+  model = DEFAULT_AI_MODEL,
+  query = '',
+  fetchImpl = fetch
+} = {}) {
+  const cleanKey = String(apiKey || '').trim();
+  const cleanQuery = String(query || '').trim();
+  if (!cleanKey) {
+    throw new Error('Gemini API key is required.');
+  }
+  if (!cleanQuery) {
+    throw new Error('Enter a radio or drone make/model (e.g. "AN/PRC-148 MBITR", "DJI Mavic 3", "WWII SCR-300", "Motorola XTS 5000").');
+  }
+
+  const chosenModel = String(model || DEFAULT_AI_MODEL).trim() || DEFAULT_AI_MODEL;
+  const schema = {
+    type: 'OBJECT',
+    required: [
+      'systemName', 'band', 'txPowerW', 'antenna', 'modulation',
+      'isDrone', 'droneHasGpsRth', 'txHeightM', 'rxHeightM', 'notes'
+    ],
+    properties: {
+      systemName: { type: 'STRING', description: 'Concise real-world radio or drone system name (e.g., "AN/PRC-148 MBITR", "DJI Mavic 3 Pro", "Motorola XTS 5000")' },
+      band: {
+        type: 'STRING',
+        enum: ['hf_15', 'vhf_low_50', 'vhf_high_150', 'uhf_450', 'uhf_900', 'ghz_24', 'ghz_58'],
+        description: 'Primary operating frequency band (hf_15=3-30MHz NVIS/Skywave, vhf_low_50=30-88MHz military SINCGARS/WW2 FM, vhf_high_150=136-174MHz tactical/marine/civ, uhf_450=400-512MHz urban/police/FRS, uhf_900=868-928MHz ELRS/mesh, ghz_24=2.4GHz OcuSync/WiFi, ghz_58=5.8GHz FPV/short LOS)'
+      },
+      txPowerW: { type: 'NUMBER', description: 'Typical transmitter output power in Watts (0.05-1000, e.g., 0.5W FRS/DJI, 1W ELRS, 5W handheld tactical, 20W HF manpack, 50W vehicle rig)' },
+      antenna: {
+        type: 'STRING',
+        enum: ['stubby', 'whip', 'long_whip', 'vehicle_mast', 'directional_patch', 'yagi_high_gain'],
+        description: 'Typical primary antenna type for this system'
+      },
+      modulation: {
+        type: 'STRING',
+        enum: ['analog_fm', 'digital_clear', 'digital_enc', 'fhss_enc', 'drone_ctrl_vid'],
+        description: 'analog_fm=unencrypted FM voice; digital_clear=DMR/P25 clear; digital_enc=AES encrypted digital; fhss_enc=frequency-hopping anti-jam encrypted (SINCGARS, HaveQuick, MANET); drone_ctrl_vid=UAV dual control+video+GNSS link'
+      },
+      isDrone: { type: 'BOOLEAN', description: 'True if this is an unmanned aerial vehicle / quadcopter / FPV drone link' },
+      droneHasGpsRth: { type: 'BOOLEAN', description: 'True for GPS-assisted drones with Return-to-Home failsafe (DJI, recon UAVs); false for pure manual FPV drones or non-drones' },
+      txHeightM: { type: 'NUMBER', description: 'Typical operator/transmitter antenna height in meters (e.g., 1.6-2.2 handheld/manpack, 3.5 vehicle mast)' },
+      rxHeightM: { type: 'NUMBER', description: 'Typical receiver height in meters (e.g., 1.7 handheld, 60-300 drone operating altitude)' },
+      notes: { type: 'STRING', description: 'Brief 1-2 sentence factual RF/EW summary covering frequency, encryption/anti-jamming, and practical tactical range.' }
+    }
+  };
+
+  const systemText = [
+    'You are a military RF communications and electronic warfare (EW) engineer populating a realistic tabletop RPG radio/drone link simulator.',
+    'Given a radio transceiver, tactical handset, historical field radio, or drone/UAV model, classify its real-world frequency band, TX power (W), antenna, modulation/encryption/FHSS, drone dual-link status, GPS RTH capability, and typical antenna/flight heights.',
+    'Be historically and technically accurate (e.g. Baofeng UV-5R = vhf_high_150 4W stubby analog_fm; AN/PRC-152/148 = vhf_low_50 5W long_whip fhss_enc; DJI Mavic 3 = ghz_24 0.5W directional_patch drone_ctrl_vid isDrone=true droneHasGpsRth=true rxHeightM=120; FPV ELRS = uhf_900 1W yagi_high_gain drone_ctrl_vid isDrone=true droneHasGpsRth=false; SCR-300 = vhf_low_50 0.3W long_whip analog_fm).',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(chosenModel)}:generateContent`;
+  const resp = await fetchImpl(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': cleanKey
+    },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemText }] },
+      contents: [{ role: 'user', parts: [{ text: cleanQuery }] }],
+      generationConfig: {
+        temperature: 0.2,
+        responseMimeType: 'application/json',
+        responseSchema: schema
+      }
+    })
+  });
+
+  let payload = null;
+  try {
+    payload = await resp.json();
+  } catch {
+    throw new Error(`Gemini API HTTP ${resp.status} (non-JSON response)`);
+  }
+  if (!resp.ok) {
+    const apiMsg = payload?.error?.message || `HTTP ${resp.status}`;
+    throw new Error(`Gemini API error: ${apiMsg}`);
+  }
+
+  const rawText = payload?.candidates?.[0]?.content?.parts
+    ?.map((p) => p?.text || '')
+    .join('')
+    .trim();
+  if (!rawText) {
+    throw new Error('Gemini returned an empty response.');
+  }
+
+  let parsed = null;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim();
+    parsed = JSON.parse(cleaned);
+  }
+
+  const isDrone = Boolean(parsed?.isDrone);
+  const modulation = isDrone
+    ? 'drone_ctrl_vid'
+    : cleanEnum(parsed?.modulation, ['analog_fm', 'digital_clear', 'digital_enc', 'fhss_enc', 'drone_ctrl_vid'], 'digital_enc');
+
+  return {
+    comms: {
+      systemPreset: 'custom',
+      systemName: String(parsed?.systemName || cleanQuery).trim(),
+      band: cleanEnum(parsed?.band, ['hf_15', 'vhf_low_50', 'vhf_high_150', 'uhf_450', 'uhf_900', 'ghz_24', 'ghz_58'], 'vhf_high_150'),
+      txPowerW: cleanNum(parsed?.txPowerW, 0.05, 2000, 5, 2),
+      antenna: cleanEnum(parsed?.antenna, ['stubby', 'whip', 'long_whip', 'vehicle_mast', 'directional_patch', 'yagi_high_gain'], 'whip'),
+      modulation,
+      isDrone: isDrone || modulation === 'drone_ctrl_vid',
+      droneHasGpsRth: isDrone ? Boolean(parsed?.droneHasGpsRth) : false,
+      txHeightM: cleanNum(parsed?.txHeightM, 0.5, 5000, 1.7, 1),
+      rxHeightM: cleanNum(parsed?.rxHeightM, 0.5, 10000, isDrone ? 100 : 1.7, 1),
+      notes: String(parsed?.notes || '').trim()
+    },
+    notes: String(parsed?.notes || '').trim(),
+    model: chosenModel
+  };
+}

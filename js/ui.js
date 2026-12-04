@@ -41,3 +41,8 @@ export {
   renderHotwiringModal,
   renderHotwiringAiState
 } from './ui/modals-hotwiring.js';
+export {
+  readCommsModalInputs,
+  renderCommsModal,
+  renderCommsAiState
+} from './ui/modals-comms.js';

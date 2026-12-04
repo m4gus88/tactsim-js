@@ -1,0 +1,196 @@
+<div class="modal-backdrop hidden" id="comms-modal">
+  <div class="modal-window modal-detection">
+    <div class="modal-header">
+      <div class="inv-header-title">
+        <h3>Radio Comms, Drone Links &amp; EW Jamming</h3>
+        <span class="badge" id="comms-verdict-badge">Loud &amp; Clear</span>
+      </div>
+      <div class="det-header-tools">
+        <button type="button" class="btn btn-tiny" id="btn-comms-pull-scene" title="Pull operator skill, map distance, and weather from current scene">Pull Scene</button>
+        <button type="button" class="btn btn-tiny" id="btn-comms-reset-all" title="Reset radio, drone, jamming, and SIGINT inputs to defaults">Reset All</button>
+        <button type="button" class="btn btn-sm" id="btn-close-comms">✕</button>
+      </div>
+    </div>
+
+    <div class="det-modal-body">
+      <div class="dm-ai-box skill-ai-box" id="comms-ai-box">
+        <div class="dm-ai-header">
+          <span class="dm-ai-title">AI Radio / Drone Autofill (Gemini)</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="badge dm-ai-key-badge" id="comms-ai-key-status">API Key Needed</span>
+            <button type="button" class="btn btn-tiny" id="btn-comms-ai-settings">API Settings</button>
+          </div>
+        </div>
+        <div class="dm-ai-query-row">
+          <input type="text" id="comms-ai-query" placeholder="Enter radio or drone model (e.g., AN/PRC-148 MBITR, DJI Mavic 3, Motorola XTS 5000, WWII SCR-300)..." />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-comms-ai-fill">Autofill System</button>
+        </div>
+        <div class="dm-ai-settings hidden" id="comms-ai-settings">
+          <div class="dm-ai-settings-grid">
+            <input type="password" id="comms-ai-key-input" placeholder="Paste Gemini API key (shared with Data Manager, stored locally)..." autocomplete="off" />
+            <input type="text" id="comms-ai-model-input" list="comms-ai-model-list" value="gemini-2.5-flash" placeholder="Gemini Model ID" />
+            <datalist id="comms-ai-model-list">
+              <option value="gemini-2.5-flash"></option>
+              <option value="gemini-2.5-pro"></option>
+              <option value="gemini-2.5-flash-lite"></option>
+            </datalist>
+          </div>
+          <div class="dm-ai-settings-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-comms-ai-save-cfg">Save Settings</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-comms-ai-clear-cfg">Clear Key</button>
+            <span class="muted-text" style="font-size:0.72rem;">Shares the same local browser Gemini API key as Data Manager.</span>
+          </div>
+        </div>
+        <div class="dm-ai-status hidden" id="comms-ai-status"></div>
+      </div>
+
+      <div class="lock-progress-strip">
+        <div class="lock-prog-top">
+          <span class="lock-prog-label" id="comms-summary-label">—</span>
+          <span class="lock-prog-flags" id="comms-status-flags">—</span>
+        </div>
+        <div class="lock-prog-track">
+          <div class="lock-prog-fill" id="comms-margin-fill" style="width: 50%;"></div>
+        </div>
+        <div class="hw-vehicle-note muted-text" id="comms-system-note">—</div>
+      </div>
+
+      <div class="det-results-grid">
+        <div class="det-out-card">
+          <div class="det-out-title">RF Link Quality &amp; Range</div>
+          <div class="det-out-primary" id="comms-out-link">—</div>
+          <div class="det-out-sub" id="comms-out-range">Max Range: — • Horizon: —</div>
+          <div class="det-out-detail" id="comms-out-link-detail">—</div>
+        </div>
+        <div class="det-out-card">
+          <div class="det-out-title">EW Jamming &amp; Burn-Through</div>
+          <div class="det-out-primary" id="comms-out-jam">—</div>
+          <div class="det-out-sub" id="comms-out-jam-sub">J/S: — • Burn-Through: —</div>
+          <div class="det-out-detail" id="comms-out-jam-detail">—</div>
+        </div>
+        <div class="det-out-card det-out-combined">
+          <div class="det-out-title">SIGINT / DF &amp; Check (d100)</div>
+          <div class="det-out-primary" id="comms-out-sigint">—</div>
+          <div class="det-out-sub" id="comms-out-sigint-sub">Intercept: — • DF Lock: —</div>
+          <div class="det-roll-bar">
+            <input type="number" id="comms-d100-input" min="1" max="100" step="1" placeholder="d100" title="Optional manual d100 for link check (leave blank for random)" />
+            <button type="button" class="btn btn-primary btn-tiny" id="btn-comms-roll">Roll Check</button>
+          </div>
+          <div class="det-out-detail" id="comms-out-roll-result">Roll &lt;= Link % for clean copy; enemy SIGINT/DF resolves alongside if active.</div>
+        </div>
+      </div>
+
+      <div class="det-inputs-grid">
+        <div class="input-group-box">
+          <div class="group-title">Radio / Drone Hardware</div>
+          <div class="form-row">
+            <label for="comms-preset">System Preset</label>
+            <select id="comms-preset"></select>
+          </div>
+          <div class="form-row">
+            <label for="comms-name">System Label</label>
+            <input type="text" id="comms-name" placeholder="e.g., AN/PRC-152 Handheld" />
+          </div>
+          <div class="form-row">
+            <label for="comms-band">Frequency Band</label>
+            <select id="comms-band"></select>
+          </div>
+          <div class="form-row">
+            <label for="comms-power-w">TX Power (Watts)</label>
+            <input type="number" id="comms-power-w" min="0.05" max="2000" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="comms-antenna">Antenna Type</label>
+            <select id="comms-antenna"></select>
+          </div>
+          <div class="form-row">
+            <label for="comms-modulation">Modulation / Encryption</label>
+            <select id="comms-modulation"></select>
+          </div>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="comms-is-drone" />
+            <span>Drone Dual-Link (Control + Video + GPS Failsafe)</span>
+          </label>
+          <div class="hw-relay-box hidden" id="comms-drone-fields">
+            <label class="checkbox-label det-chk-row">
+              <input type="checkbox" id="comms-drone-rth" checked />
+              <span>GPS Return-to-Home (RTH) Failsafe Enabled</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Range, Geometry &amp; Environment</div>
+          <div class="form-row">
+            <label for="comms-dist-km">Link Distance (km)</label>
+            <input type="number" id="comms-dist-km" min="0.01" max="500" step="0.1" value="2.5" />
+          </div>
+          <div class="form-row">
+            <label for="comms-tx-height">TX Antenna Height (m)</label>
+            <input type="number" id="comms-tx-height" min="0.3" max="5000" step="0.5" value="1.7" />
+          </div>
+          <div class="form-row">
+            <label for="comms-rx-height" id="comms-rx-height-label">RX Antenna / Drone Alt (m)</label>
+            <input type="number" id="comms-rx-height" min="0.3" max="12000" step="1" value="1.7" />
+          </div>
+          <div class="form-row">
+            <label for="comms-terrain">Terrain / Obstacles</label>
+            <select id="comms-terrain"></select>
+          </div>
+          <div class="form-row">
+            <label for="comms-weather">Weather / Ionosphere</label>
+            <select id="comms-weather"></select>
+          </div>
+          <div class="form-row">
+            <label for="comms-skill">Operator Comms / EW Skill (1–10)</label>
+            <input type="number" id="comms-skill" min="1" max="10" step="0.5" value="6" />
+          </div>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Hostile EW Jamming &amp; SIGINT / DF</div>
+          <div class="form-row">
+            <label for="comms-jammer">Enemy Jammer</label>
+            <select id="comms-jammer"></select>
+          </div>
+          <div class="hw-relay-box hidden" id="comms-jammer-fields">
+            <div class="form-row">
+              <label for="comms-jammer-w">Jammer Power (Watts)</label>
+              <input type="number" id="comms-jammer-w" min="1" max="5000" step="5" value="100" />
+            </div>
+            <div class="form-row">
+              <label for="comms-jammer-dist">Jammer Distance to RX (km)</label>
+              <input type="number" id="comms-jammer-dist" min="0.02" max="200" step="0.1" value="1.5" />
+            </div>
+            <div class="form-row">
+              <label for="comms-jammer-shield">Jammer Terrain Shielding</label>
+              <select id="comms-jammer-shield"></select>
+            </div>
+            <label class="checkbox-label det-chk-row">
+              <input type="checkbox" id="comms-jammer-gps" />
+              <span>Jammer Includes GPS / GNSS Band (1.575 GHz)</span>
+            </label>
+          </div>
+          <div class="form-row" style="margin-top:4px;">
+            <label for="comms-sigint">Enemy SIGINT / DF Monitoring</label>
+            <select id="comms-sigint"></select>
+          </div>
+          <div class="hw-relay-box hidden" id="comms-sigint-fields">
+            <div class="form-row">
+              <label for="comms-sigint-dist">Intercept Post Distance (km)</label>
+              <input type="number" id="comms-sigint-dist" min="0.05" max="300" step="0.5" value="4.0" />
+            </div>
+            <div class="form-row">
+              <label for="comms-tx-dur">Transmission Duration (s)</label>
+              <input type="number" id="comms-tx-dur" min="1" max="600" step="1" value="8" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="det-footer-actions">
+      <button type="button" class="btn btn-primary btn-sm" id="btn-done-comms">Done</button>
+    </div>
+  </div>
+</div>

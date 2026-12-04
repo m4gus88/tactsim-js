@@ -1,6 +1,5 @@
 ### Planned
 * Physics-driven standalone **Skill Solvers** (`Skill Solvers ▾` menu):
-  * Radio comms, drone links & EW jamming (VHF/UHF/GHz RF path loss, foliage/concrete attenuation, J/S jamming, DF intercept)
   * Climbing, rappelling & rope rigging (mass + carried load, surface friction, anchor pullout, fall trauma into Medical)
   * Swimming, river crossing & cold-water survival (buoyancy vs armor/kit drag, current drift, anaerobic reserve, hypothermia)
   * EOD, booby-trap disarming & explosive rigging (tripwires, anti-tilt/pressure switches, wire tension, Blast/Frag misfire links)

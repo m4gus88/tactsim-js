@@ -9,6 +9,7 @@ import { bindMeleePanelEvents, refreshMeleePanelView } from './app/melee-panel.j
 import { bindCharModalsEvents } from './app/modals-char.js';
 import { bindLockpickingModalEvents } from './app/modals-lockpicking.js';
 import { bindHotwiringModalEvents } from './app/modals-hotwiring.js';
+import { bindCommsModalEvents } from './app/modals-comms.js';
 import { bindDataModalsEvents } from './app/modals-data.js';
 
 function bindTopbarShellEvents() {
@@ -94,7 +95,8 @@ async function init() {
         'partials/modals/atmosphere.html',
         'partials/modals/skills/detection.html',
         'partials/modals/skills/lockpicking.html',
-        'partials/modals/skills/hotwiring.html'
+        'partials/modals/skills/hotwiring.html',
+        'partials/modals/skills/comms.html'
       ]
     }
   ]);
@@ -108,6 +110,7 @@ async function init() {
   bindCharModalsEvents();
   bindLockpickingModalEvents();
   bindHotwiringModalEvents();
+  bindCommsModalEvents();
   bindDataModalsEvents();
   syncEnvStateToDom();
   syncTargetControls();

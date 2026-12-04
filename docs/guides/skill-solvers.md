@@ -1,6 +1,6 @@
 # Standalone Skill Solvers (`Skill Solvers ▾`)
 
-> **Technical Reference:** [Detection, Lockpicking & Hotwiring Models](../technical/skill-solvers.md)
+> **Technical Reference:** [Detection, Lockpicking, Hotwiring & Comms/EW Models](../technical/skill-solvers.md)
 
 All Skill Solvers live under **`Skill Solvers ▾`** on the top bar. Each solver works standalone from manual GM inputs (so you can use any character sheet or skill granularity) and includes optional **Pull Operator / Scene** helpers to import lighting, distance, optics, injury, or adrenaline from the active encounter.
 
@@ -22,6 +22,12 @@ All Skill Solvers live under **`Skill Solvers ▾`** on the top bar. Each solver
 * **Multi-Gate Vehicle Security Across Eras**: Enforces real hardware gates across 8 presets (*Military/Tractor Toggle*, *Pre-1970 Classic*, *1970s–1994 Mechanical*, *Unprotected Switch-Slot*, *Late 80s–90s Analog VATS*, *1996–2012 RF Transponder*, *2012–2019 Smart Key / Unsegmented CAN*, and *2020+ Hardened SGW + Authenticated CAN-FD + UWB*).
 * **Methods, Two-Stage Steering Locks & Setbacks**: Compare **Wire-Twist**, **Switch-Slot Pop**, **Slide Hammer (`~91 dB`)**, **Multimeter / VATS Resistor Bridge**, **OBD-II Key Programmer**, **Exterior CAN-Bus Injector**, **Dual-Unit RF Keyless Relay** (with fob distance, wall attenuation, motion-sleep, UWB blocking, and no-restart warning), and **Immo-Off ECU Swap**.
 * **Active Vehicle States**: Tracks two-stage *Engine Running — Steering Still Locked* states, blown main fuses (**Bridge Fuse** `+25 s`), ECU/VATS lockout timers (**Wait Lockout**), and `112–118 dB` tripped alarms (**Cut Alarm** `+12 s`).
+
+## 4. Radio Comms, Drone Links & EW Jamming (`Comms / EW`)
+* **AI Radio / Drone Autofill (Gemini)**: Enter any real-world or historical radio or UAV (e.g., *"AN/PRC-148 MBITR"*, *"DJI Mavic 3"*, *"Motorola XTS 5000"*, *"WWII SCR-300"*) to auto-fill frequency band, TX power (`W`), antenna type, modulation/encryption, drone dual-link mode, GPS RTH capability, and typical heights.
+* **RF Propagation Across Bands**: Covers 8 system presets across **HF (`10 MHz` NVIS/Skywave)**, **VHF Low (`50 MHz`)**, **VHF High (`150 MHz`)**, **UHF (`450 / 900 MHz`)**, **2.4 GHz**, and **5.8 GHz**. Automatically calculates 4/3-Earth radio horizon, free-space & two-ray ground path loss, frequency-dependent forest/urban/concrete/basement/ridge attenuation, weather/ionospheric fade, and max clean range (`km`).
+* **Drone Dual-Link & Failsafe Verdicts**: Independently tracks narrowband **Control (C2)**, wideband **Video Downlink**, and weak **GPS/GNSS (`1.575 GHz`)** reception, producing clear operational outcomes (*Full C2 + Clean Video*, *Video Lost / Flying Blind*, *C2 Lost → GPS RTH Failsafe*, or *C2 + GPS Denied → Drift / Crash*).
+* **EW Jamming (`J/S` & Burn-Through) + SIGINT / DF**: Models handheld anti-drone guns, convoy barrage jammers, tactical follower/spot EW rigs, and heavy theatre jammers against FHSS anti-jam processing gain, directional antenna rejection, and terrain shielding — outputting **`J/S` ratio**, **burn-through distance (`km`)**, **Intercept %**, **DF Triangulation Lock %**, and **estimated fix radius (`±m`)** alongside a unified **`Roll Check` (`d100`)**.
 
 ---
 [← Medical & Environment](medical-and-environment.md) · [Next: Skills & Progression Benchmarks →](skills-and-progression.md)
