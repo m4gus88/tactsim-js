@@ -1,6 +1,6 @@
 # Standalone Skill Solvers (`Skill Solvers ▾`)
 
-> **Technical Reference:** [Detection, Lockpicking, Hotwiring, Comms/EW & Climbing Models](../technical/skill-solvers.md)
+> **Technical Reference:** [Detection, Lockpicking, Hotwiring, Comms/EW, Climbing & Swimming Models](../technical/skill-solvers.md)
 
 All Skill Solvers live under **`Skill Solvers ▾`** on the top bar. Each solver works standalone from manual GM inputs (so you can use any character sheet or skill granularity) and includes optional **Pull Operator / Scene** helpers to import lighting, distance, optics, injury, or adrenaline from the active encounter.
 
@@ -36,6 +36,13 @@ All Skill Solvers live under **`Skill Solvers ▾`** on the top bar. Each solver
   * **Rappelling & Fast-Rope**: Models capstan brake friction across descenders (`Figure-8`, `ATC / Tube`, `Auto-Lock Belay / GriGri`, `Munter Hitch`, `Body Wrap`, `Fast-Rope`) vs. heavy load, wet/icy rope lubrication, gloves vs. bare-hand friction burn (`deg1`–`deg2` palm burns), rope length shortfall warnings, and rapid/fast-rope descent rates (`m/s`).
   * **Fixed-Line Hauling**: Compares **Solo Ascender / Jumar**, **Direct 1:1 Pull**, **3:1 Z-Rig**, and **5:1 Compound Pulley** mechanical advantage against total suspended weight, pulley friction efficiency, and anchor pullout safety factor.
   * **Direct Fall / Drop + `Apply Trauma → Medical`**: Can be triggered either automatically after a climbing/rappel/anchor failure **or directly at any time** from `Direct Fall / Drop` mode (for roof drops, blown stairs, ledges, or blast knockoffs) — resolving breakfall `d100`, impact speed (`m/s`), stopping depth & peak deceleration (`G`), landing surface trauma (*Concrete/Rock*, *Packed Dirt*, *Mud/Brush*, *Deep Snow*, *Deep Water*), and applying persistent blunt fractures/concussion or palm rope-burns straight into the selected combatant's **`Medical`** sheet.
+
+## 6. Swimming, River Crossing & Cold-Water Survival (`Swimming / Cold Water`)
+* **AI Waterway / Sea Autofill (Gemini)**: Enter any real river, canal, or sea condition (e.g., *"Spring snowmelt alpine river"*, *"North Atlantic winter chop"*) to auto-fill width, depth, water temp (`°C`), current speed (`m/s`), wave/rapids state, and bed footing.
+* **Four Modes (`Surface Swim`, `River Ford / Tethered Line`, `Submerged / Breath-Hold`, `Cold Immersion / Treading`)**:
+  * **Archimedes Buoyancy vs. Kit Density**: Calculates net static lift (`kgf` / `N`) from body/lung lift + PFD/LPU/pack float aids minus submerged armor/weapons/pack weight (`~18%` light cloth vs `~48%` mixed kit vs `~76%` steel/rifles). Sinking swimmers must pass tough checks or hit **`Ditch Heavy Kit`** (`carried → 1.5 kg`).
+  * **River Vector Drift & Ford Sweep-Off**: Resolves ferry angle, downstream drift (`m`), and ford streambed friction (`sand_firm` to `slick_boulders`) vs. waist/chest-deep water drag (`m/s²`).
+  * **Cold Shock, Hypothermia & `Apply Exposure → Medical`**: Models the 1–3 min **Cold Shock** gasp reflex (`< 15 °C`, slashing **Physique** breath-hold capacity), peripheral hand numbness, core heat transfer across suits (*Bare*, *Soaked BDUs*, *3mm / 7mm Wetsuit*, *Drysuit*) and H.E.L.P. posture vs. thrashing, and pushes live **`Core Temp (°C)`**, **`Surface Wet (%)`**, anaerobic exhaustion, and any near-drowning **Pulmonary Aspiration** (`SpO2` drop) directly onto the combatant's **`Medical`** sheet.
 
 ---
 [← Medical & Environment](medical-and-environment.md) · [Next: Skills & Progression Benchmarks →](skills-and-progression.md)

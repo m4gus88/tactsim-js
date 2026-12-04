@@ -1,4 +1,4 @@
-# Standalone Skill Solvers (Detection, Lockpicking, Hotwiring, Comms/EW & Climbing)
+# Standalone Skill Solvers (Detection, Lockpicking, Hotwiring, Comms/EW, Climbing & Swimming)
 
 > **GM Guide:** [Standalone Skill Solvers](../guides/skill-solvers.md) · [Technical Index](../../TECHNICAL.md)
 
@@ -42,6 +42,14 @@
 * **Belay Fall Factor, Anchor Pullout & Rope Rigging**: Evaluates `CLIMB_ROPE_PRESETS`, `CLIMB_BELAY_MODES` (`none_solo`, `top_rope`, `lead_pro`), and `ANCHOR_PRESETS` (`1.45x` redundant backup multiplier), computing potential drop distance, Fall Factor ($FF = h_{\text{fall}} / L_{\text{rope out}}$), peak arrest tension ($\text{kN}$) against dynamic/static stretch, and anchor safety factor (`pulloutMargin`), flagging `ropeShortfall` when `ropeLengthM < heightM`.
 * **Rappel Capstan Control & Haul Mechanical Advantage**: Evaluates descenders (`RAPPEL_DEVICE_PRESETS`: `autostop_grigri`, `atc_fig8`, `munter`, `dulfersitz`, `fast_rope`) for hand-brake margin and friction heat (`buildRopeBurnWoundSpec`), plus haul mechanical advantage across `HAUL_RATIO_PRESETS` (`jumar_solo`, `direct_1_1`, `z_3_1`, `compound_5_1`) with pulley efficiency losses.
 * **Fall Impact Physics & Medical Integration (`evaluateFallImpact`, `applyClimbingRoll`)**: Computes vertical impact speed $v = \sqrt{2 g h}$ (capped with air drag and breakfall reduction on a `direct_fall` or climbing/rappel failure), stopping distance and peak deceleration (`G`) against `LANDING_SURFACE_PRESETS` (`concrete_rock`, `soil_turf`, `mud_gravel`, `deep_snow_brush`, `shallow_water`, `deep_water`), generates a structured `woundSpec` (`Blunt Impact` / concussion / fracture or palm rope-burn) compatible with `applyWoundSpecToCombatant()` in `js/medical.js`, deducts aerobic exertion via `applyCombatantExertion()`, and supports schema-validated **Gemini AI Route Autofill** (`queryGeminiForClimbing()` in `js/ai-fill.js`).
+
+---
+
+## 6. Swimming, River Crossing & Cold-Water Survival (`js/swimming.js`)
+* **Archimedes Buoyancy & Submerged Kit Density (`evaluateSwimmingScenario`)**: Balances resting body lift ($\approx 1.7\,\text{kgf}$) plus `SWIM_FLOTATION_PRESETS` (`none`, `fins_only`, `improvised_pack_float`, `lifejacket_pfd`, `tactical_lpu_inflatable`, `tether_belay_line`) against `carriedKg * sinkFrac` across `SWIM_KIT_DENSITY_PRESETS` (`cloth_light 0.18`, `mixed_tactical 0.48`, `heavy_armor_metals 0.76`), comparing negative buoyancy against `treadReserveKg` and supporting immediate mid-crossing `ditchHeavyKitInWater()`.
+* **Vector River Crossing & Ford Hydrodynamic Stability**: Computes true ferry angle and downstream sweep (`downstreamDriftM`) from swim speed vs. `currentSpeedMs` across `SWIM_SEA_STATE_PRESETS`; in `river_ford`, compares fluid drag $\tfrac{1}{2}\rho A_{\text{sub}} C_d v_{\text{curr}}^2$ against submerged body normal weight $\mu_{\text{bed}} W_{\text{net}}$ (`SWIM_BED_PRESETS`) + safety tether anchorage.
+* **Cold Shock Breath-Hold & Heat-Transfer Cooling (`stepCoreTempInWater`)**: Applies involuntary `< 15 °C` cold-shock reduction to **Physique** breath-hold (`25 + 6 * endurance`) buffered by suit thermal insulation (`SWIM_EXPOSURE_PRESETS`: `bare_swimwear`, `wet_bdu_uniform`, `wetsuit_3mm`, `wetsuit_7mm`, `drysuit_immersion`), and sub-steps conductive/convective core heat loss vs. shivering & stroke work (`SPECIFIC_HEAT_BODY = 3470 J/(kg·°C)`), predicting time to hand numbness, `< 35 °C`, `< 32 °C`, and `< 28 °C`.
+* **Medical Exposure Transfer (`buildWaterExposureSpec`, `applyWaterExposureToCombatant`)**: Commits updated `coreTempC`, `wetnessPct`, anaerobic/aerobic exhaustion, cold-shock adrenaline, and near-drowning pulmonary aspiration (`buildAspirationWoundSpec()`) straight to `combatant.medical`, plus **Gemini AI Waterway Autofill** (`queryGeminiForWater()` in `js/ai-fill.js`).
 
 ---
 [← Medical & Visibility](medical-and-visibility.md) · [Technical Index](../../TECHNICAL.md)

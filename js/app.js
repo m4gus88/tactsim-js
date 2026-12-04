@@ -11,6 +11,7 @@ import { bindLockpickingModalEvents } from './app/modals-lockpicking.js';
 import { bindHotwiringModalEvents } from './app/modals-hotwiring.js';
 import { bindCommsModalEvents } from './app/modals-comms.js';
 import { bindClimbingModalEvents } from './app/modals-climbing.js';
+import { bindSwimmingModalEvents } from './app/modals-swimming.js';
 import { bindDataModalsEvents } from './app/modals-data.js';
 
 function bindTopbarShellEvents() {
@@ -99,7 +100,8 @@ async function init() {
         'partials/modals/skills/lockpicking.html',
         'partials/modals/skills/hotwiring.html',
         'partials/modals/skills/comms.html',
-        'partials/modals/skills/climbing.html'
+        'partials/modals/skills/climbing.html',
+        'partials/modals/skills/swimming.html'
       ]
     }
   ]);
@@ -115,6 +117,7 @@ async function init() {
   bindHotwiringModalEvents();
   bindCommsModalEvents();
   bindClimbingModalEvents();
+  bindSwimmingModalEvents();
   bindDataModalsEvents();
   syncEnvStateToDom();
   syncTargetControls();

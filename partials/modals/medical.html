@@ -19,6 +19,7 @@
         <div class="term-stat"><span class="term-label">Heart Rate</span><span class="term-val" id="med-hr">—</span></div>
         <div class="term-stat"><span class="term-label">Blood Pressure</span><span class="term-val" id="med-bp">—</span></div>
         <div class="term-stat"><span class="term-label">SpO2 / DO2</span><span class="term-val" id="med-spo2">—</span></div>
+        <div class="term-stat"><span class="term-label">Core Temp / Wet</span><span class="term-val" id="med-core-temp">37.0 °C (Dry)</span></div>
         <div class="term-stat"><span class="term-label">ATLS Shock Class</span><span class="term-val" id="med-shock-class">—</span></div>
       </div>
 
@@ -99,6 +100,20 @@
               <span class="term-val" id="med-fat-adr-val">0%</span>
             </div>
             <input type="number" id="med-fat-adr-input" class="input-sm" min="0" max="100" step="1" value="0" />
+          </div>
+          <div class="med-fat-ctrl">
+            <div class="med-fat-head">
+              <span class="term-label">Core Temp (°C)</span>
+              <span class="term-val" id="med-fat-temp-val">37.0 °C</span>
+            </div>
+            <input type="number" id="med-core-temp-input" class="input-sm" min="22" max="43" step="0.1" value="37.0" />
+          </div>
+          <div class="med-fat-ctrl">
+            <div class="med-fat-head">
+              <span class="term-label">Surface Wet (%)</span>
+              <span class="term-val" id="med-fat-wet-val">0%</span>
+            </div>
+            <input type="number" id="med-wet-input" class="input-sm" min="0" max="100" step="5" value="0" />
           </div>
         </div>
         <div class="term-sub" id="med-fat-debt-text" style="margin-top:6px;">O2 Debt: 0% • Rebound Crash: 0% • Endurance: 5</div>

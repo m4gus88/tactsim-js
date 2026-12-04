@@ -1,0 +1,201 @@
+<div class="modal-backdrop hidden" id="swimming-modal">
+  <div class="modal-window modal-detection">
+    <div class="modal-header">
+      <div class="inv-header-title">
+        <h3>Swimming, River Crossing &amp; Cold-Water Survival</h3>
+        <span class="badge" id="swim-verdict-badge">Contested Crossing</span>
+      </div>
+      <div class="det-header-tools">
+        <button type="button" class="btn btn-tiny" id="btn-swim-pull-operator" title="Pull Strength, Agility, Endurance, Body Mass, Carried Kit &amp; Density, Core Temp, SpO2 &amp; Aerobic Fatigue from active Combatant">Pull Operator</button>
+        <button type="button" class="btn btn-tiny" id="btn-swim-reset-attempt" title="Reset crossing progress, downstream drift, elapsed time &amp; last roll">Reset Attempt</button>
+        <button type="button" class="btn btn-tiny" id="btn-swim-reset-all" title="Reset all swimming, buoyancy, and thermal inputs to defaults">Reset All</button>
+        <button type="button" class="btn btn-sm" id="btn-close-swimming">✕</button>
+      </div>
+    </div>
+
+    <div class="det-modal-body">
+      <div class="dm-ai-box skill-ai-box" id="swim-ai-box">
+        <div class="dm-ai-header">
+          <span class="dm-ai-title">AI Waterway &amp; Sea Condition Autofill (Gemini)</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="badge dm-ai-key-badge" id="swim-ai-key-status">API Key Needed</span>
+            <button type="button" class="btn btn-tiny" id="btn-swim-ai-settings">API Settings</button>
+          </div>
+        </div>
+        <div class="dm-ai-query-row">
+          <input type="text" id="swim-ai-query" placeholder="Describe waterway or sea conditions (e.g., Spring snowmelt Alpine river, November North Sea chop, flooded concrete canal)..." />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-swim-ai-fill">Autofill Water</button>
+        </div>
+        <div class="dm-ai-settings hidden" id="swim-ai-settings">
+          <div class="dm-ai-settings-grid">
+            <input type="password" id="swim-ai-key-input" placeholder="Paste Gemini API key (shared with Data Manager, stored locally)..." autocomplete="off" />
+            <input type="text" id="swim-ai-model-input" list="swim-ai-model-list" value="gemini-2.5-flash" placeholder="Gemini Model ID" />
+            <datalist id="swim-ai-model-list">
+              <option value="gemini-2.5-flash"></option>
+              <option value="gemini-2.5-pro"></option>
+              <option value="gemini-2.5-flash-lite"></option>
+            </datalist>
+          </div>
+          <div class="dm-ai-settings-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-swim-ai-save-cfg">Save Settings</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-swim-ai-clear-cfg">Clear Key</button>
+            <span class="muted-text" style="font-size:0.72rem;">Shares the same local browser Gemini API key as Data Manager.</span>
+          </div>
+        </div>
+        <div class="dm-ai-status hidden" id="swim-ai-status"></div>
+      </div>
+
+      <div class="lock-progress-strip">
+        <div class="lock-prog-top">
+          <span class="lock-prog-label" id="swim-prog-label">Progress: 0.0 / 35 m • Drift 0.0 m • Core 37.0 °C</span>
+          <span class="lock-prog-flags" id="swim-status-flags">—</span>
+        </div>
+        <div class="lock-prog-track">
+          <div class="lock-prog-fill" id="swim-prog-fill" style="width: 0%;"></div>
+        </div>
+        <div class="hw-vehicle-note muted-text" id="swim-water-note">—</div>
+      </div>
+
+      <div class="det-results-grid">
+        <div class="det-out-card">
+          <div class="det-out-title">Crossing Odds, Speed &amp; Drift</div>
+          <div class="det-out-primary" id="swim-out-pct">—</div>
+          <div class="det-out-sub" id="swim-out-speed">—</div>
+          <div class="det-out-detail" id="swim-out-drift">—</div>
+        </div>
+        <div class="det-out-card">
+          <div class="det-out-title">Buoyancy, Cold Shock &amp; Core Temp</div>
+          <div class="det-out-primary" id="swim-out-buoyancy">—</div>
+          <div class="det-out-sub" id="swim-out-thermal">—</div>
+          <div class="det-out-detail" id="swim-out-compat">—</div>
+        </div>
+        <div class="det-out-card det-out-combined">
+          <div class="det-out-title">Resolve Check &amp; Survival (d100)</div>
+          <div class="det-out-primary" id="swim-out-bands">—</div>
+          <div class="det-roll-bar">
+            <input type="number" id="swim-d100-input" min="1" max="100" step="1" placeholder="d100" title="Optional manual d100 roll (leave blank for random)" />
+            <button type="button" class="btn btn-primary btn-tiny" id="btn-swim-roll">Roll Check</button>
+            <button type="button" class="btn btn-tiny" id="btn-swim-ditch-kit" title="Drop heavy carried armor/weapons/pack mid-crossing (carried → 1.5 kg) to restore buoyancy">Ditch Heavy Kit</button>
+            <button type="button" class="btn btn-danger btn-tiny" id="btn-swim-apply-med" title="Apply Core Temp (°C), Wetness, Exertion &amp; any Aspiration/Near-Drowning trauma directly to Medical">Apply Exposure → Medical</button>
+          </div>
+          <div class="det-out-detail" id="swim-out-roll-result">Roll &lt;= Success % to advance crossing or survive cold immersion interval; high fails risk submersion &amp; aspiration.</div>
+          <div class="muted-text hidden" id="swim-apply-status" style="font-size:0.74rem; margin-top:4px; color:#9be9a8;">—</div>
+        </div>
+      </div>
+
+      <div class="det-inputs-grid">
+        <div class="input-group-box">
+          <div class="group-title">Waterway, Current &amp; Conditions</div>
+          <div class="form-row">
+            <label for="swim-mode">Activity Mode</label>
+            <select id="swim-mode"></select>
+          </div>
+          <div class="form-row">
+            <label for="swim-preset">Waterway Preset</label>
+            <select id="swim-preset"></select>
+          </div>
+          <div class="form-row">
+            <label for="swim-name">Waterway Label</label>
+            <input type="text" id="swim-name" placeholder="e.g., Snowmelt Alpine River" />
+          </div>
+          <div class="form-row" id="swim-width-wrap">
+            <label for="swim-width">Crossing Width / Transit Dist (m)</label>
+            <input type="number" id="swim-width" min="2" max="5000" step="1" value="35" />
+          </div>
+          <div class="form-row">
+            <label for="swim-depth">Water Depth (m)</label>
+            <input type="number" id="swim-depth" min="0.3" max="200" step="0.1" value="2.2" />
+          </div>
+          <div class="form-row">
+            <label for="swim-temp">Water Temperature (°C)</label>
+            <input type="number" id="swim-temp" min="-2" max="38" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="swim-current">Current / Drift Speed (m/s)</label>
+            <input type="number" id="swim-current" min="0" max="6" step="0.1" value="2.2" />
+          </div>
+          <div class="form-row">
+            <label for="swim-sea-state">Waves / Rapids State</label>
+            <select id="swim-sea-state"></select>
+          </div>
+          <div class="form-row" id="swim-bed-wrap">
+            <label for="swim-bed">Riverbed / Bank Footing</label>
+            <select id="swim-bed"></select>
+          </div>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Buoyancy, Suit &amp; Flotation</div>
+          <div class="form-row">
+            <label for="swim-suit">Exposure Suit / Clothing</label>
+            <select id="swim-suit"></select>
+          </div>
+          <div class="form-row">
+            <label for="swim-flotation">Flotation Aid / Swim Gear</label>
+            <select id="swim-flotation"></select>
+          </div>
+          <div class="form-row">
+            <label for="swim-kit-density">Carried Kit Submerged Density</label>
+            <select id="swim-kit-density"></select>
+          </div>
+          <label class="checkbox-label det-chk-row" id="swim-help-wrap">
+            <input type="checkbox" id="swim-help-posture" />
+            <span>Hold H.E.L.P. Posture / Minimal Treading (Saves Heat)</span>
+          </label>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Operator State &amp; Physiology</div>
+          <div class="form-row">
+            <label for="swim-skill">Swimming / Watermanship Skill (1–10)</label>
+            <input type="number" id="swim-skill" min="1" max="10" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="swim-str">Strength (1–10)</label>
+            <input type="number" id="swim-str" min="1" max="10" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="swim-agi">Agility (1–10)</label>
+            <input type="number" id="swim-agi" min="1" max="10" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="swim-end">Endurance (1–10)</label>
+            <input type="number" id="swim-end" min="1" max="10" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="swim-mass">Body Mass (kg)</label>
+            <input type="number" id="swim-mass" min="12" max="400" step="1" value="78" />
+          </div>
+          <div class="form-row">
+            <label for="swim-kit">Carried Armor / Kit Mass (kg)</label>
+            <input type="number" id="swim-kit" min="0" max="150" step="0.5" value="10" />
+          </div>
+          <div class="form-row">
+            <label for="swim-core-temp">Current Core Temp (°C)</label>
+            <input type="number" id="swim-core-temp" min="23" max="42" step="0.1" value="37.0" />
+          </div>
+          <div class="form-row">
+            <label for="swim-anaerobic">Anaerobic Burst Reserve (%)</label>
+            <input type="number" id="swim-anaerobic" min="0" max="100" step="5" value="100" />
+          </div>
+          <div class="form-row">
+            <label for="swim-fatigue">Existing Aerobic Fatigue (%)</label>
+            <input type="number" id="swim-fatigue" min="0" max="100" step="5" value="0" />
+          </div>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="swim-one-arm" />
+            <span>One Arm Impaired / Injured</span>
+          </label>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="swim-wounded" />
+            <span>Active Wounds / Shock Penalty</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-done-swimming">Done</button>
+      </div>
+    </div>
+  </div>
+</div>

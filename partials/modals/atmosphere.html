@@ -5,6 +5,36 @@
       <button type="button" class="btn btn-sm" id="btn-close-atmosphere">✕</button>
     </div>
     <div class="modal-form-single">
+      <div class="dm-ai-box skill-ai-box" id="atm-ai-box">
+        <div class="dm-ai-header">
+          <span class="dm-ai-title">AI Weather &amp; Atmosphere Autofill (Gemini)</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="badge dm-ai-key-badge" id="atm-ai-key-status">API Key Needed</span>
+            <button type="button" class="btn btn-tiny" id="btn-atm-ai-settings">API Settings</button>
+          </div>
+        </div>
+        <div class="dm-ai-query-row">
+          <input type="text" id="atm-ai-query" placeholder="e.g., Mediterranean Fall day weather, 3000m Alpine blizzard night..." />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-atm-ai-fill">Autofill Weather</button>
+        </div>
+        <div class="dm-ai-settings hidden" id="atm-ai-settings">
+          <div class="dm-ai-settings-grid">
+            <input type="password" id="atm-ai-key-input" placeholder="Paste Gemini API key (shared locally)..." autocomplete="off" />
+            <input type="text" id="atm-ai-model-input" list="atm-ai-model-list" value="gemini-2.5-flash" placeholder="Gemini Model ID" />
+            <datalist id="atm-ai-model-list">
+              <option value="gemini-2.5-flash"></option>
+              <option value="gemini-2.5-pro"></option>
+              <option value="gemini-2.5-flash-lite"></option>
+            </datalist>
+          </div>
+          <div class="dm-ai-settings-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-atm-ai-save-cfg">Save Settings</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-atm-ai-clear-cfg">Clear Key</button>
+          </div>
+        </div>
+        <div class="dm-ai-status hidden" id="atm-ai-status"></div>
+      </div>
+
       <div class="form-row">
         <label for="atm-preset-select">Environment Preset</label>
         <select id="atm-preset-select"></select>

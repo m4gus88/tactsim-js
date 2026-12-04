@@ -58,6 +58,14 @@ export function renderMedicalModal(db, combatantId, callbacks) {
   document.getElementById('med-hr').textContent = v.hrBpm + ' bpm';
   document.getElementById('med-bp').textContent = v.sbpMmHg + '/' + v.dbpMmHg + ' (MAP ' + v.mapMmHg + ')';
   document.getElementById('med-spo2').textContent = v.spO2Pct + '% (DO2 ' + v.cerebralDO2Pct + '%)';
+  const coreC = Number.isFinite(med.coreTempC) ? med.coreTempC : (v.coreTempC ?? 37.0);
+  const wetPct = Math.round(med.wetnessPct || 0);
+  const tempEl = document.getElementById('med-core-temp');
+  if (tempEl) {
+    const tempStatus = coreC < 32.0 ? 'Severe Hypo' : coreC < 35.0 ? 'Mod Hypo' : coreC < 36.2 ? 'Mild Hypo' : coreC > 38.4 ? 'Hyperthermia' : 'Normo';
+    tempEl.textContent = `${coreC.toFixed(1)} °C (${tempStatus}${wetPct >= 10 ? ` • ${wetPct}% Wet` : ''})`;
+    tempEl.style.color = coreC < 32.0 || coreC > 40.0 ? '#ff6b6b' : coreC < 35.0 || coreC > 38.5 ? '#fde047' : coreC < 36.2 ? '#38bdf8' : '';
+  }
   const shockNames = ['None (0)', 'Class I (Compensated)', 'Class II (Mild Shock)', 'Class III (Decompensating)', 'Class IV (Critical)'];
   document.getElementById('med-shock-class').textContent = shockNames[v.shockClass] || 'Class 0';
 
@@ -66,9 +74,13 @@ export function renderMedicalModal(db, combatantId, callbacks) {
   const aeroValEl = document.getElementById('med-fat-aero-val');
   const anaValEl = document.getElementById('med-fat-ana-val');
   const adrValEl = document.getElementById('med-fat-adr-val');
+  const tempValEl = document.getElementById('med-fat-temp-val');
+  const wetValEl = document.getElementById('med-fat-wet-val');
   const aeroInEl = document.getElementById('med-fat-aero-input');
   const anaInEl = document.getElementById('med-fat-ana-input');
   const adrInEl = document.getElementById('med-fat-adr-input');
+  const tempInEl = document.getElementById('med-core-temp-input');
+  const wetInEl = document.getElementById('med-wet-input');
   const debtTxtEl = document.getElementById('med-fat-debt-text');
   const isDead = med.consciousness === 'dead';
   if (fatTagEl) {
@@ -77,6 +89,8 @@ export function renderMedicalModal(db, combatantId, callbacks) {
   if (aeroValEl) aeroValEl.textContent = `${Math.round(fat.aerobicFatiguePct)}% (${Math.max(0, Math.round(100 - fat.aerobicFatiguePct))}% Stam)`;
   if (anaValEl) anaValEl.textContent = `${Math.round(fat.anaerobicReservePct)}%`;
   if (adrValEl) adrValEl.textContent = `${Math.round(fat.adrenalinePct)}%`;
+  if (tempValEl) tempValEl.textContent = `${coreC.toFixed(1)} °C`;
+  if (wetValEl) wetValEl.textContent = `${wetPct}%`;
   if (aeroInEl) {
     aeroInEl.disabled = isDead;
     if (document.activeElement !== aeroInEl) aeroInEl.value = Math.round(fat.aerobicFatiguePct);
@@ -88,6 +102,14 @@ export function renderMedicalModal(db, combatantId, callbacks) {
   if (adrInEl) {
     adrInEl.disabled = isDead;
     if (document.activeElement !== adrInEl) adrInEl.value = Math.round(fat.adrenalinePct);
+  }
+  if (tempInEl) {
+    tempInEl.disabled = isDead;
+    if (document.activeElement !== tempInEl) tempInEl.value = coreC.toFixed(1);
+  }
+  if (wetInEl) {
+    wetInEl.disabled = isDead;
+    if (document.activeElement !== wetInEl) wetInEl.value = wetPct;
   }
   if (debtTxtEl) {
     debtTxtEl.textContent = `O2 Debt: ${Math.round(fat.oxygenDebtPct || 0)}% • Rebound Crash: ${Math.round(fat.adrenalineCrashPct || 0)}% • Endurance: ${caps.baseEndurance ?? (char.endurance || 5)}`;

@@ -89,6 +89,12 @@ export const TREATMENT_CATALOG = [
     label: 'IV Fluid / Whole Blood',
     durationSec: 20.0,
     effectSummary: 'Restores circulating blood volume (+14 mL/s)'
+  },
+  {
+    key: 'thermalBlanket',
+    label: 'Thermal Wrap / Active Rewarm',
+    durationSec: 12.0,
+    effectSummary: 'Insulates, accelerates drying & actively rewarms hypothermia'
   }
 ];
 
@@ -113,6 +119,8 @@ export function createDefaultMedicalState(combatant = null) {
     armsDisabled: false,
     amputatedLimbs: [],
     anoxiaSec: 0,
+    coreTempC: 37.0,
+    wetnessPct: 0,
     lastRollSummary: null,
     fatigue: createDefaultFatigueState(),
     vitals: {
@@ -121,6 +129,7 @@ export function createDefaultMedicalState(combatant = null) {
       dbpMmHg: 80,
       mapMmHg: 93,
       spO2Pct: 98,
+      coreTempC: 37.0,
       bleedRateMlSec: 0,
       shockClass: 0,
       cerebralDO2Pct: 100
@@ -132,7 +141,8 @@ export function createDefaultMedicalState(combatant = null) {
       hemostaticPacking: false,
       chestSeal: false,
       oxygen: false,
-      ivResuscitation: false
+      ivResuscitation: false,
+      thermalBlanket: false
     }
   };
 }
@@ -192,6 +202,8 @@ export function normalizeMedicalState(rawMed, combatant = null) {
     armsDisabled: Boolean(rawMed.armsDisabled) || derivedArms,
     amputatedLimbs,
     anoxiaSec: Number.isFinite(rawMed.anoxiaSec) ? Math.max(0, rawMed.anoxiaSec) : 0,
+    coreTempC: Number.isFinite(rawMed.coreTempC) ? clamp(rawMed.coreTempC, 22.0, 43.0) : 37.0,
+    wetnessPct: Number.isFinite(rawMed.wetnessPct) ? clamp(rawMed.wetnessPct, 0, 100) : 0,
     lastRollSummary: rawMed.lastRollSummary || null,
     lastSurvivalRoll: rawMed.lastSurvivalRoll || null,
     fatigue: normalizeFatigueState(rawMed.fatigue),
@@ -203,7 +215,8 @@ export function normalizeMedicalState(rawMed, combatant = null) {
       hemostaticPacking: Boolean(rawTr.hemostaticPacking),
       chestSeal: Boolean(rawTr.chestSeal),
       oxygen: Boolean(rawTr.oxygen),
-      ivResuscitation: Boolean(rawTr.ivResuscitation)
+      ivResuscitation: Boolean(rawTr.ivResuscitation),
+      thermalBlanket: Boolean(rawTr.thermalBlanket)
     }
   };
   recomputeVitalsSnapshot(med);
@@ -768,6 +781,23 @@ export function recomputeVitalsSnapshot(med) {
   let dbpMmHg = 80;
   const stressBoost = clamp((med.painLoad * 0.35 + med.concussionLoad * 0.15) / 100, 0, 0.4);
   const fatState = normalizeFatigueState(med.fatigue);
+  const coreTempC = Number.isFinite(med.coreTempC) ? clamp(med.coreTempC, 22.0, 43.0) : 37.0;
+  med.coreTempC = coreTempC;
+  // Hypothermia & hyperthermia cardiovascular coupling: shivering boosts HR down to ~34.8 C before progressive bradycardia
+  let tempHrShift = 0;
+  let tempBpMult = 1.0;
+  if (coreTempC < 36.2) {
+    if (coreTempC >= 34.5) {
+      tempHrShift = ((36.2 - coreTempC) / 1.7) * 20;
+      tempBpMult = 1.05;
+    } else {
+      tempHrShift = 18 - (34.5 - coreTempC) * 14.5;
+      tempBpMult = clamp(1.0 - (34.5 - coreTempC) * 0.065, 0.45, 1.02);
+    }
+  } else if (coreTempC > 38.2) {
+    tempHrShift = (coreTempC - 38.2) * 14;
+    if (coreTempC > 39.8) tempBpMult = clamp(1.0 - (coreTempC - 39.8) * 0.12, 0.65, 1.0);
+  }
   const fatigueHrAdd = fatState.oxygenDebtPct * 0.58 + (100 - fatState.anaerobicReservePct) * 0.22 + fatState.aerobicFatiguePct * 0.20 + fatState.adrenalinePct * 0.50;
   const adrSbpAdd = lossFrac < 0.30 ? fatState.adrenalinePct * 0.22 : 0;
 
@@ -778,26 +808,26 @@ export function recomputeVitalsSnapshot(med) {
   } else {
     if (lossFrac < 0.15) {
       const f = lossFrac / 0.15;
-      hrBpm = 74 + 26 * f + 32 * stressBoost + fatigueHrAdd;
-      sbpMmHg = 120 + 16 * stressBoost + adrSbpAdd - 6 * f;
-      dbpMmHg = 80 + 8 * stressBoost + adrSbpAdd * 0.35 + 2 * f;
+      hrBpm = 74 + 26 * f + 32 * stressBoost + fatigueHrAdd + tempHrShift;
+      sbpMmHg = (120 + 16 * stressBoost + adrSbpAdd - 6 * f) * tempBpMult;
+      dbpMmHg = (80 + 8 * stressBoost + adrSbpAdd * 0.35 + 2 * f) * tempBpMult;
     } else if (lossFrac < 0.30) {
       const f = (lossFrac - 0.15) / 0.15;
-      hrBpm = 100 + 28 * f + 15 * stressBoost + fatigueHrAdd * 0.72;
-      sbpMmHg = 116 - 18 * f + 6 * stressBoost + adrSbpAdd * 0.5;
-      dbpMmHg = 82 - 6 * f;
+      hrBpm = 100 + 28 * f + 15 * stressBoost + fatigueHrAdd * 0.72 + tempHrShift * 0.85;
+      sbpMmHg = (116 - 18 * f + 6 * stressBoost + adrSbpAdd * 0.5) * tempBpMult;
+      dbpMmHg = (82 - 6 * f) * tempBpMult;
     } else if (lossFrac < 0.42) {
       const f = (lossFrac - 0.30) / 0.12;
-      hrBpm = 128 + 24 * f + fatigueHrAdd * 0.35;
-      sbpMmHg = 98 - 36 * f;
-      dbpMmHg = 76 - 30 * f;
+      hrBpm = 128 + 24 * f + fatigueHrAdd * 0.35 + tempHrShift * 0.65;
+      sbpMmHg = (98 - 36 * f) * tempBpMult;
+      dbpMmHg = (76 - 30 * f) * tempBpMult;
     } else {
       const f = clamp((lossFrac - 0.42) / 0.14, 0, 1);
-      hrBpm = Math.max(20, 152 - 115 * f);
-      sbpMmHg = Math.max(20, 62 - 42 * f);
-      dbpMmHg = Math.max(10, 46 - 36 * f);
+      hrBpm = Math.max(20, 152 - 115 * f + tempHrShift * 0.4);
+      sbpMmHg = Math.max(20, (62 - 42 * f) * tempBpMult);
+      dbpMmHg = Math.max(10, (46 - 36 * f) * tempBpMult);
     }
-    hrBpm = clamp(hrBpm, 20, 196);
+    hrBpm = clamp(hrBpm, coreTempC < 30 ? 16 : 20, 196);
 
     // Cardiac tamponade / myocardial rupture collapses cardiac output rapidly
     if (med.cardiacDamage > 0) {
@@ -812,18 +842,22 @@ export function recomputeVitalsSnapshot(med) {
   const effPneumo = med.pneumoSeverity * (tr.chestSeal ? 0.35 : 1.0);
   const o2Boost = tr.oxygen ? 0.08 : 0;
   const hypoperfPenalty = mapMmHg < 70 ? (70 - mapMmHg) * 0.25 : 0;
+  const hypoTempSpo2Pen = coreTempC < 33.5 ? (33.5 - coreTempC) * 1.4 : 0;
   const spO2Pct = med.consciousness === 'dead'
     ? 0
-    : Math.round(clamp(98 - effPneumo * 34 + o2Boost * 100 - hypoperfPenalty, 42, 100));
+    : Math.round(clamp(98 - effPneumo * 34 + o2Boost * 100 - hypoperfPenalty - hypoTempSpo2Pen, 42, 100));
 
+  // Cold coagulopathy worsens ongoing hemorrhage below 35.0 C (lethal triad)
+  const coagMult = coreTempC < 35.0 ? 1 + clamp((35.0 - coreTempC) * 0.12, 0, 0.45) : 1.0;
   const bpFactor = clamp(mapMmHg / 75, 0, 1.15);
   const bleedRateMlSec = med.consciousness === 'dead'
     ? 0
-    : Math.round((rawExt * extFactor + rawPack * packFactor + rawInt + rawBurn) * clamp(0.45 + 0.55 * bpFactor, 0.2, 1.2) * 100) / 100;
+    : Math.round((rawExt * extFactor + rawPack * packFactor + rawInt + rawBurn) * coagMult * clamp(0.45 + 0.55 * bpFactor, 0.2, 1.25) * 100) / 100;
 
+  const coldCerebralMult = coreTempC < 32.5 ? clamp(1 - (32.5 - coreTempC) * 0.14, 0.35, 1.0) : 1.0;
   const cerebralDO2Pct = med.consciousness === 'dead'
     ? 0
-    : Math.round(clamp((mapMmHg / 93) * (spO2Pct / 98) * (0.35 + 0.65 * bloodFrac) * 100, 0, 120));
+    : Math.round(clamp((mapMmHg / 93) * (spO2Pct / 98) * (0.35 + 0.65 * bloodFrac) * coldCerebralMult * 100, 0, 120));
 
   med.vitals = {
     hrBpm: Math.round(hrBpm),
@@ -831,6 +865,7 @@ export function recomputeVitalsSnapshot(med) {
     dbpMmHg: Math.round(dbpMmHg),
     mapMmHg,
     spO2Pct,
+    coreTempC: Math.round(coreTempC * 10) / 10,
     bleedRateMlSec,
     burnFluidLossMlSec: med.consciousness === 'dead' ? 0 : Math.round(rawBurn * 100) / 100,
     burnTbsaPct: Math.min(95, Math.round(burnTbsaPct * 10) / 10),
@@ -1326,6 +1361,37 @@ export function stepCombatantPhysiology(combatant, dtSec, clockSec = 0, activity
       med.concussionLoad = Math.max(0, med.concussionLoad - 0.08 * h);
     }
 
+    // Air drying + thermoregulation / active rewarming on Encounter Clock
+    const envTempC = Number.isFinite(activityCtx?.environment?.tempC) ? activityCtx.environment.tempC : 18;
+    const envWindMs = Math.max(0, Number.isFinite(activityCtx?.environment?.windSpeedMs) ? activityCtx.environment.windSpeedMs : 3);
+    if ((med.wetnessPct || 0) > 0) {
+      const dryRate = (med.treatments.thermalBlanket ? 0.55 : 0.16) * (envTempC >= 20 ? 1.35 : 0.85);
+      med.wetnessPct = Math.max(0, med.wetnessPct - dryRate * h);
+    }
+    const wetFrac = clamp((med.wetnessPct || 0) / 100, 0, 1);
+    const moveHeat = activityCtx?.moving ? (activityCtx.movePace === 'sprint' ? 0.0042 : 0.0022) : 0;
+    const shiverHeat = (med.coreTempC >= 32.0 && med.coreTempC < 36.2) ? 0.0016 * ((36.2 - med.coreTempC) / 3.0 + 0.3) : 0;
+    const blanketHeat = med.treatments.thermalBlanket ? 0.0055 : 0;
+    const coldAirDeficit = Math.max(0, 18 - envTempC);
+    const windCoolFactor = (med.treatments.thermalBlanket ? 0.15 : 1.0) * (1 + Math.min(2.5, envWindMs * 0.14)) * (1 + wetFrac * 2.1);
+    const envCoolRate = (coldAirDeficit / 18) * 0.0014 * windCoolFactor + (wetFrac * 0.0007 * (med.treatments.thermalBlanket ? 0.1 : 1.0));
+    const netThermRate = (0.0009 + moveHeat + shiverHeat + blanketHeat) - envCoolRate;
+    if (med.coreTempC < 37.0) {
+      if (netThermRate >= 0) {
+        med.coreTempC = Math.min(37.0, med.coreTempC + netThermRate * h);
+      } else {
+        med.coreTempC = Math.max(22.0, med.coreTempC + netThermRate * h);
+      }
+    } else if (med.coreTempC > 37.0) {
+      const coolTargetRate = envTempC < 35 ? -0.0018 * (1 + Math.max(0, 35 - envTempC) * 0.04) : -0.0004;
+      med.coreTempC = Math.max(37.0, med.coreTempC + coolTargetRate * h);
+    }
+    if (envTempC < 2 && (wetFrac > 0.25 || !med.treatments.thermalBlanket) && !activityCtx?.moving) {
+      // Prolonged freezing exposure can initiate hypothermia below normothermia
+      const freezePull = netThermRate < 0 ? netThermRate * h : 0;
+      med.coreTempC = clamp(med.coreTempC + freezePull, 22.0, 43.0);
+    }
+
     if (med.consciousness === 'stunned') {
       med.stunRemainingSec = Math.max(0, med.stunRemainingSec - h);
       if (med.stunRemainingSec <= 0.001) {
@@ -1337,7 +1403,7 @@ export function stepCombatantPhysiology(combatant, dtSec, clockSec = 0, activity
     const updated = recomputeVitalsSnapshot(med);
     const lossFrac = med.bloodLossMl / Math.max(1000, med.bloodVolumeMaxMl);
 
-    if (updated.cerebralDO2Pct < 52 || updated.mapMmHg < 55 || updated.spO2Pct < 75) {
+    if (updated.cerebralDO2Pct < 52 || updated.mapMmHg < 55 || updated.spO2Pct < 75 || (med.coreTempC || 37) < 30.5 || (med.coreTempC || 37) > 41.2) {
       if (med.consciousness !== 'unconscious') {
         med.consciousness = 'unconscious';
         med.stunRemainingSec = 0;
@@ -1352,7 +1418,7 @@ export function stepCombatantPhysiology(combatant, dtSec, clockSec = 0, activity
       med.anoxiaSec = Math.max(0, med.anoxiaSec - h * 0.5);
     }
 
-    if (lossFrac >= 0.52 || updated.mapMmHg <= 26 || med.anoxiaSec >= 180) {
+    if (lossFrac >= 0.52 || updated.mapMmHg <= 26 || med.anoxiaSec >= 180 || ((med.coreTempC || 37) < 26.0 && !med.treatments.thermalBlanket) || (med.coreTempC || 37) >= 42.6) {
       med.consciousness = 'dead';
       med.stunRemainingSec = 0;
       combatant.posture = 'Prone';
@@ -1432,6 +1498,79 @@ export function setCombatantFatigueValues(combatant, patch = {}) {
   combatant.medical = normalizeMedicalState(combatant.medical, combatant);
   setFatigueValuesOnState(combatant.medical, patch);
   recomputeVitalsSnapshot(combatant.medical);
+}
+
+/**
+ * Directly set or update a combatant's core temperature (°C) and surface wetness (%).
+ */
+export function setCombatantThermalState(combatant, { coreTempC, wetnessPct } = {}) {
+  if (!combatant) return null;
+  combatant.medical = normalizeMedicalState(combatant.medical, combatant);
+  const med = combatant.medical;
+  if (Number.isFinite(coreTempC)) {
+    med.coreTempC = Math.round(clamp(coreTempC, 22.0, 43.0) * 10) / 10;
+  }
+  if (Number.isFinite(wetnessPct)) {
+    med.wetnessPct = Math.round(clamp(wetnessPct, 0, 100));
+  }
+  recomputeVitalsSnapshot(med);
+  if (med.consciousness !== 'dead') {
+    if ((med.coreTempC < 26.0 && !med.treatments.thermalBlanket) || med.coreTempC >= 42.6) {
+      med.consciousness = 'dead';
+      combatant.posture = 'Prone';
+      combatant.actionQueue = [];
+    } else if (med.coreTempC < 30.5 || med.coreTempC > 41.2) {
+      med.consciousness = 'unconscious';
+      combatant.posture = 'Prone';
+      combatant.actionQueue = [];
+    }
+    recomputeVitalsSnapshot(med);
+  }
+  return med;
+}
+
+/**
+ * Apply cold-water immersion / river-crossing / near-drowning exposure to a combatant's Medical state.
+ */
+export function applyWaterExposureToCombatant(combatant, exposureSpec = {}, clockSec = 0) {
+  if (!combatant) return null;
+  combatant.medical = normalizeMedicalState(combatant.medical, combatant);
+  const med = combatant.medical;
+  if (Number.isFinite(exposureSpec.nextCoreTempC)) {
+    med.coreTempC = Math.round(clamp(Math.min(med.coreTempC ?? 37.0, exposureSpec.nextCoreTempC), 22.0, 42.0) * 10) / 10;
+  }
+  if (Number.isFinite(exposureSpec.wetnessPct)) {
+    med.wetnessPct = Math.max(med.wetnessPct || 0, clamp(exposureSpec.wetnessPct, 0, 100));
+  }
+  if (Number.isFinite(exposureSpec.aerobicDrainPct) && exposureSpec.aerobicDrainPct > 0) {
+    med.fatigue.aerobicFatiguePct = clamp((med.fatigue.aerobicFatiguePct || 0) + exposureSpec.aerobicDrainPct, 0, 100);
+  }
+  if (Number.isFinite(exposureSpec.anaerobicDrainPct) && exposureSpec.anaerobicDrainPct > 0) {
+    med.fatigue.anaerobicReservePct = clamp((med.fatigue.anaerobicReservePct ?? 100) - exposureSpec.anaerobicDrainPct, 0, 100);
+  }
+  if (exposureSpec.coldShockAdrenaline) {
+    med.fatigue.adrenalinePct = clamp((med.fatigue.adrenalinePct || 0) + exposureSpec.coldShockAdrenaline, 0, 100);
+  }
+
+  let appliedWound = null;
+  if (exposureSpec.woundSpec) {
+    appliedWound = applyWoundSpecToCombatant(combatant, exposureSpec.woundSpec, exposureSpec.roll ?? null, Math.random, clockSec);
+  } else {
+    recomputeVitalsSnapshot(med);
+    if (med.consciousness !== 'dead') {
+      if (med.coreTempC < 26.0) {
+        med.consciousness = 'dead';
+        combatant.posture = 'Prone';
+        combatant.actionQueue = [];
+      } else if (med.coreTempC < 30.5) {
+        med.consciousness = 'unconscious';
+        combatant.posture = 'Prone';
+        combatant.actionQueue = [];
+      }
+      recomputeVitalsSnapshot(med);
+    }
+  }
+  return { med, appliedWound, coreTempC: med.coreTempC, wetnessPct: med.wetnessPct };
 }
 
 export function triggerCombatantAdrenaline(combatant, addPct = 40, capPct = 100) {
@@ -1868,13 +2007,67 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   const hrPen = v.hrBpm > 115 ? ((v.hrBpm - 115) / 45) * 1.2 : 0;
   const hypoxiaPen = v.spO2Pct < 93 ? ((93 - v.spO2Pct) / 18) * 2.2 : 0;
   const hypoMapPen = v.mapMmHg < 78 ? ((78 - v.mapMmHg) / 25) * 2.0 : 0;
+  const coreTempC = med.coreTempC ?? v.coreTempC ?? 37.0;
+  let thermalSkillPen = 0;
+  let thermalStrMult = 1.0;
+  let thermalAgiMult = 1.0;
+  let thermalSpeedMult = 1.0;
+  let thermalSwayAdd = 0;
+  let thermalReactAdd = 0;
+  let thermalLabel = null;
+  let thermalDetail = '';
+  if (coreTempC < 36.2) {
+    if (coreTempC >= 35.0) {
+      const f = (36.2 - coreTempC) / 1.2;
+      thermalSkillPen = 0.4 + f * 0.9;
+      thermalStrMult = 1 - f * 0.08;
+      thermalAgiMult = 1 - f * 0.12;
+      thermalSpeedMult = 1 - f * 0.10;
+      thermalSwayAdd = 0.12 + f * 0.25;
+      thermalReactAdd = f * 0.08;
+      thermalLabel = 'Mild Hypothermia (Shivering)';
+    } else if (coreTempC >= 32.0) {
+      const f = (35.0 - coreTempC) / 3.0;
+      thermalSkillPen = 1.3 + f * 2.4;
+      thermalStrMult = 0.92 - f * 0.24;
+      thermalAgiMult = 0.88 - f * 0.30;
+      thermalSpeedMult = 0.90 - f * 0.28;
+      thermalSwayAdd = 0.37 + f * 0.45;
+      thermalReactAdd = 0.08 + f * 0.25;
+      thermalLabel = 'Moderate Hypothermia';
+    } else {
+      const f = clamp((32.0 - coreTempC) / 4.0, 0, 1);
+      thermalSkillPen = 3.7 + f * 2.2;
+      thermalStrMult = 0.68 - f * 0.25;
+      thermalAgiMult = 0.58 - f * 0.25;
+      thermalSpeedMult = 0.62 - f * 0.26;
+      thermalSwayAdd = 0.82 + f * 0.4;
+      thermalReactAdd = 0.33 + f * 0.35;
+      thermalLabel = 'Severe Hypothermia';
+    }
+    const thParts = [`-${thermalSkillPen.toFixed(1)} Skill`, `+${thermalSwayAdd.toFixed(2)}x Sway`];
+    if (thermalStrMult < 0.96) thParts.push(`-${Math.round((1 - thermalStrMult) * 100)}% Str`);
+    if (thermalAgiMult < 0.96) thParts.push(`-${Math.round((1 - thermalAgiMult) * 100)}% Agi`);
+    if (thermalSpeedMult < 0.96) thParts.push(`-${Math.round((1 - thermalSpeedMult) * 100)}% Spd`);
+    thermalDetail = thParts.join(', ');
+  } else if (coreTempC > 38.4) {
+    const f = clamp((coreTempC - 38.4) / 3.0, 0, 1);
+    thermalSkillPen = 0.5 + f * 2.8;
+    thermalStrMult = 1 - f * 0.28;
+    thermalAgiMult = 1 - f * 0.30;
+    thermalSpeedMult = 1 - f * 0.30;
+    thermalSwayAdd = 0.1 + f * 0.45;
+    thermalReactAdd = 0.05 + f * 0.25;
+    thermalLabel = coreTempC >= 40.0 ? 'Heatstroke' : 'Heat Exhaustion';
+    thermalDetail = `-${thermalSkillPen.toFixed(1)} Skill, -${Math.round((1 - thermalSpeedMult) * 100)}% Spd/Str`;
+  }
   const armSkillPen = lostArmCount >= 2
     ? 5.5
     : lostArmCount === 1
       ? (dominantArmLost ? 2.0 : 0.8) + (effectiveBrokenArm ? 1.6 : 0)
       : (effectiveBrokenArm ? 2.4 : 0);
 
-  const totalSkillPen = painPen + concPen + hrPen + hypoxiaPen + hypoMapPen + armSkillPen;
+  const totalSkillPen = painPen + concPen + hrPen + hypoxiaPen + hypoMapPen + thermalSkillPen + armSkillPen;
   const effectiveSkill = Math.round(clamp(baseSkill - totalSkillPen, 1, 10) * 10) / 10;
   // Mental calculation (Marksmanship) degrades slightly steeper with concussion/hypoxia/fatigue focus loss
   const totalMkPen = painPen * 0.90 + concPen * 1.15 + hrPen * 0.85 + hypoxiaPen * 1.15 + hypoMapPen;
@@ -1900,6 +2093,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
       (v.spO2Pct < 92 ? 0.82 : 1.0) *
       armStrFactor *
       animalLegStrFactor *
+      thermalStrMult *
       fCaps.strMult,
     0.2,
     1.04
@@ -1917,6 +2111,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
       (1 - (med.concussionLoad / 100) * 0.30) *
       (v.spO2Pct < 92 ? 0.85 : 1.0) *
       legAgiFactor *
+      thermalAgiMult *
       fCaps.agiMult,
     0.15,
     1.0
@@ -1941,7 +2136,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   const armSwayAdd = lostArmCount >= 2 ? 1.50 : lostArmCount === 1 ? (dominantArmLost ? 0.65 : 0.45) : (effectiveBrokenArm ? 0.8 : 0);
   const extraSwayMult = Math.round(
     clamp(
-      1 + (med.painLoad / 100) * 0.65 * fCaps.painMaskMult + (med.concussionLoad / 100) * 0.6 + (v.hrBpm > 115 ? (v.hrBpm - 115) / 80 : 0) + armSwayAdd + fCaps.swayMultAdd,
+      1 + (med.painLoad / 100) * 0.65 * fCaps.painMaskMult + (med.concussionLoad / 100) * 0.6 + (v.hrBpm > 115 ? (v.hrBpm - 115) / 80 : 0) + armSwayAdd + thermalSwayAdd + fCaps.swayMultAdd,
       1.0,
       3.5
     ) * 100
@@ -1955,7 +2150,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   const legSpeedPen = (lostLegCount >= 1 || effectiveBrokenLeg) ? 0.25 : 0;
   const medActionSpeedMult = !canAct
     ? 0
-    : Math.round(clamp((1 - lossFrac * 0.6 - (med.painLoad / 100) * 0.25 * fCaps.painMaskMult - (med.concussionLoad / 100) * 0.3 - legSpeedPen) * fCaps.actionSpeedMult, 0.30, 1.0) * 100) / 100;
+    : Math.round(clamp((1 - lossFrac * 0.6 - (med.painLoad / 100) * 0.25 * fCaps.painMaskMult - (med.concussionLoad / 100) * 0.3 - legSpeedPen) * thermalSpeedMult * fCaps.actionSpeedMult, 0.25, 1.0) * 100) / 100;
 
   const speedCtx = {
     agility: effectiveAgility,
@@ -1980,7 +2175,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   };
   const actionSpeedMult = speedByDomain.general;
 
-  const reactDelayAddSec = Math.round(Math.max(-0.06, ((med.concussionLoad / 100) * 0.16 + (med.painLoad / 100) * 0.08 * fCaps.painMaskMult + fCaps.reactDelayAddSec)) * 100) / 100;
+  const reactDelayAddSec = Math.round(Math.max(-0.06, ((med.concussionLoad / 100) * 0.16 + (med.painLoad / 100) * 0.08 * fCaps.painMaskMult + thermalReactAdd + fCaps.reactDelayAddSec)) * 100) / 100;
 
   // Build exact human-readable physiological impairment drivers & net deltas
   const drivers = [];
@@ -2040,6 +2235,19 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   }
   if (hypoMapPen >= 0.05) {
     drivers.push({ label: 'Low BP (MAP)', valueText: v.mapMmHg + ' mmHg', detail: '-' + hypoMapPen.toFixed(1) + ' Shoot/Melee' });
+  }
+  if (thermalLabel) {
+    drivers.push({
+      label: thermalLabel,
+      valueText: `${coreTempC.toFixed(1)} °C` + ((med.wetnessPct || 0) >= 10 ? ` • ${Math.round(med.wetnessPct)}% Wet` : ''),
+      detail: thermalDetail
+    });
+  } else if ((med.wetnessPct || 0) >= 25) {
+    drivers.push({
+      label: 'Soaked Clothing',
+      valueText: `${Math.round(med.wetnessPct)}% Wet`,
+      detail: 'Chills rapidly in cold air or wind'
+    });
   }
   if (limbStats.amputated.length > 0) {
     const names = limbStats.amputated.map((k) => getLimbLabel(k)).join(', ');

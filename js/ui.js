@@ -51,3 +51,8 @@ export {
   renderClimbingModal,
   renderClimbingAiState
 } from './ui/modals-climbing.js';
+export {
+  readSwimmingModalInputs,
+  renderSwimmingModal,
+  renderSwimmingAiState
+} from './ui/modals-swimming.js';

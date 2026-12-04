@@ -8,6 +8,12 @@ import {
   UNDERBARREL_PRESETS
 } from '../attachments.js';
 import { MELEE_PREP_PRESETS } from '../melee.js';
+import {
+  loadAiConfig,
+  saveAiConfig,
+  clearAiKey,
+  queryGeminiForAtmosphere
+} from '../ai-fill.js';
 import { getSpeciesSpec } from '../species.js';
 import {
   normalizeMedicalState,
@@ -17,6 +23,7 @@ import {
   resetCombatantMedical,
   applyCombatantFatiguePreset,
   setCombatantFatigueValues,
+  setCombatantThermalState,
   triggerCombatantAdrenaline,
   healSingleWound,
   resolveSurvivalRoll,
@@ -486,8 +493,42 @@ export function openPhysiqueModal(charId) {
 
 
 export function bindCharModalsEvents() {
+  let atmAiBusy = false;
+  let atmAiStatus = { msg: '', kind: '' };
+
+  const syncAtmAiUi = () => {
+    const cfg = loadAiConfig();
+    const keyIn = document.getElementById('atm-ai-key-input');
+    const modIn = document.getElementById('atm-ai-model-input');
+    if (keyIn && document.activeElement !== keyIn) keyIn.value = cfg.apiKey;
+    if (modIn && document.activeElement !== modIn) modIn.value = cfg.model;
+    const badge = document.getElementById('atm-ai-key-status');
+    if (badge) {
+      badge.textContent = cfg.apiKey ? `Key Ready (${cfg.model})` : 'API Key Needed';
+      badge.classList.toggle('is-ready', Boolean(cfg.apiKey));
+    }
+    const fillBtn = document.getElementById('btn-atm-ai-fill');
+    if (fillBtn) {
+      fillBtn.disabled = Boolean(atmAiBusy);
+      fillBtn.textContent = atmAiBusy ? 'Querying...' : 'Autofill Weather';
+    }
+    const st = document.getElementById('atm-ai-status');
+    if (st) {
+      if (!atmAiStatus.msg) {
+        st.classList.add('hidden');
+        st.textContent = '';
+      } else {
+        st.classList.remove('hidden', 'is-ok', 'is-err');
+        if (atmAiStatus.kind === 'ok') st.classList.add('is-ok');
+        if (atmAiStatus.kind === 'err') st.classList.add('is-err');
+        st.textContent = atmAiStatus.msg;
+      }
+    }
+  };
+
   const openAtmosphereModal = () => {
     appHooks.syncEnvStateToDom();
+    syncAtmAiUi();
     document.getElementById('atmosphere-modal')?.classList.remove('hidden');
   };
   const closeAtmosphereModal = () => {
@@ -496,6 +537,71 @@ export function bindCharModalsEvents() {
   document.getElementById('btn-open-atmosphere')?.addEventListener('click', openAtmosphereModal);
   document.getElementById('btn-close-atmosphere')?.addEventListener('click', closeAtmosphereModal);
   document.getElementById('btn-done-atmosphere')?.addEventListener('click', closeAtmosphereModal);
+
+  document.getElementById('btn-atm-ai-settings')?.addEventListener('click', () => {
+    document.getElementById('atm-ai-settings')?.classList.toggle('hidden');
+    syncAtmAiUi();
+  });
+  document.getElementById('btn-atm-ai-save-cfg')?.addEventListener('click', () => {
+    const apiKey = document.getElementById('atm-ai-key-input')?.value || '';
+    const model = document.getElementById('atm-ai-model-input')?.value || '';
+    saveAiConfig({ apiKey, model });
+    document.getElementById('atm-ai-settings')?.classList.add('hidden');
+    atmAiStatus = { msg: apiKey.trim() ? 'Gemini API settings saved locally.' : 'Saved model (no API key set).', kind: 'ok' };
+    syncAtmAiUi();
+  });
+  document.getElementById('btn-atm-ai-clear-cfg')?.addEventListener('click', () => {
+    clearAiKey();
+    const keyIn = document.getElementById('atm-ai-key-input');
+    if (keyIn) keyIn.value = '';
+    atmAiStatus = { msg: 'Stored Gemini API key cleared.', kind: 'ok' };
+    syncAtmAiUi();
+  });
+
+  const runAtmAutofill = async () => {
+    if (atmAiBusy) return;
+    const cfg = loadAiConfig();
+    if (!cfg.apiKey) {
+      document.getElementById('atm-ai-settings')?.classList.remove('hidden');
+      atmAiStatus = { msg: 'Add your Gemini API key in API Settings first.', kind: 'err' };
+      syncAtmAiUi();
+      return;
+    }
+    const query = (document.getElementById('atm-ai-query')?.value || '').trim();
+    if (!query) {
+      atmAiStatus = { msg: 'Enter a location, season, time of day, or weather condition first.', kind: 'err' };
+      syncAtmAiUi();
+      return;
+    }
+    atmAiBusy = true;
+    atmAiStatus = { msg: `Querying ${cfg.model} for "${query}"...`, kind: '' };
+    syncAtmAiUi();
+    try {
+      const res = await queryGeminiForAtmosphere({
+        apiKey: cfg.apiKey,
+        model: cfg.model,
+        query
+      });
+      db.environment = Object.assign({}, db.environment || {}, res.environment);
+      appHooks.syncEnvStateToDom();
+      saveDatabase(db);
+      appHooks.refreshBallisticsView();
+      drawMap();
+      atmAiStatus = { msg: res.notes || 'Atmospheric parameters updated.', kind: 'ok' };
+    } catch (err) {
+      atmAiStatus = { msg: err.message || 'Gemini autofill failed.', kind: 'err' };
+    } finally {
+      atmAiBusy = false;
+      syncAtmAiUi();
+    }
+  };
+  document.getElementById('btn-atm-ai-fill')?.addEventListener('click', runAtmAutofill);
+  document.getElementById('atm-ai-query')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      runAtmAutofill();
+    }
+  });
 
   const openDetectionModal = () => {
     db.detectionCalc = normalizeDetectionState(db.detectionCalc);
@@ -673,6 +779,20 @@ export function bindCharModalsEvents() {
       setCombatantFatigueValues(char, { [field]: Math.min(100, Math.max(0, val)), intensityTag: 'GM Override' });
       refreshAfterFatigueEdit();
     });
+  });
+  document.getElementById('med-core-temp-input')?.addEventListener('input', (e) => {
+    const char = db.combatants.find((c) => c.id === appState.medModalCharId);
+    const val = parseFloat(e.target.value);
+    if (!char || !Number.isFinite(val)) return;
+    setCombatantThermalState(char, { coreTempC: val });
+    refreshAfterFatigueEdit();
+  });
+  document.getElementById('med-wet-input')?.addEventListener('input', (e) => {
+    const char = db.combatants.find((c) => c.id === appState.medModalCharId);
+    const val = parseFloat(e.target.value);
+    if (!char || !Number.isFinite(val)) return;
+    setCombatantThermalState(char, { wetnessPct: val });
+    refreshAfterFatigueEdit();
   });
 
   document.getElementById('btn-med-roll-survival')?.addEventListener('click', () => {

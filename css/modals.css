@@ -565,6 +565,11 @@
 
 .modal-form-single {
   padding: 14px;
+  overflow-y: auto;
+}
+
+#atmosphere-modal .modal-sm {
+  max-width: 470px;
 }
 
 @media (max-width: 1050px) {

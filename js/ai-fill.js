@@ -1116,3 +1116,169 @@ export async function queryGeminiForClimbing({
     model: chosenModel
   };
 }
+
+async function requestGeminiJson({ apiKey, model, query, systemText, schema, fetchImpl = fetch }) {
+  const cleanKey = String(apiKey || '').trim();
+  const cleanQuery = String(query || '').trim();
+  const chosenModel = String(model || DEFAULT_GEMINI_MODEL).trim() || DEFAULT_GEMINI_MODEL;
+  if (!cleanKey) throw new Error('Gemini API key is empty. Open API Settings and paste your key.');
+  if (!cleanQuery) throw new Error('Enter a description first.');
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(chosenModel)}:generateContent`;
+  const resp = await fetchImpl(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': cleanKey
+    },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemText }] },
+      contents: [{ role: 'user', parts: [{ text: cleanQuery }] }],
+      generationConfig: {
+        temperature: 0.2,
+        responseMimeType: 'application/json',
+        responseSchema: schema
+      }
+    })
+  });
+
+  let payload = null;
+  try {
+    payload = await resp.json();
+  } catch {
+    throw new Error(`Gemini API HTTP ${resp.status} (non-JSON response)`);
+  }
+  if (!resp.ok) {
+    const apiMsg = payload?.error?.message || `HTTP ${resp.status}`;
+    throw new Error(`Gemini API error: ${apiMsg}`);
+  }
+
+  const rawText = payload?.candidates?.[0]?.content?.parts
+    ?.map((p) => p?.text || '')
+    .join('')
+    .trim();
+  if (!rawText) throw new Error('Gemini returned an empty response.');
+
+  try {
+    return { parsed: JSON.parse(rawText), chosenModel, cleanQuery };
+  } catch {
+    const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim();
+    return { parsed: JSON.parse(cleaned), chosenModel, cleanQuery };
+  }
+}
+
+/**
+ * Query Gemini to estimate water temperature, current, width, depth, sea state, and substrate
+ * for any described river, lake, strait, canal, or open ocean scenario.
+ */
+export async function queryGeminiForWater({ apiKey, model = DEFAULT_GEMINI_MODEL, query, fetchImpl = fetch }) {
+  const schema = {
+    type: 'OBJECT',
+    required: ['waterName', 'crossingWidthM', 'waterDepthM', 'waterTempC', 'currentSpeedMs', 'seaState', 'bedSubstrate', 'notes'],
+    properties: {
+      waterName: { type: 'STRING', description: 'Concise waterway, river, sea, or immersion description' },
+      crossingWidthM: { type: 'NUMBER', description: 'Typical crossing width or open swim distance in meters (2 to 5000)' },
+      waterDepthM: { type: 'NUMBER', description: 'Typical channel or ford depth in meters (0.4 to 100)' },
+      waterTempC: { type: 'NUMBER', description: 'Realistic seasonal water temperature in Celsius (-1.5 to 35)' },
+      currentSpeedMs: { type: 'NUMBER', description: 'Typical river or tidal current velocity in m/s (0 to 5)' },
+      seaState: {
+        type: 'STRING',
+        enum: ['glass_calm', 'light_chop', 'rough_swell', 'whitewater_rapids'],
+        description: 'Surface chop, swell, or whitewater rapids state'
+      },
+      bedSubstrate: {
+        type: 'STRING',
+        enum: ['sand_firm', 'cobble_rock', 'silt_mud', 'slick_boulders'],
+        description: 'Streambed or bank footing surface'
+      },
+      notes: { type: 'STRING', description: 'Brief 1-2 sentence hydrological & cold-water hazard note.' }
+    }
+  };
+
+  const systemText = [
+    'You are an oceanographer, swiftwater rescue instructor, and cold-water physiologist populating a tactical swimming & hypothermia solver.',
+    'Given a river, canal, sea, alpine meltwater, or weather/season waterway description, return realistic width (m), depth (m), water temperature (°C), current speed (m/s), surface wave/chop state, and bed footing.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  return {
+    swimming: {
+      preset: 'custom',
+      waterName: String(parsed?.waterName || cleanQuery).trim(),
+      crossingWidthM: cleanNum(parsed?.crossingWidthM, 2, 5000, 35, 1),
+      waterDepthM: cleanNum(parsed?.waterDepthM, 0.3, 200, 2.5, 1),
+      waterTempC: cleanNum(parsed?.waterTempC, -2, 38, 10, 1),
+      currentSpeedMs: cleanNum(parsed?.currentSpeedMs, 0, 6, 1.0, 2),
+      seaState: cleanEnum(parsed?.seaState, ['glass_calm', 'light_chop', 'rough_swell', 'whitewater_rapids'], 'light_chop'),
+      bedSubstrate: cleanEnum(parsed?.bedSubstrate, ['sand_firm', 'cobble_rock', 'silt_mud', 'slick_boulders'], 'cobble_rock'),
+      notes: String(parsed?.notes || '').trim()
+    },
+    notes: String(parsed?.notes || '').trim(),
+    model: chosenModel
+  };
+}
+
+/**
+ * Query Gemini to populate realistic weather, atmosphere, wind, visibility, and latitude
+ * for the Atmosphere & Environment modal (e.g., "Mediterranean Fall day weather").
+ */
+export async function queryGeminiForAtmosphere({ apiKey, model = DEFAULT_GEMINI_MODEL, query, fetchImpl = fetch }) {
+  const schema = {
+    type: 'OBJECT',
+    required: ['tempC', 'pressureHpa', 'humidityPct', 'windSpeedMs', 'windDirDeg', 'visibilityM', 'ambientLight', 'latitudeDeg', 'notes'],
+    properties: {
+      tempC: { type: 'NUMBER', description: 'Air temperature in Celsius (-55 to 55)' },
+      pressureHpa: { type: 'NUMBER', description: 'Barometric station pressure in hPa (500 to 1050; lower at high mountain altitude)' },
+      humidityPct: { type: 'NUMBER', description: 'Relative humidity percentage (0 to 100)' },
+      windSpeedMs: { type: 'NUMBER', description: 'Mean surface wind speed in m/s (0 to 50)' },
+      windDirDeg: { type: 'NUMBER', description: 'Wind direction from true North in degrees (0 to 359)' },
+      visibilityM: { type: 'NUMBER', description: 'Atmospheric horizontal visibility in meters (15 in dense fog/blizzard to 10000 in clear air)' },
+      ambientLight: {
+        type: 'STRING',
+        enum: ['daylight', 'twilight', 'starlight', 'pitch_dark'],
+        description: 'Time-of-day ambient lighting tier matching the prompt'
+      },
+      latitudeDeg: { type: 'NUMBER', description: 'Representative latitude in degrees (-90 to 90)' },
+      notes: { type: 'STRING', description: 'Brief 1-sentence weather summary.' }
+    }
+  };
+
+  const systemText = [
+    'You are a field meteorologist & ballistics weather officer populating an atmospheric environment panel.',
+    'Given a region, season, altitude, time of day, or storm description, return accurate realistic air temperature (°C), station barometric pressure (hPa — remember high altitude lowers hPa significantly!), relative humidity (%), wind speed (m/s), wind direction (°), optical visibility (m, capped 10000), ambientLight tier, and latitude (°).',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  return {
+    environment: {
+      tempC: cleanNum(parsed?.tempC, -60, 60, 18, 1),
+      pressureHpa: cleanNum(parsed?.pressureHpa, 500, 1100, 1013, 0),
+      humidityPct: cleanNum(parsed?.humidityPct, 0, 100, 55, 0),
+      windSpeedMs: cleanNum(parsed?.windSpeedMs, 0, 60, 4.2, 1),
+      windDirDeg: cleanNum(parsed?.windDirDeg, 0, 359, 270, 0),
+      visibilityM: cleanNum(parsed?.visibilityM, 1, 10000, 5000, 0),
+      ambientLight: cleanEnum(parsed?.ambientLight, ['daylight', 'twilight', 'starlight', 'pitch_dark'], 'daylight'),
+      latitudeDeg: cleanNum(parsed?.latitudeDeg, -90, 90, 35, 1)
+    },
+    notes: String(parsed?.notes || '').trim(),
+    model: chosenModel
+  };
+}

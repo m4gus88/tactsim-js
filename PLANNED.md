@@ -1,6 +1,5 @@
 ### Planned
 * Physics-driven standalone **Skill Solvers** (`Skill Solvers ▾` menu):
-  * Swimming, river crossing & cold-water survival (buoyancy vs armor/kit drag, current drift, anaerobic reserve, hypothermia)
   * EOD, booby-trap disarming & explosive rigging (tripwires, anti-tilt/pressure switches, wire tension, Blast/Frag misfire links)
   * Mechanical & ballistic breaching (door swing, hinges/deadbolts, rams/Halligans, breaching slugs, linear charges)
 * `Survival` menu:

@@ -545,6 +545,7 @@ export function advanceClock(deltaSeconds) {
 
     stepCombatantPhysiology(char, deltaSeconds, db.clock, {
       db,
+      environment: db.environment,
       moving: mvBefore.active,
       movePace: mvBefore.pace,
       terrainMoveMult: terProfile?.moveMult ?? 1.0,
