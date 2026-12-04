@@ -12,6 +12,7 @@ import { bindHotwiringModalEvents } from './app/modals-hotwiring.js';
 import { bindCommsModalEvents } from './app/modals-comms.js';
 import { bindClimbingModalEvents } from './app/modals-climbing.js';
 import { bindSwimmingModalEvents } from './app/modals-swimming.js';
+import { bindEodModalEvents } from './app/modals-eod.js';
 import { bindDataModalsEvents } from './app/modals-data.js';
 
 function bindTopbarShellEvents() {
@@ -101,7 +102,8 @@ async function init() {
         'partials/modals/skills/hotwiring.html',
         'partials/modals/skills/comms.html',
         'partials/modals/skills/climbing.html',
-        'partials/modals/skills/swimming.html'
+        'partials/modals/skills/swimming.html',
+        'partials/modals/skills/eod.html'
       ]
     }
   ]);
@@ -118,6 +120,7 @@ async function init() {
   bindCommsModalEvents();
   bindClimbingModalEvents();
   bindSwimmingModalEvents();
+  bindEodModalEvents();
   bindDataModalsEvents();
   syncEnvStateToDom();
   syncTargetControls();

@@ -56,3 +56,8 @@ export {
   renderSwimmingModal,
   renderSwimmingAiState
 } from './ui/modals-swimming.js';
+export {
+  readEodModalInputs,
+  renderEodModal,
+  renderEodAiState
+} from './ui/modals-eod.js';

@@ -1,6 +1,6 @@
 # Standalone Skill Solvers (`Skill Solvers ▾`)
 
-> **Technical Reference:** [Detection, Lockpicking, Hotwiring, Comms/EW, Climbing & Swimming Models](../technical/skill-solvers.md)
+> **Technical Reference:** [Detection, Lockpicking, Hotwiring, Comms/EW, Climbing, Swimming & EOD Models](../technical/skill-solvers.md)
 
 All Skill Solvers live under **`Skill Solvers ▾`** on the top bar. Each solver works standalone from manual GM inputs (so you can use any character sheet or skill granularity) and includes optional **Pull Operator / Scene** helpers to import lighting, distance, optics, injury, or adrenaline from the active encounter.
 
@@ -43,6 +43,13 @@ All Skill Solvers live under **`Skill Solvers ▾`** on the top bar. Each solver
   * **Archimedes Buoyancy vs. Kit Density**: Calculates net static lift (`kgf` / `N`) from body/lung lift + PFD/LPU/pack float aids minus submerged armor/weapons/pack weight (`~18%` light cloth vs `~48%` mixed kit vs `~76%` steel/rifles). Sinking swimmers must pass tough checks or hit **`Ditch Heavy Kit`** (`carried → 1.5 kg`).
   * **River Vector Drift & Ford Sweep-Off**: Resolves ferry angle, downstream drift (`m`), and ford streambed friction (`sand_firm` to `slick_boulders`) vs. waist/chest-deep water drag (`m/s²`).
   * **Cold Shock, Hypothermia & `Apply Exposure → Medical`**: Models the 1–3 min **Cold Shock** gasp reflex (`< 15 °C`, slashing **Physique** breath-hold capacity), peripheral hand numbness, core heat transfer across suits (*Bare*, *Soaked BDUs*, *3mm / 7mm Wetsuit*, *Drysuit*) and H.E.L.P. posture vs. thrashing, and pushes live **`Core Temp (°C)`**, **`Surface Wet (%)`**, anaerobic exhaustion, and any near-drowning **Pulmonary Aspiration** (`SpO2` drop) directly onto the combatant's **`Medical`** sheet.
+
+## 7. EOD, Booby-Trap Disarming & Explosive Rigging (`EOD / Explosives`)
+* **AI Ordnance / Mine Autofill (Gemini)**: Name any historical ordnance, mine, or tactical archetype (e.g., *"M18A1 Claymore pull tripwire"*, *"WWII S-Mine 35"*, *"155 mm M107 shell UXO"*) to populate filler mass, fragmentation shell mass, fuzing trigger type, anti-handling likelihood, TNT equiv, Gurney velocity, and sensitivity.
+* **Four Modes (`Disarm / RSP`, `Search & Threat Sweep`, `Explosive Rigging`, `Blow-in-Place (BIP)`)**:
+  * **Trap Compatibility & Cut-Wire Physics**: Models *Pull Tripwires*, **Tension-Release Cut-Wire Traps** (direct cutting triggers immediate snap-back detonation unless pinned or remotely pulled), *Pressure / Anti-Lift Plates*, *Mercury Anti-Tilt Tremblers*, *RF RCIEDs* (countered by **Active ECM RF Jammer**), and *Clockwork / Acid Timers*, plus hidden secondary **Anti-Handling Switches** uncovered via Probe/Sweep diagnostics.
+  * **Human Tremor & EOD Bomb Suit**: **Pull Operator** links live HR pulse tremor, hypothermia shivering, fatigue, arm injuries, and blackout lighting against fine-motor slip tolerances (`mm`), weighing **Heavy EOD Bomb Suit (`~35 kg`)** overpressure/frag protection against bulky-glove dexterity penalties.
+  * **`Apply Misfire → Medical` & `Detonate on Map`**: Any misfire (or manual trigger) resolves close-range blast overpressure and casing fragmentation directly into the operator's **`Medical`** sheet, or click **`Detonate on Map`** to spawn and evaluate a live 3D Kinney–Graham blast & Gurney fragmentation detonation on the **2D Tactical Map** around the EOD operator.
 
 ---
 [← Medical & Environment](medical-and-environment.md) · [Next: Skills & Progression Benchmarks →](skills-and-progression.md)

@@ -1,4 +1,4 @@
-# Standalone Skill Solvers (Detection, Lockpicking, Hotwiring, Comms/EW, Climbing & Swimming)
+# Standalone Skill Solvers (Detection, Lockpicking, Hotwiring, Comms/EW, Climbing, Swimming & EOD)
 
 > **GM Guide:** [Standalone Skill Solvers](../guides/skill-solvers.md) · [Technical Index](../../TECHNICAL.md)
 
@@ -50,6 +50,12 @@
 * **Vector River Crossing & Ford Hydrodynamic Stability**: Computes true ferry angle and downstream sweep (`downstreamDriftM`) from swim speed vs. `currentSpeedMs` across `SWIM_SEA_STATE_PRESETS`; in `river_ford`, compares fluid drag $\tfrac{1}{2}\rho A_{\text{sub}} C_d v_{\text{curr}}^2$ against submerged body normal weight $\mu_{\text{bed}} W_{\text{net}}$ (`SWIM_BED_PRESETS`) + safety tether anchorage.
 * **Cold Shock Breath-Hold & Heat-Transfer Cooling (`stepCoreTempInWater`)**: Applies involuntary `< 15 °C` cold-shock reduction to **Physique** breath-hold (`25 + 6 * endurance`) buffered by suit thermal insulation (`SWIM_EXPOSURE_PRESETS`: `bare_swimwear`, `wet_bdu_uniform`, `wetsuit_3mm`, `wetsuit_7mm`, `drysuit_immersion`), and sub-steps conductive/convective core heat loss vs. shivering & stroke work (`SPECIFIC_HEAT_BODY = 3470 J/(kg·°C)`), predicting time to hand numbness, `< 35 °C`, `< 32 °C`, and `< 28 °C`.
 * **Medical Exposure Transfer (`buildWaterExposureSpec`, `applyWaterExposureToCombatant`)**: Commits updated `coreTempC`, `wetnessPct`, anaerobic/aerobic exhaustion, cold-shock adrenaline, and near-drowning pulmonary aspiration (`buildAspirationWoundSpec()`) straight to `combatant.medical`, plus **Gemini AI Waterway Autofill** (`queryGeminiForWater()` in `js/ai-fill.js`).
+
+---
+
+## 7. EOD, Booby-Trap Disarming & Explosive Rigging (`js/eod.js`)
+* **Trigger Compatibility, Tremor & Diagnostics (`evaluateEodScenario`)**: Enforces real mechanical/electrical constraints across `EOD_TRIGGER_PRESETS` (`pull_tripwire`, `tension_release` snap-on-cut, `pressure_plate`, `pressure_release`, `mercury_tilt`, `rcied_rf`, `timer_chemical`, `command_demolition`) and `EOD_METHOD_PRESETS` (`visual_probe`, `pin_bypass`, `wire_cutters`, `remote_hook_line`, `multimeter_shunt`, `ecm_jammer`, `water_disruptor`, `crimp_prime`). Combines operator HR tremor (`> 105 bpm`), `coreTempC` shivering (`< 36.2 °C`), PPE glove dexterity penalties (`EOD_PPE_PRESETS`), wire tension (`N`), slip tolerance (`mm`), and hidden secondary anti-handling discovery (`diagnosticPct`).
+* **Blast Standoff, Misfire Trauma & Map Detonation (`buildEodExplosiveSpec`, `buildEodMisfireWoundSpec`)**: Delegates point-blank/standoff overpressure (`kPa`), Gurney fragment velocity (`m/s`), and BIP evacuation radii directly to `js/explosives.js` (`computeBlastOverpressureKpa`, `computeDetonationBlastRadii`, `computeGurneyVelocityMs`), attenuating lethal blast and close-range hand/arm trauma by `EOD_PPE_PRESETS` (`bomb_suit_shield` `0.28x` blast / `0.14x` frag), with live Tactical Map detonation and **Gemini AI Ordnance Autofill** (`queryGeminiForEod()` in `js/ai-fill.js`).
 
 ---
 [← Medical & Visibility](medical-and-visibility.md) · [Technical Index](../../TECHNICAL.md)

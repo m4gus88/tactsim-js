@@ -1282,3 +1282,69 @@ export async function queryGeminiForAtmosphere({ apiKey, model = DEFAULT_GEMINI_
     model: chosenModel
   };
 }
+
+/**
+ * Query Gemini to populate realistic ordnance mass, casing weight, fuzing category,
+ * and blast/Gurney specs for historical UXO, military mines, or tactical traps.
+ */
+export async function queryGeminiForEod({ apiKey, model = DEFAULT_GEMINI_MODEL, query, fetchImpl = fetch }) {
+  const schema = {
+    type: 'OBJECT',
+    required: ['deviceName', 'triggerType', 'wiring', 'hasAntiHandling', 'fillerMassG', 'caseMassG', 'tntEquiv', 'gurneyConstMs', 'triggerToleranceMm', 'concealedCamo', 'notes'],
+    properties: {
+      deviceName: { type: 'STRING', description: 'Concise historical ordnance, mine, or tactical munition name' },
+      triggerType: {
+        type: 'STRING',
+        enum: ['pull_tripwire', 'tension_release', 'pressure_plate', 'pressure_release', 'mercury_tilt', 'rcied_rf', 'timer_chemical', 'command_demolition'],
+        description: 'Dominant fuzing or trigger switch category'
+      },
+      wiring: {
+        type: 'STRING',
+        enum: ['clean_single', 'dual_color', 'monocolor_ratsnest'],
+        description: 'Wiring / mechanical lead complexity'
+      },
+      hasAntiHandling: { type: 'BOOLEAN', description: 'True if ordnance commonly includes an auxiliary anti-lift or secondary booby trap' },
+      fillerMassG: { type: 'NUMBER', description: 'Explosive filler charge mass in grams (10 to 50000)' },
+      caseMassG: { type: 'NUMBER', description: 'Fragmentation steel/metal casing mass in grams (0 to 120000)' },
+      tntEquiv: { type: 'NUMBER', description: 'TNT relative effectiveness factor (0.5 to 1.8)' },
+      gurneyConstMs: { type: 'NUMBER', description: 'Gurney fragment characteristic velocity in m/s (1500 to 3100)' },
+      triggerToleranceMm: { type: 'NUMBER', description: 'Typical trigger actuation travel in mm (0.5 to 15)' },
+      concealedCamo: { type: 'NUMBER', description: 'Concealment difficulty tier 0 to 10' },
+      notes: { type: 'STRING', description: 'Brief 1-2 sentence EOD hazard & render-safe consideration note (no assembly instructions).' }
+    }
+  };
+
+  const systemText = [
+    'You are a military explosive ordnance disposal (EOD) encyclopedia assistant populating a tabletop ballistics & UXO simulator.',
+    'Given a named military mine, artillery shell UXO, breaching charge, or tactical scenario archetype, return high-level reference parameters: munition name, fuze/trigger category, lead complexity, whether anti-handling features are typical, explosive filler mass (g), casing mass (g), TNT relative effectiveness, Gurney constant (m/s), trigger travel tolerance (mm), concealment (0-10), and a brief hazard note.',
+    'Do NOT include operational assembly or fabrication steps. Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  return {
+    eod: {
+      preset: 'custom',
+      deviceName: String(parsed?.deviceName || cleanQuery).trim(),
+      triggerType: cleanEnum(parsed?.triggerType, ['pull_tripwire', 'tension_release', 'pressure_plate', 'pressure_release', 'mercury_tilt', 'rcied_rf', 'timer_chemical', 'command_demolition'], 'pull_tripwire'),
+      wiring: cleanEnum(parsed?.wiring, ['clean_single', 'dual_color', 'monocolor_ratsnest'], 'clean_single'),
+      hasAntiHandling: Boolean(parsed?.hasAntiHandling),
+      fillerMassG: cleanNum(parsed?.fillerMassG, 10, 50000, 180, 0),
+      caseMassG: cleanNum(parsed?.caseMassG, 0, 120000, 210, 0),
+      tntEquiv: cleanNum(parsed?.tntEquiv, 0.3, 2.0, 1.25, 2),
+      gurneyConstMs: cleanNum(parsed?.gurneyConstMs, 1000, 3500, 2600, 0),
+      triggerToleranceMm: cleanNum(parsed?.triggerToleranceMm, 0.3, 25, 3.0, 1),
+      concealedCamo: cleanNum(parsed?.concealedCamo, 0, 10, 4, 0),
+      notes: String(parsed?.notes || '').trim()
+    },
+    notes: String(parsed?.notes || '').trim(),
+    model: chosenModel
+  };
+}

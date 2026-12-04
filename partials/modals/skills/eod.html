@@ -1,0 +1,205 @@
+<div class="modal-backdrop hidden" id="eod-modal">
+  <div class="modal-window modal-detection">
+    <div class="modal-header">
+      <div class="inv-header-title">
+        <h3>EOD, Booby-Trap Disarming &amp; Explosive Rigging</h3>
+        <span class="badge" id="eod-verdict-badge">Solid Safe Margin</span>
+      </div>
+      <div class="det-header-tools">
+        <button type="button" class="btn btn-tiny" id="btn-eod-pull-operator" title="Pull Skill, Agility, HR (tremor), Core Temp (shivering), Fatigue, Arm Impairment &amp; Lighting from active Combatant/Scene">Pull Operator</button>
+        <button type="button" class="btn btn-tiny" id="btn-eod-reset-attempt" title="Reset diagnostics sweep progress, elapsed time &amp; last roll on current device">Reset Progress</button>
+        <button type="button" class="btn btn-tiny" id="btn-eod-reset-all" title="Reset all EOD trigger, payload, and operator inputs to defaults">Reset All</button>
+        <button type="button" class="btn btn-sm" id="btn-close-eod">✕</button>
+      </div>
+    </div>
+
+    <div class="det-modal-body">
+      <div class="dm-ai-box skill-ai-box" id="eod-ai-box">
+        <div class="dm-ai-header">
+          <span class="dm-ai-title">AI Ordnance / Mine / IED Reference Autofill (Gemini)</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="badge dm-ai-key-badge" id="eod-ai-key-status">API Key Needed</span>
+            <button type="button" class="btn btn-tiny" id="btn-eod-ai-settings">API Settings</button>
+          </div>
+        </div>
+        <div class="dm-ai-query-row">
+          <input type="text" id="eod-ai-query" placeholder="Name military UXO, mine, or tactical archetype (e.g., M18A1 Claymore tripwire, WWII S-Mine 35, 155mm M107 shell UXO)..." />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-eod-ai-fill">Autofill Device</button>
+        </div>
+        <div class="dm-ai-settings hidden" id="eod-ai-settings">
+          <div class="dm-ai-settings-grid">
+            <input type="password" id="eod-ai-key-input" placeholder="Paste Gemini API key (shared with Data Manager, stored locally)..." autocomplete="off" />
+            <input type="text" id="eod-ai-model-input" list="eod-ai-model-list" value="gemini-2.5-flash" placeholder="Gemini Model ID" />
+            <datalist id="eod-ai-model-list">
+              <option value="gemini-2.5-flash"></option>
+              <option value="gemini-2.5-pro"></option>
+              <option value="gemini-2.5-flash-lite"></option>
+            </datalist>
+          </div>
+          <div class="dm-ai-settings-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-eod-ai-save-cfg">Save Settings</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-eod-ai-clear-cfg">Clear Key</button>
+            <span class="muted-text" style="font-size:0.72rem;">Shares the same local browser Gemini API key as Data Manager.</span>
+          </div>
+        </div>
+        <div class="dm-ai-status hidden" id="eod-ai-status"></div>
+      </div>
+
+      <div class="lock-progress-strip">
+        <div class="lock-prog-top">
+          <span class="lock-prog-label" id="eod-prog-label">Diagnostics: 0% • Elapsed 0.0s</span>
+          <span class="lock-prog-flags" id="eod-status-flags">—</span>
+        </div>
+        <div class="lock-prog-track">
+          <div class="lock-prog-fill" id="eod-prog-fill" style="width: 0%;"></div>
+        </div>
+        <div class="hw-vehicle-note muted-text" id="eod-device-note">—</div>
+      </div>
+
+      <div class="det-results-grid">
+        <div class="det-out-card">
+          <div class="det-out-title">Task Odds &amp; Hand Steadiness</div>
+          <div class="det-out-primary" id="eod-out-pct">—</div>
+          <div class="det-out-sub" id="eod-out-time">—</div>
+          <div class="det-out-detail" id="eod-out-motor">—</div>
+        </div>
+        <div class="det-out-card">
+          <div class="det-out-title">Misfire Blast &amp; Safe BIP Radius</div>
+          <div class="det-out-primary" id="eod-out-blast">—</div>
+          <div class="det-out-sub" id="eod-out-radii">—</div>
+          <div class="det-out-detail" id="eod-out-compat">—</div>
+        </div>
+        <div class="det-out-card det-out-combined">
+          <div class="det-out-title">Resolve Check &amp; Detonation (d100)</div>
+          <div class="det-out-primary" id="eod-out-bands">—</div>
+          <div class="det-roll-bar">
+            <input type="number" id="eod-d100-input" min="1" max="100" step="1" placeholder="d100" title="Optional manual d100 roll (leave blank for random)" />
+            <button type="button" class="btn btn-primary btn-tiny" id="btn-eod-roll">Roll Check</button>
+            <button type="button" class="btn btn-danger btn-tiny" id="btn-eod-apply-med" title="Apply close-range/PPE-attenuated misfire blast &amp; frag trauma straight to active Combatant Medical state">Apply Misfire → Medical</button>
+            <button type="button" class="btn btn-accent-outline btn-tiny" id="btn-eod-detonate-map" title="Trigger full 3D Blast &amp; Gurney Frag detonation at this operator's standoff position on the Tactical Map">Detonate on Map</button>
+          </div>
+          <div class="det-out-detail" id="eod-out-roll-result">Roll &lt;= Success % to probe/render safe/arm; high failures snap-trigger device!</div>
+          <div class="muted-text hidden" id="eod-apply-status" style="font-size:0.74rem; margin-top:4px; color:#9be9a8;">—</div>
+        </div>
+      </div>
+
+      <div class="det-inputs-grid">
+        <div class="input-group-box">
+          <div class="group-title">Device, Fuzing &amp; Mechanical Trap</div>
+          <div class="form-row">
+            <label for="eod-mode">Activity Mode</label>
+            <select id="eod-mode"></select>
+          </div>
+          <div class="form-row">
+            <label for="eod-preset">Ordnance / Trap Preset</label>
+            <select id="eod-preset"></select>
+          </div>
+          <div class="form-row">
+            <label for="eod-name">Device / Charge Label</label>
+            <input type="text" id="eod-name" placeholder="e.g., M67 Door-Jamb Trap" />
+          </div>
+          <div class="form-row">
+            <label for="eod-trigger">Fuzing / Trigger Mechanism</label>
+            <select id="eod-trigger"></select>
+          </div>
+          <div class="form-row">
+            <label for="eod-wiring">Circuit / Wiring Layout</label>
+            <select id="eod-wiring"></select>
+          </div>
+          <div class="form-row">
+            <label for="eod-tension">Tripwire Tension (N)</label>
+            <input type="number" id="eod-tension" min="0" max="150" step="1" value="14" />
+          </div>
+          <div class="form-row">
+            <label for="eod-tolerance">Trigger Slip Tolerance (mm)</label>
+            <input type="number" id="eod-tolerance" min="0.3" max="25" step="0.2" value="4.0" />
+          </div>
+          <div class="form-row">
+            <label for="eod-concealed">Concealment / Camo Tier (0–10)</label>
+            <input type="number" id="eod-concealed" min="0" max="10" step="1" value="2" />
+          </div>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="eod-anti-handling" />
+            <span>Hidden Secondary Anti-Handling / Anti-Lift Switch</span>
+          </label>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="eod-corroded" />
+            <span>Rusted / Corroded / Stuck Pin</span>
+          </label>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Tools, PPE &amp; Explosive Charge</div>
+          <div class="form-row">
+            <label for="eod-method">Tool / Neutralization Method</label>
+            <select id="eod-method"></select>
+          </div>
+          <div class="form-row">
+            <label for="eod-ppe">Operator PPE / Blast Shield</label>
+            <select id="eod-ppe"></select>
+          </div>
+          <div class="form-row">
+            <label for="eod-standoff">Operator Standoff Distance (m)</label>
+            <input type="number" id="eod-standoff" min="0.3" max="100" step="0.1" value="0.55" />
+          </div>
+          <div class="form-row">
+            <label for="eod-filler-g">Explosive Filler Mass (g)</label>
+            <input type="number" id="eod-filler-g" min="10" max="50000" step="10" value="180" />
+          </div>
+          <div class="form-row">
+            <label for="eod-case-g">Fragmenting Casing Mass (g)</label>
+            <input type="number" id="eod-case-g" min="0" max="120000" step="10" value="210" />
+          </div>
+          <div class="form-row">
+            <label for="eod-tnt-eq">TNT Equivalence Factor</label>
+            <input type="number" id="eod-tnt-eq" min="0.3" max="2.0" step="0.05" value="1.28" />
+          </div>
+          <div class="form-row">
+            <label for="eod-gurney">Gurney Velocity Const (m/s)</label>
+            <input type="number" id="eod-gurney" min="1000" max="3500" step="50" value="2700" />
+          </div>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="eod-ecm-active" />
+            <span>ECM RF Jammer Bubble Powered</span>
+          </label>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Operator Dexterity &amp; Tremor State</div>
+          <div class="form-row">
+            <label for="eod-skill">EOD / Demolitions Skill (1–10)</label>
+            <input type="number" id="eod-skill" min="1" max="10" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="eod-agi">Agility / Fine Motor (1–10)</label>
+            <input type="number" id="eod-agi" min="1" max="10" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="eod-hr">Heart Rate / Pulse Tremor (bpm)</label>
+            <input type="number" id="eod-hr" min="40" max="200" step="2" value="78" />
+          </div>
+          <div class="form-row">
+            <label for="eod-core-temp">Core Temp / Shivering (°C)</label>
+            <input type="number" id="eod-core-temp" min="24" max="42" step="0.1" value="37.0" />
+          </div>
+          <div class="form-row">
+            <label for="eod-fatigue">Aerobic Fatigue (%)</label>
+            <input type="number" id="eod-fatigue" min="0" max="100" step="5" value="0" />
+          </div>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="eod-dim-light" />
+            <span>Dim / Blackout Lighting Penalty</span>
+          </label>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="eod-one-arm" />
+            <span>One Arm Impaired / Injured</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-done-eod">Done</button>
+      </div>
+    </div>
+  </div>
+</div>

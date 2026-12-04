@@ -23,6 +23,7 @@ import { normalizeHotwiringState } from './hotwiring.js';
 import { normalizeCommsState } from './comms.js';
 import { normalizeClimbingState } from './climbing.js';
 import { normalizeSwimmingState } from './swimming.js';
+import { normalizeEodState } from './eod.js';
 import { normalizeClinchesList } from './grappling.js';
 
 export { normalizeInventoryList, computeCombatantInventorySummary, normalizeMoveQueue, normalizeDecisionState };
@@ -468,6 +469,7 @@ function normalizeDatabase(parsed) {
   merged.commsCalc = normalizeCommsState(merged.commsCalc);
   merged.climbingCalc = normalizeClimbingState(merged.climbingCalc);
   merged.swimmingCalc = normalizeSwimmingState(merged.swimmingCalc);
+  merged.eodCalc = normalizeEodState(merged.eodCalc);
   const prevVersion = Number(parsed && parsed.schemaVersion) || 1;
   if (prevVersion < 27) {
     merged.uiPanels = structuredClone(defUi);

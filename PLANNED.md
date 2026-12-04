@@ -1,6 +1,5 @@
 ### Planned
 * Physics-driven standalone **Skill Solvers** (`Skill Solvers ▾` menu):
-  * EOD, booby-trap disarming & explosive rigging (tripwires, anti-tilt/pressure switches, wire tension, Blast/Frag misfire links)
   * Mechanical & ballistic breaching (door swing, hinges/deadbolts, rams/Halligans, breaching slugs, linear charges)
 * `Survival` menu:
   * Simulation and readout of metabolism (hunger, dehydration), sleep deprivation, extreme heat/cold, etc.
