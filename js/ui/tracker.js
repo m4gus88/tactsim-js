@@ -8,7 +8,7 @@ import {
   getLimbLabel
 } from '../species.js';
 import { VISION_OPTIC_PRESETS } from '../visibility.js';
-import { normalizeMedicalState, computeEffectiveCapabilities } from '../medical.js';
+import { normalizeMedicalState, computeEffectiveCapabilities, getActionSpeedForItem, getActionRemainingSec } from '../medical.js';
 import {
   MOVE_PACE_PRESETS,
   computeCombatantMoveSpeedMs,
@@ -106,8 +106,13 @@ export function renderCombatantTracker(db, callbacks) {
     const isShooter = char.id === db.shooterId;
     const isTarget = char.id === db.targetId;
 
+    const med = normalizeMedicalState(char.medical, char);
+    const caps = computeEffectiveCapabilities(char, db);
+
     const currentAct = char.actionQueue.at(0) || null;
-    const remaining = currentAct ? Math.max(0, currentAct.duration - currentAct.elapsed) : 0;
+    const actSpeed = currentAct ? getActionSpeedForItem(caps, currentAct) : 1.0;
+    const baseRemaining = currentAct ? Math.max(0, currentAct.duration - currentAct.elapsed) : 0;
+    const remaining = currentAct ? getActionRemainingSec(caps, currentAct) : 0;
     const pct = currentAct ? Math.min(100, (currentAct.elapsed / currentAct.duration) * 100) : 100;
 
     const frag = tpl.content.cloneNode(true);
@@ -124,8 +129,6 @@ export function renderCombatantTracker(db, callbacks) {
       moreBtn.addEventListener('click', () => callbacks.onToggleCardDetails?.());
     }
 
-    const med = normalizeMedicalState(char.medical, char);
-    const caps = computeEffectiveCapabilities(char, db);
     if (med.consciousness === 'dead') card.classList.add('is-dead');
     else if (med.consciousness === 'unconscious') card.classList.add('is-unconscious');
 
@@ -433,10 +436,19 @@ export function renderCombatantTracker(db, callbacks) {
 
     const firstMove = Array.isArray(char.moveQueue) ? (char.moveQueue.at(0) || null) : null;
     const actPaused = Boolean(currentAct && firstMove && isActionPausedByMovement(currentAct, firstMove));
+    const actBlocked = Boolean(currentAct && actSpeed <= 0);
     const decWaitSuffix = dec ? ' [Waiting: Decide]' : '';
+    const actStatusWrap = card.querySelector('.card-action-status');
     card.querySelector('.status-text').textContent = currentAct
-      ? currentAct.label + ': ' + remaining.toFixed(1) + 's remaining' + (actPaused ? ' [Paused: Sprint]' : '') + decWaitSuffix
+      ? currentAct.label + ': ' + remaining.toFixed(1) + 's remaining' + (actBlocked ? ' [Blocked]' : '') + (actPaused ? ' [Paused: Sprint]' : '') + decWaitSuffix
       : 'Ready / Idle';
+    if (actStatusWrap) {
+      actStatusWrap.title = currentAct
+        ? (actSpeed > 0
+            ? `Base ${baseRemaining.toFixed(1)}s remaining @ ${Math.round(actSpeed * 100)}% speed`
+            : 'Blocked (0% action speed)')
+        : '';
+    }
     card.querySelector('.queued-count').textContent = char.actionQueue.length > 1 ? '+' + (char.actionQueue.length - 1) + ' queued' : '';
     const actFill = card.querySelector('.action-progress-fill') || card.querySelector('.card-action-status + .progress-track .progress-fill');
     if (actFill) actFill.style.width = pct + '%';
@@ -468,7 +480,7 @@ export function renderCombatantTracker(db, callbacks) {
           const etaPart = Number.isFinite(remSec) ? `${remSec.toFixed(1)}s` : `${remDist.toFixed(1)}m`;
           mvText.textContent = `${paceLbl} → (${curMove.targetX.toFixed(1)}, ${curMove.targetY.toFixed(1)}): ${etaPart} @ ${spdMs.toFixed(1)}m/s` + (mvPaused ? ' [Paused]' : '') + decWaitSuffix;
         } else {
-          const mvRem = Math.max(0, (curMove.duration || 0.5) - (curMove.elapsed || 0));
+          const mvRem = Number.isFinite(remSec) ? remSec : Math.max(0, (curMove.duration || 0.5) - (curMove.elapsed || 0));
           mvPct = Math.min(100, ((curMove.elapsed || 0) / Math.max(0.1, curMove.duration || 0.5)) * 100);
           mvText.textContent = `${curMove.label}: ${mvRem.toFixed(1)}s` + (mvPaused ? ' [Paused]' : '') + decWaitSuffix;
         }

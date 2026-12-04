@@ -1754,6 +1754,16 @@ export function getActionSpeedForItem(caps, action = null) {
 }
 
 /**
+ * Compute remaining real-clock seconds for an action item divided by effective action speed.
+ */
+export function getActionRemainingSec(caps, action = null) {
+  if (!action) return 0;
+  const baseRem = Math.max(0, (action.duration || 0) - (action.elapsed || 0));
+  const spd = getActionSpeedForItem(caps, action);
+  return spd > 0 ? baseRem / spd : baseRem;
+}
+
+/**
  * Compute live combat capability modifiers for a conscious combatant based on vitals, wounds, agility & encumbrance.
  */
 export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {

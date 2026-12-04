@@ -1,4 +1,4 @@
-import { computeEffectiveCapabilities, getActionSpeedForItem } from '../medical.js';
+import { computeEffectiveCapabilities, getActionSpeedForItem, getActionRemainingSec } from '../medical.js';
 import {
   MOVE_PACE_PRESETS,
   computeCombatantMoveSpeedMs,
@@ -73,19 +73,20 @@ export function renderTimeline(db, callbacks) {
       actTrackDiv.appendChild(emptyMsg);
     } else {
       char.actionQueue.forEach((act, idx) => {
-        const rem = Math.max(0, act.duration - act.elapsed);
+        const baseRem = Math.max(0, act.duration - act.elapsed);
         const spd = getActionSpeedForItem(caps, act);
+        const effSec = getActionRemainingSec(caps, act);
         const paused = idx === 0 && isActionPausedByMovement(act, firstMove);
         const waitingDec = idx === 0 && Boolean(dec);
         const chipFrag = chipTpl.content.cloneNode(true);
         const chip = chipFrag.querySelector('.action-chip');
         if (idx === 0 && !dec) chip.classList.add('active-first');
         if (paused || waitingDec) chip.classList.add('is-paused');
-        chip.querySelector('.chip-label').textContent = act.label + ' (' + rem.toFixed(1) + 's)' + (paused ? ' [Paused]' : '') + (waitingDec ? ' [Waiting]' : '');
-        if (spd > 0) {
-          const effSec = (rem / spd).toFixed(2);
-          chip.title = `Click to remove • Effective rate ${Math.round(spd * 100)}% (~${effSec}s clock)`;
-        }
+        chip.querySelector('.chip-label').textContent =
+          act.label + ' (' + effSec.toFixed(1) + 's)' + (spd <= 0 ? ' [Blocked]' : '') + (paused ? ' [Paused]' : '') + (waitingDec ? ' [Waiting]' : '');
+        chip.title = spd > 0
+          ? `Click to remove • Actual clock ${effSec.toFixed(2)}s (base ${baseRem.toFixed(1)}s @ ${Math.round(spd * 100)}% speed)`
+          : `Click to remove • Blocked (0% rate, base ${baseRem.toFixed(1)}s)`;
         chip.addEventListener('click', () => callbacks.onRemoveAction(char.id, act.id));
         actTrackDiv.appendChild(chipFrag);
       });
@@ -120,8 +121,11 @@ export function renderTimeline(db, callbacks) {
             prevX = mv.targetX;
             prevY = mv.targetY;
           } else {
-            const rem = Math.max(0, (mv.duration || 0.5) - (mv.elapsed || 0)).toFixed(1);
-            labelTxt = `${mv.label} (${rem}s)`;
+            const baseRem = Math.max(0, (mv.duration || 0.5) - (mv.elapsed || 0));
+            const domSpd = Math.max(0.2, caps.speedByDomain?.movement ?? caps.actionSpeedMult ?? 1.0);
+            const effRem = baseRem / domSpd;
+            labelTxt = `${mv.label} (${effRem.toFixed(1)}s)`;
+            chip.title = `Click to remove • Actual clock ${effRem.toFixed(2)}s (base ${baseRem.toFixed(1)}s @ ${Math.round(domSpd * 100)}% move speed)`;
           }
           if (paused) labelTxt += ' [Paused]';
           if (waitingDec) labelTxt += ' [Waiting]';

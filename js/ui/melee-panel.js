@@ -1,5 +1,5 @@
 import { getSpeciesSpec, getCombatantScale, resolveSilhouetteKey } from '../species.js';
-import { buildEffectiveCombatant, buildWoundSpecFromOutcome } from '../medical.js';
+import { buildEffectiveCombatant, buildWoundSpecFromOutcome, getActionSpeedForItem, getActionRemainingSec } from '../medical.js';
 import { evaluateMeleeVisibility } from '../visibility.js';
 import { getCombatantTerrainProfile, getCombatantMotionState } from '../movement.js';
 import {
@@ -556,7 +556,7 @@ export function renderMeleePanel({
   if (respHintEl) {
     const defBusy = target?.actionQueue?.at(0) || null;
     if (defBusy && !defBusy.meleeReaction) {
-      const rem = Math.max(0, (defBusy.duration || 0) - (defBusy.elapsed || 0));
+      const rem = getActionRemainingSec(effDef?._medCaps, defBusy);
       respHintEl.textContent = `${target.name} is busy (${defBusy.label}, ${rem.toFixed(1)}s left) — independent action kept; pick No Defense if they don't abort.`;
       respHintEl.style.color = '#fde047';
     } else {
@@ -647,8 +647,11 @@ export function renderMeleePanel({
     }
     if (gBtn) gBtn.disabled = !gEval.allowed;
     if (gQBtn) {
+      const gDur = gEval.action?.durationSec || 1.0;
+      const gSpd = getActionSpeedForItem(effAtk?._medCaps, { domain: 'melee', duration: gDur });
+      const effGDur = gSpd > 0 ? gDur / gSpd : gDur;
       gQBtn.disabled = !gEval.allowed;
-      gQBtn.textContent = `Queue (${(gEval.action?.durationSec || 1.0).toFixed(1)}s)`;
+      gQBtn.textContent = `Queue (${effGDur.toFixed(1)}s)`;
     }
   }
 

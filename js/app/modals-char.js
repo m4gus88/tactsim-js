@@ -21,6 +21,7 @@ import {
   healSingleWound,
   resolveSurvivalRoll,
   computeEffectiveCapabilities,
+  getActionSpeedForItem,
   buildEffectiveCombatant,
   stopActiveBurnOnCombatant,
   toggleLimbAmputation
@@ -213,8 +214,11 @@ export function syncActionModalFields() {
       const etaEl = document.getElementById('move-eta-preview');
       if (etaEl && char) {
         const caps = computeEffectiveCapabilities(char, db);
-        const mvSpd = caps.speedByDomain?.movement ?? 1.0;
-        etaEl.textContent = `Movement speed multiplier: ${Math.round(mvSpd * 100)}% (Agility + Load)`;
+        const mvSpd = Math.max(0.2, caps.speedByDomain?.movement ?? caps.actionSpeedMult ?? 1.0);
+        const durEl = document.getElementById(kind === 'posture' ? 'move-posture-duration' : 'move-turn-duration');
+        const baseDur = Math.max(0.05, parseFloat(durEl?.value) || 0.5);
+        const effDur = baseDur / mvSpd;
+        etaEl.textContent = `Effective Clock Time: ${effDur.toFixed(2)} s (Base ${baseDur.toFixed(1)}s @ ${Math.round(mvSpd * 100)}% speed)`;
       }
     }
   } else {
@@ -231,8 +235,19 @@ export function syncActionModalFields() {
   const decEl = document.getElementById('decision-time-preview');
   if (decEl && char) {
     const ctxKey = document.getElementById('action-decision-context')?.value || getDefaultDecisionContext();
+    let actPrefix = '';
+    if (track === 'action') {
+      const lastAct = previewActions[previewActions.length - 1];
+      const caps = computeEffectiveCapabilities(char, db);
+      const actSpd = getActionSpeedForItem(caps, lastAct);
+      if (actSpd > 0) {
+        actPrefix = `Action Time: ${(lastAct.duration / actSpd).toFixed(2)} s (${Math.round(actSpd * 100)}% spd) • `;
+      } else {
+        actPrefix = 'Action Time: Blocked (0% spd) • ';
+      }
+    }
     if (ctxKey === 'none') {
-      decEl.textContent = 'OODA Decision Time: 0.00 s (Instant / GM Bypass)';
+      decEl.textContent = `${actPrefix}OODA Decision: 0.00 s (Instant / GM Bypass)`;
     } else {
       const spec = computeDecisionTimeSpec({
         combatant: char,
@@ -243,8 +258,8 @@ export function syncActionModalFields() {
         db
       });
       decEl.textContent = spec
-        ? `OODA Decision Time: ${spec.duration.toFixed(2)} s (${spec.domainLabel} • Skill ${spec.skillUsed.toFixed(1)}${spec.isDualTrack ? ' • Dual-Track' : ''})`
-        : 'OODA Decision Time: 0.00 s';
+        ? `${actPrefix}OODA Decision: ${spec.duration.toFixed(2)} s (${spec.domainLabel} • Skill ${spec.skillUsed.toFixed(1)}${spec.isDualTrack ? ' • Dual-Track' : ''})`
+        : `${actPrefix}OODA Decision: 0.00 s`;
     }
   }
 }

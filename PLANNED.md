@@ -12,11 +12,11 @@
   * Water sourcing & purification (catchment/stream yield, boiling altitude/fuel vs chemical/filter pathogen risk, dehydration)
   * Shelter construction & thermoregulation (insulation R-value, windchill, ground conduction, wet gear chill, hypothermia/frostbite)
   * Land navigation & orienteering (dead-reckoning drift, slope/terrain error, visibility/celestial fixes, declination)
+* `Social Skill Solvers ▾` menu:
   * Negotiation & bargaining (BATNA/ZOPA hard limits, leverage, urgency/deadlines, trust baseline, concession & walk-away curves)
   * Deception, bluffing & social engineering (truth-default vs scrutiny tier, plausibility, verifiable props/credentials, cognitive-load questioning decay)
   * Intimidation, coercion & surrender (perceived lethality/immediacy, threat credibility, target morale/wounds, cost of compliance vs flight/escalation backfire)
   * Interrogation & elicitation (HIG/PEACE rapport & strategic use of evidence vs coercive pressure, accurate intel vs false-confession/misinformation risk)
-* Speed readout clarity
 * Dynamic cover (damage, breaches, etc)
 * Vehicle combat & silhouettes, maybe
 * Launchers, anti-vehicle weapons (with backblast simulation)
