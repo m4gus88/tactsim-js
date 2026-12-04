@@ -1,0 +1,180 @@
+<div class="modal-backdrop hidden" id="forensics-modal">
+  <div class="modal-window modal-detection">
+    <div class="modal-header">
+      <div class="inv-header-title">
+        <h3>Crime-Scene Forensics, Ballistics &amp; PMI</h3>
+        <span class="badge" id="for-verdict-badge">Airtight Reconstruction</span>
+      </div>
+      <div class="det-header-tools">
+        <button type="button" class="btn btn-tiny" id="btn-for-pull-inv" title="Pull Skill from active Combatant as Investigator">Pull Investigator</button>
+        <button type="button" class="btn btn-tiny" id="btn-for-pull-victim" title="Pull real Wounds, Cavity/Bleed Signature, Core Temp &amp; Clothing from selected Victim">Pull Victim Body</button>
+        <button type="button" class="btn btn-tiny" id="btn-for-pull-weapon" title="Pull Caliber &amp; Action/Casing Pattern from active Combatant’s firearm">Pull Weapon</button>
+        <button type="button" class="btn btn-tiny" id="btn-for-pull-weather" title="Pull Temperature &amp; Wind Speed from Atmosphere">Pull Weather</button>
+        <button type="button" class="btn btn-tiny" id="btn-for-reset-attempt" title="Reset completed exam phases &amp; last roll">Reset Exam</button>
+        <button type="button" class="btn btn-tiny" id="btn-for-reset-all" title="Reset all forensic parameters to defaults">Reset All</button>
+        <button type="button" class="btn btn-sm" id="btn-close-forensics">✕</button>
+      </div>
+    </div>
+
+    <div class="det-modal-body">
+      <div class="dm-ai-box skill-ai-box" id="for-ai-box">
+        <div class="dm-ai-header">
+          <span class="dm-ai-title">AI Crime-Scene Reconstruction Autofill (Gemini)</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="badge dm-ai-key-badge" id="for-ai-key-status">API Key Needed</span>
+            <button type="button" class="btn btn-tiny" id="btn-for-ai-settings">API Settings</button>
+          </div>
+        </div>
+        <div class="dm-ai-query-row">
+          <input type="text" id="for-ai-query" placeholder="Describe scene (e.g., Alley execution 9mm contact shot 5h ago in heavy jacket, crowded bar knife fight wiped with bleach)..." />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-for-ai-fill">Autofill Scene</button>
+        </div>
+        <div class="dm-ai-settings hidden" id="for-ai-settings">
+          <div class="dm-ai-settings-grid">
+            <input type="password" id="for-ai-key-input" placeholder="Paste Gemini API key (shared locally)..." autocomplete="off" />
+            <input type="text" id="for-ai-model-input" list="for-ai-model-list" value="gemini-2.5-flash" placeholder="Gemini Model ID" />
+            <datalist id="for-ai-model-list">
+              <option value="gemini-2.5-flash"></option>
+              <option value="gemini-2.5-pro"></option>
+              <option value="gemini-2.5-flash-lite"></option>
+            </datalist>
+          </div>
+          <div class="dm-ai-settings-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-for-ai-save-cfg">Save Settings</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-for-ai-clear-cfg">Clear Key</button>
+            <span class="muted-text" style="font-size:0.72rem;">Shares the same local browser Gemini API key as Data Manager.</span>
+          </div>
+        </div>
+        <div class="dm-ai-status hidden" id="for-ai-status"></div>
+      </div>
+
+      <div class="lock-progress-strip">
+        <div class="lock-prog-top">
+          <span class="lock-prog-label" id="for-prog-label">Third-Floor Apartment Hallway • Scene Integrity 98% • 0 exams run</span>
+          <span class="lock-prog-flags" id="for-status-flags">—</span>
+        </div>
+        <div class="lock-prog-track">
+          <div class="lock-prog-fill" id="for-prog-fill" style="width: 98%;"></div>
+        </div>
+        <div class="hw-vehicle-note muted-text" id="for-scene-note">—</div>
+      </div>
+
+      <div class="det-results-grid">
+        <div class="det-out-card">
+          <div class="det-out-title">Evidence Recovery &amp; Ballistic / Weapon Match</div>
+          <div class="det-out-primary" id="for-out-pct">—</div>
+          <div class="det-out-sub" id="for-out-ballistic">—</div>
+          <div class="det-out-detail" id="for-out-gsr-brass">—</div>
+        </div>
+        <div class="det-out-card">
+          <div class="det-out-title">Bloodstain Vector &amp; Post-Mortem Interval (PMI)</div>
+          <div class="det-out-primary" id="for-out-pmi">—</div>
+          <div class="det-out-sub" id="for-out-spatter">—</div>
+          <div class="det-out-detail" id="for-out-rigor">—</div>
+        </div>
+        <div class="det-out-card det-out-combined">
+          <div class="det-out-title">Examine Scene &amp; Reconstruct (d100)</div>
+          <div class="det-out-primary" id="for-out-time">—</div>
+          <div class="det-roll-bar">
+            <input type="number" id="for-d100-input" min="1" max="100" step="1" placeholder="d100" title="Optional manual d100 roll (leave blank for random)" />
+            <button type="button" class="btn btn-primary btn-tiny" id="btn-for-roll">Examine Scene</button>
+          </div>
+          <div class="det-out-detail" id="for-out-roll-result">Roll &lt;= Evidence % to recover physical trace; &lt;= Full Chain % to lock shooter distance, vector &amp; PMI.</div>
+        </div>
+      </div>
+
+      <div class="det-inputs-grid">
+        <div class="input-group-box">
+          <div class="group-title">Ballistics, GSR, Brass &amp; Wound Pattern</div>
+          <div class="form-row">
+            <label for="for-mode">Primary Focus</label>
+            <select id="for-mode"></select>
+          </div>
+          <div class="form-row">
+            <label for="for-preset">Scene Preset</label>
+            <select id="for-preset"></select>
+          </div>
+          <div class="form-row">
+            <label for="for-name">Scene Location</label>
+            <input type="text" id="for-name" />
+          </div>
+          <div class="form-row">
+            <label for="for-wound">Wound / Weapon Class</label>
+            <select id="for-wound"></select>
+          </div>
+          <div class="form-row">
+            <label for="for-caliber">Caliber / Groove (mm)</label>
+            <input type="number" id="for-caliber" min="0" max="45" step="0.1" value="9.0" />
+          </div>
+          <div class="form-row">
+            <label for="for-gsr">GSR / Muzzle Stipple</label>
+            <select id="for-gsr"></select>
+          </div>
+          <div class="form-row">
+            <label for="for-brass">Spent Brass Pattern</label>
+            <select id="for-brass"></select>
+          </div>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Blood Spatter Vector &amp; Body PMI Cooling</div>
+          <div class="form-row">
+            <label for="for-spatter">Spatter Velocity Type</label>
+            <select id="for-spatter"></select>
+          </div>
+          <div class="form-row">
+            <label for="for-angle">Impact Angle (5–90°)</label>
+            <input type="number" id="for-angle" min="5" max="90" step="1" value="32" />
+          </div>
+          <div class="form-row">
+            <label for="for-hours">True Elapsed Hours (PMI)</label>
+            <input type="number" id="for-hours" min="0.1" max="168" step="0.5" value="3.5" />
+          </div>
+          <div class="form-row">
+            <label for="for-temp">Scene Temp (°C) / Wind (m/s)</label>
+            <div class="split-input">
+              <input type="number" id="for-temp" min="-30" max="50" step="0.5" value="21" />
+              <input type="number" id="for-wind" min="0" max="35" step="0.5" value="0.3" />
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="for-cloth">Body Clothing Layer</label>
+            <select id="for-cloth"></select>
+          </div>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Investigator, Kit &amp; Contamination</div>
+          <div class="form-row">
+            <label for="for-skill">Investigator Skill (1–10)</label>
+            <input type="number" id="for-skill" min="1" max="10" step="0.5" value="7" />
+          </div>
+          <div class="form-row">
+            <label for="for-kit">Forensic Equipment Kit</label>
+            <select id="for-kit"></select>
+          </div>
+          <div class="form-row">
+            <label for="for-light">Scene Illumination</label>
+            <select id="for-light"></select>
+          </div>
+          <div class="form-row">
+            <label for="for-minutes">Exam Time Available (min)</label>
+            <input type="number" id="for-minutes" min="2" max="480" step="5" value="35" />
+          </div>
+          <div class="form-row">
+            <label for="for-contam">Scene Contamination</label>
+            <select id="for-contam"></select>
+          </div>
+          <div class="form-row">
+            <label for="for-decep">Culprit Cleanup Skill (1–10)</label>
+            <input type="number" id="for-decep" min="1" max="10" step="0.5" value="4" />
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-done-forensics">Done</button>
+      </div>
+    </div>
+  </div>
+</div>

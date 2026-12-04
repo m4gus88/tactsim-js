@@ -59,5 +59,14 @@ All Skill Solvers live under **`Skill Solvers ▾`** on the top bar. Each solver
   * **12ga Frangible vs. FMJ Back-Spall**: Compare `45°` downward **Frangible Lock-Buster Slugs** (low spall) against perpendicular steel FMJ/buckshot ricochet hazards, applying mishaps via **`Apply Trauma → Medical`**.
   * **Water-Tamped Charges & MSD**: Computes directional impulse amplification (`2.1x`), stack overpressure (`kPa`) behind cover corners, Minimum Safe Distance (`m`), and optional live **`Detonate Charge on Map`**.
 
+## 9. Field Tracking, Ground Pressure & Bleed Trails (`Survival ▾ → Tracking & Field Sign`)
+* **Ground Pressure ($\text{kPa}$) vs. Substrate Yield**: Pulls **Quarry Mass + Carried Kit + Active Bleed** and footprint/hoof area (or chooses a preset like *Soldier*, *Wolf*, *Bear*, *ATV*) to calculate dynamic gait bearing pressure against mud, powder snow, soft sand, pine duff, hardpack, gravel, or transfer-only concrete.
+* **Wind, Precipitation & Clotting Clock**: Pulls live **Atmosphere** wind/temperature/humidity, decays shallow prints exponentially over hours, tracks blood-drop oxidation/drying color (*Wet Bright Red* → *Tacky Crimson* → *Matte Brown* → *Flaking Black*) and predicts quarry ATLS shock collapse ahead.
+* **Counter-Tracking & `Roll Track Segment`**: Supports *Indian File*, *Stream Wading*, *Stick-to-Rock*, *Raking Flashlight/Sun* shadows, search speed vs. caution, `Pull Tracker`, and **Gemini AI Trail Autofill**.
+
+## 10. Crime-Scene Forensics, Ballistics & PMI (`Skill Solvers ▾ → Crime-Scene Forensics`)
+* **Integrated Scene Pulls**: Pull **`Investigator`** skill, **`Victim Body`** (auto-reading real wounds, cavity size, bleed severity, and clothing insulation from any combatant), **`Weapon`** (caliber mm & semi-auto vs. revolver casing pattern), and **`Weather`**.
+* **Ballistic, GSR & Spatter Vector Math**: Reconstructs entry cavitation energy, muzzle contact/tattooing distance (`GSR`), brass scatter arcs, and bloodstain impact angle (`W/L = sin θ`), alongside Henssge **Algor / Rigor / Livor Mortis** post-mortem interval (`PMI`) windows—even with scene contamination or deliberate culprit staging—plus **Gemini AI Scene Autofill**.
+
 ---
 [← Medical & Environment](medical-and-environment.md) · [Next: Skills & Progression Benchmarks →](skills-and-progression.md)

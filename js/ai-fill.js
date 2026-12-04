@@ -1455,3 +1455,131 @@ export async function queryGeminiForNutrition({ apiKey, model, query, fetchImpl 
     model: chosenModel
   };
 }
+
+/**
+ * Use Gemini API to populate a Field Tracking & Sign Reading scenario from a natural description.
+ */
+export async function queryGeminiForTracking({ apiKey, model, query, fetchImpl }) {
+  const schema = {
+    type: 'OBJECT',
+    required: ['trailName', 'mode', 'substrate', 'totalMassKg', 'contactAreaM2', 'gait', 'groupCount', 'bleedRateMlSec', 'elapsedHours', 'windSpeedMs', 'precip', 'disturbance', 'lightCondition', 'counterTracking', 'notes'],
+    properties: {
+      trailName: { type: 'STRING' },
+      mode: { type: 'STRING', enum: ['follow_trail', 'locate_sign', 'blood_follow', 'counter_track'] },
+      substrate: { type: 'STRING', enum: ['wet_mud', 'fresh_snow', 'crusted_snow', 'soft_sand', 'forest_duff', 'tall_grass', 'dry_hardpack', 'gravel_scree', 'asphalt_rock'] },
+      totalMassKg: { type: 'NUMBER' },
+      contactAreaM2: { type: 'NUMBER' },
+      gait: { type: 'STRING', enum: ['walk', 'jog_run', 'sprint', 'sneak', 'limp', 'crawl_drag'] },
+      groupCount: { type: 'INTEGER' },
+      bleedRateMlSec: { type: 'NUMBER' },
+      elapsedHours: { type: 'NUMBER' },
+      windSpeedMs: { type: 'NUMBER' },
+      precip: { type: 'STRING', enum: ['none', 'dew_fog', 'light_rain', 'heavy_rain', 'snowfall'] },
+      disturbance: { type: 'STRING', enum: ['isolated', 'wildlife', 'moderate_foot', 'heavy_traffic'] },
+      lightCondition: { type: 'STRING', enum: ['daylight', 'low_raking_sun', 'twilight', 'starlight_flashlight', 'pitch_dark_unaided', 'nvg', 'thermal_optic'] },
+      counterTracking: { type: 'STRING', enum: ['none', 'walk_hard_rock', 'stream_wade', 'indian_file', 'brush_sweep', 'false_spoor'] },
+      notes: { type: 'STRING' }
+    }
+  };
+
+  const systemText = [
+    'You are an experienced wilderness man-tracker & reconnaissance scout populating a field tracking physics calculator.',
+    'Given any trail scenario (terrain, weather, elapsed time, quarry count/load, animal or human footwear, bleeding or counter-tracking), output realistic physical parameters.',
+    'Boot sole area is ~0.024-0.026 m2; wolf paw ~0.0045 m2; deer hoof ~0.0028 m2; bear paw ~0.022 m2.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  return {
+    tracking: {
+      preset: 'custom',
+      quarryPreset: 'custom',
+      trailName: String(parsed?.trailName || cleanQuery).trim(),
+      mode: cleanEnum(parsed?.mode, ['follow_trail', 'locate_sign', 'blood_follow', 'counter_track'], 'follow_trail'),
+      substrate: cleanEnum(parsed?.substrate, ['wet_mud', 'fresh_snow', 'crusted_snow', 'soft_sand', 'forest_duff', 'tall_grass', 'dry_hardpack', 'gravel_scree', 'asphalt_rock'], 'wet_mud'),
+      totalMassKg: cleanNum(parsed?.totalMassKg, 5, 2500, 95, 1),
+      contactAreaM2: cleanNum(parsed?.contactAreaM2, 0.001, 0.4, 0.025, 4),
+      gait: cleanEnum(parsed?.gait, ['walk', 'jog_run', 'sprint', 'sneak', 'limp', 'crawl_drag'], 'walk'),
+      groupCount: Math.round(cleanNum(parsed?.groupCount, 1, 50, 1, 0)),
+      bleedRateMlSec: cleanNum(parsed?.bleedRateMlSec, 0, 50, 0, 2),
+      elapsedHours: cleanNum(parsed?.elapsedHours, 0, 336, 2.0, 2),
+      windSpeedMs: cleanNum(parsed?.windSpeedMs, 0, 50, 3.0, 1),
+      precip: cleanEnum(parsed?.precip, ['none', 'dew_fog', 'light_rain', 'heavy_rain', 'snowfall'], 'none'),
+      disturbance: cleanEnum(parsed?.disturbance, ['isolated', 'wildlife', 'moderate_foot', 'heavy_traffic'], 'isolated'),
+      lightCondition: cleanEnum(parsed?.lightCondition, ['daylight', 'low_raking_sun', 'twilight', 'starlight_flashlight', 'pitch_dark_unaided', 'nvg', 'thermal_optic'], 'daylight'),
+      counterTracking: cleanEnum(parsed?.counterTracking, ['none', 'walk_hard_rock', 'stream_wade', 'indian_file', 'brush_sweep', 'false_spoor'], 'none'),
+      notes: String(parsed?.notes || '').trim()
+    },
+    notes: String(parsed?.notes || '').trim(),
+    model: chosenModel
+  };
+}
+
+/**
+ * Use Gemini API to populate a Crime-Scene Forensics reconstruction scenario.
+ */
+export async function queryGeminiForForensics({ apiKey, model, query, fetchImpl }) {
+  const schema = {
+    type: 'OBJECT',
+    required: ['sceneName', 'mode', 'woundClass', 'gsrStipple', 'brassPattern', 'spatterType', 'impactAngleDeg', 'bulletCaliberMm', 'actualHoursDead', 'envTempC', 'bodyClothing', 'sceneContam', 'notes'],
+    properties: {
+      sceneName: { type: 'STRING' },
+      mode: { type: 'STRING', enum: ['ballistic_scene', 'blood_spatter', 'body_tod', 'melee_toolmark'] },
+      woundClass: { type: 'STRING', enum: ['rifle_hv_cavitation', 'small_caliber_fmj', 'shotgun_wad_pellets', 'edged_blade', 'heavy_blunt', 'blast_frag'] },
+      gsrStipple: { type: 'STRING', enum: ['none', 'contact_soot_star', 'close_tattoo_lt60cm', 'intermediate_60_120cm', 'distant_gt120cm'] },
+      brassPattern: { type: 'STRING', enum: ['none_absent', 'tight_extractor', 'scattered_auto', 'policed_missing'] },
+      spatterType: { type: 'STRING', enum: ['none', 'passive_drip', 'arterial_spurt', 'medium_blunt_swing', 'high_vel_gunshot'] },
+      impactAngleDeg: { type: 'NUMBER' },
+      bulletCaliberMm: { type: 'NUMBER' },
+      actualHoursDead: { type: 'NUMBER' },
+      envTempC: { type: 'NUMBER' },
+      bodyClothing: { type: 'STRING', enum: ['nude', 'light_shirt', 'heavy_jacket'] },
+      sceneContam: { type: 'STRING', enum: ['untouched', 'first_responder_walked', 'rain_fire_hose', 'deliberately_staged'] },
+      notes: { type: 'STRING' }
+    }
+  };
+
+  const systemText = [
+    'You are a forensic pathologist & crime-scene reconstructionist populating a tactical crime-scene solver.',
+    'Given a scene description (shootout, execution, stabbing, blunt assault, cold outdoor body dump, etc.), return realistic wound class, GSR range evidence, brass casing dispersion, bloodspatter type/angle, caliber in mm (0 if non-firearm), time since death in hours, ambient temp C, clothing, and contamination tier.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  return {
+    forensics: {
+      preset: 'custom',
+      sceneName: String(parsed?.sceneName || cleanQuery).trim(),
+      mode: cleanEnum(parsed?.mode, ['ballistic_scene', 'blood_spatter', 'body_tod', 'melee_toolmark'], 'ballistic_scene'),
+      woundClass: cleanEnum(parsed?.woundClass, ['rifle_hv_cavitation', 'small_caliber_fmj', 'shotgun_wad_pellets', 'edged_blade', 'heavy_blunt', 'blast_frag'], 'small_caliber_fmj'),
+      gsrStipple: cleanEnum(parsed?.gsrStipple, ['none', 'contact_soot_star', 'close_tattoo_lt60cm', 'intermediate_60_120cm', 'distant_gt120cm'], 'none'),
+      brassPattern: cleanEnum(parsed?.brassPattern, ['none_absent', 'tight_extractor', 'scattered_auto', 'policed_missing'], 'none_absent'),
+      spatterType: cleanEnum(parsed?.spatterType, ['none', 'passive_drip', 'arterial_spurt', 'medium_blunt_swing', 'high_vel_gunshot'], 'passive_drip'),
+      impactAngleDeg: cleanNum(parsed?.impactAngleDeg, 5, 90, 40, 0),
+      bulletCaliberMm: cleanNum(parsed?.bulletCaliberMm, 0, 45, 9, 2),
+      actualHoursDead: cleanNum(parsed?.actualHoursDead, 0.1, 168, 4.0, 1),
+      envTempC: cleanNum(parsed?.envTempC, -30, 50, 20, 1),
+      bodyClothing: cleanEnum(parsed?.bodyClothing, ['nude', 'light_shirt', 'heavy_jacket'], 'light_shirt'),
+      sceneContam: cleanEnum(parsed?.sceneContam, ['untouched', 'first_responder_walked', 'rain_fire_hose', 'deliberately_staged'], 'untouched'),
+      notes: String(parsed?.notes || '').trim()
+    },
+    notes: String(parsed?.notes || '').trim(),
+    model: chosenModel
+  };
+}

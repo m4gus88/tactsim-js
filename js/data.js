@@ -25,6 +25,8 @@ import { normalizeClimbingState } from './climbing.js';
 import { normalizeSwimmingState } from './swimming.js';
 import { normalizeEodState } from './eod.js';
 import { normalizeBreachingState } from './breaching.js';
+import { normalizeTrackingState } from './tracking.js';
+import { normalizeForensicsState } from './forensics.js';
 import { normalizeSurvivalConfig } from './survival.js';
 import { normalizeClinchesList } from './grappling.js';
 import { normalizeObstacleObject } from './cover-damage.js';
@@ -466,6 +468,8 @@ function normalizeDatabase(parsed) {
   merged.swimmingCalc = normalizeSwimmingState(merged.swimmingCalc);
   merged.eodCalc = normalizeEodState(merged.eodCalc);
   merged.breachingCalc = normalizeBreachingState(merged.breachingCalc);
+  merged.trackingCalc = normalizeTrackingState(merged.trackingCalc);
+  merged.forensicsCalc = normalizeForensicsState(merged.forensicsCalc);
   merged.survivalConfig = normalizeSurvivalConfig(merged.survivalConfig);
   const prevVersion = Number(parsed && parsed.schemaVersion) || 1;
   if (prevVersion < 27) {

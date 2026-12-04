@@ -14,6 +14,8 @@ import { bindClimbingModalEvents } from './app/modals-climbing.js';
 import { bindSwimmingModalEvents } from './app/modals-swimming.js';
 import { bindEodModalEvents } from './app/modals-eod.js';
 import { bindBreachingModalEvents } from './app/modals-breaching.js';
+import { bindTrackingModalEvents } from './app/modals-tracking.js';
+import { bindForensicsModalEvents } from './app/modals-forensics.js';
 import { bindSurvivalModalEvents } from './app/modals-survival.js';
 import { bindDataModalsEvents } from './app/modals-data.js';
 
@@ -108,7 +110,9 @@ async function init() {
         'partials/modals/skills/climbing.html',
         'partials/modals/skills/swimming.html',
         'partials/modals/skills/eod.html',
-        'partials/modals/skills/breaching.html'
+        'partials/modals/skills/breaching.html',
+        'partials/modals/skills/tracking.html',
+        'partials/modals/skills/forensics.html'
       ]
     }
   ]);
@@ -127,6 +131,8 @@ async function init() {
   bindSwimmingModalEvents();
   bindEodModalEvents();
   bindBreachingModalEvents();
+  bindTrackingModalEvents();
+  bindForensicsModalEvents();
   bindSurvivalModalEvents();
   bindDataModalsEvents();
   syncEnvStateToDom();

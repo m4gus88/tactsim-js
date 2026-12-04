@@ -64,4 +64,16 @@
 * **Unified Dynamic / Destroyable Cover (`js/cover-damage.js`)**: Adds persistent `obsKind` (`wall`/`door`), `doorSwing`, `lockState`, `integrityPct` (`0–100%`), `doorOpen`, `breached`, and localized `breachGaps` (`[t0, t1]` openings) onto `db.map.obstacles[]`. Enforced uniformly across `intersectObstacleRay()` (`js/map/geometry.js`), movement (`js/movement.js`), blast diffraction & grenade bounce (`js/explosives.js`), and downwind smoke blocking (`js/visibility.js`), updating dynamically from Breaching actions, gunfire energy wear (`applyBallisticDamageToObstacle`), and explosive detonations (`applyBlastDamageToObstacles`).
 
 ---
+
+## 9. Field Tracking & Bleed Trails (`js/tracking.js`)
+* **Bearing Pressure & Plasticity (`computeGroundPressureKpa`, `evaluateTrackingScenario`)**: Evaluates $P_{\text{ground}} = (m_{\text{body}}+m_{\text{kit}})\,g\,f_{\text{gait}} / (1000\,A_{\text{contact}})\;\text{kPa}$ against `TRACKING_SUBSTRATE_PRESETS` shear/bearing thresholds (`14–5000 kPa`), deriving impression depth (`mm`) vs. transfer-only sign on rock/asphalt.
+* **Weathering & Bleed Clotting Kinetics**: Applies exponential survival $\exp(-\lambda\,t)$ driven by wind speed ($v_{\text{wind}}^{1.45}$), precipitation wash, and traffic disturbance alongside bleed volume-loss prognosis (`bleedRateMlSec * elapsedSeconds`), temperature/humidity droplet drying/oxidation, raking-light relief bonuses, counter-tracking skill penalties, and `applyTrackingRoll()`, plus `queryGeminiForTracking()`.
+
+---
+
+## 10. Crime-Scene Forensics & PMI Reconstruction (`js/forensics.js`)
+* **Post-Mortem Interval (`evaluatePmiBiology`)**: Uses a plateau-shifted Henssge exponential cooling model scaled by `FORENSIC_CLOTHING_PRESETS` and convective wind degradation paired with **Rigor Mortis** and **Livor Mortis** stages (`estCoreTempC`, `rigorStage`, `livorStage`).
+* **Spatter Trigonometry, GSR & Scene Staging (`evaluateForensicsScenario`)**: Computes ellipse impact ratio $\sin\theta = W/L$, firearm discharge range tiers (`FORENSIC_GSR_PRESETS`), extractor/brass dispersion (`FORENSIC_BRASS_PRESETS`), scene time/kit curves (`FORENSIC_KIT_PRESETS`), deliberate staging deception penalties, and two-tier reconstruction rolls (`applyForensicsRoll()`), plus `queryGeminiForForensics()`.
+
+---
 [← Medical & Visibility](medical-and-visibility.md) · [Technical Index](../../TECHNICAL.md)

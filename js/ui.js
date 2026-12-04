@@ -71,3 +71,13 @@ export {
   renderSurvivalModal,
   renderSurvivalAiState
 } from './ui/modals-survival.js';
+export {
+  readTrackingModalInputs,
+  renderTrackingModal,
+  renderTrackingAiState
+} from './ui/modals-tracking.js';
+export {
+  readForensicsModalInputs,
+  renderForensicsModal,
+  renderForensicsAiState
+} from './ui/modals-forensics.js';

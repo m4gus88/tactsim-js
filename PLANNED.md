@@ -1,6 +1,5 @@
 ### Planned
 * `Survival` menu:
-  * Tracking & forensic sign reading (ground pressure $\text{kPa}$, substrate plasticity, bleed trails, wind/rain decay)
   * Fire-starting & smoke signaling (fuel moisture, wind stoking/cooling, ember time, thermal/smoke cues)
   * Hunting, snaring & trapping (prey density, wind scent cone & spooking, stalking vs stand, deadfall/snare trigger, yield & spoilage)
   * Fishing & aquatic trapping (water temp/turbidity, hook/line/spear/net/weir, feeding windows, calorie yield vs time)

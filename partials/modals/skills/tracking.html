@@ -1,0 +1,191 @@
+<div class="modal-backdrop hidden" id="tracking-modal">
+  <div class="modal-window modal-detection">
+    <div class="modal-header">
+      <div class="inv-header-title">
+        <h3>Field Tracking, Ground Pressure &amp; Bleed Sign</h3>
+        <span class="badge" id="trk-verdict-badge">Trackable Trail</span>
+      </div>
+      <div class="det-header-tools">
+        <button type="button" class="btn btn-tiny" id="btn-trk-pull-tracker" title="Pull Skill &amp; Wounded status from active Combatant">Pull Tracker</button>
+        <button type="button" class="btn btn-tiny" id="btn-trk-pull-quarry" title="Pull Mass + Gear Load, Active Bleed Rate (mL/s), and Species/Footprint from active Combatant">Pull Quarry</button>
+        <button type="button" class="btn btn-tiny" id="btn-trk-pull-weather" title="Pull Wind, Temp, Humidity &amp; Ambient Light from Atmosphere">Pull Weather</button>
+        <button type="button" class="btn btn-tiny" id="btn-trk-reset-attempt" title="Reset tracked segments, distance covered &amp; last roll">Reset Trail</button>
+        <button type="button" class="btn btn-tiny" id="btn-trk-reset-all" title="Reset all tracking &amp; quarry parameters to defaults">Reset All</button>
+        <button type="button" class="btn btn-sm" id="btn-close-tracking">✕</button>
+      </div>
+    </div>
+
+    <div class="det-modal-body">
+      <div class="dm-ai-box skill-ai-box" id="trk-ai-box">
+        <div class="dm-ai-header">
+          <span class="dm-ai-title">AI Trail &amp; Weathering Scenario Autofill (Gemini)</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="badge dm-ai-key-badge" id="trk-ai-key-status">API Key Needed</span>
+            <button type="button" class="btn btn-tiny" id="btn-trk-ai-settings">API Settings</button>
+          </div>
+        </div>
+        <div class="dm-ai-query-row">
+          <input type="text" id="trk-ai-query" placeholder="Describe trail (e.g., 3 heavily kitted soldiers in fresh snow 2h ago during breeze, bleeding deer across gravel creek)..." />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-trk-ai-fill">Autofill Trail</button>
+        </div>
+        <div class="dm-ai-settings hidden" id="trk-ai-settings">
+          <div class="dm-ai-settings-grid">
+            <input type="password" id="trk-ai-key-input" placeholder="Paste Gemini API key (shared locally)..." autocomplete="off" />
+            <input type="text" id="trk-ai-model-input" list="trk-ai-model-list" value="gemini-2.5-flash" placeholder="Gemini Model ID" />
+            <datalist id="trk-ai-model-list">
+              <option value="gemini-2.5-flash"></option>
+              <option value="gemini-2.5-pro"></option>
+              <option value="gemini-2.5-flash-lite"></option>
+            </datalist>
+          </div>
+          <div class="dm-ai-settings-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-trk-ai-save-cfg">Save Settings</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-trk-ai-clear-cfg">Clear Key</button>
+            <span class="muted-text" style="font-size:0.72rem;">Shares the same local browser Gemini API key as Data Manager.</span>
+          </div>
+        </div>
+        <div class="dm-ai-status hidden" id="trk-ai-status"></div>
+      </div>
+
+      <div class="lock-progress-strip">
+        <div class="lock-prog-top">
+          <span class="lock-prog-label" id="trk-prog-label">Muddy Forest Logging Road • Sign Remaining 78% • 0 segs / 0 m followed</span>
+          <span class="lock-prog-flags" id="trk-status-flags">—</span>
+        </div>
+        <div class="lock-prog-track">
+          <div class="lock-prog-fill" id="trk-prog-fill" style="width: 78%;"></div>
+        </div>
+        <div class="hw-vehicle-note muted-text" id="trk-trail-note">—</div>
+      </div>
+
+      <div class="det-results-grid">
+        <div class="det-out-card">
+          <div class="det-out-title">Hold Trail &amp; Forensic Read Odds</div>
+          <div class="det-out-primary" id="trk-out-pct">—</div>
+          <div class="det-out-sub" id="trk-out-pressure">—</div>
+          <div class="det-out-detail" id="trk-out-decay">—</div>
+        </div>
+        <div class="det-out-card">
+          <div class="det-out-title">Age Bracket, Bleed &amp; Quarry Prognosis</div>
+          <div class="det-out-primary" id="trk-out-age">—</div>
+          <div class="det-out-sub" id="trk-out-bleed">—</div>
+          <div class="det-out-detail" id="trk-out-prognosis">—</div>
+        </div>
+        <div class="det-out-card det-out-combined">
+          <div class="det-out-title">Track Segment Roll (d100)</div>
+          <div class="det-out-primary" id="trk-out-inferred">—</div>
+          <div class="det-roll-bar">
+            <input type="number" id="trk-d100-input" min="1" max="100" step="1" placeholder="d100" title="Optional manual d100 roll (leave blank for random)" />
+            <button type="button" class="btn btn-primary btn-tiny" id="btn-trk-roll">Roll Track Segment</button>
+          </div>
+          <div class="det-out-detail" id="trk-out-roll-result">Roll &lt;= Hold % to follow next 15-min trail segment; &lt;= Detail % for exact load/count/condition.</div>
+        </div>
+      </div>
+
+      <div class="det-inputs-grid">
+        <div class="input-group-box">
+          <div class="group-title">Substrate &amp; Quarry Mechanics</div>
+          <div class="form-row">
+            <label for="trk-mode">Tracking Focus</label>
+            <select id="trk-mode"></select>
+          </div>
+          <div class="form-row">
+            <label for="trk-preset">Trail Scenario Preset</label>
+            <select id="trk-preset"></select>
+          </div>
+          <div class="form-row">
+            <label for="trk-name">Trail / Location Label</label>
+            <input type="text" id="trk-name" />
+          </div>
+          <div class="form-row">
+            <label for="trk-substrate">Ground Substrate</label>
+            <select id="trk-substrate"></select>
+          </div>
+          <div class="form-row">
+            <label for="trk-quarry-preset">Quarry Footprint Type</label>
+            <select id="trk-quarry-preset"></select>
+          </div>
+          <div class="form-row">
+            <label for="trk-mass">Body + Kit Mass (kg)</label>
+            <input type="number" id="trk-mass" min="5" max="2500" step="1" value="112" />
+          </div>
+          <div class="form-row">
+            <label for="trk-area">Sole / Paw Area (m²)</label>
+            <input type="number" id="trk-area" min="0.001" max="0.4" step="0.001" value="0.025" />
+          </div>
+          <div class="form-row">
+            <label for="trk-gait">Movement Gait</label>
+            <select id="trk-gait"></select>
+          </div>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Bleed Trail, Decay &amp; Weathering</div>
+          <div class="form-row">
+            <label for="trk-group">Quarry Group Size</label>
+            <input type="number" id="trk-group" min="1" max="50" step="1" value="3" />
+          </div>
+          <div class="form-row">
+            <label for="trk-bleed">Quarry Bleed Rate (mL/s)</label>
+            <input type="number" id="trk-bleed" min="0" max="50" step="0.1" value="0" />
+          </div>
+          <div class="form-row">
+            <label for="trk-hours">Hours Since Passage</label>
+            <input type="number" id="trk-hours" min="0" max="336" step="0.25" value="2" />
+          </div>
+          <div class="form-row">
+            <label for="trk-wind">Wind Speed (m/s)</label>
+            <input type="number" id="trk-wind" min="0" max="50" step="0.5" value="2.5" />
+          </div>
+          <div class="form-row">
+            <label for="trk-precip">Precipitation / Wash</label>
+            <select id="trk-precip"></select>
+          </div>
+          <div class="form-row">
+            <label for="trk-disturb">Traffic / Disturbance</label>
+            <select id="trk-disturb"></select>
+          </div>
+          <div class="form-row">
+            <label for="trk-temp">Air Temp (°C) / RH (%)</label>
+            <div class="split-input">
+              <input type="number" id="trk-temp" min="-50" max="55" step="1" value="14" />
+              <input type="number" id="trk-hum" min="0" max="100" step="5" value="68" />
+            </div>
+          </div>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Tracker, Light &amp; Counter-Tracking</div>
+          <div class="form-row">
+            <label for="trk-skill">Tracker Skill (1–10)</label>
+            <input type="number" id="trk-skill" min="1" max="10" step="0.5" value="7" />
+          </div>
+          <div class="form-row">
+            <label for="trk-pace">Pursuit Speed / Care</label>
+            <select id="trk-pace"></select>
+          </div>
+          <div class="form-row">
+            <label for="trk-light">Lighting / Optics</label>
+            <select id="trk-light"></select>
+          </div>
+          <div class="form-row">
+            <label for="trk-counter">Counter-Tracking Tactic</label>
+            <select id="trk-counter"></select>
+          </div>
+          <div class="form-row">
+            <label for="trk-quarry-stealth">Quarry Woodcraft (1–10)</label>
+            <input type="number" id="trk-quarry-stealth" min="1" max="10" step="0.5" value="4" />
+          </div>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="trk-wounded" />
+            <span>Tracker Wounded / Exhausted (-1.4 Skill)</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-done-tracking">Done</button>
+      </div>
+    </div>
+  </div>
+</div>
