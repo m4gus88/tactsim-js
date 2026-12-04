@@ -1,6 +1,6 @@
 # Standalone Skill Solvers (`Skill Solvers ▾`)
 
-> **Technical Reference:** [Detection, Lockpicking, Hotwiring & Comms/EW Models](../technical/skill-solvers.md)
+> **Technical Reference:** [Detection, Lockpicking, Hotwiring, Comms/EW & Climbing Models](../technical/skill-solvers.md)
 
 All Skill Solvers live under **`Skill Solvers ▾`** on the top bar. Each solver works standalone from manual GM inputs (so you can use any character sheet or skill granularity) and includes optional **Pull Operator / Scene** helpers to import lighting, distance, optics, injury, or adrenaline from the active encounter.
 
@@ -28,6 +28,14 @@ All Skill Solvers live under **`Skill Solvers ▾`** on the top bar. Each solver
 * **RF Propagation Across Bands**: Covers 8 system presets across **HF (`10 MHz` NVIS/Skywave)**, **VHF Low (`50 MHz`)**, **VHF High (`150 MHz`)**, **UHF (`450 / 900 MHz`)**, **2.4 GHz**, and **5.8 GHz**. Automatically calculates 4/3-Earth radio horizon, free-space & two-ray ground path loss, frequency-dependent forest/urban/concrete/basement/ridge attenuation, weather/ionospheric fade, and max clean range (`km`).
 * **Drone Dual-Link & Failsafe Verdicts**: Independently tracks narrowband **Control (C2)**, wideband **Video Downlink**, and weak **GPS/GNSS (`1.575 GHz`)** reception, producing clear operational outcomes (*Full C2 + Clean Video*, *Video Lost / Flying Blind*, *C2 Lost → GPS RTH Failsafe*, or *C2 + GPS Denied → Drift / Crash*).
 * **EW Jamming (`J/S` & Burn-Through) + SIGINT / DF**: Models handheld anti-drone guns, convoy barrage jammers, tactical follower/spot EW rigs, and heavy theatre jammers against FHSS anti-jam processing gain, directional antenna rejection, and terrain shielding — outputting **`J/S` ratio**, **burn-through distance (`km`)**, **Intercept %**, **DF Triangulation Lock %**, and **estimated fix radius (`±m`)** alongside a unified **`Roll Check` (`d100`)**.
+
+## 5. Climbing, Rappelling, Rope Rigging & Fall Trauma (`Climbing / Rappel`)
+* **AI Route / Structure Autofill (Gemini)**: Enter any real or improvised obstacle (e.g., *"30 m wet granite chimney"*, *"4-story brick rain gutter"*, *"18 m frozen waterfall"*, *"12 m helicopter fast-rope in 15 m/s wind"*) to auto-fill route height, surface material, weather/moisture, hold quality, recommended footwear/tools, landing substrate, and anchor options. Shares the browser-local Gemini API key (`tactsim_gemini_cfg_v1`).
+* **Four Modes (`Free Climb`, `Rappel / Fast-Rope`, `Fixed-Line Haul`, `Direct Fall / Drop`)**:
+  * **Free / Lead Climbing**: Tracks total suspended mass (`operator kg + kit kg`), **Strength-to-Weight Load Ratio**, surface friction vs. footwear/crampons/ice axes (requiring crampons/axes on sheer glacier ice), hold density, rope diameter/strength, anchor pullout margin against peak arrest force (`kN`), lead **Fall Factor**, forearm pump / exertion accumulation, and cumulative route progress (`m` & `%`).
+  * **Rappelling & Fast-Rope**: Models capstan brake friction across descenders (`Figure-8`, `ATC / Tube`, `Auto-Lock Belay / GriGri`, `Munter Hitch`, `Body Wrap`, `Fast-Rope`) vs. heavy load, wet/icy rope lubrication, gloves vs. bare-hand friction burn (`deg1`–`deg2` palm burns), rope length shortfall warnings, and rapid/fast-rope descent rates (`m/s`).
+  * **Fixed-Line Hauling**: Compares **Solo Ascender / Jumar**, **Direct 1:1 Pull**, **3:1 Z-Rig**, and **5:1 Compound Pulley** mechanical advantage against total suspended weight, pulley friction efficiency, and anchor pullout safety factor.
+  * **Direct Fall / Drop + `Apply Trauma → Medical`**: Can be triggered either automatically after a climbing/rappel/anchor failure **or directly at any time** from `Direct Fall / Drop` mode (for roof drops, blown stairs, ledges, or blast knockoffs) — resolving breakfall `d100`, impact speed (`m/s`), stopping depth & peak deceleration (`G`), landing surface trauma (*Concrete/Rock*, *Packed Dirt*, *Mud/Brush*, *Deep Snow*, *Deep Water*), and applying persistent blunt fractures/concussion or palm rope-burns straight into the selected combatant's **`Medical`** sheet.
 
 ---
 [← Medical & Environment](medical-and-environment.md) · [Next: Skills & Progression Benchmarks →](skills-and-progression.md)

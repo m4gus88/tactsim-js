@@ -21,6 +21,7 @@ import { createDefaultDetectionState, normalizeDetectionState } from './detectio
 import { createDefaultLockpickingState, normalizeLockpickingState } from './lockpicking.js';
 import { normalizeHotwiringState } from './hotwiring.js';
 import { normalizeCommsState } from './comms.js';
+import { normalizeClimbingState } from './climbing.js';
 import { normalizeClinchesList } from './grappling.js';
 
 export { normalizeInventoryList, computeCombatantInventorySummary, normalizeMoveQueue, normalizeDecisionState };
@@ -464,6 +465,7 @@ function normalizeDatabase(parsed) {
   merged.lockpickingCalc = normalizeLockpickingState(merged.lockpickingCalc);
   merged.hotwiringCalc = normalizeHotwiringState(merged.hotwiringCalc);
   merged.commsCalc = normalizeCommsState(merged.commsCalc);
+  merged.climbingCalc = normalizeClimbingState(merged.climbingCalc);
   const prevVersion = Number(parsed && parsed.schemaVersion) || 1;
   if (prevVersion < 27) {
     merged.uiPanels = structuredClone(defUi);

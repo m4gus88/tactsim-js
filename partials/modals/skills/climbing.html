@@ -1,0 +1,228 @@
+<div class="modal-backdrop hidden" id="climbing-modal">
+  <div class="modal-window modal-detection">
+    <div class="modal-header">
+      <div class="inv-header-title">
+        <h3>Climbing, Rappelling &amp; Fall Trauma</h3>
+        <span class="badge" id="climb-verdict-badge">Solid Margin</span>
+      </div>
+      <div class="det-header-tools">
+        <button type="button" class="btn btn-tiny" id="btn-climb-pull-operator" title="Pull Strength, Agility, Endurance, Body Mass, Carried Kit, Arm Impairment &amp; Wind from active Combatant">Pull Operator</button>
+        <button type="button" class="btn btn-tiny" id="btn-climb-reset-attempt" title="Clear climb progress, pump, and last roll on this route">Reset Progress</button>
+        <button type="button" class="btn btn-tiny" id="btn-climb-reset-all" title="Reset all climbing, rigging, and fall inputs to defaults">Reset All</button>
+        <button type="button" class="btn btn-sm" id="btn-close-climbing">✕</button>
+      </div>
+    </div>
+
+    <div class="det-modal-body">
+      <div class="dm-ai-box skill-ai-box" id="climb-ai-box">
+        <div class="dm-ai-header">
+          <span class="dm-ai-title">AI Route / Structure Autofill (Gemini)</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="badge dm-ai-key-badge" id="climb-ai-key-status">API Key Needed</span>
+            <button type="button" class="btn btn-tiny" id="btn-climb-ai-settings">API Settings</button>
+          </div>
+        </div>
+        <div class="dm-ai-query-row">
+          <input type="text" id="climb-ai-query" placeholder="Describe cliff, building, bridge, or drop (e.g., 5-story brick building, El Capitan Granite, 15m bridge over river)..." />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-climb-ai-fill">Autofill Route</button>
+        </div>
+        <div class="dm-ai-settings hidden" id="climb-ai-settings">
+          <div class="dm-ai-settings-grid">
+            <input type="password" id="climb-ai-key-input" placeholder="Paste Gemini API key (shared with Data Manager, stored locally)..." autocomplete="off" />
+            <input type="text" id="climb-ai-model-input" list="climb-ai-model-list" value="gemini-2.5-flash" placeholder="Gemini Model ID" />
+            <datalist id="climb-ai-model-list">
+              <option value="gemini-2.5-flash"></option>
+              <option value="gemini-2.5-pro"></option>
+              <option value="gemini-2.5-flash-lite"></option>
+            </datalist>
+          </div>
+          <div class="dm-ai-settings-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-climb-ai-save-cfg">Save Settings</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-climb-ai-clear-cfg">Clear Key</button>
+            <span class="muted-text" style="font-size:0.72rem;">Shares the same local browser Gemini API key as Data Manager.</span>
+          </div>
+        </div>
+        <div class="dm-ai-status hidden" id="climb-ai-status"></div>
+      </div>
+
+      <div class="lock-progress-strip">
+        <div class="lock-prog-top">
+          <span class="lock-prog-label" id="climb-prog-label">Progress: 0.0 / 14 m • Elapsed 0.0s • Pump 0%</span>
+          <span class="lock-prog-flags" id="climb-status-flags">—</span>
+        </div>
+        <div class="lock-prog-track">
+          <div class="lock-prog-fill" id="climb-prog-fill" style="width: 0%;"></div>
+        </div>
+        <div class="hw-vehicle-note muted-text" id="climb-route-note">—</div>
+      </div>
+
+      <div class="det-results-grid">
+        <div class="det-out-card">
+          <div class="det-out-title" id="climb-card1-title">Climb / Rappel Odds &amp; Pace</div>
+          <div class="det-out-primary" id="climb-out-pct">—</div>
+          <div class="det-out-sub" id="climb-out-time">Est. Step Time: —</div>
+          <div class="det-out-detail" id="climb-out-load">—</div>
+        </div>
+        <div class="det-out-card">
+          <div class="det-out-title">Rigging Load &amp; Shock Margin</div>
+          <div class="det-out-primary" id="climb-out-force">—</div>
+          <div class="det-out-sub" id="climb-out-fall">Fall Trauma Preview: —</div>
+          <div class="det-out-detail" id="climb-out-compat">—</div>
+        </div>
+        <div class="det-out-card det-out-combined">
+          <div class="det-out-title">Resolve Check &amp; Fall Trauma (d100)</div>
+          <div class="det-out-primary" id="climb-out-bands">—</div>
+          <div class="det-roll-bar">
+            <input type="number" id="climb-d100-input" min="1" max="100" step="1" placeholder="d100" title="Optional manual d100 roll (leave blank for random)" />
+            <button type="button" class="btn btn-primary btn-tiny" id="btn-climb-roll">Roll Check</button>
+            <button type="button" class="btn btn-danger btn-tiny" id="btn-climb-apply-fall" title="Apply current Direct Fall or active fall/burn trauma directly to selected Combatant's Medical state">Apply Trauma → Medical</button>
+          </div>
+          <div class="det-out-detail" id="climb-out-roll-result">Roll &lt;= Success % to advance cleanly; fail bands trigger slip stall or fall. Use Direct Fall mode or Apply Trauma anytime.</div>
+          <div class="muted-text hidden" id="climb-apply-status" style="font-size:0.74rem; margin-top:4px; color:#9be9a8;">—</div>
+        </div>
+      </div>
+
+      <div class="det-inputs-grid">
+        <div class="input-group-box">
+          <div class="group-title">Route, Activity &amp; Surface</div>
+          <div class="form-row">
+            <label for="climb-mode">Activity Mode</label>
+            <select id="climb-mode"></select>
+          </div>
+          <div class="form-row">
+            <label for="climb-preset">Route / Scenario Preset</label>
+            <select id="climb-preset"></select>
+          </div>
+          <div class="form-row">
+            <label for="climb-name">Route / Drop Label</label>
+            <input type="text" id="climb-name" placeholder="e.g., 4-Story Brick Wall" />
+          </div>
+          <div class="form-row" id="climb-height-wrap">
+            <label for="climb-height">Total Climb / Drop Height (m)</label>
+            <input type="number" id="climb-height" min="1" max="500" step="0.5" value="14" />
+          </div>
+          <div class="form-row" id="climb-angle-wrap">
+            <label for="climb-angle">Wall Angle (°, 90=Vert, &gt;90=Overhang)</label>
+            <input type="number" id="climb-angle" min="25" max="135" step="1" value="90" />
+          </div>
+          <div class="form-row" id="climb-surface-wrap">
+            <label for="climb-surface">Surface Friction Material</label>
+            <select id="climb-surface"></select>
+          </div>
+          <div class="form-row" id="climb-condition-wrap">
+            <label for="climb-condition">Surface Condition</label>
+            <select id="climb-condition"></select>
+          </div>
+          <div class="form-row" id="climb-hold-wrap">
+            <label for="climb-hold">Handhold &amp; Feature Quality</label>
+            <select id="climb-hold"></select>
+          </div>
+          <div class="form-row" id="climb-footwear-wrap">
+            <label for="climb-footwear">Footwear &amp; Climbing Tools</label>
+            <select id="climb-footwear"></select>
+          </div>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Rope Rigging, Anchor &amp; Fall Landing</div>
+          <div class="form-row" id="climb-rope-wrap">
+            <label for="climb-rope">Rope / Line Type</label>
+            <select id="climb-rope"></select>
+          </div>
+          <div class="form-row" id="climb-rope-len-wrap">
+            <label for="climb-rope-len">Rigged Rope Length (m)</label>
+            <input type="number" id="climb-rope-len" min="2" max="300" step="1" value="30" />
+          </div>
+          <div class="form-row" id="climb-belay-wrap">
+            <label for="climb-belay">Belay / Protection Method</label>
+            <select id="climb-belay"></select>
+          </div>
+          <div class="form-row hidden" id="climb-device-wrap">
+            <label for="climb-device">Descender / Friction Method</label>
+            <select id="climb-device"></select>
+          </div>
+          <div class="form-row hidden" id="climb-rappel-speed-wrap">
+            <label for="climb-rappel-speed">Descent Pace</label>
+            <select id="climb-rappel-speed"></select>
+          </div>
+          <div class="form-row hidden" id="climb-haul-ratio-wrap">
+            <label for="climb-haul-ratio">Ascender / Haul System</label>
+            <select id="climb-haul-ratio"></select>
+          </div>
+          <div class="form-row hidden" id="climb-haul-load-wrap">
+            <label for="climb-haul-load">Haul Pack / Casualty Mass (kg)</label>
+            <input type="number" id="climb-haul-load" min="5" max="400" step="5" value="95" />
+          </div>
+          <div class="form-row" id="climb-anchor-wrap">
+            <label for="climb-anchor">Primary Anchor Point</label>
+            <select id="climb-anchor"></select>
+          </div>
+          <label class="checkbox-label det-chk-row" id="climb-backup-wrap">
+            <input type="checkbox" id="climb-backup-anchor" checked />
+            <span>Redundant Backup / Equalized Anchor</span>
+          </label>
+          <div class="form-row">
+            <label for="climb-landing">Ground / Landing Surface</label>
+            <select id="climb-landing"></select>
+          </div>
+          <div class="form-row hidden" id="climb-fall-dist-wrap">
+            <label for="climb-fall-dist">Direct Fall Distance (m)</label>
+            <input type="number" id="climb-fall-dist" min="0.5" max="400" step="0.5" value="8" />
+          </div>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="climb-breakfall" checked />
+            <span>Attempt Agility Breakfall / PLF Roll</span>
+          </label>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Operator Mass, Kit &amp; Environment</div>
+          <div class="form-row">
+            <label for="climb-skill">Climbing / Rigging Skill (1–10)</label>
+            <input type="number" id="climb-skill" min="1" max="10" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="climb-str">Strength (1–10)</label>
+            <input type="number" id="climb-str" min="1" max="10" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="climb-agi">Agility (1–10)</label>
+            <input type="number" id="climb-agi" min="1" max="10" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="climb-end">Endurance (1–10)</label>
+            <input type="number" id="climb-end" min="1" max="10" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="climb-mass">Operator Body Mass (kg)</label>
+            <input type="number" id="climb-mass" min="12" max="400" step="1" value="78" />
+          </div>
+          <div class="form-row">
+            <label for="climb-kit">Carried Armor / Kit Mass (kg)</label>
+            <input type="number" id="climb-kit" min="0" max="200" step="0.5" value="10" />
+          </div>
+          <div class="form-row">
+            <label for="climb-fatigue">Existing Aerobic Fatigue (%)</label>
+            <input type="number" id="climb-fatigue" min="0" max="100" step="5" value="0" />
+          </div>
+          <div class="form-row">
+            <label for="climb-wind">Crosswind / Gusts (m/s)</label>
+            <input type="number" id="climb-wind" min="0" max="45" step="0.5" value="2" />
+          </div>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="climb-gloves" checked />
+            <span>Tactical Gloves Worn (Fast-Rope Protection)</span>
+          </label>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="climb-one-arm" />
+            <span>One Arm Impaired / Injured</span>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <div class="det-footer-actions">
+      <button type="button" class="btn btn-primary btn-sm" id="btn-done-climbing">Done</button>
+    </div>
+  </div>
+</div>

@@ -990,3 +990,129 @@ export async function queryGeminiForComms({
     model: chosenModel
   };
 }
+
+export async function queryGeminiForClimbing({
+  apiKey,
+  model = DEFAULT_AI_MODEL,
+  query,
+  fetchImpl = fetch
+} = {}) {
+  const cleanKey = String(apiKey || '').trim();
+  const cleanQuery = String(query || '').trim();
+  if (!cleanKey) {
+    throw new Error('Gemini API key is required.');
+  }
+  if (!cleanQuery) {
+    throw new Error('Enter a cliff, building facade, or drop scenario (e.g. "El Capitan Granite", "5-story brick building", "15m bridge over river").');
+  }
+
+  const chosenModel = String(model || DEFAULT_AI_MODEL).trim() || DEFAULT_AI_MODEL;
+  const schema = {
+    type: 'OBJECT',
+    required: [
+      'routeName', 'heightM', 'angleDeg', 'surface', 'condition',
+      'holdQuality', 'anchorType', 'landingSurface', 'notes'
+    ],
+    properties: {
+      routeName: { type: 'STRING', description: 'Concise cliff, building wall, bridge, or drop description' },
+      heightM: { type: 'NUMBER', description: 'Vertical pitch, wall height, or drop height in meters (1 to 400)' },
+      angleDeg: { type: 'NUMBER', description: 'Wall angle in degrees (45=slab, 90=vertical, 105-120=overhang)' },
+      surface: {
+        type: 'STRING',
+        enum: ['granite_rough', 'brick_masonry', 'tree_bark', 'smooth_limestone', 'smooth_concrete', 'loose_scree', 'glacier_ice'],
+        description: 'Dominant rock, building, or structural surface friction category'
+      },
+      condition: {
+        type: 'STRING',
+        enum: ['dry', 'dusty_mud', 'wet_rain', 'icy'],
+        description: 'Surface moisture/traction state'
+      },
+      holdQuality: {
+        type: 'STRING',
+        enum: ['ladder_jugs', 'good', 'moderate', 'poor', 'blank'],
+        description: 'Available handholds/footholds or window/ledge features'
+      },
+      anchorType: {
+        type: 'STRING',
+        enum: ['massive_beam', 'two_bolt_eq', 'solid_cam_rock', 'ice_screw', 'rooftop_structure', 'hasty_marginal'],
+        description: 'Typical realistic anchor option available at the top or belay ledge'
+      },
+      landingSurface: {
+        type: 'STRING',
+        enum: ['concrete_rock', 'soil_turf', 'mud_gravel', 'deep_snow_brush', 'shallow_water', 'deep_water'],
+        description: 'Landing surface directly beneath the wall or drop'
+      },
+      notes: { type: 'STRING', description: 'Brief 1-2 sentence climbing/fall hazard note covering holds, protection, and landing below.' }
+    }
+  };
+
+  const systemText = [
+    'You are a mountaineering, tactical vertical entry, and structural safety expert populating a physics-driven climbing & fall calculator.',
+    'Given a cliff face, building facade, industrial structure, tree, or fall drop description, return accurate physical route height (m), wall angle (deg), surface friction type, moisture condition, hold quality, typical top anchor option, and landing surface below.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(chosenModel)}:generateContent`;
+  const resp = await fetchImpl(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': cleanKey
+    },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemText }] },
+      contents: [{ role: 'user', parts: [{ text: cleanQuery }] }],
+      generationConfig: {
+        temperature: 0.2,
+        responseMimeType: 'application/json',
+        responseSchema: schema
+      }
+    })
+  });
+
+  let payload = null;
+  try {
+    payload = await resp.json();
+  } catch {
+    throw new Error(`Gemini API HTTP ${resp.status} (non-JSON response)`);
+  }
+  if (!resp.ok) {
+    const apiMsg = payload?.error?.message || `HTTP ${resp.status}`;
+    throw new Error(`Gemini API error: ${apiMsg}`);
+  }
+
+  const rawText = payload?.candidates?.[0]?.content?.parts
+    ?.map((p) => p?.text || '')
+    .join('')
+    .trim();
+  if (!rawText) {
+    throw new Error('Gemini returned an empty response.');
+  }
+
+  let parsed = null;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim();
+    parsed = JSON.parse(cleaned);
+  }
+
+  const cleanHeight = cleanNum(parsed?.heightM, 1, 400, 15, 1);
+  return {
+    climbing: {
+      preset: 'custom',
+      routeName: String(parsed?.routeName || cleanQuery).trim(),
+      heightM: cleanHeight,
+      fallDistanceM: cleanHeight,
+      angleDeg: cleanNum(parsed?.angleDeg, 35, 130, 88, 0),
+      surface: cleanEnum(parsed?.surface, ['granite_rough', 'brick_masonry', 'tree_bark', 'smooth_limestone', 'smooth_concrete', 'loose_scree', 'glacier_ice'], 'granite_rough'),
+      condition: cleanEnum(parsed?.condition, ['dry', 'dusty_mud', 'wet_rain', 'icy'], 'dry'),
+      holdQuality: cleanEnum(parsed?.holdQuality, ['ladder_jugs', 'good', 'moderate', 'poor', 'blank'], 'moderate'),
+      anchorType: cleanEnum(parsed?.anchorType, ['massive_beam', 'two_bolt_eq', 'solid_cam_rock', 'ice_screw', 'rooftop_structure', 'hasty_marginal'], 'rooftop_structure'),
+      landingSurface: cleanEnum(parsed?.landingSurface, ['concrete_rock', 'soil_turf', 'mud_gravel', 'deep_snow_brush', 'shallow_water', 'deep_water'], 'concrete_rock'),
+      notes: String(parsed?.notes || '').trim()
+    },
+    notes: String(parsed?.notes || '').trim(),
+    model: chosenModel
+  };
+}

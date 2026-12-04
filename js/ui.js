@@ -46,3 +46,8 @@ export {
   renderCommsModal,
   renderCommsAiState
 } from './ui/modals-comms.js';
+export {
+  readClimbingModalInputs,
+  renderClimbingModal,
+  renderClimbingAiState
+} from './ui/modals-climbing.js';

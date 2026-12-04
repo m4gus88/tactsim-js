@@ -1,9 +1,10 @@
 ### Planned
 * Physics-driven standalone **Skill Solvers** (`Skill Solvers ▾` menu):
-  * Climbing, rappelling & rope rigging (mass + carried load, surface friction, anchor pullout, fall trauma into Medical)
   * Swimming, river crossing & cold-water survival (buoyancy vs armor/kit drag, current drift, anaerobic reserve, hypothermia)
   * EOD, booby-trap disarming & explosive rigging (tripwires, anti-tilt/pressure switches, wire tension, Blast/Frag misfire links)
   * Mechanical & ballistic breaching (door swing, hinges/deadbolts, rams/Halligans, breaching slugs, linear charges)
+* `Survival` menu:
+  * Simulation and readout of metabolism (hunger, dehydration), sleep deprivation, extreme heat/cold, etc.
   * Tracking & forensic sign reading (ground pressure $\text{kPa}$, substrate plasticity, bleed trails, wind/rain decay)
   * Fire-starting & smoke signaling (fuel moisture, wind stoking/cooling, ember time, thermal/smoke cues)
   * Hunting, snaring & trapping (prey density, wind scent cone & spooking, stalking vs stand, deadfall/snare trigger, yield & spoilage)

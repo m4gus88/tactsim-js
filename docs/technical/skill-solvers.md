@@ -1,4 +1,4 @@
-# Standalone Skill Solvers (Detection, Lockpicking, Hotwiring & Comms/EW)
+# Standalone Skill Solvers (Detection, Lockpicking, Hotwiring, Comms/EW & Climbing)
 
 > **GM Guide:** [Standalone Skill Solvers](../guides/skill-solvers.md) · [Technical Index](../../TECHNICAL.md)
 
@@ -34,6 +34,14 @@
 * **Drone Dual-Link & GNSS Failsafe**: Evaluates wideband Video margin (`10–15 dB` tighter than narrowband C2) and weak `1575 MHz` GNSS/GPS margin under structural shielding or GPS jamming, resolving `Full C2 + Video`, `Video Lost / Telemetry Only`, `GPS Return-to-Home (RTH)`, or `Drift / Forced Landing / Crash`.
 * **EW Jamming (`J/S` Ratio & Burn-Through)**: Computes received jammer power (barrage spectral dilution vs. spot/follower concentration, terrain shielding, and directional RX side-lobe rejection), comparing $J/S = P_{\text{J,rx}} - P_{\text{S,rx}}$ against modulation anti-jam resistance (`analog_fm` vs. `fhss_enc` processing gain) and binary-searching exact burn-through distance $d_{\text{BT}}$.
 * **SIGINT Intercept & Direction Finding (`DF`)**: Combines enemy receiver sensitivity (`patrol_scanner`, `tactical_df_team`, `ew_array_airborne`), LPI/FHSS and directional antenna side-lobe suppression, and $\log_{10}(t_{\text{TX}})$ transmission duration to compute Intercept %, DF Lock %, triangulation CEP radius ($d \tan\theta_{\text{err}}$ in `±m`), plaintext vs. encrypted content status, unified `d100` roll resolution (`applyCommsRoll`), and **Gemini AI Radio/Drone Autofill** (`queryGeminiForComms()` in `js/ai-fill.js`).
+
+---
+
+## 5. Climbing, Rappelling, Rope Rigging & Fall Trauma (`js/climbing.js`)
+* **Biomechanics, Surface Friction & Tool Gating (`evaluateClimbingScenario`)**: Combines total suspended mass ($m_{\text{total}} = m_{\text{body}} + m_{\text{kit}}$), operator Strength/Agility/Endurance and live fatigue/wounds, surface friction (`CLIMB_SURFACE_PRESETS`), moisture/icing (`CLIMB_CONDITION_PRESETS`), hold density (`CLIMB_HOLD_PRESETS`), wind sway, and footwear/tools (`CLIMB_FOOTWEAR_PRESETS`: requiring `iceCapable` crampons/tools on `glacier_ice` and penalizing bare hands or one-arm climbs). Computes effective load ratio against operator **Physique** lift capacity and climb/rappel pace in `m/s` vs `heightM`.
+* **Belay Fall Factor, Anchor Pullout & Rope Rigging**: Evaluates `CLIMB_ROPE_PRESETS`, `CLIMB_BELAY_MODES` (`none_solo`, `top_rope`, `lead_pro`), and `ANCHOR_PRESETS` (`1.45x` redundant backup multiplier), computing potential drop distance, Fall Factor ($FF = h_{\text{fall}} / L_{\text{rope out}}$), peak arrest tension ($\text{kN}$) against dynamic/static stretch, and anchor safety factor (`pulloutMargin`), flagging `ropeShortfall` when `ropeLengthM < heightM`.
+* **Rappel Capstan Control & Haul Mechanical Advantage**: Evaluates descenders (`RAPPEL_DEVICE_PRESETS`: `autostop_grigri`, `atc_fig8`, `munter`, `dulfersitz`, `fast_rope`) for hand-brake margin and friction heat (`buildRopeBurnWoundSpec`), plus haul mechanical advantage across `HAUL_RATIO_PRESETS` (`jumar_solo`, `direct_1_1`, `z_3_1`, `compound_5_1`) with pulley efficiency losses.
+* **Fall Impact Physics & Medical Integration (`evaluateFallImpact`, `applyClimbingRoll`)**: Computes vertical impact speed $v = \sqrt{2 g h}$ (capped with air drag and breakfall reduction on a `direct_fall` or climbing/rappel failure), stopping distance and peak deceleration (`G`) against `LANDING_SURFACE_PRESETS` (`concrete_rock`, `soil_turf`, `mud_gravel`, `deep_snow_brush`, `shallow_water`, `deep_water`), generates a structured `woundSpec` (`Blunt Impact` / concussion / fracture or palm rope-burn) compatible with `applyWoundSpecToCombatant()` in `js/medical.js`, deducts aerobic exertion via `applyCombatantExertion()`, and supports schema-validated **Gemini AI Route Autofill** (`queryGeminiForClimbing()` in `js/ai-fill.js`).
 
 ---
 [← Medical & Visibility](medical-and-visibility.md) · [Technical Index](../../TECHNICAL.md)
