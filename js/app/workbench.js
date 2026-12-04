@@ -273,6 +273,7 @@ export async function runRefreshBallisticsView() {
   populateTerminalOverrideOptions(ovTarget, getCombatantOverrides(ovTarget?.id), isSecondary);
   syncMarksmanshipControls();
   drawMap();
+  if (db.uiPanels?.melee && appHooks.refreshMeleePanelView) appHooks.refreshMeleePanelView();
   saveDatabase(db);
 }
 

@@ -113,6 +113,12 @@ $$V_{\max} = 20.8 \cdot (0.68 + 0.064 \cdot \text{strength}) \cdot M_{\text{post
 * **`muzzleDevice`**: `none` ($k_{\text{gas}}=1.55$, climb `1.00`), `flash_hider` ($1.45$, `0.94`), `suppressor` ($1.15$, `0.80`), `brake` ($0.72$, `0.58`).
 * **`choke`**: Multi-pellet Gaussian $1\sigma$ base cone (`none`/`cylinder = 34.0 MOA`, `improved_cylinder = 26.0 MOA`, `modified = 20.0 MOA`, `full = 14.0 MOA`), multiplied by `ammo.patternModifier`.
 
+### 2.5 Physical Capability Benchmarks (`js/physique.js`)
+* **`computePhysicalProfile(combatant, dbOrCarried)`**: Computes both a healthy, rested, unloaded Standing baseline and live effective values factoring carried kit (`computeEncumbranceProfile`), fatigue (`fatigue.js`), wounds, limb amputations, and active terrain:
+  * **Lift, Carry & Drag**: 2-Hand Max Lift $L_{2\text{H}} = \bigl(0.45 + 0.22\,\text{str}^{1.05}\bigr) \cdot \bigl(78\,(m_{\text{kg}}/78)^{0.68}\bigr)$ scaled by arm/leg condition (`animals 1.15×`), **Fireman Carry** ($0.68\,L_{2\text{H}}$), **Casualty/Object Drag** ($0.92\,L_{2\text{H}}$), **1-Hand Lift** ($1.95 \cdot \text{baseLoadKg}$), `400 g` / `2 kg` throw ranges (`computeMaxThrowSpeedMs`), and **Grapple Power** (`computeGrapplePower`).
+  * **Speed, Jump & Posture Shifts**: Evaluates Walk, Tactical Jog, Sprint, and Prone Crawl speeds via `computeCombatantMoveSpeedMs()`, standing Broad Jump / Vertical Leap, visual-motor choice reaction latency (`ms`), and Drop-Prone / Stand-Up timing (`s`).
+  * **Sprint Burst & Endurance Simulation**: Steps `stepFatigueAndAdrenaline()` forward in `0.5 s` increments until anaerobic sprint throttling (`anaerobicReservePct < 10`) to report exact max sprint time (`s`) and distance (`m`), plus `5 s`-stepped Tactical Jog sustainability (`Sustainable 60+ min` when aerobic demand stays below ceiling, or exact exhaustion time in minutes under heavy load), recovery time (`10% → 90%`), and hypoxic breath-hold window (`26 + 6.8·End` scaled by `SpO2`, blood loss, and aerobic fatigue).
+
 ---
 
 ## 3. Encounter Clock & In-Flight Projectiles (`js/app/clock.js`)

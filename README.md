@@ -26,7 +26,7 @@ Each guide walks through the workflow and links directly to its underlying math 
 
 | Guide | What It Covers | Technical Reference |
 | :--- | :--- | :--- |
-| [Map, Timeline, Combatants & Data](docs/guides/map-and-timeline.md) | 2D tactical map, walls & terrain, Encounter Clock, dual-track Action/Move queues, OODA gate, attachments, Data Manager & AI autofill | [Core & Stats](docs/technical/core-and-stats.md) |
+| [Map, Timeline, Combatants & Data](docs/guides/map-and-timeline.md) | 2D tactical map, walls & terrain, Encounter Clock, dual-track Action/Move queues, OODA gate, attachments, Physique & Inventory load limits, Data Manager & AI autofill | [Core & Stats](docs/technical/core-and-stats.md) |
 | [Ballistics, Direct Hits & Explosives](docs/guides/ballistics-and-explosives.md) | Target Plane & X-Ray, Full Ballistics, Marksmanship holds, bursts & shotguns, cover/armor overrides, Direct Hits, hand grenades & GLs | [Ballistics](docs/technical/ballistics.md) · [Explosives & Burns](docs/technical/explosives-and-burns.md) |
 | [Melee Combat & Grappling](docs/guides/melee-and-grappling.md) | Dedicated Melee panel, 2v3 map awareness (flank/overload/cornering), contested Measure & Initiative, Stop-Hits/Double Hits, 1v1 & 2v1 Clinch & Ground grappling | [Melee & Grappling](docs/technical/melee-and-grappling.md) |
 | [Medical, Burns, Visibility & Animals](docs/guides/medical-and-environment.md) | Persistent wounds, roll-under incapacitation, ATLS vitals, fatigue/adrenaline, traumatic amputation, active burns, smoke/NVG/thermal optics, animal species | [Medical & Visibility](docs/technical/medical-and-visibility.md) |

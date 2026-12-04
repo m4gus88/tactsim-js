@@ -294,6 +294,7 @@ export function renderCombatantTracker(db, callbacks) {
       const spdPart = spSpec.canShoot ? `S:${shPct}% M:${mlPct}% Mv:${mvPct}%` : `M:${mlPct}% Mv:${mvPct}%`;
       invText.textContent = `Gear ${invSummary.equippedMassKg.toFixed(1)} + ${itemCountLabel} item${itemCount === 1 ? '' : 's'} (${invSummary.carriedMassKg.toFixed(1)} kg) • ${spdPart}`;
     }
+    card.querySelector('.btn-open-physique')?.addEventListener('click', () => callbacks.onOpenPhysiqueModal?.(char.id));
     card.querySelector('.btn-open-inv')?.addEventListener('click', () => callbacks.onOpenInventoryModal?.(char.id));
 
     const ammoBar = card.querySelector('.card-ammo-bar');

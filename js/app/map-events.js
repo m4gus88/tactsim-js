@@ -199,6 +199,7 @@ export function bindMapPanelEvents() {
         obs.y2M = yM;
       }
       drawMap();
+      if (db.uiPanels?.melee && appHooks.refreshMeleePanelView) appHooks.refreshMeleePanelView();
     },
     onMoveObstacle(oid, x1M, y1M, x2M, y2M) {
       const obs = db.map.obstacles.find((o) => o.id === oid);
@@ -208,6 +209,7 @@ export function bindMapPanelEvents() {
       obs.x2M = x2M;
       obs.y2M = y2M;
       drawMap();
+      if (db.uiPanels?.melee && appHooks.refreshMeleePanelView) appHooks.refreshMeleePanelView();
     },
     onMoveCombatant(cid, xM, yM) {
       const c = db.combatants.find((x) => x.id === cid);
@@ -217,6 +219,7 @@ export function bindMapPanelEvents() {
       if (cid === db.shooterId || cid === db.targetId) clearSimState();
       syncMapGeometryToSimulator();
       drawMap();
+      if (db.uiPanels?.melee && appHooks.refreshMeleePanelView) appHooks.refreshMeleePanelView();
     },
     onRotateCombatant(cid, facingDeg) {
       const c = db.combatants.find((x) => x.id === cid);
@@ -225,6 +228,7 @@ export function bindMapPanelEvents() {
       if (cid === db.shooterId || cid === db.targetId) clearSimState();
       syncMapGeometryToSimulator();
       drawMap();
+      if (db.uiPanels?.melee && appHooks.refreshMeleePanelView) appHooks.refreshMeleePanelView();
     },
     onPan(centerX, centerY) {
       db.map.viewCenterX = centerX;

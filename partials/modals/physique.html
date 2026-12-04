@@ -1,0 +1,89 @@
+<div class="modal-backdrop hidden" id="physique-modal">
+  <div class="modal-window modal-medical modal-physique">
+    <div class="modal-header">
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <h2 id="phys-modal-title">Physical Profile</h2>
+        <span class="badge" id="phys-status-badge">Rested</span>
+        <span class="badge inv-load-badge is-minimal" id="phys-load-badge">Minimal</span>
+      </div>
+      <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+        <button type="button" class="btn btn-sm" id="btn-phys-open-inv" title="Open Inventory &amp; Load for this combatant">Inventory</button>
+        <button type="button" class="btn btn-sm" id="btn-phys-open-med" title="Open Medical &amp; Fatigue for this combatant">Medical</button>
+        <button type="button" class="btn btn-sm" id="btn-close-physique">✕ Close</button>
+      </div>
+    </div>
+
+    <div class="medical-modal-body">
+      <div class="med-caps-banner" id="phys-summary-banner">Baseline Unloaded vs Current Effective (with Carried Kit, Fatigue &amp; Wounds)</div>
+
+      <div class="det-results-grid phys-summary-grid">
+        <div class="det-out-card">
+          <div class="det-out-title">Strength, Lift &amp; Drag</div>
+          <div class="det-out-primary" id="phys-out-lift">—</div>
+          <div class="det-out-sub" id="phys-out-carry-drag">Carry — • Drag —</div>
+          <div class="det-out-detail" id="phys-out-throw">Throw (400g / 2kg): —</div>
+        </div>
+        <div class="det-out-card">
+          <div class="det-out-title">Agility, Speed &amp; Jump</div>
+          <div class="det-out-primary" id="phys-out-sprint-spd">—</div>
+          <div class="det-out-sub" id="phys-out-jump">Broad Jump — • Vertical —</div>
+          <div class="det-out-detail" id="phys-out-react">Reaction — ms • Drop/Rise —</div>
+        </div>
+        <div class="det-out-card">
+          <div class="det-out-title">Endurance &amp; Work Capacity</div>
+          <div class="det-out-primary" id="phys-out-sprint-dur">—</div>
+          <div class="det-out-sub" id="phys-out-jog-dur">Sustained Jog: —</div>
+          <div class="det-out-detail" id="phys-out-breath">Breath-Hold — s • Recovery —</div>
+        </div>
+      </div>
+
+      <div class="input-group-box phys-enc-box">
+        <div class="target-header" style="margin-bottom:6px; flex-wrap:wrap; gap:6px;">
+          <h3>Carried Weight &amp; Encumbrance Scale</h3>
+          <span class="muted-text" id="phys-enc-summary" style="font-size:0.76rem;">—</span>
+        </div>
+        <div class="lock-prog-track phys-enc-track">
+          <div class="lock-prog-fill phys-enc-fill" id="phys-enc-fill" style="width: 0%;"></div>
+        </div>
+        <div class="phys-tier-row">
+          <span class="phys-tier-chip" id="phys-tier-min">Minimal ≤ — kg</span>
+          <span class="phys-tier-chip" id="phys-tier-light">Light ≤ — kg</span>
+          <span class="phys-tier-chip" id="phys-tier-med">Combat ≤ — kg</span>
+          <span class="phys-tier-chip" id="phys-tier-heavy">Heavy ≤ — kg</span>
+        </div>
+      </div>
+
+      <div class="input-group-box">
+        <div class="target-header" style="margin-bottom:6px;">
+          <h3>Strength &amp; Force Benchmarks (Baseline → Current)</h3>
+          <span class="muted-text" id="phys-str-tag" style="font-size:0.75rem;">Strength —</span>
+        </div>
+        <div class="med-mods-grid phys-detail-grid">
+          <div class="term-stat"><span class="term-label">1-Hand Lift / Press</span><span class="term-val" id="phys-d-1hlift">—</span></div>
+          <div class="term-stat"><span class="term-label">2-Hand Max Lift</span><span class="term-val" id="phys-d-2hlift">—</span></div>
+          <div class="term-stat"><span class="term-label">Fireman / Buddy Carry</span><span class="term-val" id="phys-d-carry">—</span></div>
+          <div class="term-stat"><span class="term-label">Casualty / Object Drag</span><span class="term-val" id="phys-d-drag">—</span></div>
+          <div class="term-stat"><span class="term-label">Throw 400g / 2kg</span><span class="term-val" id="phys-d-throw">—</span></div>
+          <div class="term-stat"><span class="term-label">Grapple Leverage Power</span><span class="term-val" id="phys-d-grapple">—</span></div>
+        </div>
+      </div>
+
+      <div class="input-group-box">
+        <div class="target-header" style="margin-bottom:6px;">
+          <h3>Agility &amp; Endurance Breakdown (Baseline → Current)</h3>
+          <span class="muted-text" id="phys-agi-end-tag" style="font-size:0.75rem;">Agility — • Endurance —</span>
+        </div>
+        <div class="med-mods-grid phys-detail-grid">
+          <div class="term-stat"><span class="term-label">Walk / Tactical Jog</span><span class="term-val" id="phys-d-walkjog">—</span></div>
+          <div class="term-stat"><span class="term-label">Sprint Speed / Crawl</span><span class="term-val" id="phys-d-sprintcrawl">—</span></div>
+          <div class="term-stat"><span class="term-label">Broad Jump / Vertical</span><span class="term-val" id="phys-d-jump">—</span></div>
+          <div class="term-stat"><span class="term-label">Reaction / Posture Shift</span><span class="term-val" id="phys-d-react">—</span></div>
+          <div class="term-stat"><span class="term-label">Sprint Burst (Time / Dist)</span><span class="term-val" id="phys-d-sprintdur">—</span></div>
+          <div class="term-stat"><span class="term-label">Sustained Jog / Breath-Hold</span><span class="term-val" id="phys-d-endurance">—</span></div>
+        </div>
+      </div>
+
+      <div class="muted-text phys-drivers-note hidden" id="phys-drivers-note" style="font-size:0.76rem;">—</div>
+    </div>
+  </div>
+</div>

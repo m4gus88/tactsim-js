@@ -37,6 +37,7 @@ import {
 import {
   renderMedicalModal,
   renderInventoryModal,
+  renderPhysiqueModal,
   renderDetectionModal,
   readDetectionModalInputs
 } from '../ui.js';
@@ -455,6 +456,19 @@ export function openInventoryModal(charId) {
   document.getElementById('inventory-modal')?.classList.remove('hidden');
 }
 
+export function refreshPhysiqueModalView() {
+  if (!appState.physModalCharId) return;
+  renderPhysiqueModal(db, appState.physModalCharId);
+}
+
+export function openPhysiqueModal(charId) {
+  const char = db.combatants.find((c) => c.id === charId);
+  if (!char) return;
+  appState.physModalCharId = charId;
+  refreshPhysiqueModalView();
+  document.getElementById('physique-modal')?.classList.remove('hidden');
+}
+
 
 export function bindCharModalsEvents() {
   const openAtmosphereModal = () => {
@@ -547,15 +561,33 @@ export function bindCharModalsEvents() {
     document.getElementById('action-modal').classList.add('hidden');
   });
 
+  const switchCombatantModal = (fromField, fromModalId, openTargetFn) => {
+    const cid = appState[fromField];
+    appState[fromField] = null;
+    document.getElementById(fromModalId)?.classList.add('hidden');
+    if (cid) openTargetFn(cid);
+  };
+
   document.getElementById('btn-close-medical')?.addEventListener('click', () => {
     appState.medModalCharId = null;
     document.getElementById('medical-modal')?.classList.add('hidden');
   });
+  document.getElementById('btn-med-open-inv')?.addEventListener('click', () => switchCombatantModal('medModalCharId', 'medical-modal', openInventoryModal));
+  document.getElementById('btn-med-open-physique')?.addEventListener('click', () => switchCombatantModal('medModalCharId', 'medical-modal', openPhysiqueModal));
 
   document.getElementById('btn-close-inventory')?.addEventListener('click', () => {
     appState.invModalCharId = null;
     document.getElementById('inventory-modal')?.classList.add('hidden');
   });
+  document.getElementById('btn-inv-open-physique')?.addEventListener('click', () => switchCombatantModal('invModalCharId', 'inventory-modal', openPhysiqueModal));
+  document.getElementById('btn-inv-open-med')?.addEventListener('click', () => switchCombatantModal('invModalCharId', 'inventory-modal', openMedicalModal));
+
+  document.getElementById('btn-close-physique')?.addEventListener('click', () => {
+    appState.physModalCharId = null;
+    document.getElementById('physique-modal')?.classList.add('hidden');
+  });
+  document.getElementById('btn-phys-open-inv')?.addEventListener('click', () => switchCombatantModal('physModalCharId', 'physique-modal', openInventoryModal));
+  document.getElementById('btn-phys-open-med')?.addEventListener('click', () => switchCombatantModal('physModalCharId', 'physique-modal', openMedicalModal));
 
   document.getElementById('inv-add-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -854,5 +886,7 @@ Object.assign(appHooks, {
   openMedicalModal,
   openInventoryModal,
   refreshMedicalModalView,
-  refreshInventoryModalView
+  refreshInventoryModalView,
+  openPhysiqueModal,
+  refreshPhysiqueModalView
 });

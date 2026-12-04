@@ -626,6 +626,7 @@ export function advanceClock(deltaSeconds) {
 
   persistAndRefresh();
   if (appState.medModalCharId) appHooks.refreshMedicalModalView();
+  if (appState.physModalCharId) appHooks.refreshPhysiqueModalView();
   const anyBurning = db.combatants.some((c) => (c.medical?.activeBurns || []).length > 0);
   const anySmoke = (db.map?.smokeClouds || []).length > 0;
   if (detonatedId || dudImpactId || impactedBullet || meleeCompleted || calcSolutionCompleted || moveProgressed || db.simMode === 'explosive' || db.simMode === 'melee' || (db.map?.activeBullets || []).length > 0 || anyBurning || anySmoke) {

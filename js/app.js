@@ -92,6 +92,7 @@ async function init() {
         'partials/modals/medical.html',
         'partials/modals/transfer.html',
         'partials/modals/inventory.html',
+        'partials/modals/physique.html',
         'partials/modals/atmosphere.html',
         'partials/modals/skills/detection.html',
         'partials/modals/skills/lockpicking.html',

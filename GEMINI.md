@@ -33,7 +33,8 @@ tactsim-js/
 │       ├── action-queue.html     # Action & Move queue modal
 │       ├── medical.html          # Medical trauma & vitals modal
 │       ├── transfer.html         # Selective JSON Export & Import modals
-│       ├── inventory.html        # Equipment Weight & Inventory modal
+│       ├── inventory.html        # Equipment Weight & Inventory modal (with live encumbrance limits bar)
+│       ├── physique.html         # Combatant Physical Profile modal (Baseline vs Live Strength/Agility/Endurance)
 │       ├── atmosphere.html       # Environment & Atmosphere modal
 │       └── skills/               # Standalone skill-solver modals (detection.html, lockpicking.html, hotwiring.html, comms.html)
 ├── assets/
@@ -68,6 +69,7 @@ tactsim-js/
     ├── hotwiring.js              # Standalone Vehicle Hotwiring & Electronic Ignition Bypass solver (with Gemini AI Vehicle Autofill)
     ├── comms.js                  # Standalone Radio Comms, Drone Links & EW Jamming / SIGINT DF solver (with Gemini AI Radio/Drone Autofill)
     ├── terminal.js               # Cover/Armor/Poncelet tissue solver, wound profile & medical prognosis
+    ├── physique.js               # Strength/Agility/Endurance capability readout (lift, carry, speed, jump, sprint endurance)
     ├── medical.js                # Persistent wounds, ATLS/Parkland hemorrhage/HR/BP/SpO2 physiology, roll-under & care
     ├── ui.js                     # Barrel re-exporting modular UI renderers & template cloners (js/ui/*.js)
     ├── ui/                       # Split UI modules (tracker, timeline, target-svg, terminal-panel, workbench-*, melee-panel, modals-*)

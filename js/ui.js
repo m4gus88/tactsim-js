@@ -28,7 +28,7 @@ export {
   renderDataManagerAiState,
   renderTransferCategoryList
 } from './ui/modals-data.js';
-export { renderMedicalModal, renderInventoryModal } from './ui/modals-character.js';
+export { renderMedicalModal, renderInventoryModal, renderPhysiqueModal } from './ui/modals-character.js';
 export {
   readDetectionModalInputs,
   renderDetectionModal,

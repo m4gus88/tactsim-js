@@ -12,6 +12,7 @@ import {
   normalizePostureForSpecies
 } from '../species.js';
 import { BODY_ARMOR_PRESETS, HELMET_PRESETS, coversArrayToMode } from '../terminal.js';
+import { computePhysicalProfile } from '../physique.js';
 import { populateVisionOpticSelect } from './tracker.js';
 
 const DM_TAB_LABELS = {
@@ -473,6 +474,31 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   }
 
   if (activeTab === 'characters') {
+    const updateDmPhysPreview = () => {
+      const prevEl = formEl.querySelector('#dm-char-phys-preview');
+      if (!prevEl) return;
+      const gNum = (name, fb) => {
+        const v = parseFloat(formEl.elements.namedItem(name)?.value);
+        return Number.isFinite(v) ? v : fb;
+      };
+      const spKey = formEl.elements.namedItem('species')?.value || 'human';
+      const prof = computePhysicalProfile({
+        id: 'dm_preview',
+        name: 'Preview',
+        species: spKey,
+        massKg: gNum('massKg', 78),
+        heightCm: gNum('heightCm', 175),
+        strength: gNum('strength', 5),
+        agility: gNum('agility', 5),
+        endurance: gNum('endurance', 5)
+      }, 0);
+      if (!prof) return;
+      const b = prof.baseline;
+      const jumpTxt = `Jump ${b.broadJumpM.toFixed(2)}m`;
+      const liftTxt = prof.isAnimal ? `Drag ${b.dragCapacityKg} kg` : `2H Lift ${b.twoHandLiftKg} kg • Carry ${b.carryCapacityKg} kg • Combat Load <= ${b.encThresholds.mediumMaxKg} kg`;
+      prevEl.textContent = `Baseline: Sprint ${b.speeds.sprintMs.toFixed(2)} m/s (${b.sprintDurationSec.toFixed(1)}s / ${b.sprintDistanceM.toFixed(0)}m) • ${jumpTxt} • Breath ${b.breathHoldSec}s • ${liftTxt}`;
+    };
+
     formEl.elements.namedItem('species')?.addEventListener('change', () => {
       const spKey = formEl.elements.namedItem('species')?.value || 'human';
       const spSpec = getSpeciesSpec(spKey);
@@ -500,11 +526,16 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
       }
       syncConditionalFormVisibility(formEl, 'characters');
       syncDmSectionToggleButton(toggleSectionsBtn, formEl);
+      updateDmPhysPreview();
+    });
+    ['strength', 'agility', 'endurance', 'massKg', 'heightCm'].forEach((fname) => {
+      formEl.elements.namedItem(fname)?.addEventListener('input', updateDmPhysPreview);
     });
     formEl.elements.namedItem('underbarrel')?.addEventListener('change', () => {
       syncConditionalFormVisibility(formEl, 'characters');
       syncDmSectionToggleButton(toggleSectionsBtn, formEl);
     });
+    updateDmPhysPreview();
   }
 
   if (activeTab === 'weapons') {
@@ -618,6 +649,9 @@ export function applyDataManagerFormValues(formEl, activeTab, source) {
     if (field && val !== undefined) field.value = val === null ? '' : val;
   });
   syncConditionalFormVisibility(formEl, activeTab);
+  if (activeTab === 'characters') {
+    formEl.elements.namedItem('strength')?.dispatchEvent(new Event('input'));
+  }
 }
 
 export function renderDataManagerAiState({

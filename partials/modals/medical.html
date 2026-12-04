@@ -5,7 +5,9 @@
         <h2 id="med-modal-title">Medical Status</h2>
         <span class="badge" id="med-modal-cond-badge">Conscious</span>
       </div>
-      <div style="display:flex; gap:6px; align-items:center;">
+      <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+        <button type="button" class="btn btn-sm" id="btn-med-open-inv" title="Open Inventory &amp; Load for this combatant">Inventory</button>
+        <button type="button" class="btn btn-sm" id="btn-med-open-physique" title="Open Physical Profile for this combatant">Physique</button>
         <button type="button" class="btn btn-sm" id="btn-med-reset-heal" title="Clear all wounds and restore baseline vitals">Full Heal / Reset</button>
         <button type="button" class="btn btn-sm" id="btn-close-medical">✕ Close</button>
       </div>

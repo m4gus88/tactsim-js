@@ -16,6 +16,7 @@ import {
   formatMedDuration
 } from '../medical.js';
 import { BODY_ARMOR_PRESETS, HELMET_PRESETS } from '../terminal.js';
+import { computePhysicalProfile } from '../physique.js';
 import { renderWoundProfileSVG } from './target-svg.js';
 import { setSurvivalCard } from './terminal-panel.js';
 
@@ -425,6 +426,19 @@ export function renderInventoryModal(db, combatantId, callbacks) {
   if (carTotalEl) carTotalEl.textContent = summary.carriedMassKg.toFixed(2) + ' kg';
   if (grandTotalEl) grandTotalEl.textContent = summary.totalCarriedKg.toFixed(2) + ' kg';
 
+  const invPhys = computePhysicalProfile(char, summary.totalCarriedKg);
+  const invEncSumEl = document.getElementById('inv-enc-summary');
+  const invEncFill = document.getElementById('inv-enc-fill');
+  const invEncLimits = document.getElementById('inv-enc-limits');
+  if (invPhys && invEncSumEl && invEncFill && invEncLimits) {
+    const th = invPhys.effective.encThresholds;
+    const fillPct = Math.min(100, (summary.totalCarriedKg / Math.max(1, th.heavyMaxKg)) * 100);
+    invEncFill.style.width = fillPct.toFixed(1) + '%';
+    invEncFill.style.backgroundColor = enc.loadRatio > 4.0 ? '#d9534f' : enc.loadRatio > 2.5 ? '#fb923c' : enc.loadRatio > 1.2 ? '#d99b38' : '#3fb950';
+    invEncSumEl.textContent = `${enc.band} (${summary.totalCarriedKg.toFixed(1)} / ${th.heavyMaxKg.toFixed(1)} kg Heavy Cap) • Sprint ${invPhys.effective.speeds.sprintMs.toFixed(2)} m/s (${invPhys.effective.sprintDurationSec.toFixed(1)}s)`;
+    invEncLimits.textContent = `Minimal <= ${th.minimalMaxKg.toFixed(1)} kg • Light <= ${th.lightMaxKg.toFixed(1)} kg • Combat <= ${th.mediumMaxKg.toFixed(1)} kg • Carry ${invPhys.effective.carryCapacityKg} kg • Drag ${invPhys.effective.dragCapacityKg} kg • 2H Lift ${invPhys.effective.twoHandLiftKg} kg`;
+  }
+
   const eqListEl = document.getElementById('inv-equipped-list');
   const eqTpl = document.getElementById('tpl-inv-equipped-row');
   if (eqListEl && eqTpl) {
@@ -534,4 +548,138 @@ export function renderInventoryModal(db, combatantId, callbacks) {
     }
   }
 }
+
+function fmtComp(baseTxt, curTxt, same) {
+  return same ? curTxt : `${baseTxt} → ${curTxt}`;
+}
+
+function fmtJogDur(spec) {
+  if (spec.jogMs <= 0) return '0 min';
+  return spec.jogSustainable ? `${spec.jogMinutes.toFixed(0)}+ min (Sustained)` : `${spec.jogMinutes.toFixed(1)} min`;
+}
+
+export function renderPhysiqueModal(db, combatantId) {
+  const char = db.combatants.find((c) => c.id === combatantId);
+  const modal = document.getElementById('physique-modal');
+  if (!char || !modal) return;
+
+  const p = computePhysicalProfile(char, db);
+  if (!p) return;
+  const b = p.baseline;
+  const e = p.effective;
+  const th = e.encThresholds;
+
+  const titleEl = document.getElementById('phys-modal-title');
+  const stBadge = document.getElementById('phys-status-badge');
+  const ldBadge = document.getElementById('phys-load-badge');
+  const bannerEl = document.getElementById('phys-summary-banner');
+  if (titleEl) titleEl.textContent = `Physical Profile — ${p.name}`;
+  if (stBadge) stBadge.textContent = `${p.speciesLabel.split(' (')[0]} • ${p.bodyMassKg} kg • ${p.heightCm} cm • ${p.statusLabel}`;
+  if (ldBadge) {
+    ldBadge.className = 'badge inv-load-badge ' + (e.encumbrance?.badgeClass || '');
+    ldBadge.textContent = `${e.encumbrance.band} (${p.carriedKg.toFixed(1)} kg)`;
+  }
+  if (bannerEl) {
+    bannerEl.textContent = p.isImpaired
+      ? `Baseline (Rested Unloaded) → Live Effective (${p.carriedKg.toFixed(1)} kg Kit, ${p.statusLabel})`
+      : 'Full Baseline Readiness — No Carried Load or Injury Penalty';
+  }
+
+  document.getElementById('phys-out-lift').textContent = p.isAnimal
+    ? `Pull / Drag ${e.dragCapacityKg} kg`
+    : `${e.twoHandLiftKg} kg 2H Lift`;
+  document.getElementById('phys-out-carry-drag').textContent = `Carry ${e.carryCapacityKg} kg • Drag ${e.dragCapacityKg} kg${p.isAnimal ? '' : ` • 1H ${e.oneHandLiftKg} kg`}`;
+  document.getElementById('phys-out-throw').textContent = p.isAnimal
+    ? `Grapple Power: ${e.grapplePower}`
+    : `Throw 400g: ${e.throw400gM} m • 2kg: ${e.throw2kgM} m`;
+
+  document.getElementById('phys-out-sprint-spd').textContent = e.speeds.sprintMs > 0
+    ? `${e.speeds.sprintMs.toFixed(2)} m/s (${e.speeds.sprintKmh.toFixed(1)} km/h)`
+    : p.sprintThrottled ? `Throttled (Jog ${e.speeds.jogMs.toFixed(2)} m/s)` : 'Immobilized (0 m/s)';
+  document.getElementById('phys-out-jump').textContent = e.broadJumpM > 0
+    ? `Broad Jump ${e.broadJumpM.toFixed(2)} m • Vert ${e.verticalJumpCm} cm`
+    : 'Jump Unavailable';
+  document.getElementById('phys-out-react').textContent = `React ${e.reactionMs} ms • Drop ${e.dropProneSec.toFixed(2)}s / Rise ${e.standUpSec.toFixed(2)}s`;
+
+  document.getElementById('phys-out-sprint-dur').textContent = e.sprintDurationSec > 0
+    ? `${e.sprintDurationSec.toFixed(1)} s (${e.sprintDistanceM.toFixed(0)} m)`
+    : '0.0 s (Sprint Blocked)';
+  document.getElementById('phys-out-jog-dur').textContent = `Tactical Jog (${e.speeds.jogMs.toFixed(2)} m/s): ${fmtJogDur(e)}`;
+  document.getElementById('phys-out-breath').textContent = `Breath-Hold ${e.breathHoldSec} s • Recov 10→90%: ${e.anaerobicRecoverySec.toFixed(0)} s`;
+
+  const encFill = document.getElementById('phys-enc-fill');
+  const encSum = document.getElementById('phys-enc-summary');
+  const fillPct = Math.min(100, (p.carriedKg / Math.max(1, th.heavyMaxKg)) * 100);
+  if (encFill) {
+    encFill.style.width = fillPct.toFixed(1) + '%';
+    encFill.style.backgroundColor = e.encumbrance.loadRatio > 4.0 ? '#d9534f' : e.encumbrance.loadRatio > 2.5 ? '#fb923c' : e.encumbrance.loadRatio > 1.2 ? '#d99b38' : '#3fb950';
+  }
+  if (encSum) {
+    encSum.textContent = `${p.carriedKg.toFixed(1)} kg Carried (${e.encumbrance.loadRatio.toFixed(2)}× Base ${th.baseLoadKg} kg) • Move ${Math.round(e.encumbrance.moveEncMult * 100)}% • Dodge -${e.encumbrance.dodgeEncPenPct}%`;
+  }
+  document.getElementById('phys-tier-min').textContent = `Minimal <= ${th.minimalMaxKg} kg`;
+  document.getElementById('phys-tier-light').textContent = `Light <= ${th.lightMaxKg} kg`;
+  document.getElementById('phys-tier-med').textContent = `Combat <= ${th.mediumMaxKg} kg`;
+  document.getElementById('phys-tier-heavy').textContent = `Heavy <= ${th.heavyMaxKg} kg`;
+
+  document.getElementById('phys-str-tag').textContent = b.str === e.str
+    ? `Strength ${e.str}/10`
+    : `Strength ${b.str} → ${e.str}/10`;
+  document.getElementById('phys-agi-end-tag').textContent =
+    `Agility ${b.agi === e.agi ? e.agi : `${b.agi}→${e.agi}`}/10 • Endurance ${b.end === e.end ? e.end : `${b.end}→${e.end}`}/10`;
+
+  document.getElementById('phys-d-1hlift').textContent = p.isAnimal
+    ? 'N/A (Quadruped)'
+    : fmtComp(`${b.oneHandLiftKg} kg`, `${e.oneHandLiftKg} kg`, Math.abs(b.oneHandLiftKg - e.oneHandLiftKg) < 0.05);
+  document.getElementById('phys-d-2hlift').textContent = fmtComp(`${b.twoHandLiftKg} kg`, `${e.twoHandLiftKg} kg`, Math.abs(b.twoHandLiftKg - e.twoHandLiftKg) < 0.05);
+  document.getElementById('phys-d-carry').textContent = fmtComp(`${b.carryCapacityKg} kg`, `${e.carryCapacityKg} kg`, Math.abs(b.carryCapacityKg - e.carryCapacityKg) < 0.05);
+  document.getElementById('phys-d-drag').textContent = fmtComp(`${b.dragCapacityKg} kg`, `${e.dragCapacityKg} kg`, Math.abs(b.dragCapacityKg - e.dragCapacityKg) < 0.05);
+  document.getElementById('phys-d-throw').textContent = p.isAnimal
+    ? 'N/A'
+    : fmtComp(`${b.throw400gM}/${b.throw2kgM}m`, `${e.throw400gM}/${e.throw2kgM}m`, b.throw400gM === e.throw400gM && b.throw2kgM === e.throw2kgM);
+  document.getElementById('phys-d-grapple').textContent = fmtComp(`${b.grapplePower}`, `${e.grapplePower}`, Math.abs(b.grapplePower - e.grapplePower) < 0.05);
+
+  document.getElementById('phys-d-walkjog').textContent = fmtComp(
+    `${b.speeds.walkMs.toFixed(2)} / ${b.speeds.jogMs.toFixed(2)}`,
+    `${e.speeds.walkMs.toFixed(2)} / ${e.speeds.jogMs.toFixed(2)} m/s`,
+    Math.abs(b.speeds.walkMs - e.speeds.walkMs) < 0.01 && Math.abs(b.speeds.jogMs - e.speeds.jogMs) < 0.01
+  );
+  document.getElementById('phys-d-sprintcrawl').textContent = fmtComp(
+    `${b.speeds.sprintMs.toFixed(2)} / ${b.speeds.crawlMs.toFixed(2)}`,
+    `${e.speeds.sprintMs.toFixed(2)} / ${e.speeds.crawlMs.toFixed(2)} m/s`,
+    Math.abs(b.speeds.sprintMs - e.speeds.sprintMs) < 0.01 && Math.abs(b.speeds.crawlMs - e.speeds.crawlMs) < 0.01
+  );
+  document.getElementById('phys-d-jump').textContent = fmtComp(
+    `${b.broadJumpM.toFixed(2)}m / ${b.verticalJumpCm}cm`,
+    `${e.broadJumpM.toFixed(2)}m / ${e.verticalJumpCm}cm`,
+    Math.abs(b.broadJumpM - e.broadJumpM) < 0.01 && b.verticalJumpCm === e.verticalJumpCm
+  );
+  document.getElementById('phys-d-react').textContent = fmtComp(
+    `${b.reactionMs}ms (${b.actionSpeedPct}%)`,
+    `${e.reactionMs}ms (${e.actionSpeedPct}%)`,
+    b.reactionMs === e.reactionMs && b.actionSpeedPct === e.actionSpeedPct
+  );
+  document.getElementById('phys-d-sprintdur').textContent = fmtComp(
+    `${b.sprintDurationSec.toFixed(1)}s (${b.sprintDistanceM.toFixed(0)}m)`,
+    `${e.sprintDurationSec.toFixed(1)}s (${e.sprintDistanceM.toFixed(0)}m)`,
+    Math.abs(b.sprintDurationSec - e.sprintDurationSec) < 0.05
+  );
+  document.getElementById('phys-d-endurance').textContent = fmtComp(
+    `${fmtJogDur(b)} • ${b.breathHoldSec}s`,
+    `${fmtJogDur(e)} • ${e.breathHoldSec}s`,
+    b.jogSustainable === e.jogSustainable && Math.abs(b.jogMinutes - e.jogMinutes) < 0.1 && b.breathHoldSec === e.breathHoldSec
+  );
+
+  const drvEl = document.getElementById('phys-drivers-note');
+  if (drvEl) {
+    if (p.drivers.length > 0) {
+      drvEl.classList.remove('hidden');
+      drvEl.textContent = 'Active Modifiers: ' + p.drivers.map((d) => `${d.label} (${d.valueText}: ${d.detail})`).join(' • ');
+    } else {
+      drvEl.classList.add('hidden');
+      drvEl.textContent = '';
+    }
+  }
+}
+
 

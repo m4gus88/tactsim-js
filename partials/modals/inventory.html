@@ -5,13 +5,27 @@
         <h2 id="inv-modal-title">Inventory &amp; Load</h2>
         <span class="badge" id="inv-modal-bw-badge">Body 78 kg</span>
       </div>
-      <button type="button" class="btn btn-sm" id="btn-close-inventory">✕ Close</button>
+      <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+        <button type="button" class="btn btn-sm" id="btn-inv-open-physique" title="Open Physical Profile for this combatant">Physique</button>
+        <button type="button" class="btn btn-sm" id="btn-inv-open-med" title="Open Medical &amp; Fatigue for this combatant">Medical</button>
+        <button type="button" class="btn btn-sm" id="btn-close-inventory">✕ Close</button>
+      </div>
     </div>
     <div class="inventory-modal-body">
       <div class="inv-summary-grid">
         <div class="term-stat"><span class="term-label">Equipped Gear</span><span class="term-val" id="inv-equipped-total">0.00 kg</span></div>
         <div class="term-stat"><span class="term-label">Carried Items</span><span class="term-val" id="inv-carried-total">0.00 kg</span></div>
         <div class="term-stat inv-stat-total"><span class="term-label">Total Weight Carried</span><span class="term-val" id="inv-grand-total">0.00 kg</span></div>
+      </div>
+
+      <div class="input-group-box phys-enc-box" id="inv-enc-box">
+        <div class="target-header" style="margin-bottom:5px; flex-wrap:wrap; gap:6px;">
+          <span class="muted-text" id="inv-enc-summary" style="font-size:0.76rem;">Load Band —</span>
+        </div>
+        <div class="lock-prog-track phys-enc-track">
+          <div class="lock-prog-fill phys-enc-fill" id="inv-enc-fill" style="width: 0%;"></div>
+        </div>
+        <div class="muted-text" id="inv-enc-limits" style="font-size:0.73rem; margin-top:4px;">—</div>
       </div>
 
       <div class="input-group-box">

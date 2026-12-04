@@ -47,6 +47,7 @@ export const appState = {
   dmAiBusy: false,
   medModalCharId: null,
   invModalCharId: null,
+  physModalCharId: null,
   exportSelectionIds: {},
   exportCatController: null,
   pendingImportInspected: null,
@@ -231,6 +232,9 @@ export function persistAndRefresh() {
     },
     onOpenInventoryModal(charId) {
       appHooks.openInventoryModal(charId);
+    },
+    onOpenPhysiqueModal(charId) {
+      appHooks.openPhysiqueModal(charId);
     },
     onSelectCombatant(charId) {
       if (!db.map) return;
@@ -455,4 +459,5 @@ export function persistAndRefresh() {
   if (db.uiPanels?.melee && appHooks.refreshMeleePanelView) appHooks.refreshMeleePanelView();
   if (appState.medModalCharId) appHooks.refreshMedicalModalView();
   if (appState.invModalCharId) appHooks.refreshInventoryModalView();
+  if (appState.physModalCharId) appHooks.refreshPhysiqueModalView();
 }
