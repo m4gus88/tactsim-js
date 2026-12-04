@@ -1,4 +1,5 @@
 import { evaluateTerrainSightlineOpticalDepth } from './terrain.js';
+import { isObstacleBlockingAtT, getEffectiveObstacleParams } from './cover-damage.js';
 
 export const AMBIENT_LIGHT_PRESETS = {
   daylight: {
@@ -227,7 +228,7 @@ export function computeSmokePlumeLobes(cloud, environment = null, obstacles = []
     const rayLen = plumeSpan + baseR * 0.4;
     let nearestWallDist = Infinity;
     for (const obs of obstacles) {
-      if (obs.heightTier !== 'high') continue;
+      if (getEffectiveObstacleParams(obs).effHeightTier !== 'high') continue;
       const wdx = obs.x2M - obs.x1M;
       const wdy = obs.y2M - obs.y1M;
       const denom = (wx * rayLen) * wdy - (wy * rayLen) * wdx;
@@ -236,7 +237,7 @@ export function computeSmokePlumeLobes(cloud, environment = null, obstacles = []
       const qpy = obs.y1M - startY;
       const u = (qpx * wdy - qpy * wdx) / denom;
       const v = (qpx * (wy * rayLen) - qpy * (wx * rayLen)) / denom;
-      if (u > 0.005 && v >= 0 && v <= 1) {
+      if (u > 0.005 && v >= 0 && v <= 1 && isObstacleBlockingAtT(obs, v)) {
         const distM = u * rayLen;
         if (distM < nearestWallDist) nearestWallDist = distM;
       }

@@ -61,3 +61,8 @@ export {
   renderEodModal,
   renderEodAiState
 } from './ui/modals-eod.js';
+export {
+  readBreachingModalInputs,
+  renderBreachingModal,
+  renderBreachingAiState
+} from './ui/modals-breaching.js';

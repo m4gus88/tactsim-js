@@ -173,6 +173,7 @@ export function bindEodModalEvents() {
 
     if (!Array.isArray(db.map?.activeExplosives)) db.map.activeExplosives = [];
     db.map.activeExplosives.push(placedExp);
+    appHooks.applyBlastCoverEffectsForExplosive?.(placedExp);
     appHooks.applyExplosionAdrenalineStimuli?.(placedExp);
 
     appState.selectedDetonationId = newExpId;

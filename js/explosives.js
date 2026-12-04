@@ -1,4 +1,5 @@
 import { COVER_HEIGHT_TIERS, BODY_ARMOR_PRESETS, hitZoneMatchesArmorCover } from './terminal.js';
+import { isObstacleBlockingAtT, getEffectiveObstacleParams } from './cover-damage.js';
 import { evaluateBurnTerminal } from './burns.js';
 import { getCombatantPostureBoundsFromSpecies, getSpeciesSpec, getSpeciesLimbs, getLimbLabel, isArmLimbKey } from './species.js';
 import { resolveCombatantLauncherSetup } from './attachments.js';
@@ -112,9 +113,9 @@ function stepThrowFlight({
       let hitY = nextY;
 
       for (const obs of obstacles) {
-        const tierInfo = COVER_HEIGHT_TIERS[obs.heightTier] || COVER_HEIGHT_TIERS.medium;
+        const effObs = getEffectiveObstacleParams(obs);
         const avgZ = (z + nextZ) * 0.5;
-        if (avgZ > tierInfo.heightM) continue;
+        if (avgZ > effObs.effHeightM) continue;
 
         const wdx = obs.x2M - obs.x1M;
         const wdy = obs.y2M - obs.y1M;
@@ -128,7 +129,7 @@ function stepThrowFlight({
         const qpy = obs.y1M - prevY;
         const u = (qpx * wdy - qpy * wdx) / denom;
         const v = (qpx * segDy - qpy * segDx) / denom;
-        if (u >= 0 && u <= 1 && v >= 0 && v <= 1 && u < bestU) {
+        if (u >= 0 && u <= 1 && v >= 0 && v <= 1 && u < bestU && isObstacleBlockingAtT(obs, v)) {
           bestU = u;
           hitObs = obs;
           hitX = prevX + u * segDx;
@@ -569,9 +570,9 @@ function stepGrenadeLaunchFlight({
     if (segHoriz > 1e-6) {
       let bestU = Infinity;
       for (const obs of obstacles) {
-        const tierInfo = COVER_HEIGHT_TIERS[obs.heightTier] || COVER_HEIGHT_TIERS.medium;
+        const effObs = getEffectiveObstacleParams(obs);
         const avgZ = (prevZ + nextZ) * 0.5;
-        if (avgZ > tierInfo.heightM) continue;
+        if (avgZ > effObs.effHeightM) continue;
         const wdx = obs.x2M - obs.x1M;
         const wdy = obs.y2M - obs.y1M;
         const wLen = Math.hypot(wdx, wdy);
@@ -582,7 +583,7 @@ function stepGrenadeLaunchFlight({
         const qpy = obs.y1M - prevY;
         const u = (qpx * wdy - qpy * wdx) / denom;
         const v = (qpx * segDy - qpy * segDx) / denom;
-        if (u >= 0 && u <= 1 && v >= 0 && v <= 1 && u < bestU) {
+        if (u >= 0 && u <= 1 && v >= 0 && v <= 1 && u < bestU && isObstacleBlockingAtT(obs, v)) {
           bestU = u;
           let nx = -wdy / wLen;
           let ny = wdx / wLen;
@@ -1047,11 +1048,11 @@ export function evaluateBlastOnCombatant({ explosive, detonationPos, combatant, 
     const qpy = obs.y1M - gy;
     const u = (qpx * wdy - qpy * wdx) / denom;
     const v = (qpx * dy - qpy * dx) / denom;
-    if (u > 0.01 && u < 0.99 && v >= 0 && v <= 1) {
+    if (u > 0.01 && u < 0.99 && v >= 0 && v <= 1 && isObstacleBlockingAtT(obs, v)) {
       const rayZ = gz + u * (bounds.midHeightM - gz);
-      const tierH = (COVER_HEIGHT_TIERS[obs.heightTier] || COVER_HEIGHT_TIERS.medium).heightM;
-      if (rayZ <= tierH + 0.1) {
-    const factor = obs.heightTier === 'high' ? 0.30 : obs.heightTier === 'medium' ? 0.52 : 0.72;
+      const effObs = getEffectiveObstacleParams(obs);
+      if (rayZ <= effObs.effHeightM + 0.1) {
+        const factor = effObs.effHeightTier === 'high' ? 0.30 : effObs.effHeightTier === 'medium' ? 0.52 : 0.72;
         if (factor < blastShieldFactor) {
           blastShieldFactor = factor;
           shieldedByLabel = obs.label || obs.material;
@@ -1353,11 +1354,11 @@ export function evaluateIncendiaryOnCombatant({
     const qpy = obs.y1M - gy;
     const u = (qpx * wdy - qpy * wdx) / denom;
     const v = (qpx * dy - qpy * dx) / denom;
-    if (u > 0.01 && u < 0.99 && v >= 0 && v <= 1) {
+    if (u > 0.01 && u < 0.99 && v >= 0 && v <= 1 && isObstacleBlockingAtT(obs, v)) {
       const rayZ = gz + u * (bounds.midHeightM - gz);
-      const tierH = (COVER_HEIGHT_TIERS[obs.heightTier] || COVER_HEIGHT_TIERS.medium).heightM;
-      if (rayZ <= tierH + 0.1) {
-        const fac = obs.heightTier === 'high' ? 0.08 : obs.heightTier === 'medium' ? 0.28 : 0.60;
+      const effObs = getEffectiveObstacleParams(obs);
+      if (rayZ <= effObs.effHeightM + 0.1) {
+        const fac = effObs.effHeightTier === 'high' ? 0.08 : effObs.effHeightTier === 'medium' ? 0.28 : 0.60;
         if (fac < shieldFactor) {
           shieldFactor = fac;
           shieldedByLabel = obs.label || obs.material;

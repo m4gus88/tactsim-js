@@ -24,7 +24,9 @@ import { normalizeCommsState } from './comms.js';
 import { normalizeClimbingState } from './climbing.js';
 import { normalizeSwimmingState } from './swimming.js';
 import { normalizeEodState } from './eod.js';
+import { normalizeBreachingState } from './breaching.js';
 import { normalizeClinchesList } from './grappling.js';
+import { normalizeObstacleObject } from './cover-damage.js';
 
 export { normalizeInventoryList, computeCombatantInventorySummary, normalizeMoveQueue, normalizeDecisionState };
 
@@ -177,17 +179,7 @@ function normalizeDatabase(parsed) {
   const defMap = DEFAULT_DATABASE.map;
   const mp = merged.map && typeof merged.map === 'object' ? merged.map : {};
   const rawObs = Array.isArray(mp.obstacles) ? mp.obstacles : defMap.obstacles;
-  const normObstacles = rawObs.map((o, idx) => ({
-    id: o.id || ('obs_' + (idx + 1)),
-    label: o.label || 'Cover Wall',
-    x1M: Number.isFinite(o.x1M) ? o.x1M : 0,
-    y1M: Number.isFinite(o.y1M) ? o.y1M : 0,
-    x2M: Number.isFinite(o.x2M) ? o.x2M : 2,
-    y2M: Number.isFinite(o.y2M) ? o.y2M : 0,
-    material: o.material || 'concrete',
-    thicknessMm: Number.isFinite(o.thicknessMm) ? Math.max(0.5, o.thicknessMm) : 100,
-    heightTier: ['low', 'medium', 'high'].includes(o.heightTier) ? o.heightTier : 'medium'
-  }));
+  const normObstacles = rawObs.map((o, idx) => normalizeObstacleObject(o, idx));
   const defEnv = DEFAULT_DATABASE.environment;
   const rawEnv = merged.environment && typeof merged.environment === 'object' ? merged.environment : {};
   const validLights = ['daylight', 'twilight', 'starlight', 'pitch_dark'];
@@ -248,7 +240,9 @@ function normalizeDatabase(parsed) {
     drawDefaults: {
       material: drawDef.material || defMap.drawDefaults.material,
       thicknessMm: Number.isFinite(drawDef.thicknessMm) ? drawDef.thicknessMm : defMap.drawDefaults.thicknessMm,
-      heightTier: ['low', 'medium', 'high'].includes(drawDef.heightTier) ? drawDef.heightTier : defMap.drawDefaults.heightTier
+      heightTier: ['low', 'medium', 'high'].includes(drawDef.heightTier) ? drawDef.heightTier : defMap.drawDefaults.heightTier,
+      obsKind: drawDef.obsKind === 'door' ? 'door' : 'wall',
+      doorSwing: drawDef.doorSwing === 'outswing' ? 'outswing' : 'inswing'
     },
     smokeDrawDefaults: {
       preset: ['light', 'tactical', 'dense'].includes(smokeDrawDef.preset) ? smokeDrawDef.preset : 'tactical',
@@ -470,6 +464,7 @@ function normalizeDatabase(parsed) {
   merged.climbingCalc = normalizeClimbingState(merged.climbingCalc);
   merged.swimmingCalc = normalizeSwimmingState(merged.swimmingCalc);
   merged.eodCalc = normalizeEodState(merged.eodCalc);
+  merged.breachingCalc = normalizeBreachingState(merged.breachingCalc);
   const prevVersion = Number(parsed && parsed.schemaVersion) || 1;
   if (prevVersion < 27) {
     merged.uiPanels = structuredClone(defUi);
@@ -634,6 +629,9 @@ export function loadDatabase() {
     if (!raw) {
       const def = structuredClone(DEFAULT_DATABASE);
       syncArmorCatalog(def.armors);
+      if (def.map && Array.isArray(def.map.obstacles)) {
+        def.map.obstacles = def.map.obstacles.map((o, idx) => normalizeObstacleObject(o, idx));
+      }
       return def;
     }
     const parsed = JSON.parse(raw);
@@ -642,6 +640,9 @@ export function loadDatabase() {
     console.warn('Failed to parse localStorage database, loading defaults:', err);
     const def = structuredClone(DEFAULT_DATABASE);
     syncArmorCatalog(def.armors);
+    if (def.map && Array.isArray(def.map.obstacles)) {
+      def.map.obstacles = def.map.obstacles.map((o, idx) => normalizeObstacleObject(o, idx));
+    }
     return def;
   }
 }

@@ -636,6 +636,7 @@ export async function propagateMapShots({
 
   const primaryTerminalResults = new Array(shotInputs.length).fill(null);
   const rayTraces = new Array(shotInputs.length).fill(null);
+  const coverImpacts = [];
   const victimsMap = new Map();
 
   const recordVictimHit = ({ combatant, isPrimaryTarget, distanceM, hitZone, hitLimb = null, terminal, shotIdx, impactXCm, impactYCm, aspect, entryVelMs, anatomyHits }) => {
@@ -741,6 +742,7 @@ export async function propagateMapShots({
         if (!covStep) continue;
 
         pendingCovers.push(covStep.coverResult);
+        coverImpacts.push(covStep.coverResult);
         vCur = covStep.exitVelMs;
         preDestab = covStep.destabilized;
 
@@ -923,6 +925,7 @@ export async function propagateMapShots({
   return {
     primaryTerminalResults,
     rayTraces,
+    coverImpacts,
     victimSummaries,
     totalShots: shotInputs.length
   };

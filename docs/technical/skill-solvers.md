@@ -1,4 +1,4 @@
-# Standalone Skill Solvers (Detection, Lockpicking, Hotwiring, Comms/EW, Climbing, Swimming & EOD)
+# Standalone Skill Solvers (Detection, Lockpicking, Hotwiring, Comms/EW, Climbing, Swimming, EOD & Breaching)
 
 > **GM Guide:** [Standalone Skill Solvers](../guides/skill-solvers.md) · [Technical Index](../../TECHNICAL.md)
 
@@ -56,6 +56,12 @@
 ## 7. EOD, Booby-Trap Disarming & Explosive Rigging (`js/eod.js`)
 * **Trigger Compatibility, Tremor & Diagnostics (`evaluateEodScenario`)**: Enforces real mechanical/electrical constraints across `EOD_TRIGGER_PRESETS` (`pull_tripwire`, `tension_release` snap-on-cut, `pressure_plate`, `pressure_release`, `mercury_tilt`, `rcied_rf`, `timer_chemical`, `command_demolition`) and `EOD_METHOD_PRESETS` (`visual_probe`, `pin_bypass`, `wire_cutters`, `remote_hook_line`, `multimeter_shunt`, `ecm_jammer`, `water_disruptor`, `crimp_prime`). Combines operator HR tremor (`> 105 bpm`), `coreTempC` shivering (`< 36.2 °C`), PPE glove dexterity penalties (`EOD_PPE_PRESETS`), wire tension (`N`), slip tolerance (`mm`), and hidden secondary anti-handling discovery (`diagnosticPct`).
 * **Blast Standoff, Misfire Trauma & Map Detonation (`buildEodExplosiveSpec`, `buildEodMisfireWoundSpec`)**: Delegates point-blank/standoff overpressure (`kPa`), Gurney fragment velocity (`m/s`), and BIP evacuation radii directly to `js/explosives.js` (`computeBlastOverpressureKpa`, `computeDetonationBlastRadii`, `computeGurneyVelocityMs`), attenuating lethal blast and close-range hand/arm trauma by `EOD_PPE_PRESETS` (`bomb_suit_shield` `0.28x` blast / `0.14x` frag), with live Tactical Map detonation and **Gemini AI Ordnance Autofill** (`queryGeminiForEod()` in `js/ai-fill.js`).
+
+---
+
+## 8. Mechanical, Ballistic & Explosive Breaching (`js/breaching.js`) & Dynamic Cover (`js/cover-damage.js`)
+* **Door Swing Mechanics, Method Gates & Energy Budgets (`evaluateBreachingScenario`, `computeBarrierStrengthJ`)**: Derives structural shear budgets from `COVER_MATERIALS[material]` (`ryieldMpa`), `thicknessMm`, and `OBS_LOCK_PRESETS` (`none`, `latch`, `deadbolt`, `security_3pt`, `barricaded`). Enforces real *Inswing* vs. *Outswing* (`ramMult = 0.22`) frame-stop blocks against battering rams while supporting `halligan_pry`, `bolt_cutters`, `shotgun_frangible` (`45°` standoff vs. perpendicular spall risk), and water-tamped linear charges (`det_cord_strip`, `water_impulse_charge` `2.1x` boost), plus stack blast evaluation via `computeBlastOverpressureKpa()` (`js/explosives.js`), back-spall/blast trauma via `buildBreachTraumaSpec()`, and **Gemini AI Barrier Autofill** (`queryGeminiForBreaching()` in `js/ai-fill.js`).
+* **Unified Dynamic / Destroyable Cover (`js/cover-damage.js`)**: Adds persistent `obsKind` (`wall`/`door`), `doorSwing`, `lockState`, `integrityPct` (`0–100%`), `doorOpen`, `breached`, and localized `breachGaps` (`[t0, t1]` openings) onto `db.map.obstacles[]`. Enforced uniformly across `intersectObstacleRay()` (`js/map/geometry.js`), movement (`js/movement.js`), blast diffraction & grenade bounce (`js/explosives.js`), and downwind smoke blocking (`js/visibility.js`), updating dynamically from Breaching actions, gunfire energy wear (`applyBallisticDamageToObstacle`), and explosive detonations (`applyBlastDamageToObstacles`).
 
 ---
 [← Medical & Visibility](medical-and-visibility.md) · [Technical Index](../../TECHNICAL.md)

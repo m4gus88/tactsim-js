@@ -1,6 +1,7 @@
 import { getSpeciesSpec, normalizePostureForSpecies } from './species.js';
 import { computeEffectiveCapabilities, applyCombatantExertion } from './medical.js';
 import { evaluateTerrainAtPoint } from './terrain.js';
+import { isObstacleBlockingAtT, getEffectiveObstacleParams } from './cover-damage.js';
 
 export const MOVE_PACE_PRESETS = {
   walk: { key: 'walk', label: 'Walk (Steady)', shortLabel: 'Walk' },
@@ -23,7 +24,7 @@ function segmentCrossesObstacle(x1, y1, x2, y2, obs) {
   const qpy = obs.y1M - y1;
   const u = (qpx * wdy - qpy * wdx) / denom;
   const v = (qpx * rdy - qpy * rdx) / denom;
-  if (u >= 0 && u <= 1 && v >= 0 && v <= 1) {
+  if (u >= 0 && u <= 1 && v >= 0 && v <= 1 && isObstacleBlockingAtT(obs, v)) {
     return u;
   }
   return null;
@@ -267,10 +268,10 @@ export function stepCombatantMovement(combatant, deltaSeconds, db = null) {
       let nx = combatant.pos.xM + ux * stepDist;
       let ny = combatant.pos.yM + uy * stepDist;
 
-      // High walls block translational movement; low/medium cover can be traversed
+      // High walls block translational movement unless breached open / passed through a breach gap
       let earliestU = null;
       obstacles.forEach((obs) => {
-        if (obs.heightTier !== 'high') return;
+        if (getEffectiveObstacleParams(obs).effHeightTier !== 'high') return;
         const u = segmentCrossesObstacle(combatant.pos.xM, combatant.pos.yM, nx, ny, obs);
         if (u !== null && (earliestU === null || u < earliestU)) {
           earliestU = u;

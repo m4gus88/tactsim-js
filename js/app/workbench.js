@@ -5,6 +5,7 @@ import {
 } from '../ballistics.js';
 import { isArcheryWeapon } from '../archery.js';
 import { COVER_MATERIALS } from '../terminal.js';
+import { applyBallisticDamageToObstacle } from '../cover-damage.js';
 import { computeMeleeProbabilities } from '../melee.js';
 import { BURN_PRESETS } from '../burns.js';
 import {
@@ -597,7 +598,7 @@ export function resetSimulatorInputs() {
   syncFireModeControls();
 }
 
-export function runBallistics() {
+export async function runBallistics() {
   const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
   if (!shooter) return;
   if (!canCombatantShoot(shooter)) {
@@ -768,7 +769,28 @@ export function runBallistics() {
 
   appState.lastSimResult = simResult;
   persistAndRefresh();
-  return refreshBallisticsView();
+  await refreshBallisticsView();
+
+  // Apply cumulative ballistic cover wear to struck map obstacles once per shot trigger
+  const coverHits = Array.isArray(appState.lastMapEngagement?.coverImpacts)
+    ? appState.lastMapEngagement.coverImpacts
+    : [];
+  let anyCoverDamaged = false;
+  coverHits.forEach((cov) => {
+    if (!cov?.obstacleId || !Number.isFinite(cov.energyAbsorbedJ) || cov.energyAbsorbedJ <= 0) return;
+    const obs = (db.map?.obstacles || []).find((o) => o.id === cov.obstacleId);
+    if (!obs) return;
+    const res = applyBallisticDamageToObstacle(obs, {
+      depositedJ: cov.energyAbsorbedJ,
+      hitT: cov.hitT ?? 0.5,
+      caliberMm: cov.caliberMm ?? (ammo?.diameterMm || 7.62)
+    });
+    if (res.changed) anyCoverDamaged = true;
+  });
+  if (anyCoverDamaged) {
+    saveDatabase(db);
+    return refreshBallisticsView();
+  }
 }
 
 

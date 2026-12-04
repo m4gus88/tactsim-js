@@ -423,6 +423,7 @@ export function bindCombatWorkbenchEvents() {
       db.map.activeExplosives.push(placedExp);
       appHooks.igniteMolotovEffects(placedExp);
       appHooks.igniteSmokeEffects(placedExp);
+      appHooks.applyBlastCoverEffectsForExplosive?.(placedExp);
       appHooks.applyExplosionAdrenalineStimuli(placedExp);
       appState.selectedDetonationId = newExpId;
       appState.inspectedVictimId = null;

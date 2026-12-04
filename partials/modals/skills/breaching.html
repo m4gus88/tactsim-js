@@ -1,0 +1,206 @@
+<div class="modal-backdrop hidden" id="breaching-modal">
+  <div class="modal-window modal-detection">
+    <div class="modal-header">
+      <div class="inv-header-title">
+        <h3>Mechanical, Ballistic &amp; Explosive Breaching</h3>
+        <span class="badge" id="br-verdict-badge">Clean Breach</span>
+      </div>
+      <div class="det-header-tools">
+        <button type="button" class="btn btn-tiny" id="btn-br-pull-obstacle" title="Pull Material, Thickness, Kind, Swing, Hardware &amp; Integrity from selected Map Obstacle">Pull Map Obstacle</button>
+        <button type="button" class="btn btn-tiny" id="btn-br-pull-operator" title="Pull Skill, Strength, Agility, Carried Mass, Arm Impairment &amp; Fatigue from active Combatant">Pull Operator</button>
+        <button type="button" class="btn btn-tiny" id="btn-br-reset-attempt" title="Reset integrity to 100%, elapsed time &amp; last roll">Reset Integrity</button>
+        <button type="button" class="btn btn-tiny" id="btn-br-reset-all" title="Reset all breaching inputs to defaults">Reset All</button>
+        <button type="button" class="btn btn-sm" id="btn-close-breaching">✕</button>
+      </div>
+    </div>
+
+    <div class="det-modal-body">
+      <div class="dm-ai-box skill-ai-box" id="br-ai-box">
+        <div class="dm-ai-header">
+          <span class="dm-ai-title">AI Barrier &amp; Door Construction Autofill (Gemini)</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="badge dm-ai-key-badge" id="br-ai-key-status">API Key Needed</span>
+            <button type="button" class="btn btn-tiny" id="btn-br-ai-settings">API Settings</button>
+          </div>
+        </div>
+        <div class="dm-ai-query-row">
+          <input type="text" id="br-ai-query" placeholder="Describe door, gate, or wall (e.g., Outswing steel hospital fire door, reinforced brick exterior wall, heavy oak tavern door)..." />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-br-ai-fill">Autofill Barrier</button>
+        </div>
+        <div class="dm-ai-settings hidden" id="br-ai-settings">
+          <div class="dm-ai-settings-grid">
+            <input type="password" id="br-ai-key-input" placeholder="Paste Gemini API key (shared with Data Manager, stored locally)..." autocomplete="off" />
+            <input type="text" id="br-ai-model-input" list="br-ai-model-list" value="gemini-2.5-flash" placeholder="Gemini Model ID" />
+            <datalist id="br-ai-model-list">
+              <option value="gemini-2.5-flash"></option>
+              <option value="gemini-2.5-pro"></option>
+              <option value="gemini-2.5-flash-lite"></option>
+            </datalist>
+          </div>
+          <div class="dm-ai-settings-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-br-ai-save-cfg">Save Settings</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-br-ai-clear-cfg">Clear Key</button>
+            <span class="muted-text" style="font-size:0.72rem;">Shares the same local browser Gemini API key as Data Manager.</span>
+          </div>
+        </div>
+        <div class="dm-ai-status hidden" id="br-ai-status"></div>
+      </div>
+
+      <div class="lock-progress-strip">
+        <div class="lock-prog-top">
+          <span class="lock-prog-label" id="br-prog-label">Solid Oak Exterior Door • Integrity 100% • Elapsed 0.0s</span>
+          <span class="lock-prog-flags" id="br-status-flags">—</span>
+        </div>
+        <div class="lock-prog-track">
+          <div class="lock-prog-fill" id="br-prog-fill" style="width: 100%;"></div>
+        </div>
+        <div class="hw-vehicle-note muted-text" id="br-target-note">—</div>
+      </div>
+
+      <div class="det-results-grid">
+        <div class="det-out-card">
+          <div class="det-out-title">Breach Odds, Hits &amp; Acoustic Signature</div>
+          <div class="det-out-primary" id="br-out-pct">—</div>
+          <div class="det-out-sub" id="br-out-hits">—</div>
+          <div class="det-out-detail" id="br-out-energy">—</div>
+        </div>
+        <div class="det-out-card">
+          <div class="det-out-title">Blast Standoff MSD &amp; Back-Spall Risk</div>
+          <div class="det-out-primary" id="br-out-spall">—</div>
+          <div class="det-out-sub" id="br-out-msd">—</div>
+          <div class="det-out-detail" id="br-out-compat">—</div>
+        </div>
+        <div class="det-out-card det-out-combined">
+          <div class="det-out-title">Resolve Breach &amp; Update Map / Medical</div>
+          <div class="det-out-primary" id="br-out-bands">—</div>
+          <div class="det-roll-bar">
+            <input type="number" id="br-d100-input" min="1" max="100" step="1" placeholder="d100" title="Optional manual d100 roll (leave blank for random)" />
+            <button type="button" class="btn btn-primary btn-tiny" id="btn-br-roll">Roll Breach</button>
+            <button type="button" class="btn btn-accent-outline btn-tiny" id="btn-br-apply-map" title="Open door / punch a 1.1 m breach hole directly into the linked Tactical Map obstacle">Apply Breach → Map</button>
+            <button type="button" class="btn btn-tiny" id="btn-br-detonate-map" title="Detonate C4 linear/slap charge at barrier on Tactical Map (evaluates casualties + blast wall damage)">Detonate Charge on Map</button>
+            <button type="button" class="btn btn-danger btn-tiny" id="btn-br-apply-med" title="Apply ricochet spall or stack blast overpressure trauma to active Combatant">Apply Trauma → Medical</button>
+          </div>
+          <div class="det-out-detail" id="br-out-roll-result">Roll &lt;= Success % to chip or break barrier; linked Map obstacles update live on breach.</div>
+          <div class="muted-text hidden" id="br-apply-status" style="font-size:0.74rem; margin-top:4px; color:#9be9a8;">—</div>
+        </div>
+      </div>
+
+      <div class="det-inputs-grid">
+        <div class="input-group-box">
+          <div class="group-title">Barrier, Frame &amp; Map Obstacle Link</div>
+          <div class="form-row">
+            <label for="br-mode">Breach Category</label>
+            <select id="br-mode"></select>
+          </div>
+          <div class="form-row">
+            <label for="br-preset">Door / Wall Preset</label>
+            <select id="br-preset"></select>
+          </div>
+          <div class="form-row">
+            <label for="br-map-obs">Linked Tactical Map Obstacle</label>
+            <select id="br-map-obs"></select>
+          </div>
+          <div class="form-row">
+            <label for="br-name">Target Barrier Label</label>
+            <input type="text" id="br-name" placeholder="e.g., Solid Oak Door" />
+          </div>
+          <div class="form-row">
+            <label for="br-obs-kind">Barrier Type</label>
+            <select id="br-obs-kind">
+              <option value="door">Hinged / Latched Door or Gate</option>
+              <option value="wall">Solid Wall / Partition</option>
+            </select>
+          </div>
+          <div class="form-row" id="br-swing-wrap">
+            <label for="br-swing">Door Swing Direction</label>
+            <select id="br-swing"></select>
+          </div>
+          <div class="form-row">
+            <label for="br-material">Barrier Material</label>
+            <select id="br-material"></select>
+          </div>
+          <div class="form-row">
+            <label for="br-thickness">Thickness (mm)</label>
+            <input type="number" id="br-thickness" min="1" max="1500" step="1" value="48" />
+          </div>
+          <div class="form-row" id="br-lock-wrap">
+            <label for="br-lock">Locking Hardware</label>
+            <select id="br-lock"></select>
+          </div>
+          <div class="form-row">
+            <label for="br-integrity">Remaining Integrity (%)</label>
+            <input type="number" id="br-integrity" min="0" max="100" step="5" value="100" />
+          </div>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="br-barricade" />
+            <span>Additional Barricade / Wedge / Furniture</span>
+          </label>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Breaching Tool &amp; Explosive Charge</div>
+          <div class="form-row">
+            <label for="br-method">Breach Tool / Charge Method</label>
+            <select id="br-method"></select>
+          </div>
+          <label class="checkbox-label det-chk-row hidden" id="br-shotgun-angle-wrap">
+            <input type="checkbox" id="br-shotgun-45" checked />
+            <span>Proper 45° Downward Muzzle Standoff (Low Spall)</span>
+          </label>
+          <div class="form-row hidden" id="br-charge-g-wrap">
+            <label for="br-charge-g">Explosive C4 / Det Mass (g)</label>
+            <input type="number" id="br-charge-g" min="25" max="15000" step="25" value="180" />
+          </div>
+          <label class="checkbox-label det-chk-row hidden" id="br-water-tamped-wrap">
+            <input type="checkbox" id="br-water-tamped" />
+            <span>Water / IV-Bag Directional Tamping</span>
+          </label>
+          <div class="form-row hidden" id="br-stack-dist-wrap">
+            <label for="br-stack-dist">Stack Standoff Distance (m)</label>
+            <input type="number" id="br-stack-dist" min="0.5" max="50" step="0.5" value="4.5" />
+          </div>
+          <label class="checkbox-label det-chk-row hidden" id="br-stack-cover-wrap">
+            <input type="checkbox" id="br-stack-cover" checked />
+            <span>Entry Stack Behind Hard Wall Corner</span>
+          </label>
+          <label class="checkbox-label det-chk-row" id="br-tight-hall-wrap">
+            <input type="checkbox" id="br-tight-hall" />
+            <span>Cramped Hallway / Restricted Ram Swing</span>
+          </label>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Breacher Physique &amp; Load</div>
+          <div class="form-row">
+            <label for="br-skill">Breaching / Entry Skill (1–10)</label>
+            <input type="number" id="br-skill" min="1" max="10" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="br-str">Strength (1–10)</label>
+            <input type="number" id="br-str" min="1" max="10" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="br-agi">Agility (1–10)</label>
+            <input type="number" id="br-agi" min="1" max="10" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="br-kit">Carried Armor / Kit Mass (kg)</label>
+            <input type="number" id="br-kit" min="0" max="150" step="0.5" value="14" />
+          </div>
+          <div class="form-row">
+            <label for="br-fatigue">Existing Aerobic Fatigue (%)</label>
+            <input type="number" id="br-fatigue" min="0" max="100" step="5" value="0" />
+          </div>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="br-one-arm" />
+            <span>One Arm Impaired / Injured</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-done-breaching">Done</button>
+      </div>
+    </div>
+  </div>
+</div>

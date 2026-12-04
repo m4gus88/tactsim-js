@@ -1,4 +1,9 @@
 import { COVER_MATERIALS, COVER_HEIGHT_TIERS } from '../terminal.js';
+import {
+  getEffectiveObstacleParams,
+  getObstacleSolidSubSegments,
+  isObstacleFullyPassable
+} from '../cover-damage.js';
 import { getSpeciesSpec, getCombatantScale } from '../species.js';
 import {
   computeSmokePlumeLobes,
@@ -354,17 +359,17 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
     tagTxt.textContent = (cloud.label || 'SMOKE') + (hasDur ? (fadeMode ? ' (Fading)' : ' (' + remSec + 's)') : ' • ' + pLbl) + irTag;
   });
 
-  // Render Wall / Cover Obstacles
+  // Render Wall / Cover & Dynamic Door Obstacles
   obstacles.forEach((obs) => {
-    const mat = COVER_MATERIALS[obs.material] || COVER_MATERIALS.concrete;
-    const tierInfo = COVER_HEIGHT_TIERS[obs.heightTier] || COVER_HEIGHT_TIERS.medium;
+    const eff = getEffectiveObstacleParams(obs);
+    const mat = eff.materialSpec;
     const isSel = obs.id === selectedObsId;
     const x1 = obs.x1M;
     const y1 = -obs.y1M;
     const x2 = obs.x2M;
     const y2 = -obs.y2M;
 
-    const baseWidth = Math.max(obs.heightTier === 'high' ? 0.24 : obs.heightTier === 'medium' ? 0.17 : 0.12, (obs.thicknessMm || 100) * 0.0012);
+    const baseWidth = Math.max(eff.effHeightTier === 'high' ? 0.24 : eff.effHeightTier === 'medium' ? 0.17 : 0.12, (eff.effThicknessMm || 100) * 0.0012);
     const visWidth = Math.max(baseWidth, 2.5 * pxScale);
 
     const g = createSvgEl('g', {
@@ -373,7 +378,7 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
       style: mapState.tool === 'select' ? 'cursor:pointer;' : ''
     }, obsLayer);
 
-    // Wide invisible hit-target stroke so thin cover lines are easy to click and drag
+    // Wide invisible hit-target stroke so thin cover lines & gaps remain easy to select
     createSvgEl('line', {
       x1, y1, x2, y2,
       stroke: 'transparent',
@@ -391,39 +396,91 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
       }, g);
     }
 
-    createSvgEl('line', {
-      x1, y1, x2, y2,
-      stroke: mat.color || '#6b7280',
-      'stroke-width': visWidth,
-      'stroke-linecap': obs.heightTier === 'high' ? 'square' : 'round',
-      'stroke-dasharray': obs.heightTier === 'low' ? (0.35 + ' ' + 0.18) : 'none'
-    }, g);
-
-    // Subtle centerline height/tier indicator on medium/high walls
-    if (obs.heightTier === 'high') {
+    const subSegs = getObstacleSolidSubSegments(obs);
+    const dmgTint = eff.integrityPct <= 35 ? '#ef4444' : eff.integrityPct < 85 ? '#f59e0b' : null;
+    subSegs.forEach((seg) => {
+      if (seg.isGap) {
+        createSvgEl('line', {
+          x1: seg.x1M, y1: -seg.y1M, x2: seg.x2M, y2: -seg.y2M,
+          stroke: '#38bdf8',
+          'stroke-width': Math.max(0.06, 1.4 * pxScale),
+          'stroke-opacity': '0.42',
+          'stroke-dasharray': `${3 * pxScale} ${3 * pxScale}`
+        }, g);
+        return;
+      }
       createSvgEl('line', {
-        x1, y1, x2, y2,
-        stroke: '#e6edf3',
-        'stroke-opacity': '0.35',
-        'stroke-width': Math.max(0.03, 0.9 * pxScale),
+        x1: seg.x1M, y1: -seg.y1M, x2: seg.x2M, y2: -seg.y2M,
+        stroke: mat.color || '#6b7280',
+        'stroke-width': visWidth,
+        'stroke-linecap': eff.effHeightTier === 'high' ? 'square' : 'round',
+        'stroke-dasharray': eff.effHeightTier === 'low' ? (0.35 + ' ' + 0.18) : 'none'
+      }, g);
+      if (eff.effHeightTier === 'high') {
+        createSvgEl('line', {
+          x1: seg.x1M, y1: -seg.y1M, x2: seg.x2M, y2: -seg.y2M,
+          stroke: dmgTint || '#e6edf3',
+          'stroke-opacity': dmgTint ? '0.78' : '0.35',
+          'stroke-width': Math.max(0.03, 0.9 * pxScale),
+          'pointer-events': 'none'
+        }, g);
+      } else if (dmgTint) {
+        createSvgEl('line', {
+          x1: seg.x1M, y1: -seg.y1M, x2: seg.x2M, y2: -seg.y2M,
+          stroke: dmgTint,
+          'stroke-opacity': '0.68',
+          'stroke-width': Math.max(0.03, 0.9 * pxScale),
+          'pointer-events': 'none'
+        }, g);
+      }
+    });
+
+    // Door hinge marker & open swing leaf visual
+    if (obs.obsKind === 'door') {
+      createSvgEl('circle', {
+        cx: x1, cy: y1,
+        r: Math.max(0.11, 2.8 * pxScale),
+        fill: obs.doorOpen ? '#22c55e' : '#d99b38',
+        stroke: '#0e1217',
+        'stroke-width': 0.8 * pxScale,
         'pointer-events': 'none'
       }, g);
+      if (obs.doorOpen) {
+        const ddx = x2 - x1;
+        const ddy = y2 - y1;
+        const sign = obs.doorSwing === 'outswing' ? -1 : 1;
+        const leafX = x1 - ddy * sign * 0.92;
+        const leafY = y1 + ddx * sign * 0.92;
+        createSvgEl('line', {
+          x1, y1, x2: leafX, y2: leafY,
+          stroke: mat.color || '#a17a4d',
+          'stroke-width': Math.max(0.10, visWidth * 0.85),
+          'stroke-opacity': '0.75',
+          'pointer-events': 'none'
+        }, g);
+      }
     }
 
     // Label when zoomed reasonably close or selected
     if (viewW <= 70 || isSel) {
       const mx = (x1 + x2) * 0.5;
       const my = (y1 + y2) * 0.5;
-      const hShort = tierInfo.heightM.toFixed(1) + 'm';
+      const hShort = eff.effHeightM.toFixed(1) + 'm';
+      const stateTag = obs.obsKind === 'door'
+        ? (obs.doorOpen ? ' • OPEN' : ` • ${obs.doorSwing === 'outswing' ? 'Out' : 'In'}`)
+        : '';
+      const hpTag = isObstacleFullyPassable(obs)
+        ? (obs.obsKind === 'door' ? '' : ' • BREACHED')
+        : (obs.breached && (obs.breachGaps || []).length > 0 ? ' • HOLE' : eff.integrityPct < 100 ? ` • ${Math.round(eff.integrityPct)}%` : '');
       const lbl = createSvgEl('text', {
         x: mx,
         y: my - visWidth * 0.7 - 3 * pxScale,
-        fill: isSel ? '#38bdf8' : '#b3bcc9',
+        fill: isSel ? '#38bdf8' : dmgTint || '#b3bcc9',
         'font-size': 8.5 * pxScale,
         'font-family': 'monospace',
         'text-anchor': 'middle'
       }, g);
-      lbl.textContent = (obs.label || mat.label.split(' ')[0]) + ' (' + obs.thicknessMm + 'mm, ' + hShort + ')';
+      lbl.textContent = (obs.label || mat.label.split(' ')[0]) + ' (' + eff.effThicknessMm + 'mm, ' + hShort + stateTag + hpTag + ')';
     }
 
     if (isSel) {

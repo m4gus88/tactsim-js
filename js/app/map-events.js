@@ -16,6 +16,7 @@ import {
 import { DECISION_CONTEXT_PRESETS } from '../decision.js';
 import { MOVE_PACE_PRESETS } from '../movement.js';
 import { TERRAIN_PRESETS } from '../terrain.js';
+import { normalizeObstacleObject, repairObstacleToIntact } from '../cover-damage.js';
 import { bindMapInteractions } from '../map.js';
 import {
   appHooks,
@@ -46,8 +47,12 @@ export function populateMapObstacleDropdowns() {
     Object.entries(COVER_HEIGHT_TIERS).forEach(([k, h]) => sel.add(new Option(h.label, k)));
   });
 
+  const drawKind = document.getElementById('map-draw-kind');
   const def = db.map?.drawDefaults;
   if (def) {
+    if (drawKind && document.activeElement !== drawKind) {
+      drawKind.value = def.obsKind === 'door' ? (def.doorSwing === 'outswing' ? 'door_outswing' : 'door_inswing') : 'wall';
+    }
     if (drawMat && document.activeElement !== drawMat) drawMat.value = def.material;
     if (drawThk && document.activeElement !== drawThk) drawThk.value = def.thicknessMm;
     if (drawH && document.activeElement !== drawH) drawH.value = def.heightTier;
@@ -167,19 +172,24 @@ export function bindMapPanelEvents() {
       drawMap();
     },
     onAddObstacle({ x1M, y1M, x2M, y2M }) {
-      const def = db.map.drawDefaults || { material: 'concrete', thicknessMm: 100, heightTier: 'medium' };
+      const def = db.map.drawDefaults || { material: 'concrete', thicknessMm: 100, heightTier: 'medium', obsKind: 'wall', doorSwing: 'inswing' };
       const mat = COVER_MATERIALS[def.material] || COVER_MATERIALS.concrete;
-      const newObs = {
+      const isDoor = def.obsKind === 'door';
+      const newObs = normalizeObstacleObject({
         id: 'obs_' + Date.now(),
-        label: mat.label.split(' ')[0] + ' Cover',
+        label: isDoor ? (mat.label.split(' ')[0] + ' Door') : (mat.label.split(' ')[0] + ' Cover'),
         x1M,
         y1M,
         x2M,
         y2M,
         material: def.material,
         thicknessMm: def.thicknessMm,
-        heightTier: def.heightTier
-      };
+        heightTier: isDoor ? 'high' : def.heightTier,
+        obsKind: isDoor ? 'door' : 'wall',
+        doorSwing: def.doorSwing || 'inswing',
+        lockState: isDoor ? 'deadbolt' : 'none',
+        integrityPct: 100
+      });
       db.map.obstacles.push(newObs);
       db.map.selectedObstacleId = newObs.id;
       db.map.selectedSmokeId = null;
@@ -489,6 +499,20 @@ export function bindMapPanelEvents() {
     appHooks.refreshBallisticsView();
   });
 
+  document.getElementById('map-draw-kind')?.addEventListener('change', (e) => {
+    const val = e.target.value;
+    if (val === 'door_inswing' || val === 'door_outswing') {
+      db.map.drawDefaults.obsKind = 'door';
+      db.map.drawDefaults.doorSwing = val === 'door_outswing' ? 'outswing' : 'inswing';
+      db.map.drawDefaults.material = 'hardwood';
+      db.map.drawDefaults.thicknessMm = 45;
+      db.map.drawDefaults.heightTier = 'high';
+    } else {
+      db.map.drawDefaults.obsKind = 'wall';
+    }
+    syncMapDrawInputs();
+    saveDatabase(db);
+  });
   document.getElementById('map-draw-material')?.addEventListener('change', (e) => {
     const k = e.target.value;
     db.map.drawDefaults.material = k;
@@ -527,6 +551,7 @@ export function bindMapPanelEvents() {
     const mat = COVER_MATERIALS[obs.material];
     if (mat && mat.defaultMm > 0) obs.thicknessMm = mat.defaultMm;
     saveDatabase(db);
+    drawMap();
     appHooks.refreshBallisticsView();
   });
   document.getElementById('map-obs-thickness')?.addEventListener('input', (e) => {
@@ -535,6 +560,7 @@ export function bindMapPanelEvents() {
     if (!obs || !Number.isFinite(val) || val <= 0) return;
     obs.thicknessMm = val;
     saveDatabase(db);
+    drawMap();
     appHooks.refreshBallisticsView();
   });
   document.getElementById('map-obs-height')?.addEventListener('change', (e) => {
@@ -542,7 +568,72 @@ export function bindMapPanelEvents() {
     if (!obs) return;
     obs.heightTier = e.target.value;
     saveDatabase(db);
+    drawMap();
     appHooks.refreshBallisticsView();
+  });
+  document.getElementById('map-obs-kind')?.addEventListener('change', (e) => {
+    const obs = getSelectedObs();
+    if (!obs) return;
+    const v = e.target.value;
+    if (v === 'door_inswing' || v === 'door_outswing') {
+      obs.obsKind = 'door';
+      obs.doorSwing = v === 'door_outswing' ? 'outswing' : 'inswing';
+      obs.heightTier = 'high';
+      if (!obs.lockState || obs.lockState === 'none') obs.lockState = 'deadbolt';
+    } else {
+      obs.obsKind = 'wall';
+      obs.doorOpen = false;
+      obs.lockState = 'none';
+    }
+    saveDatabase(db);
+    drawMap();
+    appHooks.refreshBallisticsView();
+  });
+  document.getElementById('map-obs-lock')?.addEventListener('change', (e) => {
+    const obs = getSelectedObs();
+    if (!obs) return;
+    obs.lockState = e.target.value;
+    saveDatabase(db);
+    drawMap();
+  });
+  document.getElementById('map-obs-integrity')?.addEventListener('input', (e) => {
+    const obs = getSelectedObs();
+    const val = parseFloat(e.target.value);
+    if (!obs || !Number.isFinite(val)) return;
+    obs.integrityPct = Math.max(0, Math.min(100, val));
+    if (obs.integrityPct <= 0 && (!obs.breachGaps || obs.breachGaps.length === 0)) {
+      obs.breached = true;
+      if (obs.obsKind === 'door') obs.doorOpen = true;
+    } else if (obs.integrityPct > 0 && (!obs.breachGaps || obs.breachGaps.length === 0) && !obs.doorOpen) {
+      obs.breached = false;
+    }
+    saveDatabase(db);
+    drawMap();
+    appHooks.refreshBallisticsView();
+  });
+  document.getElementById('btn-map-obs-toggle-door')?.addEventListener('click', () => {
+    const obs = getSelectedObs();
+    if (!obs || obs.obsKind !== 'door') return;
+    obs.doorOpen = !obs.doorOpen;
+    obs.breached = obs.doorOpen || obs.integrityPct <= 0;
+    if (obs.doorOpen && obs.lockState && obs.lockState !== 'none') obs.lockState = 'none';
+    saveDatabase(db);
+    drawMap();
+    appHooks.refreshBallisticsView();
+  });
+  document.getElementById('btn-map-obs-repair')?.addEventListener('click', () => {
+    const obs = getSelectedObs();
+    if (!obs) return;
+    repairObstacleToIntact(obs);
+    saveDatabase(db);
+    drawMap();
+    appHooks.refreshBallisticsView();
+  });
+  document.getElementById('btn-map-obs-breach')?.addEventListener('click', () => {
+    const obs = getSelectedObs();
+    if (obs && appHooks.openBreachingWithObstacle) {
+      appHooks.openBreachingWithObstacle(obs.id);
+    }
   });
   document.getElementById('btn-map-obs-delete')?.addEventListener('click', () => {
     const id = db.map?.selectedObstacleId;

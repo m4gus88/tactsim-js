@@ -1,4 +1,5 @@
 import { COVER_MATERIALS, COVER_HEIGHT_TIERS } from '../terminal.js';
+import { isObstacleBlockingAtT, getEffectiveObstacleParams } from '../cover-damage.js';
 import {
   getSpeciesSpec,
   getCombatantGroundYCm,
@@ -61,18 +62,22 @@ export function intersectObstacleRay(sx, sy, rdx, rdy, rayLen, obs) {
   const u = (qpx * wdy - qpy * wdx) / denom;
   const v = (qpx * rdy - qpy * rdx) / denom;
   if (u <= 0.005 || v < 0 || v > 1) return null;
+  if (!isObstacleBlockingAtT(obs, v)) return null;
 
   const cosInc = Math.min(1, Math.max(0.1, Math.abs((wdx / wLen) * (rdy / rayLen) - (wdy / wLen) * (rdx / rayLen))));
   const obliquityDeg = (Math.acos(cosInc) * 180) / Math.PI;
   const mat = COVER_MATERIALS[obs.material] || COVER_MATERIALS.concrete;
-  const tierInfo = COVER_HEIGHT_TIERS[obs.heightTier] || COVER_HEIGHT_TIERS.medium;
+  const eff = getEffectiveObstacleParams(obs);
   return {
     u,
+    hitT: v,
     distanceM: u * rayLen,
     hitXM: sx + u * rdx,
     hitYM: sy + u * rdy,
     obliquityDeg,
-    coverHeightM: tierInfo.heightM,
+    coverHeightM: eff.effHeightM,
+    thicknessMm: eff.effThicknessMm,
+    heightTier: eff.effHeightTier,
     label: obs.label || mat.label
   };
 }
@@ -120,10 +125,11 @@ export function traceMapCoversForShot({ shooter, target, obstacles = [], impactX
     const blocked = rayHeightM <= isect.coverHeightM;
     hits.push({
       obstacleId: obs.id,
+      hitT: isect.hitT,
       label: isect.label,
       material: obs.material,
-      thicknessMm: obs.thicknessMm,
-      heightTier: obs.heightTier,
+      thicknessMm: isect.thicknessMm,
+      heightTier: isect.heightTier,
       coverHeightM: isect.coverHeightM,
       rayHeightM,
       obliquityDeg: isect.obliquityDeg,
@@ -212,6 +218,7 @@ export function collectRayMapEvents({
     events.push({
       kind: 'obstacle',
       u: isect.u,
+      hitT: isect.hitT,
       distanceM: isect.distanceM,
       xM: isect.hitXM,
       yM: isect.hitYM,
@@ -220,8 +227,8 @@ export function collectRayMapEvents({
       obstacleId: obs.id,
       label: isect.label,
       material: obs.material,
-      thicknessMm: obs.thicknessMm,
-      heightTier: obs.heightTier,
+      thicknessMm: isect.thicknessMm,
+      heightTier: isect.heightTier,
       coverHeightM: isect.coverHeightM,
       obliquityDeg: isect.obliquityDeg
     });

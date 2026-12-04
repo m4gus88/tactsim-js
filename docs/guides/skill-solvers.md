@@ -1,6 +1,6 @@
 # Standalone Skill Solvers (`Skill Solvers ▾`)
 
-> **Technical Reference:** [Detection, Lockpicking, Hotwiring, Comms/EW, Climbing, Swimming & EOD Models](../technical/skill-solvers.md)
+> **Technical Reference:** [Detection, Lockpicking, Hotwiring, Comms/EW, Climbing, Swimming, EOD & Breaching Models](../technical/skill-solvers.md)
 
 All Skill Solvers live under **`Skill Solvers ▾`** on the top bar. Each solver works standalone from manual GM inputs (so you can use any character sheet or skill granularity) and includes optional **Pull Operator / Scene** helpers to import lighting, distance, optics, injury, or adrenaline from the active encounter.
 
@@ -50,6 +50,14 @@ All Skill Solvers live under **`Skill Solvers ▾`** on the top bar. Each solver
   * **Trap Compatibility & Cut-Wire Physics**: Models *Pull Tripwires*, **Tension-Release Cut-Wire Traps** (direct cutting triggers immediate snap-back detonation unless pinned or remotely pulled), *Pressure / Anti-Lift Plates*, *Mercury Anti-Tilt Tremblers*, *RF RCIEDs* (countered by **Active ECM RF Jammer**), and *Clockwork / Acid Timers*, plus hidden secondary **Anti-Handling Switches** uncovered via Probe/Sweep diagnostics.
   * **Human Tremor & EOD Bomb Suit**: **Pull Operator** links live HR pulse tremor, hypothermia shivering, fatigue, arm injuries, and blackout lighting against fine-motor slip tolerances (`mm`), weighing **Heavy EOD Bomb Suit (`~35 kg`)** overpressure/frag protection against bulky-glove dexterity penalties.
   * **`Apply Misfire → Medical` & `Detonate on Map`**: Any misfire (or manual trigger) resolves close-range blast overpressure and casing fragmentation directly into the operator's **`Medical`** sheet, or click **`Detonate on Map`** to spawn and evaluate a live 3D Kinney–Graham blast & Gurney fragmentation detonation on the **2D Tactical Map** around the EOD operator.
+
+## 8. Mechanical, Ballistic & Explosive Breaching (`Breaching`) + Dynamic Cover
+* **AI Barrier & Door Autofill (Gemini)**: Describe any door, gate, or wall (e.g., *"Outswing steel commercial fire door"*, *"Double-brick exterior apartment wall"*) to populate construction kind, swing direction, material, thickness (`mm`), locking hardware, and tactical entry notes.
+* **Linked Directly to Dynamic Map Cover**: Use **Pull Map Obstacle** (or click **`Breach...`** on any wall/door selected on the **2D Tactical Map**) to import its live material, thickness, swing, lock hardware, and integrity (`%`). Rolling breach attempts chips integrity live on the map; hitting `0%` (or clicking **`Apply Breach → Map`**) swings doors open or punches a clean `1.1 m` passable hole straight through walls so bullets, sightlines, blasts, and footsteps pass through the opening.
+* **Four Modes (`Mechanical Entry`, `Ballistic Breaching`, `Explosive Linear Charge`, `Structural Wall Breach`)**:
+  * **Door Swing & Hardware**: *Inswing* doors transfer kinetic battering-ram strikes (`1-Man` / `2-Man`) straight into deadbolt/jamb shear, whereas *Outswing* frames seat tight against the steel stop—requiring **Halligan Prybar**, **12ga Breaching Slug**, or **Linear C4 Charge** bypass.
+  * **12ga Frangible vs. FMJ Back-Spall**: Compare `45°` downward **Frangible Lock-Buster Slugs** (low spall) against perpendicular steel FMJ/buckshot ricochet hazards, applying mishaps via **`Apply Trauma → Medical`**.
+  * **Water-Tamped Charges & MSD**: Computes directional impulse amplification (`2.1x`), stack overpressure (`kPa`) behind cover corners, Minimum Safe Distance (`m`), and optional live **`Detonate Charge on Map`**.
 
 ---
 [← Medical & Environment](medical-and-environment.md) · [Next: Skills & Progression Benchmarks →](skills-and-progression.md)

@@ -1,4 +1,5 @@
 import { COVER_HEIGHT_TIERS } from '../terminal.js';
+import { getEffectiveObstacleParams } from '../cover-damage.js';
 import { getSpeciesSpec, normalizePostureForSpecies } from '../species.js';
 import { TERRAIN_PRESETS, evaluateTerrainAtPoint } from '../terrain.js';
 import { roundTenth } from './geometry.js';
@@ -23,17 +24,33 @@ export function syncMapSelectionBar(db) {
     smkBox?.classList.add('hidden');
     terBox?.classList.add('hidden');
     obsBox?.classList.remove('hidden');
-    const tierInfo = COVER_HEIGHT_TIERS[obs.heightTier] || COVER_HEIGHT_TIERS.medium;
-    if (nameEl) nameEl.textContent = 'Wall: ' + obs.label + ' (' + tierInfo.heightM.toFixed(2) + 'm)';
+    const eff = getEffectiveObstacleParams(obs);
+    if (nameEl) {
+      const kindLbl = obs.obsKind === 'door' ? (obs.doorOpen ? 'Door (Open)' : 'Door') : 'Wall';
+      nameEl.textContent = `${kindLbl}: ${obs.label} (${eff.effHeightM.toFixed(2)}m • ${Math.round(eff.integrityPct)}% Int)`;
+    }
 
     const lblEl = document.getElementById('map-obs-label');
     const matEl = document.getElementById('map-obs-material');
     const thkEl = document.getElementById('map-obs-thickness');
     const hgtEl = document.getElementById('map-obs-height');
+    const kindEl = document.getElementById('map-obs-kind');
+    const lockEl = document.getElementById('map-obs-lock');
+    const intEl = document.getElementById('map-obs-integrity');
+    const toggleDoorBtn = document.getElementById('btn-map-obs-toggle-door');
     if (lblEl && document.activeElement !== lblEl) lblEl.value = obs.label || '';
     if (matEl && document.activeElement !== matEl) matEl.value = obs.material || 'concrete';
     if (thkEl && document.activeElement !== thkEl) thkEl.value = obs.thicknessMm;
     if (hgtEl && document.activeElement !== hgtEl) hgtEl.value = obs.heightTier || 'medium';
+    if (kindEl && document.activeElement !== kindEl) {
+      kindEl.value = obs.obsKind === 'door' ? (obs.doorSwing === 'outswing' ? 'door_outswing' : 'door_inswing') : 'wall';
+    }
+    if (lockEl && document.activeElement !== lockEl) lockEl.value = obs.lockState || 'none';
+    if (intEl && document.activeElement !== intEl) intEl.value = Math.round(obs.integrityPct ?? 100);
+    if (toggleDoorBtn) {
+      toggleDoorBtn.classList.toggle('hidden', obs.obsKind !== 'door');
+      toggleDoorBtn.textContent = obs.doorOpen ? 'Close Door' : 'Open Door';
+    }
     return;
   }
 

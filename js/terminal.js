@@ -894,6 +894,9 @@ export function evaluateSingleCoverBarrier({
     isArmor: false
   });
   if (cover.label) cRes.sourceLabel = cover.label;
+  if (cover.obstacleId) cRes.obstacleId = cover.obstacleId;
+  if (Number.isFinite(cover.hitT)) cRes.hitT = cover.hitT;
+  cRes.caliberMm = ammo?.diameterMm || ammo?.boreDiameterMm || 7.62;
   return {
     coverResult: cRes,
     exitVelMs: cRes.exitVelMs,

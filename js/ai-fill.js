@@ -1348,3 +1348,63 @@ export async function queryGeminiForEod({ apiKey, model = DEFAULT_GEMINI_MODEL, 
     model: chosenModel
   };
 }
+
+/**
+ * Query Gemini to estimate door/wall material, thickness, swing direction, and locking hardware
+ * for any described tactical barrier (e.g., "Heavy steel hospital fire door").
+ */
+export async function queryGeminiForBreaching({ apiKey, model = DEFAULT_GEMINI_MODEL, query, fetchImpl = fetch }) {
+  const schema = {
+    type: 'OBJECT',
+    required: ['targetName', 'obsKind', 'doorSwing', 'material', 'thicknessMm', 'lockState', 'notes'],
+    properties: {
+      targetName: { type: 'STRING', description: 'Concise door, gate, partition, or structural barrier description' },
+      obsKind: { type: 'STRING', enum: ['door', 'wall'], description: 'Whether the barrier is a hinged/latched door or solid wall/partition' },
+      doorSwing: { type: 'STRING', enum: ['inswing', 'outswing', 'none_wall'], description: 'Door swing direction or none_wall for walls/gates' },
+      material: {
+        type: 'STRING',
+        enum: ['drywall', 'softwood', 'hardwood', 'sandbag', 'brick', 'concrete', 'car_door', 'mild_steel', 'rha_steel', 'ballistic_glass'],
+        description: 'Dominant structural barrier material'
+      },
+      thicknessMm: { type: 'NUMBER', description: 'Structural core thickness in mm (2 to 1000)' },
+      lockState: {
+        type: 'STRING',
+        enum: ['none', 'latch', 'deadbolt', 'security_3pt', 'barricaded'],
+        description: 'Hardware locking or bracing tier'
+      },
+      notes: { type: 'STRING', description: 'Brief 1-2 sentence tactical entry / frame construction note.' }
+    }
+  };
+
+  const systemText = [
+    'You are a tactical entry instructor & structural engineer populating a breaching calculator.',
+    'Given any building door, security hatch, chain, or wall description, return realistic barrier kind (door/wall), swing direction, dominant structural material, thickness in mm, locking hardware tier, and a brief entry note.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  const kind = cleanEnum(parsed?.obsKind, ['door', 'wall'], 'door');
+  return {
+    breaching: {
+      preset: 'custom',
+      targetName: String(parsed?.targetName || cleanQuery).trim(),
+      obsKind: kind,
+      mode: kind === 'wall' ? 'structural_wall' : 'mechanical',
+      doorSwing: cleanEnum(parsed?.doorSwing, ['inswing', 'outswing', 'none_wall'], kind === 'wall' ? 'none_wall' : 'inswing'),
+      material: cleanEnum(parsed?.material, ['drywall', 'softwood', 'hardwood', 'sandbag', 'brick', 'concrete', 'car_door', 'mild_steel', 'rha_steel', 'ballistic_glass'], 'hardwood'),
+      thicknessMm: cleanNum(parsed?.thicknessMm, 1, 1500, 48, 1),
+      lockState: cleanEnum(parsed?.lockState, ['none', 'latch', 'deadbolt', 'security_3pt', 'barricaded'], kind === 'wall' ? 'none' : 'deadbolt'),
+      notes: String(parsed?.notes || '').trim()
+    },
+    notes: String(parsed?.notes || '').trim(),
+    model: chosenModel
+  };
+}

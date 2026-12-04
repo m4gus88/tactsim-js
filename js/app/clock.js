@@ -1,5 +1,9 @@
 import { saveDatabase } from '../data.js';
-import { evaluateIncendiaryOnCombatant } from '../explosives.js';
+import {
+  evaluateIncendiaryOnCombatant,
+  computeBlastOverpressureKpa
+} from '../explosives.js';
+import { applyBlastDamageToObstacles } from '../cover-damage.js';
 import {
   computeMeleeProbabilities,
   resolveMeleeExchange,
@@ -291,6 +295,20 @@ function getCombatantProtForPool(combatant) {
   };
 }
 
+export function applyBlastCoverEffectsForExplosive(exp) {
+  if (!exp || exp.coverDamageApplied) return [];
+  const explosive = (db.explosives || []).find((ex) => ex.id === exp.explosiveId);
+  if (!explosive || explosive.category === 'smoke' || explosive.category === 'incendiary') return [];
+  exp.coverDamageApplied = true;
+  const detPos = exp.detonationPos || { xM: 0, yM: 0, zM: 0.2 };
+  return applyBlastDamageToObstacles({
+    obstacles: db.map?.obstacles || [],
+    explosive,
+    detonationPos: detPos,
+    computeOverpressureFn: (ex, pos, d) => computeBlastOverpressureKpa(ex, pos, d, db.environment)
+  });
+}
+
 export function igniteMolotovEffects(exp) {
   if (!exp || exp.ignitedApplied) return;
   const explosive = (db.explosives || []).find((ex) => ex.id === exp.explosiveId);
@@ -576,6 +594,7 @@ export function advanceClock(deltaSeconds) {
         exp.status = 'detonated';
         igniteMolotovEffects(exp);
         igniteSmokeEffects(exp);
+        applyBlastCoverEffectsForExplosive(exp);
         applyExplosionAdrenalineStimuli(exp);
         detonatedId = exp.id;
       }
@@ -716,5 +735,6 @@ Object.assign(appHooks, {
   applyExplosionAdrenalineStimuli,
   igniteSmokeEffects,
   igniteMolotovEffects,
+  applyBlastCoverEffectsForExplosive,
   getCombatantProtForPool
 });
