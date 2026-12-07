@@ -92,5 +92,9 @@ All Skill Solvers live under **`Skill Solvers ▾`** on the top bar. Each solver
 * **Structures, Ground Conduction `R`-Value & Safety**: Covers *Open Bivouac*, *Tarp Lean-To + Reflector Fire*, *Stuffed Conifer Bough Debris Hut*, *Brush Wickiup*, *Snow Cave / Quinzhee Dome*, and *Alpine Tent*, pitting bare frozen soil conductive drain (`-165 W`) against bough/foam/insulated mattresses (`R 2.4–4.8`), clear-sky radiative chill, leaky-roof soaking, snow-melt roof collapse, and tent/snow-cave CO poisoning hazards.
 * **Warm, Cool & Dry Combatants (`Apply to Target / Party`)**: Computes exterior vs. interior NOAA windchill, 8-hour overnight core temperature & frostbite projections via `stepThermalBalanceSec()`, and lets you directly warm/dry hypothermic personnel, cool heat-stressed personnel under desert shade canopies, or simulate exposure wetting onto single-source Medical state (`coreTempC`, `wetnessPct`, `frostbitePct`), plus **Gemini AI Shelter Autofill**.
 
+## 17. Land Navigation & Orienteering (`Survival ▾ → Land Navigation & Orienteering`)
+* **Dead-Reckoning, Declination Blunders & Naismith Climb**: Calculates terrain pace, Naismith vertical climb time (`+10 min/100 m`), systematic lateral miss from forgotten magnetic declination ($D \cdot \sin\Delta\theta$) or nearby iron anomalies (`~7°` needle deflection), fog/whiteout curved veer, and celestial sun/Polaris fixes.
+* **GPS Denial, Aiming-Off & Route Leg Resolution (`d100`)**: Simulates GNSS lock loss under dense forest canopies, hostile EW jamming, or sub-zero battery collapse (`<= -24 °C`), reports `95%` uncertainty ellipses (`CEP95`), compares objective catch width (`Pinpoint Cache` vs. `Aiming Off onto Linear Handrail`), and logs elapsed march `km`/`hours` plus directional left/right drift, with **Gemini AI Route Autofill**.
+
 ---
 [← Medical & Environment](medical-and-environment.md) · [Next: Skills & Progression Benchmarks →](skills-and-progression.md)

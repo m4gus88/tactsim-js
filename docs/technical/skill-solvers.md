@@ -112,4 +112,10 @@
 * **Build Pitch & Direct Medical Thermal Integration (`applyShelterBuildRoll`, `applyShelterToCombatants`)**: Supports `d100` shelter craftsmanship (`1.12×` expert vs. `0.72×` drafty leak) and applies shelter interior temperature, air movement, fire radiation, or leaky rain wetting onto combatants' single-source `coreTempC`, `wetnessPct`, and `frostbitePct`, plus `queryGeminiForShelter()`.
 
 ---
+
+## 17. Land Navigation & Orienteering (`js/navigation.js`)
+* **Magnetic Drift, Naismith Time & CEP95 (`evaluateNavigationScenario`)**: Computes Naismith climb addition (`elevationGainM / 600` hours), systematic lateral drift ($D \cdot \sin(\text{biasDeg})$) from unadjusted `declinationDeg` and iron anomalies, terrain/whiteout/sleep-deprived angular scatter (`randomDeg`), `cep95M`, and GNSS health checks (`gpsJammed`, `canopyMultipath >= 0.75`, `airTempC <= -24`).
+* **Course Resolution (`applyNavigationRoll`)**: Resolves `d100 <= navSuccessPct` clean objective hits (with resection & linear handrail aiming-off bonuses) versus signed left/right miss distances (`expectedLateralMissM`) and recovery box-search time (`+0.5–4.5h`), plus `queryGeminiForNavigation()`.
+
+---
 [← Medical & Visibility](medical-and-visibility.md) · [Technical Index](../../TECHNICAL.md)

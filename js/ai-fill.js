@@ -1993,3 +1993,70 @@ export async function queryGeminiForShelter({ apiKey, model, query, fetchImpl })
   };
 }
 
+/**
+ * Use Gemini API to populate a Land Navigation & Orienteering scenario from a route/weather description.
+ */
+export async function queryGeminiForNavigation({ apiKey, model, query, fetchImpl }) {
+  const schema = {
+    type: 'OBJECT',
+    required: ['sceneName', 'gear', 'terrain', 'visibility', 'objective', 'legDistanceKm', 'elevationGainM', 'targetBearingDeg', 'declinationDeg', 'declinationApplied', 'ironAnomalyNear', 'celestialCheckUsed', 'aimingOff', 'gpsJammed', 'airTempC', 'notes'],
+    properties: {
+      sceneName: { type: 'STRING' },
+      gear: { type: 'STRING', enum: ['dead_reckoning_bare', 'lensatic_topo', 'pace_altimeter', 'handheld_gnss'] },
+      terrain: { type: 'STRING', enum: ['open_trail', 'temperate_woods', 'alpine_talus', 'deep_jungle_bog'] },
+      visibility: { type: 'STRING', enum: ['daylight_clear', 'overcast_canopy', 'fog_whiteout', 'clear_night', 'moonless_storm'] },
+      objective: { type: 'STRING', enum: ['pinpoint_cache', 'camp_clearing', 'linear_handrail'] },
+      legDistanceKm: { type: 'NUMBER' },
+      elevationGainM: { type: 'NUMBER' },
+      targetBearingDeg: { type: 'NUMBER' },
+      declinationDeg: { type: 'NUMBER' },
+      declinationApplied: { type: 'BOOLEAN' },
+      ironAnomalyNear: { type: 'BOOLEAN' },
+      celestialCheckUsed: { type: 'BOOLEAN' },
+      aimingOff: { type: 'BOOLEAN' },
+      gpsJammed: { type: 'BOOLEAN' },
+      airTempC: { type: 'NUMBER' },
+      notes: { type: 'STRING' }
+    }
+  };
+
+  const systemText = [
+    'You are an experienced military pathfinder, mountaineering guide & orienteering navigator.',
+    'Given any overland route leg, visibility, terrain/slope, magnetic declination, compass/GPS/map loadout, or EW conditions, return gear, terrain, visibility, objective catch width, legDistanceKm, elevationGainM, targetBearingDeg, declinationDeg, declinationApplied, ironAnomalyNear, celestialCheckUsed, aimingOff, gpsJammed, and airTempC.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  return {
+    nav: {
+      preset: 'custom',
+      sceneName: String(parsed?.sceneName || cleanQuery).trim(),
+      gear: cleanEnum(parsed?.gear, ['dead_reckoning_bare', 'lensatic_topo', 'pace_altimeter', 'handheld_gnss'], 'lensatic_topo'),
+      terrain: cleanEnum(parsed?.terrain, ['open_trail', 'temperate_woods', 'alpine_talus', 'deep_jungle_bog'], 'temperate_woods'),
+      visibility: cleanEnum(parsed?.visibility, ['daylight_clear', 'overcast_canopy', 'fog_whiteout', 'clear_night', 'moonless_storm'], 'daylight_clear'),
+      objective: cleanEnum(parsed?.objective, ['pinpoint_cache', 'camp_clearing', 'linear_handrail'], 'camp_clearing'),
+      legDistanceKm: cleanNum(parsed?.legDistanceKm, 0.2, 80, 6.0, 1),
+      elevationGainM: cleanNum(parsed?.elevationGainM, 0, 4000, 200, 0),
+      targetBearingDeg: Math.round(cleanNum(parsed?.targetBearingDeg, 0, 359, 45, 0)),
+      declinationDeg: cleanNum(parsed?.declinationDeg, -30, 30, 8, 1),
+      declinationApplied: parsed?.declinationApplied !== false,
+      ironAnomalyNear: Boolean(parsed?.ironAnomalyNear),
+      celestialCheckUsed: Boolean(parsed?.celestialCheckUsed),
+      aimingOff: Boolean(parsed?.aimingOff),
+      gpsJammed: Boolean(parsed?.gpsJammed),
+      airTempC: cleanNum(parsed?.airTempC, -50, 55, 12, 1),
+      notes: String(parsed?.notes || '').trim()
+    },
+    notes: String(parsed?.notes || '').trim(),
+    model: chosenModel
+  };
+}
+

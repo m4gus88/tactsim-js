@@ -1,6 +1,5 @@
 ### Planned
 * `Survival` menu:
-  * Land navigation & orienteering (dead-reckoning drift, slope/terrain error, visibility/celestial fixes, declination)
   * Crafting, cooking, repairing, salvaging ???
 * `Social Skill Solvers ▾` menu:
   * Negotiation & bargaining (BATNA/ZOPA hard limits, leverage, urgency/deadlines, trust baseline, concession & walk-away curves)
