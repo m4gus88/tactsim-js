@@ -88,4 +88,10 @@
 * **Butcher Yield & Spoilage (`applyHuntingRoll`)**: Converts harvested `liveMassKg * edibleFrac` into edible weight (`kg`), total `kcal`, 300 g cooked portion reference (`kcal`, `waterMl`), exponential temperature spoilage windows (`rawSafeHours`), and smoked shelf-life (`smokedShelfDays`), plus `queryGeminiForHunting()`.
 
 ---
+
+## 13. Fishing & Aquatic Trapping (`js/fishing.js`)
+* **Ectotherm Activity, Flow & Tackle Physics (`evaluateFishingScenario`)**: Models cold-blooded `waterTempC` metabolism drops (`< 6 °C` torpid strikes, `> 23 °C` warm low-$O_2$), pre-storm barometric boost (`pressureHpa <= 1004`), method-specific turbidity optics (`hand_spear` Snell sight-loss vs. muddy trap/hook cover), flow gates (`stone_weir` requiring `>= 0.25 m/s` vs. flood washout), funnel trap size-class limits (`small` only), and fight-force vs. `lineRatingKg` snap risk (`snapRiskPct`).
+* **Fillet Yield, Calorie Efficiency & Spoilage (`applyFishingRoll`)**: Outputs expected `expectedNetKcalHr` net of method labor `effortKcalHr`, edible fillet weight (`perCatchEdibleKg`), **300 g** cooked portion reference (`kcal`, `waterMl`), exponential fish spoilage (`rawSafeHours` with `3.5×` cool-water live stringer extension), and `queryGeminiForFishing()`.
+
+---
 [← Medical & Visibility](medical-and-visibility.md) · [Technical Index](../../TECHNICAL.md)

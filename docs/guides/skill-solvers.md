@@ -76,5 +76,9 @@ All Skill Solvers live under **`Skill Solvers ▾`** on the top bar. Each solver
 * **Active Stalk / Stand vs. Traplines**: Pulls hunter skill, archery/marksmanship, equipped weapon energy (`Broadhead` vital cut vs. ballistic shock KE vs. small-game overkill mangling), and weather, evaluating downwind scent cones, ground crunch noise, and overnight snare/deadfall/Conibear/pitfall soak probabilities.
 * **Harvest Nutritional Yield & Spoilage**: Outputs total edible meat (`kg`), total `kcal`, **300 g cooked portion nutrition (`kcal` + `mL` water)** for optional entry into **Metabolism & Climate**, and temperature-driven raw hang spoilage (`hours`) vs. smoked shelf-life (`days`), plus **Gemini AI Game & Habitat Autofill**.
 
+## 13. Fishing & Aquatic Trapping (`Survival ▾ → Fishing & Aquatic Trapping`)
+* **Active Angling / Spearing vs. Nets & Weirs**: Pulls angler Fieldcraft + cold-hand dexterity (`< 35 °C`) and Atmosphere air temp, barometer, and ambient window, modeling cold-blooded water-temperature activity (`waterTempC`), turbidity/clarity (crushing sight-spearing in muddy flood water while slightly helping hook/trap cover), pre-storm barometric feeding (`<= 1004 hPa`), line breaking test vs. fish fight force snap risk, stone weir current flow requirements (`>= 0.25 m/s`), and flood washout penalties.
+* **Fillet Weight, Net Calorie Efficiency & Keep-Alive Stringers**: Calculates expected net `kcal/hr` against method labor cost, per-catch edible fillet weight (`kg`) and total `kcal`, **300 g cooked portion nutrition (`kcal` + `mL` water)** for optional entry into **Metabolism & Climate**, faster fish spoilage vs. **3.5× Keep-Alive Stringer** extension (`<= 18 °C`), and **Gemini AI Waterway Autofill**.
+
 ---
 [← Medical & Environment](medical-and-environment.md) · [Next: Skills & Progression Benchmarks →](skills-and-progression.md)

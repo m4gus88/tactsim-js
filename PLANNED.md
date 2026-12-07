@@ -1,6 +1,5 @@
 ### Planned
 * `Survival` menu:
-  * Fishing & aquatic trapping (water temp/turbidity, hook/line/spear/net/weir, feeding windows, calorie yield vs time)
   * Gathering, foraging & preservation (biome/season yield, plant ID misidentification/toxicity risk, smoking/drying shelf-life)
   * Water sourcing & purification (catchment/stream yield, boiling altitude/fuel vs chemical/filter pathogen risk, dehydration)
   * Shelter construction & thermoregulation (insulation R-value, windchill, ground conduction, wet gear chill, hypothermia/frostbite)

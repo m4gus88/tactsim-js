@@ -91,3 +91,8 @@ export {
   renderHuntingModal,
   renderHuntingAiState
 } from './ui/modals-hunting.js';
+export {
+  readFishingModalInputs,
+  renderFishingModal,
+  renderFishingAiState
+} from './ui/modals-fishing.js';

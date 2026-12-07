@@ -578,6 +578,7 @@ export async function queryGeminiForTab({
   };
 }
 
+
 /**
  * Call Gemini generateContent REST API with strict JSON schema to populate vehicle
  * ignition, steering lock, immobilizer, alarm, and telematics specs for Hotwiring.
@@ -706,6 +707,7 @@ export async function queryGeminiForVehicle({
     model: chosenModel
   };
 }
+
 
 /**
  * Call Gemini generateContent REST API with strict JSON schema to populate lock
@@ -863,6 +865,7 @@ export async function queryGeminiForLock({
   };
 }
 
+
 /**
  * Call Gemini generateContent REST API with strict JSON schema to populate
  * radio transceiver or drone RF link architecture (band, TX power, antenna, modulation, drone mode).
@@ -991,6 +994,7 @@ export async function queryGeminiForComms({
   };
 }
 
+
 export async function queryGeminiForClimbing({
   apiKey,
   model = DEFAULT_AI_MODEL,
@@ -1117,6 +1121,7 @@ export async function queryGeminiForClimbing({
   };
 }
 
+
 async function requestGeminiJson({ apiKey, model, query, systemText, schema, fetchImpl = fetch }) {
   const cleanKey = String(apiKey || '').trim();
   const cleanQuery = String(query || '').trim();
@@ -1227,6 +1232,7 @@ export async function queryGeminiForWater({ apiKey, model = DEFAULT_GEMINI_MODEL
   };
 }
 
+
 /**
  * Query Gemini to populate realistic weather, atmosphere, wind, visibility, and latitude
  * for the Atmosphere & Environment modal (e.g., "Mediterranean Fall day weather").
@@ -1282,6 +1288,7 @@ export async function queryGeminiForAtmosphere({ apiKey, model = DEFAULT_GEMINI_
     model: chosenModel
   };
 }
+
 
 /**
  * Query Gemini to populate realistic ordnance mass, casing weight, fuzing category,
@@ -1349,6 +1356,7 @@ export async function queryGeminiForEod({ apiKey, model = DEFAULT_GEMINI_MODEL, 
   };
 }
 
+
 /**
  * Query Gemini to estimate door/wall material, thickness, swing direction, and locking hardware
  * for any described tactical barrier (e.g., "Heavy steel hospital fire door").
@@ -1409,6 +1417,7 @@ export async function queryGeminiForBreaching({ apiKey, model = DEFAULT_GEMINI_M
   };
 }
 
+
 /**
  * Use Gemini API to look up realistic portion nutrition (kcal, water content in mL, warm/hot drink status)
  * for any described food ration, meal, fruit, soup, or beverage.
@@ -1455,6 +1464,7 @@ export async function queryGeminiForNutrition({ apiKey, model, query, fetchImpl 
     model: chosenModel
   };
 }
+
 
 /**
  * Use Gemini API to populate a Field Tracking & Sign Reading scenario from a natural description.
@@ -1523,6 +1533,7 @@ export async function queryGeminiForTracking({ apiKey, model, query, fetchImpl }
   };
 }
 
+
 /**
  * Use Gemini API to populate a Crime-Scene Forensics reconstruction scenario.
  */
@@ -1584,6 +1595,7 @@ export async function queryGeminiForForensics({ apiKey, model, query, fetchImpl 
   };
 }
 
+
 /**
  * Use Gemini API to populate Fire-Starting & Smoke Signaling site/fuel conditions.
  */
@@ -1642,6 +1654,7 @@ export async function queryGeminiForFirestarting({ apiKey, model, query, fetchIm
     model: chosenModel
   };
 }
+
 
 /**
  * Use Gemini API to populate a Hunting, Snaring & Trapping scenario from a natural biome/quarry description.
@@ -1705,3 +1718,77 @@ export async function queryGeminiForHunting({ apiKey, model, query, fetchImpl })
     model: chosenModel
   };
 }
+
+/**
+ * Use Gemini API to populate a Fishing & Aquatic Trapping scenario from a natural waterway description.
+ */
+export async function queryGeminiForFishing({ apiKey, model, query, fetchImpl }) {
+  const schema = {
+    type: 'OBJECT',
+    required: ['sceneName', 'mode', 'method', 'species', 'waterBody', 'turbidity', 'timeWindow', 'bait', 'waterTempC', 'airTempC', 'pressureHpa', 'currentSpeedMs', 'lineRatingKg', 'gearCount', 'soakHours', 'keepLiveStringer', 'notes'],
+    properties: {
+      sceneName: { type: 'STRING' },
+      mode: { type: 'STRING', enum: ['active_angling', 'passive_traps'] },
+      method: { type: 'STRING', enum: ['hook_line', 'improvised_gorge', 'hand_spear', 'funnel_trap', 'trotline', 'gill_net', 'stone_weir'] },
+      species: { type: 'STRING', enum: ['crayfish_minnow', 'stream_trout', 'bass_catfish', 'pike_salmon', 'sturgeon_marine'] },
+      waterBody: { type: 'STRING', enum: ['mountain_stream', 'temperate_river', 'freshwater_lake', 'coastal_estuary', 'stagnant_pond'] },
+      turbidity: { type: 'STRING', enum: ['clear_glass', 'tea_stained', 'murky_silt', 'flood_mud'] },
+      timeWindow: { type: 'STRING', enum: ['dawn_dusk', 'morning_overcast', 'midday_glare', 'night_nocturnal'] },
+      bait: { type: 'STRING', enum: ['none_bare', 'worms_insects', 'cut_fish_offal', 'shiny_spoon_lure'] },
+      waterTempC: { type: 'NUMBER' },
+      airTempC: { type: 'NUMBER' },
+      pressureHpa: { type: 'NUMBER' },
+      currentSpeedMs: { type: 'NUMBER' },
+      lineRatingKg: { type: 'NUMBER' },
+      gearCount: { type: 'INTEGER' },
+      soakHours: { type: 'NUMBER' },
+      keepLiveStringer: { type: 'BOOLEAN' },
+      notes: { type: 'STRING' }
+    }
+  };
+
+  const systemText = [
+    'You are an experienced wilderness angler, fisheries biologist & subsistence trapper populating a realistic fishing & aquatic trapping physics calculator.',
+    'Given any river, lake, pond, estuary, weather, target fish/crustacean species, gear or trap description, estimate mode, method, species tier, waterway type, water turbidity, time window, bait/lure, water temp C, air temp C, barometric pressure hPa, current speed m/s, line breaking test kg, trap/hook count, soak hours, and whether a live stringer/keep-net can hold the catch.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  const method = cleanEnum(parsed?.method, ['hook_line', 'improvised_gorge', 'hand_spear', 'funnel_trap', 'trotline', 'gill_net', 'stone_weir'], 'hook_line');
+  const passiveMethods = new Set(['funnel_trap', 'trotline', 'gill_net', 'stone_weir']);
+  const mode = cleanEnum(parsed?.mode, ['active_angling', 'passive_traps'], passiveMethods.has(method) ? 'passive_traps' : 'active_angling');
+
+  return {
+    fish: {
+      preset: 'custom',
+      sceneName: String(parsed?.sceneName || cleanQuery).trim(),
+      mode,
+      method,
+      species: cleanEnum(parsed?.species, ['crayfish_minnow', 'stream_trout', 'bass_catfish', 'pike_salmon', 'sturgeon_marine'], 'stream_trout'),
+      waterBody: cleanEnum(parsed?.waterBody, ['mountain_stream', 'temperate_river', 'freshwater_lake', 'coastal_estuary', 'stagnant_pond'], 'temperate_river'),
+      turbidity: cleanEnum(parsed?.turbidity, ['clear_glass', 'tea_stained', 'murky_silt', 'flood_mud'], 'tea_stained'),
+      timeWindow: cleanEnum(parsed?.timeWindow, ['dawn_dusk', 'morning_overcast', 'midday_glare', 'night_nocturnal'], 'dawn_dusk'),
+      bait: cleanEnum(parsed?.bait, ['none_bare', 'worms_insects', 'cut_fish_offal', 'shiny_spoon_lure'], 'worms_insects'),
+      waterTempC: cleanNum(parsed?.waterTempC, 0, 36, 12, 1),
+      airTempC: cleanNum(parsed?.airTempC, -35, 50, 14, 1),
+      pressureHpa: cleanNum(parsed?.pressureHpa, 940, 1055, 1013, 0),
+      currentSpeedMs: cleanNum(parsed?.currentSpeedMs, 0, 6.0, 0.7, 2),
+      lineRatingKg: cleanNum(parsed?.lineRatingKg, 1, 120, 6, 1),
+      gearCount: Math.round(cleanNum(parsed?.gearCount, 1, 24, 3, 0)),
+      soakHours: cleanNum(parsed?.soakHours, 0.5, 72, 10, 1),
+      keepLiveStringer: Boolean(parsed?.keepLiveStringer),
+      notes: String(parsed?.notes || '').trim()
+    },
+    notes: String(parsed?.notes || '').trim(),
+    model: chosenModel
+  };
+}
+
