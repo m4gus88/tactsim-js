@@ -66,6 +66,11 @@
           <select id="ml-lead-action"></select>
         </div>
         <div class="ml-strike-only" id="ml-strike-fields">
+          <div class="form-row">
+            <label for="ml-technique">Technique</label>
+            <select id="ml-technique" title="Style-gated armed &amp; unarmed techniques (requires Combatant Martial Art style + weapon/limb compatibility)"></select>
+          </div>
+          <div class="muted-text ml-style-note" id="ml-actor-style-note">Styles: None</div>
           <div class="ml-inline-2">
             <div class="shot-param-field">
               <label for="ml-attack-mode">Delivery</label>
@@ -121,9 +126,14 @@
           <select id="ml-response-mode"></select>
         </div>
         <div class="form-row">
+          <label for="ml-def-technique">Defense Tech</label>
+          <select id="ml-def-technique" title="Style-gated defensive techniques (Boxing Slip, Shin Check, Ukemi Breakfall, HEMA Master Guard, Shield Wall)"></select>
+        </div>
+        <div class="form-row">
           <label for="ml-footwork">Footwork Intent</label>
           <select id="ml-footwork"></select>
         </div>
+        <div class="muted-text ml-style-note" id="ml-target-style-note">Styles: None</div>
         <div class="ml-inline-2">
           <div class="shot-param-field">
             <label for="ml-atk-d100">Lead d100</label>
@@ -190,10 +200,16 @@
         <div class="ml-grapple-quick-bar" id="ml-grapple-quick-bar">
           <button type="button" class="btn btn-tiny" data-gact="control_weapon">Pin Weapon</button>
           <button type="button" class="btn btn-tiny" data-gact="takedown">Takedown</button>
+          <button type="button" class="btn btn-tiny" data-gact="double_leg" title="Wrestling Double-Leg Takedown">Double-Leg</button>
+          <button type="button" class="btn btn-tiny" data-gact="hip_throw" title="Judo Hip Throw (High Slam)">Hip Throw</button>
           <button type="button" class="btn btn-tiny" data-gact="advance_pos">Advance / Sweep</button>
           <button type="button" class="btn btn-tiny" data-gact="clinch_strike">Clinch Strike</button>
+          <button type="button" class="btn btn-tiny" data-gact="thai_plum_knee" title="Muay Thai Plum Collar Knees &amp; Elbows">Thai Plum</button>
           <button type="button" class="btn btn-tiny" data-gact="blood_choke">Blood Choke</button>
-          <button type="button" class="btn btn-tiny" data-gact="joint_lock">Joint Lock</button>
+          <button type="button" class="btn btn-tiny" data-gact="guillotine" title="BJJ Standing/Guard Guillotine">Guillotine</button>
+          <button type="button" class="btn btn-tiny" data-gact="joint_lock">Arm Lock</button>
+          <button type="button" class="btn btn-tiny" data-gact="armbar_kimura" title="BJJ Armbar / Kimura">Armbar</button>
+          <button type="button" class="btn btn-tiny" data-gact="heel_hook" title="BJJ Heel Hook (Leg Break)">Heel Hook</button>
           <button type="button" class="btn btn-tiny" data-gact="disarm">Disarm</button>
           <button type="button" class="btn btn-tiny" data-gact="break_free">Break Free</button>
         </div>

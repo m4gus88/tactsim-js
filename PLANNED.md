@@ -7,6 +7,7 @@
   * Water sourcing & purification (catchment/stream yield, boiling altitude/fuel vs chemical/filter pathogen risk, dehydration)
   * Shelter construction & thermoregulation (insulation R-value, windchill, ground conduction, wet gear chill, hypothermia/frostbite)
   * Land navigation & orienteering (dead-reckoning drift, slope/terrain error, visibility/celestial fixes, declination)
+  * Crafting, cooking, repairing, salvaging ???
 * `Social Skill Solvers ▾` menu:
   * Negotiation & bargaining (BATNA/ZOPA hard limits, leverage, urgency/deadlines, trust baseline, concession & walk-away curves)
   * Deception, bluffing & social engineering (truth-default vs scrutiny tier, plausibility, verifiable props/credentials, cognitive-load questioning decay)

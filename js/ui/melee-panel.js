@@ -1,4 +1,12 @@
-import { getSpeciesSpec, getCombatantScale, resolveSilhouetteKey } from '../species.js';
+import { getSpeciesSpec, getLostLimbStats, getCombatantScale, resolveSilhouetteKey } from '../species.js';
+import {
+  MARTIAL_ARTS_CATALOG,
+  MELEE_TECHNIQUES,
+  MELEE_DEF_TECHNIQUES,
+  evaluateTechniqueAccess,
+  resolveWeaponForTechnique,
+  normalizeMartialArtsList
+} from '../martial-arts.js';
 import { buildEffectiveCombatant, buildWoundSpecFromOutcome, getActionSpeedForItem, getActionRemainingSec } from '../medical.js';
 import { evaluateMeleeVisibility } from '../visibility.js';
 import { getCombatantTerrainProfile, getCombatantMotionState } from '../movement.js';
@@ -43,9 +51,11 @@ function ensureMeleePanelSelects() {
   if (meleeSelectsPopulated) return;
   if (!document.getElementById('ml-lead-action')) return;
   fillSelectMap('ml-lead-action', MELEE_LEAD_ACTIONS);
+  fillSelectMap('ml-technique', MELEE_TECHNIQUES);
   fillSelectMap('ml-target-region', MELEE_TARGET_REGIONS);
   fillSelectMap('ml-commitment', MELEE_COMMITMENT_PRESETS);
   fillSelectMap('ml-response-mode', MELEE_RESPONSES);
+  fillSelectMap('ml-def-technique', MELEE_DEF_TECHNIQUES);
   fillSelectMap('ml-footwork', MELEE_FOOTWORK_INTENTS);
   fillSelectMap('ml-grapple-action', GRAPPLE_ACTIONS);
   meleeSelectsPopulated = true;
@@ -117,7 +127,8 @@ export async function evaluateMeleeHitToTraumaCard({
   probs,
   exchange,
   aspect = 'front',
-  targetRegion = 'torso'
+  targetRegion = 'torso',
+  defTechKey = 'standard_def'
 }) {
   if (!defender || !weapon || !probs || !exchange) return null;
   if (exchange.outcome !== 'clean_hit' && exchange.outcome !== 'deflected_hit' && exchange.outcome !== 'shield_blocked') {
@@ -174,13 +185,16 @@ export async function evaluateMeleeHitToTraumaCard({
     hitLimb: hit.hitLimb || null,
     zoneProfile: hit.zoneProfile,
     anatomyHits: hit.anatomyHits || [],
+    attacker,
     target: defender,
     atkWeapon: weapon,
     kinematics: probs.kinematics,
     exchange,
     bodyArmorId: defender.bodyArmor || 'none',
     helmetId: defender.helmet || 'none',
-    defShield
+    defShield,
+    techniqueKey: probs.kinematics?.techniqueKey || 'standard',
+    defTechKey
   });
 
   const organs = [...new Set((hit.anatomyHits || []).map((a) => a.organ))];
@@ -302,22 +316,72 @@ export function renderMeleePanel({
     });
   }
 
-  const { weapon: atkWeapon } = resolveMeleeWeaponsForCombatant(db, actor);
+  const { weapon: atkWeapon, shield: atkShield } = resolveMeleeWeaponsForCombatant(db, actor);
   const { weapon: defWeapon, shield: defShield } = resolveMeleeWeaponsForCombatant(db, target);
   const effAtk = buildEffectiveCombatant(actor, db);
   const effDef = buildEffectiveCombatant(target, db);
 
-  // Sync attack mode availability
+  // Sync Attacker Style badges & style/weapon-gated Attack Techniques
+  const atkStyles = normalizeMartialArtsList(actor?.martialArts);
+  const atkStyleNoteEl = document.getElementById('ml-actor-style-note');
+  if (atkStyleNoteEl) {
+    atkStyleNoteEl.textContent = atkStyles.length > 0
+      ? 'Styles: ' + atkStyles.map((k) => MARTIAL_ARTS_CATALOG[k]?.label || k).join(' · ')
+      : 'Styles: None (Universal Fundamentals Only)';
+  }
+  const techSel = document.getElementById('ml-technique');
+  const actorLost = actor ? getLostLimbStats(actor) : null;
+  if (techSel) {
+    [...techSel.options].forEach((opt) => {
+      const spec = MELEE_TECHNIQUES[opt.value];
+      if (!spec) return;
+      const acc = evaluateTechniqueAccess({ combatant: effAtk || actor, techSpec: spec, atkWeapon, shield: atkShield, lostLimbs: actorLost });
+      opt.disabled = !acc.unlocked;
+      opt.textContent = acc.unlocked ? spec.label : `${spec.shortLabel || spec.label} [Locked: ${acc.reason}]`;
+    });
+    const curSpec = MELEE_TECHNIQUES[s.techniqueKey || 'standard'];
+    const curAcc = curSpec ? evaluateTechniqueAccess({ combatant: effAtk || actor, techSpec: curSpec, atkWeapon, shield: atkShield, lostLimbs: actorLost }) : { unlocked: false };
+    if (!curAcc.unlocked) s.techniqueKey = 'standard';
+  }
+
+  // Sync Defender Style badges & Defense Techniques
+  const defStyles = normalizeMartialArtsList(target?.martialArts);
+  const defStyleNoteEl = document.getElementById('ml-target-style-note');
+  if (defStyleNoteEl) {
+    defStyleNoteEl.textContent = defStyles.length > 0
+      ? 'Styles: ' + defStyles.map((k) => MARTIAL_ARTS_CATALOG[k]?.label || k).join(' · ')
+      : 'Styles: None (Universal Defense)';
+  }
+  const defTechSel = document.getElementById('ml-def-technique');
+  const targetLost = target ? getLostLimbStats(target) : null;
+  if (defTechSel) {
+    [...defTechSel.options].forEach((opt) => {
+      const spec = MELEE_DEF_TECHNIQUES[opt.value];
+      if (!spec) return;
+      const acc = evaluateTechniqueAccess({ combatant: effDef || target, techSpec: spec, atkWeapon: defWeapon, shield: defShield, lostLimbs: targetLost });
+      opt.disabled = !acc.unlocked;
+      opt.textContent = acc.unlocked ? spec.label : `${spec.label.split('[')[0].trim()} [Locked: ${acc.reason}]`;
+    });
+    const curDefSpec = MELEE_DEF_TECHNIQUES[s.defTechKey || 'standard_def'];
+    const curDefAcc = curDefSpec ? evaluateTechniqueAccess({ combatant: effDef || target, techSpec: curDefSpec, atkWeapon: defWeapon, shield: defShield, lostLimbs: targetLost }) : { unlocked: false };
+    if (!curDefAcc.unlocked) s.defTechKey = 'standard_def';
+  }
+
+  const selTechSpec = MELEE_TECHNIQUES[s.techniqueKey || 'standard'] || MELEE_TECHNIQUES.standard;
+  const effAtkWeapon = resolveWeaponForTechnique({ baseWeapon: atkWeapon, shield: atkShield, techniqueKey: selTechSpec.key });
+
+  // Sync attack mode availability cleanly against technique lock or weapon capability
   const atkModeEl = document.getElementById('ml-attack-mode');
-  if (atkModeEl && atkWeapon) {
-    const canSw = Boolean(atkWeapon.swing);
-    const canTh = Boolean(atkWeapon.thrust);
+  if (atkModeEl && effAtkWeapon) {
+    const canSw = Boolean(effAtkWeapon.swing) && (!selTechSpec.attackModeLock || selTechSpec.attackModeLock === 'swing');
+    const canTh = Boolean(effAtkWeapon.thrust) && (!selTechSpec.attackModeLock || selTechSpec.attackModeLock === 'thrust');
     [...atkModeEl.options].forEach((o) => {
       if (o.value === 'swing') o.disabled = !canSw;
       if (o.value === 'thrust') o.disabled = !canTh;
     });
-    if (s.attackMode === 'swing' && !canSw && canTh) s.attackMode = 'thrust';
-    if (s.attackMode === 'thrust' && !canTh && canSw) s.attackMode = 'swing';
+    if (selTechSpec.attackModeLock) s.attackMode = selTechSpec.attackModeLock;
+    else if (s.attackMode === 'swing' && !canSw && canTh) s.attackMode = 'thrust';
+    else if (s.attackMode === 'thrust' && !canTh && canSw) s.attackMode = 'swing';
   }
 
   const setVal = (id, v) => {
@@ -325,12 +389,14 @@ export function renderMeleePanel({
     if (el && document.activeElement !== el && v !== undefined && v !== null) el.value = String(v);
   };
   setVal('ml-lead-action', s.leadAction || 'strike');
+  setVal('ml-technique', s.techniqueKey || 'standard');
   setVal('ml-attack-mode', s.attackMode || 'thrust');
   setVal('ml-swing-clock', s.swingClock || '1:30');
   setVal('ml-target-region', s.targetRegion || 'torso');
   setVal('ml-commitment', s.commitment || 'balanced');
   setVal('ml-prep-type', s.prepType || 'seme');
   setVal('ml-response-mode', s.responseMode || 'parry');
+  setVal('ml-def-technique', s.defTechKey || 'standard_def');
   setVal('ml-footwork', s.footworkIntent || 'hold');
   setVal('ml-grapple-action', s.grappleAction || 'advance_pos');
 
@@ -345,10 +411,12 @@ export function renderMeleePanel({
     db,
     attacker: actor,
     defender: target,
-    atkWeapon,
+    atkWeapon: effAtkWeapon,
     defWeapon,
     attackMode: s.attackMode || 'thrust',
-    footworkIntent: s.footworkIntent || 'hold'
+    footworkIntent: s.footworkIntent || 'hold',
+    techniqueKey: s.techniqueKey || 'standard',
+    defTechKey: s.defTechKey || 'standard_def'
   });
 
   // Disable Give Ground option if defender is backed against a wall
@@ -479,11 +547,11 @@ export function renderMeleePanel({
   const defRecovery = defFirstAct?.meleeRecovery
     ? { active: true, kind: defFirstAct.meleeRecovery.kind || 'contact', remainingSec: Math.max(0, defFirstAct.duration - defFirstAct.elapsed) }
     : null;
-  const probs = (actor && target && atkWeapon)
+  const probs = (actor && target && effAtkWeapon)
     ? computeMeleeProbabilities({
         attacker: effAtk,
         defender: effDef,
-        atkWeapon,
+        atkWeapon: effAtkWeapon,
         defWeapon,
         defShield,
         attackMode: s.attackMode || 'thrust',
@@ -494,6 +562,8 @@ export function renderMeleePanel({
         defCaps: effDef?._medCaps,
         atkPrep: prepAlive ? actor.meleePrep : null,
         defRecovery,
+        techniqueKey: s.techniqueKey || 'standard',
+        defTechKey: s.defTechKey || 'standard_def',
         visibility: visInfo,
         motion: {
           atkMotion: getCombatantMotionState(actor, db),
@@ -519,10 +589,11 @@ export function renderMeleePanel({
         sit,
         effAtk,
         effDef,
-        atkWeapon,
+        atkWeapon: effAtkWeapon,
         defWeapon,
         leadAction: s.leadAction || 'press_close',
-        responseMode: s.responseMode || 'parry'
+        responseMode: s.responseMode || 'parry',
+        defTechKey: s.defTechKey || 'standard_def'
       });
       prevEl.textContent = clash.label;
     } else if (probs) {
@@ -635,6 +706,29 @@ export function renderMeleePanel({
       opponent: effDef,
       actionKey: s.grappleAction || 'advance_pos',
       db
+    });
+    const gSelEl = document.getElementById('ml-grapple-action');
+    const actorStyleSet = new Set(normalizeMartialArtsList((effAtk || actor)?.martialArts));
+    const actorMSkill = Number.isFinite((effAtk || actor)?.meleeSkill) ? (effAtk || actor).meleeSkill : ((effAtk || actor)?.skill ?? 5);
+    const checkGUnlock = (key) => {
+      const spec = GRAPPLE_ACTIONS[key];
+      if (!spec) return true;
+      if (Array.isArray(spec.requiredStyles) && spec.requiredStyles.length > 0 && !spec.requiredStyles.some((st) => actorStyleSet.has(st))) return false;
+      if ((spec.minSkill || 1) > actorMSkill) return false;
+      return true;
+    };
+    if (gSelEl) {
+      [...gSelEl.options].forEach((opt) => {
+        const sp = GRAPPLE_ACTIONS[opt.value];
+        if (!sp) return;
+        const ok = checkGUnlock(opt.value);
+        opt.disabled = !ok;
+        opt.textContent = ok ? sp.label : `${sp.label} [Locked]`;
+      });
+    }
+    document.querySelectorAll('#ml-grapple-quick-bar [data-gact]').forEach((btn) => {
+      const ok = checkGUnlock(btn.dataset.gact);
+      btn.disabled = !ok;
     });
     const gPrev = document.getElementById('ml-grapple-preview');
     const gBtn = document.getElementById('btn-ml-grapple-exec');

@@ -1,5 +1,6 @@
 import { saveDatabase } from '../data.js';
 import { MELEE_PREP_PRESETS } from '../melee.js';
+import { MELEE_TECHNIQUES } from '../martial-arts.js';
 import { evaluateMeleeVisibility } from '../visibility.js';
 import { getCombatantMotionState, getCombatantTerrainProfile } from '../movement.js';
 import {
@@ -53,12 +54,14 @@ function ensureMeleePanelState() {
       : (db.combatants.find((c) => c.id !== mp.actorId)?.id || null);
   }
   mp.leadAction = mp.leadAction || 'strike';
+  mp.techniqueKey = mp.techniqueKey || 'standard';
   mp.attackMode = mp.attackMode || 'thrust';
   mp.swingClock = mp.swingClock || '1:30';
   mp.targetRegion = mp.targetRegion || 'torso';
   mp.commitment = mp.commitment || 'balanced';
   mp.prepType = mp.prepType || 'seme';
   mp.responseMode = mp.responseMode || 'parry';
+  mp.defTechKey = mp.defTechKey || 'standard_def';
   mp.footworkIntent = mp.footworkIntent || 'hold';
   mp.grappleAction = mp.grappleAction || 'advance_pos';
   mp.viewMode = mp.viewMode || 'standing';
@@ -160,12 +163,19 @@ export function bindMeleePanelEvents() {
     }
   });
   bindField('ml-lead-action', 'leadAction');
+  bindField('ml-technique', 'techniqueKey', (mp) => {
+    const ts = MELEE_TECHNIQUES[mp.techniqueKey];
+    if (ts?.attackModeLock) mp.attackMode = ts.attackModeLock;
+    if (ts?.defaultClock) mp.swingClock = ts.defaultClock;
+    if (ts?.defaultRegion) mp.targetRegion = ts.defaultRegion;
+  });
   bindField('ml-attack-mode', 'attackMode');
   bindField('ml-swing-clock', 'swingClock');
   bindField('ml-target-region', 'targetRegion');
   bindField('ml-commitment', 'commitment');
   bindField('ml-prep-type', 'prepType');
   bindField('ml-response-mode', 'responseMode');
+  bindField('ml-def-technique', 'defTechKey');
   bindField('ml-footwork', 'footworkIntent');
   bindField('ml-grapple-action', 'grappleAction');
 
@@ -208,14 +218,16 @@ export function bindMeleePanelEvents() {
     if (!actor || !target) return null;
 
     const leadAction = order?.leadAction || mp.leadAction || 'strike';
+    const techniqueKey = order?.techniqueKey || mp.techniqueKey || 'standard';
     const attackMode = order?.attackMode || mp.attackMode || 'thrust';
     const swingClock = order?.swingClock || mp.swingClock || '1:30';
     const commitment = order?.commitment || mp.commitment || 'balanced';
     const targetRegion = order?.targetRegion || mp.targetRegion || 'torso';
     const responseMode = order?.responseMode || order?.defenseMode || mp.responseMode || 'parry';
+    const defTechKey = order?.defTechKey || mp.defTechKey || 'standard_def';
     const footworkIntent = order?.footworkIntent || mp.footworkIntent || 'hold';
 
-    const { weapon: atkWeapon } = resolveMeleeWeaponsForCombatant(db, actor);
+    const { weapon: atkWeapon, shield: atkShield } = resolveMeleeWeaponsForCombatant(db, actor);
     const { weapon: defWeapon, shield: defShield } = resolveMeleeWeaponsForCombatant(db, target);
     const effAtk = buildEffectiveCombatant(actor, db);
     const effDef = buildEffectiveCombatant(target, db);
@@ -257,6 +269,7 @@ export function bindMeleePanelEvents() {
       effAtk,
       effDef,
       atkWeapon,
+      atkShield,
       defWeapon,
       defShield,
       leadAction,
@@ -268,6 +281,8 @@ export function bindMeleePanelEvents() {
       aimYCm,
       responseMode,
       footworkIntent,
+      techniqueKey,
+      defTechKey,
       d100Atk: order?.d100Atk ?? null,
       d100Def: order?.d100Def ?? null,
       visibility: vis,
@@ -319,7 +334,8 @@ export function bindMeleePanelEvents() {
         probs: res.primaryHit.probs,
         exchange: res.primaryHit.exchange,
         aspect: res.situation?.aspect || 'front',
-        targetRegion
+        targetRegion,
+        defTechKey
       });
       if (c1) traumaCards.push(c1);
     }
@@ -332,7 +348,8 @@ export function bindMeleePanelEvents() {
         probs: res.counterHit.probs,
         exchange: res.counterHit.exchange,
         aspect: 'front',
-        targetRegion: 'torso'
+        targetRegion: 'torso',
+        defTechKey: 'standard_def'
       });
       if (c2) traumaCards.push(c2);
     }
@@ -383,11 +400,15 @@ export function bindMeleePanelEvents() {
     const reg = MELEE_TARGET_REGIONS[mp.targetRegion || 'torso'] || MELEE_TARGET_REGIONS.torso;
     const commitSpec = MELEE_COMMITMENT_PRESETS[mp.commitment || 'balanced'] || MELEE_COMMITMENT_PRESETS.balanced;
     const isStrike = actKey === 'strike' || actKey === 'feint_strike';
+    const techWMult = isStrike ? (MELEE_TECHNIQUES[mp.techniqueKey || 'standard']?.windupMult || 1.0) : 1.0;
     const dur = isStrike
-      ? Math.max(0.18, Math.round((0.22 + commitSpec.telegraph * 0.42 + (actKey === 'feint_strike' ? 0.22 : 0)) * 100) / 100)
+      ? Math.max(0.14, Math.round((0.22 + commitSpec.telegraph * 0.42 + (actKey === 'feint_strike' ? 0.22 : 0)) * techWMult * 100) / 100)
       : (actSpec.durationSec || 0.70);
+    const techLbl = mp.techniqueKey && mp.techniqueKey !== 'standard'
+      ? (MELEE_TECHNIQUES[mp.techniqueKey]?.shortLabel || mp.techniqueKey)
+      : (mp.attackMode === 'swing' ? 'Swing' : 'Thrust');
     const actLabel = isStrike
-      ? `Melee ${actKey === 'feint_strike' ? 'Feint ' : ''}${mp.attackMode === 'swing' ? 'Swing' : 'Thrust'} (${atkWeapon?.name || 'Melee'})`
+      ? `Melee ${actKey === 'feint_strike' ? 'Feint ' : ''}${techLbl} (${atkWeapon?.name || 'Melee'})`
       : `Melee: ${actSpec.label}`;
     const prevSnap = appHooks.getCombatantOrderSnapshot(actor);
     actor.actionQueue.push({
@@ -400,10 +421,12 @@ export function bindMeleePanelEvents() {
         attackerId: actor.id,
         defenderId: target.id,
         leadAction: actKey,
+        techniqueKey: mp.techniqueKey || 'standard',
         attackMode: mp.attackMode || 'thrust',
         swingClock: mp.swingClock || '1:30',
         commitment: mp.commitment || 'balanced',
         responseMode: mp.responseMode || 'parry',
+        defTechKey: mp.defTechKey || 'standard_def',
         defenseMode: mp.responseMode || 'parry',
         footworkIntent: mp.footworkIntent || 'hold',
         telegraph: commitSpec.telegraph,

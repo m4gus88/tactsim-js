@@ -51,11 +51,18 @@
 ## 4. Clinch & Ground Grappling (`js/grappling.js`)
 * **1v1 & 2v1 Clinch Clusters (`db.map.meleeClinches`)**: Tracks `controllerId`, `targetId`, `assistIds`, `position` (7-step ladder: `standing_tieup`, `standing_dom`, `standing_back`, `ground_guard`, `ground_side`, `ground_mount`, `ground_back`), `weaponControl` (`free`, `contested`, `pinned`), and `activeHold`.
 * **Biomechanical Grapple Power (`computeGrapplePower`)**:
-  $$P = (4.4\,\text{Str} + 5.0\,\text{Skill} + 1.6\,\text{Agi})\cdot\left(0.72 + 0.28\sqrt{\frac{m_{\text{kg}}}{78}}\right)$$
+  $$P = (4.4\,\text{Str} + 5.0\,\text{Skill} + 1.6\,\text{Agi})\cdot\left(0.72 + 0.28\sqrt{\frac{m_{\text{kg}}}{78}}\right) \cdot k_{\text{style}}$$
   degraded by consciousness, limb loss/disability, pain, and anaerobic fatigue, with diminishing-return 2v1 assist leverage (`+42%` first helper, `+20%` each additional).
-* **Weapon Pinning, Slams & Clock-Driven Submissions (`resolveGrappleAction`, `stepActiveClinches`)**:
+* **Weapon Pinning, Throws, Style Locks & Clock-Driven Submissions (`resolveGrappleAction`, `stepActiveClinches`)**:
   * `weaponControl = 'pinned'` blocks armed clinch strikes until freed or disarmed; weapons with `reachMinM > 0.65 m` are blocked inside clinch.
-  * `takedown` drops targets `Prone` with blunt ground-slam trauma; `blood_choke` (`~7–9 s` threshold) and `joint_lock` (`~4.5 s` threshold) tick on the Encounter Clock via `stepActiveClinches()`, inducing carotid cerebral hypoxia unconsciousness or acute arm disable directly in `js/medical.js`.
+  * `takedown`, `double_leg`, and `hip_throw` drop targets `Prone` with ground-slam trauma (halved by Judo/BJJ *Ukemi Breakfall*); `blood_choke`, `guillotine`, `joint_lock`, `armbar_kimura`, and `heel_hook` (`leg_lock`, disabling legs!) tick on the Encounter Clock (`0.78x` faster for BJJ) via `stepActiveClinches()`.
+
+---
+
+## 5. Martial Arts & Prerequisite-Gated Techniques (`js/martial-arts.js`)
+* **Catalog (`MARTIAL_ARTS_CATALOG`)**: Stores 10 unarmed, combative, and historical armed fighting styles on `combatant.martialArts[]`. `getCombatantStyleModifiers()` derives passive speed, clinch leverage, shield block, intercept, bind, breakfall, and knuckle-conditioning multipliers.
+* **Requirement Checks (`evaluateTechniqueAccess`)**: `MELEE_TECHNIQUES` and `MELEE_DEF_TECHNIQUES` enforce matching `requiredStyles`, `minSkill`, weapon category (`allowedWeaponCats`), equipped shield (`requiresShield`), and limb integrity (`getLostLimbStats`).
+* **Virtual Technique Weapon Resolution & Special Effects (`resolveWeaponForTechnique`)**: Unarmed punches/kicks/elbows and Shield Bashes build temporary virtual striking profiles even while holding another weapon; `hema_halfsword` scales armor pierce barrier thresholds (`1.75x`), `hema_mordhau` converts cuts to helmet/plate-crushing blunt strikes (`1.95x`), `mt_teep`/`shd_bash` push defenders back on the map, and bare-knuckle high-energy blows to skulls/armor flag hand fracture risks.
 
 ---
 [← Explosives & Burns](explosives-and-burns.md) · [Next: Medical & Visibility →](medical-and-visibility.md)

@@ -13,6 +13,7 @@ import {
 } from '../species.js';
 import { BODY_ARMOR_PRESETS, HELMET_PRESETS, coversArrayToMode } from '../terminal.js';
 import { computePhysicalProfile } from '../physique.js';
+import { MARTIAL_ARTS_CATALOG, normalizeMartialArtsList } from '../martial-arts.js';
 import { populateVisionOpticSelect } from './tracker.js';
 
 const DM_TAB_LABELS = {
@@ -428,6 +429,25 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
         glAmmoSel.add(new Option(e.name, e.id));
       });
     }
+    const maGrid = formEl.querySelector('#dm-martial-grid');
+    const maTpl = document.getElementById('tpl-dm-martial-opt');
+    if (maGrid && maTpl) {
+      maGrid.replaceChildren();
+      const activeStyles = new Set(normalizeMartialArtsList(currentItem?.martialArts));
+      Object.values(MARTIAL_ARTS_CATALOG).forEach((spec) => {
+        const frag = maTpl.content.cloneNode(true);
+        const optLbl = frag.querySelector('.dm-martial-opt');
+        const chk = frag.querySelector('input[type="checkbox"]');
+        const span = frag.querySelector('.dm-martial-lbl');
+        if (chk) {
+          chk.value = spec.key;
+          chk.checked = activeStyles.has(spec.key);
+        }
+        if (span) span.textContent = spec.label;
+        if (optLbl) optLbl.title = `${spec.era}: ${spec.summary}`;
+        maGrid.appendChild(frag);
+      });
+    }
   }
 
   const firstWeapon = db.weapons.at(0) || null;
@@ -605,7 +625,9 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
 
   formEl.onsubmit = (e) => {
     e.preventDefault();
-    const data = Object.fromEntries(new FormData(formEl).entries());
+    const fd = new FormData(formEl);
+    const data = Object.fromEntries(fd.entries());
+    if (activeTab === 'characters') data.martialArts = fd.getAll('martialArts');
     callbacks.onSaveEntry(activeTab, currentItem ? currentItem.id : null, data);
   };
 
@@ -616,7 +638,9 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
     delBtn.remove();
   } else {
     copyBtn?.addEventListener('click', () => {
-      const data = Object.fromEntries(new FormData(formEl).entries());
+      const fd = new FormData(formEl);
+      const data = Object.fromEntries(fd.entries());
+      if (activeTab === 'characters') data.martialArts = fd.getAll('martialArts');
       callbacks.onCopyEntry?.(activeTab, currentItem.id, data);
     });
     const isProtected = isProtectedDataEntry(targetKey, currentItem) || (activeTab === 'characters' && collection.length <= 1);

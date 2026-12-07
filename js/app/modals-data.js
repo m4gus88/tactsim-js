@@ -19,6 +19,7 @@ import {
 import { normalizeMedicalState } from '../medical.js';
 import { normalizeDecisionState } from '../decision.js';
 import { normalizeMoveQueue } from '../movement.js';
+import { normalizeMartialArtsList } from '../martial-arts.js';
 import {
   renderDataManager,
   applyDataManagerFormValues,
@@ -47,7 +48,7 @@ const DM_STRING_FIELDS = new Set([
   'choke', 'dragModel', 'propellantClass', 'bulletType', 'bodyArmor', 'helmet', 'visionOptic',
   'ambientLight', 'category', 'delivery', 'launcherCaliber', 'detonateOnImpact', 'era', 'grip', 'material',
   'swingDamageType', 'thrustDamageType', 'slot', 'coversMode', 'meltRisk',
-  'weaponCategory', 'bowProfile'
+  'weaponCategory', 'bowProfile', 'martialArts'
 ]);
 
 function parseDataManagerFormEntry(targetKey, id, formData, prev = null, cloneFrom = null) {
@@ -159,8 +160,10 @@ function parseDataManagerFormEntry(targetKey, id, formData, prev = null, cloneFr
       entry.shieldId = 'shd_none';
       entry.helmet = 'none';
       entry.visionOptic = 'none';
+      entry.martialArts = [];
     } else {
       entry.stance = entry.stance || 'auto';
+      entry.martialArts = normalizeMartialArtsList(formData.martialArts);
       entry.weaponId = entry.weaponId || null;
       entry.ammoId = entry.ammoId || null;
       if (!entry.weaponId) {

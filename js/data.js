@@ -29,6 +29,7 @@ import { normalizeTrackingState } from './tracking.js';
 import { normalizeForensicsState } from './forensics.js';
 import { normalizeSurvivalConfig } from './survival.js';
 import { normalizeClinchesList } from './grappling.js';
+import { normalizeMartialArtsList } from './martial-arts.js';
 import { normalizeObstacleObject } from './cover-damage.js';
 
 export { normalizeInventoryList, computeCombatantInventorySummary, normalizeMoveQueue, normalizeDecisionState };
@@ -95,6 +96,9 @@ function normalizeDatabase(parsed) {
       marksmanship: Number.isFinite(c.marksmanship) ? Math.min(10, Math.max(1, c.marksmanship)) : (DEFAULT_DATABASE.combatants.find((dc) => dc.id === c.id)?.marksmanship ?? (spSpec.isAnimal ? (spSpec.defaultMarksmanship ?? 1) : (Number.isFinite(c.skill) ? c.skill : (spSpec.defaultMarksmanship ?? 5)))),
       archerySkill: Number.isFinite(c.archerySkill) ? c.archerySkill : (DEFAULT_DATABASE.combatants.find((dc) => dc.id === c.id)?.archerySkill ?? (spSpec.isAnimal ? (spSpec.defaultArcherySkill ?? 1) : (Number.isFinite(c.skill) ? c.skill : (spSpec.defaultArcherySkill ?? 5)))),
       meleeSkill: Number.isFinite(c.meleeSkill) ? c.meleeSkill : (Number.isFinite(c.skill) ? c.skill : spSpec.defaultMeleeSkill),
+      martialArts: Array.isArray(c.martialArts)
+        ? (spSpec.isAnimal ? [] : normalizeMartialArtsList(c.martialArts))
+        : (spSpec.isAnimal ? [] : normalizeMartialArtsList(DEFAULT_DATABASE.combatants.find((dc) => dc.id === c.id)?.martialArts || [])),
       throwSkill: Number.isFinite(c.throwSkill) ? c.throwSkill : (DEFAULT_DATABASE.combatants.find((dc) => dc.id === c.id)?.throwSkill ?? (spSpec.isAnimal ? (spSpec.defaultThrowSkill ?? 1) : (Number.isFinite(c.skill) ? c.skill : (spSpec.defaultThrowSkill ?? 5)))),
       strength: Number.isFinite(c.strength) ? c.strength : spSpec.defaultStrength,
       agility: Number.isFinite(c.agility) ? c.agility : (DEFAULT_DATABASE.combatants.find((dc) => dc.id === c.id)?.agility ?? spSpec.defaultAgility ?? 5),

@@ -12,6 +12,7 @@ import {
   applyWoundSpecToCombatant,
   triggerCombatantAdrenaline
 } from './medical.js';
+import { getCombatantStyleModifiers, normalizeMartialArtsList } from './martial-arts.js';
 
 function clamp(v, min, max) {
   return Math.min(max, Math.max(min, v));
@@ -125,6 +126,33 @@ export const GRAPPLE_ACTIONS = {
     exertion: 0.9,
     desc: 'Close-range strike or dagger thrust inside the clinch (long weapons blocked).'
   },
+  thai_plum_knee: {
+    key: 'thai_plum_knee',
+    label: 'Thai Plum Collar Knees & Elbows [Muay Thai]',
+    requiredStyles: ['muay_thai'],
+    minSkill: 3,
+    durationSec: 0.7,
+    exertion: 1.05,
+    desc: 'Snap collar-tie knees/elbows directly into sternum, ribs, and jaw inside clinch.'
+  },
+  double_leg: {
+    key: 'double_leg',
+    label: 'Explosive Double-Leg Takedown [Judo / Wrestling]',
+    requiredStyles: ['judo_wrestling'],
+    minSkill: 2,
+    durationSec: 1.1,
+    exertion: 1.45,
+    desc: 'High-percentage wrestling shoot (+12%) dumping target to Side Control / Guard.'
+  },
+  hip_throw: {
+    key: 'hip_throw',
+    label: 'Judo Hip Throw (O-Goshi / Osoto) [Judo / Wrestling]',
+    requiredStyles: ['judo_wrestling'],
+    minSkill: 4,
+    durationSec: 1.2,
+    exertion: 1.65,
+    desc: 'High-amplitude throw straight into Side Control with 1.65x Ground Slam impact.'
+  },
   blood_choke: {
     key: 'blood_choke',
     label: 'Lock Blood Choke (Carotid)',
@@ -132,12 +160,39 @@ export const GRAPPLE_ACTIONS = {
     exertion: 1.4,
     desc: 'Apply vascular neck restraint (ticks on Encounter Clock — unconscious in ~8s).'
   },
+  guillotine: {
+    key: 'guillotine',
+    label: 'Guillotine Choke (Standing / Guard) [BJJ]',
+    requiredStyles: ['bjj'],
+    minSkill: 3,
+    durationSec: 1.3,
+    exertion: 1.45,
+    desc: 'Aggressive front-headlock choke valid even from Standing Tie-Up or Ground Guard.'
+  },
   joint_lock: {
     key: 'joint_lock',
     label: 'Apply Joint Lock (Arm / Shoulder)',
     durationSec: 1.5,
     exertion: 1.35,
     desc: 'Isolate & hyperextend limb (forces submission or disables arm on break).'
+  },
+  armbar_kimura: {
+    key: 'armbar_kimura',
+    label: 'High-Torque Armbar / Kimura [BJJ]',
+    requiredStyles: ['bjj'],
+    minSkill: 4,
+    durationSec: 1.3,
+    exertion: 1.40,
+    desc: 'Rapid technical arm isolation (+10% Odds, faster 3.6s break on Encounter Clock).'
+  },
+  heel_hook: {
+    key: 'heel_hook',
+    label: 'Inside Heel Hook / Kneebar (Leg Break) [BJJ]',
+    requiredStyles: ['bjj'],
+    minSkill: 5,
+    durationSec: 1.4,
+    exertion: 1.40,
+    desc: 'Violent lower-limb torsion attacking the knee — disables legs & locks Prone.'
   },
   disarm: {
     key: 'disarm',
@@ -296,7 +351,8 @@ export function computeGrapplePower(char, { isAssistedCount = 0 } = {}) {
 
   // Mass leverage scales roughly with sqrt(mass / 78) so heavier bodies matter without breaking skill
   const massFactor = Math.sqrt(massKg / 78);
-  let score = (str * 4.4 + skill * 5.0 + agi * 1.6) * (0.72 + 0.28 * massFactor);
+  const styleMult = getCombatantStyleModifiers(char).grapplePowerMult || 1.0;
+  let score = (str * 4.4 + skill * 5.0 + agi * 1.6) * (0.72 + 0.28 * massFactor) * styleMult;
 
   if (med.consciousness && med.consciousness !== 'conscious') score *= 0.15;
   if (med.armsDisabled || (!sp.isAnimal && lost.lostArms.length >= 1)) score *= 0.58;
@@ -321,26 +377,44 @@ export function evaluateGrappleAction({ clinch, actor, opponent, actionKey = 'ad
   const actorHasControl = isController || isAssist;
   const assistCount = actorHasControl ? (clinch?.assistIds?.length || 0) : 0;
   const oppAssistCount = !actorHasControl ? (clinch?.assistIds?.length || 0) : 0;
+  const actorStyles = getCombatantStyleModifiers(actor);
+  const actorSkill = Number.isFinite(actor?.meleeSkill) ? actor.meleeSkill : (actor?.skill ?? 5);
+
+  if (Array.isArray(actSpec.requiredStyles) && actSpec.requiredStyles.length > 0) {
+    const owned = new Set(normalizeMartialArtsList(actor?.martialArts));
+    if (!actSpec.requiredStyles.some((st) => owned.has(st))) {
+      return { allowed: false, reason: `Requires Style: ${actSpec.label.split('[').pop().replace(']', '')}`, successPct: 0, action: actSpec };
+    }
+  }
+  if ((actSpec.minSkill || 1) > actorSkill) {
+    return { allowed: false, reason: `Requires Melee Skill ${actSpec.minSkill}+`, successPct: 0, action: actSpec };
+  }
 
   // Action gating checks
-  if (actionKey === 'takedown' && posSpec.grounded) {
+  if ((actionKey === 'takedown' || actionKey === 'double_leg' || actionKey === 'hip_throw') && posSpec.grounded) {
     return { allowed: false, reason: 'Already on the ground — use Advance Position, Strike, or Submission.', successPct: 0, action: actSpec };
   }
   if (actionKey === 'blood_choke' && (!actorHasControl || !posSpec.chokeAllowed)) {
     return { allowed: false, reason: 'Blood Choke requires Back Clinch, Side Control, Mount, or Back Control.', successPct: 0, action: actSpec };
   }
-  if (actionKey === 'joint_lock' && (!actorHasControl || !posSpec.lockAllowed)) {
-    return { allowed: false, reason: 'Joint Lock requires Dominant Clinch or Ground control.', successPct: 0, action: actSpec };
+  if (actionKey === 'guillotine' && posSpec.key === 'ground_back') {
+    return { allowed: false, reason: 'Cannot lock front Guillotine from Back Control (use Blood Choke).', successPct: 0, action: actSpec };
+  }
+  if ((actionKey === 'joint_lock' || actionKey === 'armbar_kimura') && (!actorHasControl || !posSpec.lockAllowed)) {
+    return { allowed: false, reason: 'Arm Joint Lock requires Dominant Clinch or Ground control.', successPct: 0, action: actSpec };
+  }
+  if (actionKey === 'heel_hook' && !posSpec.grounded) {
+    return { allowed: false, reason: 'Heel Hook / Kneebar requires grounded fight (Guard, Side, Mount, or Back).', successPct: 0, action: actSpec };
   }
   if (actionKey === 'disarm' && (!opponent?.meleeWeaponId || opponent.meleeWeaponId === 'mwpn_unarmed')) {
     return { allowed: false, reason: 'Opponent is unarmed (no weapon to disarm).', successPct: 0, action: actSpec };
   }
-  if (actionKey === 'clinch_strike') {
+  if (actionKey === 'clinch_strike' || actionKey === 'thai_plum_knee') {
     const wpn = (db?.meleeWeapons || []).find((w) => w.id === actor?.meleeWeaponId) || null;
-    if (clinch?.weaponControl === 'pinned' && clinch.pinnedCombatantId === actor?.id && wpn && wpn.id !== 'mwpn_unarmed') {
+    if (actionKey === 'clinch_strike' && clinch?.weaponControl === 'pinned' && clinch.pinnedCombatantId === actor?.id && wpn && wpn.id !== 'mwpn_unarmed') {
       return { allowed: false, reason: 'Weapon arm is PINNED (2-on-1) — free weapon arm or use knee/headbutt (unarmed).', successPct: 0, action: actSpec };
     }
-    if (wpn && wpn.id !== 'mwpn_unarmed' && (wpn.reachMinM || 0) > 0.65) {
+    if (actionKey === 'clinch_strike' && wpn && wpn.id !== 'mwpn_unarmed' && (wpn.reachMinM || 0) > 0.65) {
       return { allowed: false, reason: `${wpn.name} is too long inside clinch — drop/switch to short blade or knee/elbow.`, successPct: 0, action: actSpec };
     }
   }
@@ -350,16 +424,21 @@ export function evaluateGrappleAction({ clinch, actor, opponent, actionKey = 'ad
   const ratioDiff = (pActor - pOpp) / Math.max(20, (pActor + pOpp) * 0.5);
 
   let posMod = actorHasControl ? posSpec.ctrlBonusPct : -posSpec.ctrlBonusPct;
+  if (actionKey === 'advance_pos' && !actorHasControl && posSpec.grounded) {
+    posMod += actorStyles.groundSweepBonusPct || 0;
+  }
   if (actionKey === 'disarm') {
-    posMod += (clinch?.weaponControl === 'pinned' && clinch.pinnedCombatantId === opponent?.id) ? 24 : -10;
-  } else if (actionKey === 'takedown') {
-    posMod += actorHasControl ? 6 : -8;
-  } else if (actionKey === 'blood_choke' || actionKey === 'joint_lock') {
+    posMod += ((clinch?.weaponControl === 'pinned' && clinch.pinnedCombatantId === opponent?.id) ? 24 : -10) + (actorStyles.disarmBonusPct || 0);
+  } else if (actionKey === 'takedown' || actionKey === 'double_leg' || actionKey === 'hip_throw') {
+    posMod += (actorHasControl ? 6 : -8) + (actionKey === 'double_leg' ? 12 : 0);
+  } else if (actionKey === 'blood_choke' || actionKey === 'joint_lock' || actionKey === 'guillotine') {
     posMod -= 6;
+  } else if (actionKey === 'armbar_kimura' || actionKey === 'heel_hook') {
+    posMod += 4;
   } else if (actionKey === 'break_free') {
     posMod += posSpec.grounded ? -10 : 8;
-  } else if (actionKey === 'clinch_strike') {
-    posMod += actorHasControl ? posSpec.strikeBonusPct : -12;
+  } else if (actionKey === 'clinch_strike' || actionKey === 'thai_plum_knee') {
+    posMod += (actorHasControl ? posSpec.strikeBonusPct : -12) + (actorStyles.clinchStrikeBonusPct || 0) + (actionKey === 'thai_plum_knee' ? 10 : 0);
   }
 
   const rawPct = 50 + ratioDiff * 48 + posMod;
@@ -466,22 +545,26 @@ export function resolveGrappleAction({
     } else {
       summary = `${opponent.name} blocked the transition — remains ${GRAPPLE_POSITIONS[clinch.position].label} (d100 ${roll} > ${evalRes.successPct}%).`;
     }
-  } else if (actionKey === 'takedown') {
+  } else if (actionKey === 'takedown' || actionKey === 'double_leg' || actionKey === 'hip_throw') {
     if (success) {
       clinch.controllerId = actor.id;
       clinch.targetId = opponent.id;
-      clinch.position = decisive ? 'ground_mount' : (clinch.position === 'standing_back' ? 'ground_back' : 'ground_side');
+      clinch.position = (actionKey === 'hip_throw' && decisive) ? 'ground_mount'
+        : actionKey === 'hip_throw' ? 'ground_side'
+        : decisive ? 'ground_mount' : (clinch.position === 'standing_back' ? 'ground_back' : 'ground_side');
       clinch.activeHold = null;
       syncClinchPostures(clinch, db.combatants);
-      const slamEnergyJ = Math.round((actor.massKg || 80) * 0.45 * (decisive ? 2.6 : 1.7));
-      const concAdd = decisive ? 24 : 12;
-      const painAdd = decisive ? 22 : 12;
+      const oppUkemi = getCombatantStyleModifiers(opponent).breakfallMult ?? 1.0;
+      const throwMult = actionKey === 'hip_throw' ? 1.65 : 1.0;
+      const slamEnergyJ = Math.round((actor.massKg || 80) * 0.45 * (decisive ? 2.6 : 1.7) * throwMult * oppUkemi);
+      const concAdd = Math.round((decisive ? 24 : 12) * throwMult * oppUkemi);
+      const painAdd = Math.round((decisive ? 22 : 12) * throwMult * oppUkemi);
       traumaTargetId = opponent.id;
       traumaSpec = {
-        label: decisive ? 'Heavy Takedown Slam (Ground Impact)' : 'Takedown Dump (Ground Impact)',
+        label: actionKey === 'hip_throw' ? 'Judo Hip Throw Slam (Ground Impact)' : (decisive ? 'Heavy Takedown Slam (Ground Impact)' : 'Takedown Dump (Ground Impact)'),
         hitZone: 'Thorax / Back (Ground Slam)',
-        incapPct: decisive ? 34 : 14,
-        unconsciousPct: decisive ? 14 : 4,
+        incapPct: Math.round((decisive ? 34 : 14) * throwMult * oppUkemi),
+        unconsciousPct: Math.round((decisive ? 14 : 4) * throwMult * oppUkemi),
         incapCategory: decisive ? 'cns' : 'shock',
         bleedExtremityMlSec: 0,
         bleedPackableMlSec: 0,
@@ -494,65 +577,73 @@ export function resolveGrappleAction({
         legsDisabled: false,
         armsDisabled: false,
         lethalCns: false,
-        flags: ['Ground Slam (~' + slamEnergyJ + ' J)', 'Knocked Prone']
+        flags: ['Ground Slam (~' + slamEnergyJ + ' J)', 'Knocked Prone', ...(oppUkemi < 1 ? ['Ukemi Breakfall (-50%)'] : [])]
       };
-      summary = `${actor.name} SLAMMED ${opponent.name} into ${GRAPPLE_POSITIONS[clinch.position].label} (d100 ${roll} <= ${evalRes.successPct}%) — target Prone!`;
+      summary = `${actor.name} ${actionKey === 'hip_throw' ? 'HIP-THREW' : actionKey === 'double_leg' ? 'DOUBLE-LEG DROPPED' : 'SLAMMED'} ${opponent.name} into ${GRAPPLE_POSITIONS[clinch.position].label} (d100 ${roll} <= ${evalRes.successPct}%) — target Prone!`;
     } else {
       summary = `${opponent.name} sprawled and stuffed the takedown (d100 ${roll} > ${evalRes.successPct}%).`;
     }
-  } else if (actionKey === 'blood_choke') {
+  } else if (actionKey === 'blood_choke' || actionKey === 'guillotine') {
     if (success) {
-      const thresh = decisive ? 7.0 : 9.0;
+      const subMult = getCombatantStyleModifiers(actor).subClockMult || 1.0;
+      const baseThresh = actionKey === 'guillotine' ? (decisive ? 5.5 : 7.0) : (decisive ? 7.0 : 9.0);
+      const thresh = Math.round(baseThresh * subMult * 10) / 10;
       clinch.activeHold = {
         kind: 'blood_choke',
+        subLabel: actionKey === 'guillotine' ? 'Guillotine Choke' : 'Blood Choke',
         holderId: actor.id,
         victimId: opponent.id,
         elapsedSec: 1.5,
         thresholdSec: thresh,
         resolved: false
       };
-      summary = `${actor.name} sunk a DEEP BLOOD CHOKE on ${opponent.name} (d100 ${roll} <= ${evalRes.successPct}%) — advance Encounter Clock (~${(thresh - 1.5).toFixed(1)}s to unconsciousness)!`;
+      summary = `${actor.name} sunk a ${actionKey === 'guillotine' ? 'GUILLOTINE CHOKE' : 'DEEP BLOOD CHOKE'} on ${opponent.name} (d100 ${roll} <= ${evalRes.successPct}%) — advance Clock ~${Math.max(0.5, thresh - 1.5).toFixed(1)}s to unconsciousness!`;
     } else {
       summary = `${opponent.name} tucked chin and hand-fought off the choke (d100 ${roll} > ${evalRes.successPct}%).`;
     }
-  } else if (actionKey === 'joint_lock') {
+  } else if (actionKey === 'joint_lock' || actionKey === 'armbar_kimura' || actionKey === 'heel_hook') {
+    const isLeg = actionKey === 'heel_hook';
     if (success) {
+      const subMult = getCombatantStyleModifiers(actor).subClockMult || 1.0;
       if (decisive) {
         clinch.activeHold = null;
         traumaTargetId = opponent.id;
         traumaSpec = {
-          label: 'Joint Lock Hyperextension / Arm Break',
-          hitZone: 'Arms / Shoulder Joint',
-          incapPct: 68,
+          label: isLeg ? 'Heel Hook Knee Tear / Ligament Rupture' : 'Joint Lock Hyperextension / Arm Break',
+          hitZone: isLeg ? 'Knee / Leg Joint' : 'Arms / Shoulder Joint',
+          incapPct: isLeg ? 76 : 68,
           unconsciousPct: 8,
-          incapCategory: 'arm_fracture',
+          incapCategory: isLeg ? 'leg_fracture' : 'arm_fracture',
           bleedExtremityMlSec: 0,
           bleedPackableMlSec: 0,
           bleedInternalMlSec: 0,
           pneumoAdd: 0,
           cardiacAdd: 0,
           concussionAdd: 0,
-          painAdd: 48,
+          painAdd: isLeg ? 58 : 48,
           paralyzed: false,
-          legsDisabled: false,
-          armsDisabled: true,
+          legsDisabled: isLeg,
+          armsDisabled: !isLeg,
           lethalCns: false,
-          flags: ['Joint Dislocated / Hyperextended', 'Arm Disabled']
+          flags: [isLeg ? 'Knee Torn — Leg Disabled' : 'Joint Dislocated — Arm Disabled']
         };
-        summary = `${actor.name} SNAPPED JOINT LOCK on ${opponent.name}'s arm (d100 ${roll} <= ${evalRes.critPct}% Crit) — severe pain & arm disabled!`;
+        summary = `${actor.name} SNAPPED ${isLeg ? 'HEEL HOOK' : 'JOINT LOCK'} on ${opponent.name} (d100 ${roll} <= ${evalRes.critPct}% Crit) — ${isLeg ? 'leg disabled!' : 'arm disabled!'}`;
       } else {
+        const baseThresh = actionKey === 'armbar_kimura' ? 3.8 : 4.5;
+        const thresh = Math.round(baseThresh * subMult * 10) / 10;
         clinch.activeHold = {
-          kind: 'joint_lock',
+          kind: isLeg ? 'leg_lock' : 'joint_lock',
+          subLabel: isLeg ? 'Heel Hook / Kneebar' : (actionKey === 'armbar_kimura' ? 'Armbar / Kimura' : 'Joint Lock'),
           holderId: actor.id,
           victimId: opponent.id,
           elapsedSec: 1.0,
-          thresholdSec: 4.5,
+          thresholdSec: thresh,
           resolved: false
         };
-        summary = `${actor.name} isolated ${opponent.name}'s arm in a JOINT LOCK (d100 ${roll} <= ${evalRes.successPct}%) — advance Clock 3.5s to break or force tap!`;
+        summary = `${actor.name} isolated ${opponent.name} in a ${clinch.activeHold.subLabel.toUpperCase()} (d100 ${roll} <= ${evalRes.successPct}%) — advance Clock ~${Math.max(0.5, thresh - 1.0).toFixed(1)}s to break!`;
       }
     } else {
-      summary = `${opponent.name} stacked weight and pulled arm clear of the lock (d100 ${roll} > ${evalRes.successPct}%).`;
+      summary = `${opponent.name} stacked weight and pulled ${isLeg ? 'leg' : 'arm'} clear of the lock (d100 ${roll} > ${evalRes.successPct}%).`;
     }
   } else if (actionKey === 'disarm') {
     if (success) {
@@ -583,33 +674,34 @@ export function resolveGrappleAction({
     } else {
       summary = `${opponent.name} kept hooks/grips tight — ${actor.name} could not escape (d100 ${roll} > ${evalRes.successPct}%).`;
     }
-  } else if (actionKey === 'clinch_strike') {
+  } else if (actionKey === 'clinch_strike' || actionKey === 'thai_plum_knee') {
     if (success) {
-      const wpn = (db?.meleeWeapons || []).find((w) => w.id === actor?.meleeWeaponId) || null;
-      const isBlade = wpn && wpn.id !== 'mwpn_unarmed' && (wpn.thrust?.damageType === 'pierce' || wpn.swing?.damageType === 'cut');
+      const isThai = actionKey === 'thai_plum_knee';
+      const wpn = isThai ? null : ((db?.meleeWeapons || []).find((w) => w.id === actor?.meleeWeaponId) || null);
+      const isBlade = Boolean(!isThai && wpn && wpn.id !== 'mwpn_unarmed' && (wpn.thrust?.damageType === 'pierce' || wpn.swing?.damageType === 'cut'));
       const str = clamp(Number.isFinite(actor.strength) ? actor.strength : 5, 1, 10);
-      const energyJ = Math.round((isBlade ? 55 : 75) * (0.65 + 0.08 * str) * (decisive ? 1.35 : 1.0));
+      const energyJ = Math.round((isThai ? 98 : isBlade ? 55 : 75) * (0.65 + 0.08 * str) * (decisive ? 1.35 : 1.0));
       traumaTargetId = opponent.id;
       traumaSpec = {
-        label: isBlade ? `Clinch ${wpn.name} Stab` : 'Clinch Knee / Elbow Strike',
+        label: isThai ? 'Thai Plum Collar Knee / Point Elbow' : (isBlade ? `Clinch ${wpn.name} Stab` : 'Clinch Knee / Elbow Strike'),
         hitZone: isBlade ? 'Abdomen / Thorax (Clinch Stab)' : 'Head / Ribs (Clinch Blow)',
-        incapPct: isBlade ? (decisive ? 58 : 34) : (decisive ? 44 : 20),
-        unconsciousPct: isBlade ? (decisive ? 16 : 6) : (decisive ? 24 : 8),
+        incapPct: isBlade ? (decisive ? 58 : 34) : isThai ? (decisive ? 56 : 30) : (decisive ? 44 : 20),
+        unconsciousPct: isBlade ? (decisive ? 16 : 6) : isThai ? (decisive ? 34 : 14) : (decisive ? 24 : 8),
         incapCategory: isBlade ? 'shock' : 'cns',
         bleedExtremityMlSec: 0,
-        bleedPackableMlSec: isBlade ? (decisive ? 4.5 : 2.2) : 0,
+        bleedPackableMlSec: isBlade ? (decisive ? 4.5 : 2.2) : (isThai ? 0.6 : 0),
         bleedInternalMlSec: isBlade ? (decisive ? 6.0 : 2.5) : 0,
         pneumoAdd: 0,
         cardiacAdd: 0,
-        concussionAdd: isBlade ? 0 : (decisive ? 32 : 14),
-        painAdd: isBlade ? (decisive ? 38 : 24) : (decisive ? 30 : 16),
+        concussionAdd: isBlade ? 0 : (isThai ? (decisive ? 42 : 20) : (decisive ? 32 : 14)),
+        painAdd: isBlade ? (decisive ? 38 : 24) : (isThai ? (decisive ? 38 : 22) : (decisive ? 30 : 16)),
         paralyzed: false,
         legsDisabled: false,
         armsDisabled: false,
         lethalCns: false,
-        flags: [isBlade ? `Short-Range Blade (~${energyJ} J)` : `Clinch Knee/Elbow (~${energyJ} J)`]
+        flags: [isBlade ? `Short-Range Blade (~${energyJ} J)` : isThai ? `Muay Thai Plum (~${energyJ} J)` : `Clinch Knee/Elbow (~${energyJ} J)`]
       };
-      summary = `${actor.name} landed ${isBlade ? wpn.name + ' clinch stab' : 'heavy knee/elbow'} on ${opponent.name} (d100 ${roll} <= ${evalRes.successPct}%)!`;
+      summary = `${actor.name} landed ${isThai ? 'DEVASTATING THAI PLUM KNEE/ELBOW' : isBlade ? wpn.name + ' clinch stab' : 'heavy knee/elbow'} on ${opponent.name} (d100 ${roll} <= ${evalRes.successPct}%)!`;
     } else {
       summary = `${opponent.name} smothered ${actor.name}'s clinch strike (d100 ${roll} > ${evalRes.successPct}%).`;
     }
@@ -683,25 +775,26 @@ export function stepActiveClinches(db, dtSec) {
             painAdd: 12,
             flags: ['Carotid Occlusion — Strangled Unconscious']
           });
-        } else if (hold.kind === 'joint_lock') {
+        } else if (hold.kind === 'joint_lock' || hold.kind === 'leg_lock') {
+          const isLeg = hold.kind === 'leg_lock';
           applyWoundSpecToCombatant(victim, {
-            label: 'Joint Lock Break (Arm / Shoulder)',
-            hitZone: 'Arms',
-            incapPct: 75,
+            label: isLeg ? 'Heel Hook Knee Tear / Ligament Rupture' : 'Joint Lock Break (Arm / Shoulder)',
+            hitZone: isLeg ? 'Legs / Knee' : 'Arms',
+            incapPct: isLeg ? 80 : 75,
             unconsciousPct: 6,
-            incapCategory: 'arm_fracture',
+            incapCategory: isLeg ? 'leg_fracture' : 'arm_fracture',
             bleedExtremityMlSec: 0,
             bleedPackableMlSec: 0,
             bleedInternalMlSec: 0,
             pneumoAdd: 0,
             cardiacAdd: 0,
             concussionAdd: 0,
-            painAdd: 52,
+            painAdd: isLeg ? 58 : 52,
             paralyzed: false,
-            legsDisabled: false,
-            armsDisabled: true,
+            legsDisabled: isLeg,
+            armsDisabled: !isLeg,
             lethalCns: false,
-            flags: ['Joint Broken Under Lock', 'Arm Disabled']
+            flags: [isLeg ? 'Knee Broken Under Heel Hook' : 'Joint Broken Under Lock', isLeg ? 'Leg Disabled' : 'Arm Disabled']
           }, 1, Math.random, db.clock || 0);
         }
       }
