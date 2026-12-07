@@ -101,3 +101,8 @@ export {
   renderGatheringModal,
   renderGatheringAiState
 } from './ui/modals-gathering.js';
+export {
+  readWaterModalInputs,
+  renderWaterModal,
+  renderWaterAiState
+} from './ui/modals-water-sourcing.js';

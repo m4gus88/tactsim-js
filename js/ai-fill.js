@@ -1863,3 +1863,70 @@ export async function queryGeminiForGathering({ apiKey, model, query, fetchImpl 
   };
 }
 
+/**
+ * Use Gemini API to populate a Water Sourcing & Purification scenario from a terrain/weather description.
+ */
+export async function queryGeminiForWaterSourcing({ apiKey, model, query, fetchImpl }) {
+  const schema = {
+    type: 'OBJECT',
+    required: ['sceneName', 'source', 'turbidity', 'method', 'sunlight', 'targetLitres', 'waterTempC', 'airTempC', 'pressureHpa', 'rainMmHr', 'catchmentAreaM2', 'dwellHours', 'fireReady', 'preFilterCloth', 'freezeDamagedFilter', 'notes'],
+    properties: {
+      sceneName: { type: 'STRING' },
+      source: { type: 'STRING', enum: ['clear_stream', 'turbid_river', 'flood_runoff', 'rain_tarp', 'snow_ice', 'solar_still', 'seep_well', 'brackish_sea'] },
+      turbidity: { type: 'STRING', enum: ['clear', 'silty', 'muddy'] },
+      method: { type: 'STRING', enum: ['raw_untreated', 'rolling_boil', 'microfilter', 'chlorine_tabs', 'sodis_uv', 'condenser_still'] },
+      sunlight: { type: 'STRING', enum: ['full_sun', 'overcast', 'night_shade'] },
+      targetLitres: { type: 'NUMBER' },
+      waterTempC: { type: 'NUMBER' },
+      airTempC: { type: 'NUMBER' },
+      pressureHpa: { type: 'NUMBER' },
+      rainMmHr: { type: 'NUMBER' },
+      catchmentAreaM2: { type: 'NUMBER' },
+      dwellHours: { type: 'NUMBER' },
+      fireReady: { type: 'BOOLEAN' },
+      preFilterCloth: { type: 'BOOLEAN' },
+      freezeDamagedFilter: { type: 'BOOLEAN' },
+      notes: { type: 'STRING' }
+    }
+  };
+
+  const systemText = [
+    'You are a field hydrologist, wilderness survival instructor & public health specialist.',
+    'Given any water source (stream, muddy river, urban flood, rainstorm tarp, snowbank, desert solar still, brackish estuary), altitude/weather & purification gear description, populate source, turbidity, purification method, sunlight, batch litres, water/air temp C, pressure hPa, rainfall mm/h, collector area m2, dwell hours, fire status, cloth pre-filter, and freeze-damaged filter flag.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  return {
+    water: {
+      preset: 'custom',
+      sceneName: String(parsed?.sceneName || cleanQuery).trim(),
+      source: cleanEnum(parsed?.source, ['clear_stream', 'turbid_river', 'flood_runoff', 'rain_tarp', 'snow_ice', 'solar_still', 'seep_well', 'brackish_sea'], 'clear_stream'),
+      turbidity: cleanEnum(parsed?.turbidity, ['clear', 'silty', 'muddy'], 'clear'),
+      method: cleanEnum(parsed?.method, ['raw_untreated', 'rolling_boil', 'microfilter', 'chlorine_tabs', 'sodis_uv', 'condenser_still'], 'rolling_boil'),
+      sunlight: cleanEnum(parsed?.sunlight, ['full_sun', 'overcast', 'night_shade'], 'full_sun'),
+      targetLitres: cleanNum(parsed?.targetLitres, 0.2, 20, 2.0, 1),
+      waterTempC: cleanNum(parsed?.waterTempC, 0, 40, 10, 1),
+      airTempC: cleanNum(parsed?.airTempC, -45, 55, 14, 1),
+      pressureHpa: cleanNum(parsed?.pressureHpa, 480, 1080, 1013, 0),
+      rainMmHr: cleanNum(parsed?.rainMmHr, 0, 80, 0, 1),
+      catchmentAreaM2: cleanNum(parsed?.catchmentAreaM2, 0.2, 30, 3.0, 1),
+      dwellHours: cleanNum(parsed?.dwellHours, 0.2, 48, 2.0, 1),
+      fireReady: Boolean(parsed?.fireReady),
+      preFilterCloth: Boolean(parsed?.preFilterCloth),
+      freezeDamagedFilter: Boolean(parsed?.freezeDamagedFilter),
+      notes: String(parsed?.notes || '').trim()
+    },
+    notes: String(parsed?.notes || '').trim(),
+    model: chosenModel
+  };
+}
+

@@ -1,6 +1,5 @@
 ### Planned
 * `Survival` menu:
-  * Water sourcing & purification (catchment/stream yield, boiling altitude/fuel vs chemical/filter pathogen risk, dehydration)
   * Shelter construction & thermoregulation (insulation R-value, windchill, ground conduction, wet gear chill, hypothermia/frostbite)
   * Land navigation & orienteering (dead-reckoning drift, slope/terrain error, visibility/celestial fixes, declination)
   * Crafting, cooking, repairing, salvaging ???

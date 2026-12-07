@@ -100,4 +100,10 @@
 * **Vapor-Drive Drying, Salting & Rancidity (`preserve_food` mode)**: Models ambient temperature/RH/wind evaporative drive, humidity excess mold & fly-blow spoilage (`rawSpoilLossPct`), smoke/snow-cache prerequisite blocks, raw-to-dried shrinkage (`finishedWeightKg`, `savedWeightKg`), salt mass consumption (`saltNeededKg`), fat-oxidation shelf life (`shelfLifeDays`), and `queryGeminiForGathering()`.
 
 ---
+
+## 15. Water Sourcing & Purification (`js/water-sourcing.js`)
+* **Hydrology, Altitude Boiling & Sweat Balance (`evaluateWaterSourcingScenario`)**: Computes rainfall collector capture (`rainMmHr × area × 0.88`), latent-fusion snow/ice melt fuel load (`fuelWoodKg`), barometric boiling temp ($T_{\text{boil}} \approx 100 + 28.5\ln(P/1013.25)$), and `netHydrationGainMl = yieldMl - sweatSpentMl` during desert still/seep digging.
+* **Pathogen, Virus, Salt & Freeze-Crack Gates (`applyWaterSourcingRoll`)**: Separates bacterial/protozoal filtration from `0.1 µm` enteric virus penetration (`viralClearPct`), turbidity clogging (`clogRiskPct`), wet-frozen fiber failure (`freezeDamagedFilter`), salinity osmotic blocks (`isSaline` vs. `condenser_still`), and `queryGeminiForWaterSourcing()`.
+
+---
 [← Medical & Visibility](medical-and-visibility.md) · [Technical Index](../../TECHNICAL.md)

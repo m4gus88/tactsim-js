@@ -1,0 +1,172 @@
+<div class="modal-backdrop hidden" id="water-sourcing-modal">
+  <div class="modal-window modal-detection">
+    <div class="modal-header">
+      <div class="inv-header-title">
+        <h3>Water Sourcing, Purification &amp; Hydration Balance</h3>
+        <span class="badge" id="wat-verdict-badge">Potable Clean Water</span>
+      </div>
+      <div class="det-header-tools">
+        <button type="button" class="btn btn-tiny" id="btn-wat-pull-scout" title="Pull effective Fieldcraft Skill &amp; Cold-Hand status (&lt; 35 °C) from active Combatant">Pull Scout</button>
+        <button type="button" class="btn btn-tiny" id="btn-wat-pull-weather" title="Pull Air Temp, Pressure (Altitude Boil Point) &amp; Light from Atmosphere">Pull Weather</button>
+        <button type="button" class="btn btn-tiny" id="btn-wat-reset-bag" title="Reset collected potable mL log, hours spent &amp; last roll">Reset Water Log</button>
+        <button type="button" class="btn btn-tiny" id="btn-wat-reset-all" title="Reset all water sourcing &amp; purification parameters to defaults">Reset All</button>
+        <button type="button" class="btn btn-sm" id="btn-close-water">✕</button>
+      </div>
+    </div>
+
+    <div class="det-modal-body">
+      <div class="dm-ai-box skill-ai-box" id="wat-ai-box">
+        <div class="dm-ai-header">
+          <span class="dm-ai-title">AI Hydrology, Rain Catchment &amp; Purification Autofill (Gemini)</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="badge dm-ai-key-badge" id="wat-ai-key-status">API Key Needed</span>
+            <button type="button" class="btn btn-tiny" id="btn-wat-ai-settings">API Settings</button>
+          </div>
+        </div>
+        <div class="dm-ai-query-row">
+          <input type="text" id="wat-ai-query" placeholder="Describe water source &amp; gear (e.g., Muddy urban floodwater pumped through microfilter, 3,200 m alpine snowbank boil)..." />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-wat-ai-fill">Autofill Source</button>
+        </div>
+        <div class="dm-ai-settings hidden" id="wat-ai-settings">
+          <div class="dm-ai-settings-grid">
+            <input type="password" id="wat-ai-key-input" placeholder="Paste Gemini API key (shared locally)..." autocomplete="off" />
+            <input type="text" id="wat-ai-model-input" list="wat-ai-model-list" value="gemini-2.5-flash" placeholder="Gemini Model ID" />
+            <datalist id="wat-ai-model-list">
+              <option value="gemini-2.5-flash"></option>
+              <option value="gemini-2.5-pro"></option>
+              <option value="gemini-2.5-flash-lite"></option>
+            </datalist>
+          </div>
+          <div class="dm-ai-settings-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-wat-ai-save-cfg">Save Settings</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-wat-ai-clear-cfg">Clear Key</button>
+            <span class="muted-text" style="font-size:0.72rem;">Shares the same local browser Gemini API key as Data Manager.</span>
+          </div>
+        </div>
+        <div class="dm-ai-status hidden" id="wat-ai-status"></div>
+      </div>
+
+      <div class="lock-progress-strip">
+        <div class="lock-prog-top">
+          <span class="lock-prog-label" id="wat-prog-label">Alpine Ridge Melt Creek • Collected: 0 mL potable • 0.0h spent</span>
+          <span class="lock-prog-flags" id="wat-status-flags">—</span>
+        </div>
+        <div class="lock-prog-track">
+          <div class="lock-prog-fill" id="wat-prog-fill" style="width: 50%;"></div>
+        </div>
+        <div class="hw-vehicle-note muted-text" id="wat-note">—</div>
+      </div>
+
+      <div class="det-results-grid">
+        <div class="det-out-card">
+          <div class="det-out-title">Potable Safety, Viruses &amp; Hazards</div>
+          <div class="det-out-primary" id="wat-out-pct">—</div>
+          <div class="det-out-sub" id="wat-out-breakdown">—</div>
+          <div class="det-out-detail" id="wat-out-compat">—</div>
+        </div>
+        <div class="det-out-card">
+          <div class="det-out-title">Potable Yield, Fuel &amp; Net Hydration</div>
+          <div class="det-out-primary" id="wat-out-yield">—</div>
+          <div class="det-out-sub" id="wat-out-fuel">—</div>
+          <div class="det-out-detail" id="wat-out-boil">—</div>
+        </div>
+        <div class="det-out-card det-out-combined">
+          <div class="det-out-title">Collect &amp; Purify Batch (d100)</div>
+          <div class="det-out-primary" id="wat-out-bag">—</div>
+          <div class="det-roll-bar">
+            <input type="number" id="wat-d100-input" min="1" max="100" step="1" placeholder="d100" title="Optional manual d100 roll (leave blank for random)" />
+            <button type="button" class="btn btn-primary btn-tiny" id="btn-wat-roll">Process Water Batch</button>
+          </div>
+          <div class="det-out-detail" id="wat-out-roll-result">Roll &lt;= Safe % to collect clean drinking water without pathogen breakthrough or clogged filter.</div>
+        </div>
+      </div>
+
+      <div class="det-inputs-grid">
+        <div class="input-group-box">
+          <div class="group-title">Water Source, Turbidity &amp; Method</div>
+          <div class="form-row">
+            <label for="wat-preset">Scenario Preset</label>
+            <select id="wat-preset"></select>
+          </div>
+          <div class="form-row">
+            <label for="wat-name">Water Source Label</label>
+            <input type="text" id="wat-name" />
+          </div>
+          <div class="form-row">
+            <label for="wat-source">Raw Water Source</label>
+            <select id="wat-source"></select>
+          </div>
+          <div class="form-row">
+            <label for="wat-turbidity">Water Turbidity / Silt Load</label>
+            <select id="wat-turbidity"></select>
+          </div>
+          <div class="form-row">
+            <label for="wat-method">Purification Method</label>
+            <select id="wat-method"></select>
+          </div>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Catchment, Temps, Rain &amp; Altitude</div>
+          <div class="form-row">
+            <label for="wat-litres">Target Batch (L) / Collection Hours</label>
+            <div class="split-input">
+              <input type="number" id="wat-litres" min="0.2" max="20" step="0.2" value="2.0" />
+              <input type="number" id="wat-dwell" min="0.2" max="48" step="0.5" value="4.0" />
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="wat-water-temp">Water (°C) / Air (°C)</label>
+            <div class="split-input">
+              <input type="number" id="wat-water-temp" min="0" max="40" step="1" value="5" />
+              <input type="number" id="wat-air-temp" min="-45" max="55" step="1" value="6" />
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="wat-pressure">Pressure (hPa) / Rain (mm/h)</label>
+            <div class="split-input">
+              <input type="number" id="wat-pressure" min="480" max="1080" step="5" value="720" />
+              <input type="number" id="wat-rain" min="0" max="80" step="0.5" value="0" />
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="wat-area">Tarp / Still Collector Area (m²)</label>
+            <input type="number" id="wat-area" min="0.2" max="30" step="0.2" value="3.0" />
+          </div>
+          <div class="form-row">
+            <label for="wat-sun">Sunlight / UV Intensity</label>
+            <select id="wat-sun"></select>
+          </div>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Operator &amp; Purification Flags</div>
+          <div class="form-row">
+            <label for="wat-skill">Fieldcraft / Hydrology Skill (1–10)</label>
+            <input type="number" id="wat-skill" min="1" max="10" step="0.5" value="6" />
+          </div>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="wat-cold-hands" />
+            <span>Cold-Stiff Hands (&lt; 35 °C Core Temp, -Dexterity)</span>
+          </label>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="wat-fire-ready" checked />
+            <span>Fire / Stove Lit &amp; Metal Pot Ready (For Boiling / Still)</span>
+          </label>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="wat-prefilter" />
+            <span>Cloth / Sand Pre-Filter Clarifier (Cuts Filter Clog &amp; UV Haze)</span>
+          </label>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="wat-freeze-crack" />
+            <span>Microfilter Previously Froze Wet (Cracked Hollow Fibers!)</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-done-water">Done</button>
+      </div>
+    </div>
+  </div>
+</div>

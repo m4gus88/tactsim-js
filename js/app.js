@@ -20,6 +20,7 @@ import { bindFirestartingModalEvents } from './app/modals-firestarting.js';
 import { bindHuntingModalEvents } from './app/modals-hunting.js';
 import { bindFishingModalEvents } from './app/modals-fishing.js';
 import { bindGatheringModalEvents } from './app/modals-gathering.js';
+import { bindWaterSourcingModalEvents } from './app/modals-water-sourcing.js';
 import { bindSurvivalModalEvents } from './app/modals-survival.js';
 import { bindDataModalsEvents } from './app/modals-data.js';
 
@@ -120,7 +121,8 @@ async function init() {
         'partials/modals/skills/firestarting.html',
         'partials/modals/skills/hunting.html',
         'partials/modals/skills/fishing.html',
-        'partials/modals/skills/gathering.html'
+        'partials/modals/skills/gathering.html',
+        'partials/modals/skills/water-sourcing.html'
       ]
     }
   ]);
@@ -145,6 +147,7 @@ async function init() {
   bindHuntingModalEvents();
   bindFishingModalEvents();
   bindGatheringModalEvents();
+  bindWaterSourcingModalEvents();
   bindSurvivalModalEvents();
   bindDataModalsEvents();
   syncEnvStateToDom();

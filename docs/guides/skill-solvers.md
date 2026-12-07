@@ -84,5 +84,9 @@ All Skill Solvers live under **`Skill Solvers ▾`** on the top bar. Each solver
 * **Biome × Season Ecological Matrix & Lookalike Risk**: Models plant yields, hydration contribution (`mL`), digging/shelling calorie burn (`kcal/hr`), frozen soil gates, botanical Field Guide verification against toxic lookalikes (e.g., water hemlock in spring greens or amatoxin fungi), and oak acorn tannin leaching / boiling prep.
 * **Food Preservation (Air-Drying, Cold-Smoke, Salt Curing, Brine & Snow Cache)**: Converts raw batches (`kg`) of lean meat, fatty fish, mushrooms, berries, or roots into lightweight trail rations, reporting finished pack weight (`kg`), salt requirements, humidity mold / fly-blow spoilage %, fat-rancidity shelf-life (`days`), **300 g** reference values, and **Gemini AI Biome Autofill**.
 
+## 15. Water Sourcing & Purification (`Survival ▾ → Water Sourcing & Purification`)
+* **Catchment, Snow Melt & Solar Still Hydrology**: Computes stream, tarp catchment (`rain mm/h × m²`), latent-heat snow melt (`334 kJ/kg` fusion fuel spike), desert solar still yields vs. **collection sweat cost (`mL`)** (flagging negative-net dehydration traps), and ocean/brackish salinity blocks (`35,000 ppm`).
+* **Boiling Altitude, Filters & Chemical Dwell Gates**: Evaluates exact barometric boiling point (`pressureHpa`), `0.1 µm` microfilter virus bypass, sediment filter-clogging, sub-zero freeze-damaged hollow fibers, cold-water chlorine dioxide *Cryptosporidium* delays, SODIS solar UV limits, condenser desalination, and **Gemini AI Hydrology Autofill**.
+
 ---
 [← Medical & Environment](medical-and-environment.md) · [Next: Skills & Progression Benchmarks →](skills-and-progression.md)

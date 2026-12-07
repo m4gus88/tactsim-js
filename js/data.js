@@ -31,6 +31,7 @@ import { normalizeFirestartingState } from './firestarting.js';
 import { normalizeHuntingState } from './hunting.js';
 import { normalizeFishingState } from './fishing.js';
 import { normalizeGatheringState } from './gathering.js';
+import { normalizeWaterSourcingState } from './water-sourcing.js';
 import { normalizeSurvivalConfig } from './survival.js';
 import { normalizeClinchesList } from './grappling.js';
 import { normalizeMartialArtsList } from './martial-arts.js';
@@ -482,6 +483,7 @@ function normalizeDatabase(parsed) {
   merged.huntingCalc = normalizeHuntingState(merged.huntingCalc);
   merged.fishingCalc = normalizeFishingState(merged.fishingCalc);
   merged.gatheringCalc = normalizeGatheringState(merged.gatheringCalc);
+  merged.waterSourcingCalc = normalizeWaterSourcingState(merged.waterSourcingCalc);
   merged.survivalConfig = normalizeSurvivalConfig(merged.survivalConfig);
   const prevVersion = Number(parsed && parsed.schemaVersion) || 1;
   if (prevVersion < 27) {
