@@ -37,7 +37,7 @@ tactsim-js/
 │       ├── physique.html         # Combatant Physical Profile modal (Baseline vs Live Strength/Agility/Endurance)
 │       ├── survival.html         # Survival Metabolism, Hydration, Sleep & Extreme Climate modal (with Gemini Nutrition Lookup)
 │       ├── atmosphere.html       # Environment & Atmosphere modal
-│       └── skills/               # Standalone skill-solver modals (detection.html, lockpicking.html, hotwiring.html, comms.html, climbing.html, swimming.html, eod.html, breaching.html, tracking.html, forensics.html)
+│       └── skills/               # Standalone skill-solver modals (detection.html, lockpicking.html, hotwiring.html, comms.html, climbing.html, swimming.html, eod.html, breaching.html, tracking.html, forensics.html, firestarting.html)
 ├── assets/
 │   └── silhouettes/              # Subdirectories by species (human/, canine/, feline/, boar/, bear/, deer/, horse/) with 8 directional SVGs per pose (shooter, melee-1h/2h/shield, crouched-melee, standing, prone, reared)
 ├── css/                          # Modular dark tactical stylesheets (#12161b bg, #1b2128 panels, #d99b38 amber)
@@ -54,7 +54,7 @@ tactsim-js/
     ├── species.js                # Species catalog (human + 6 animals), melee stance resolution & posture bounds
     ├── data.js                   # schemaVersion migration, localStorage & JSON I/O (imports js/data/defaults.js)
     ├── data/                     # Extracted default database catalog (defaults.js)
-    ├── ai-fill.js                # Shared Gemini REST API structured-JSON autofill (Data Manager, Atmosphere, Nutrition, Tracking, Forensics, Vehicles, Locks, Comms/Drones, Climbing, Water, EOD, Breaching)
+    ├── ai-fill.js                # Shared Gemini REST API structured-JSON autofill (Data Manager, Atmosphere, Nutrition, Tracking, Forensics, Firestarting, Vehicles, Locks, Comms/Drones, Climbing, Water, EOD, Breaching)
     ├── map.js                    # Barrel re-exporting 2D overhead map modules (js/map/*.js)
     ├── map/                      # Split map geometry/raytracing (geometry.js), shared SVG state (state.js), renderer (render.js) & pointer controls (interactions.js)
     ├── internal-ballistics.js    # Nobel–Abel + Vieille + Lagrange RK4 chamber/barrel solver (zero DOM)
@@ -76,6 +76,7 @@ tactsim-js/
     ├── breaching.js              # Standalone Mechanical, Ballistic & Explosive Breaching solver (integrated with cover-damage.js & Gemini AI Barrier Autofill)
     ├── tracking.js               # Standalone Field Tracking, Ground Pressure (kPa), Substrate Decay & Bleed Trail solver (with Gemini AI Trail Autofill)
     ├── forensics.js              # Standalone Crime-Scene Forensics, Ballistic Reconstruction, Spatter Vector & PMI solver (with Gemini AI Scene Autofill)
+    ├── firestarting.js           # Standalone Fire-Starting, Ember Time, Smoke Signaling & Radiant Hearth Warming solver (with Gemini AI Site Autofill)
     ├── cover-damage.js           # Dynamic / Destroyable Cover, Door Swing States, Gunfire/Blast Wear & Breach Gap Engine
     ├── terminal.js               # Cover/Armor/Poncelet tissue solver, wound profile & medical prognosis
     ├── physique.js               # Strength/Agility/Endurance capability readout (lift, carry, speed, jump, sprint endurance)
@@ -84,7 +85,7 @@ tactsim-js/
     ├── ui.js                     # Barrel re-exporting modular UI renderers & template cloners (js/ui/*.js)
     ├── ui/                       # Split UI modules (tracker, timeline, target-svg, terminal-panel, workbench-*, melee-panel, modals-*)
     ├── app.js                    # Slim startup shell, top-bar chrome & partial bootstrapper orchestrating js/app/*.js
-    └── app/                      # Split controller modules (state, clock, workbench, workbench-combat, melee-panel, map-events, modals-char, modals-data, modals-lockpicking, modals-hotwiring, modals-comms, modals-climbing, modals-swimming, modals-eod, modals-breaching, modals-tracking, modals-forensics, modals-survival)
+    └── app/                      # Split controller modules (state, clock, workbench, workbench-combat, melee-panel, map-events, modals-char, modals-data, modals-lockpicking, modals-hotwiring, modals-comms, modals-climbing, modals-swimming, modals-eod, modals-breaching, modals-tracking, modals-forensics, modals-firestarting, modals-survival)
 ```
 
 ## SVG Hit-Zone & Anatomy Contract (`assets/silhouettes/*.svg`)

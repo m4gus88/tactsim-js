@@ -81,3 +81,8 @@ export {
   renderForensicsModal,
   renderForensicsAiState
 } from './ui/modals-forensics.js';
+export {
+  readFirestartingModalInputs,
+  renderFirestartingModal,
+  renderFirestartingAiState
+} from './ui/modals-firestarting.js';

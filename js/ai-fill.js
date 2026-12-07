@@ -1583,3 +1583,62 @@ export async function queryGeminiForForensics({ apiKey, model, query, fetchImpl 
     model: chosenModel
   };
 }
+
+/**
+ * Use Gemini API to populate Fire-Starting & Smoke Signaling site/fuel conditions.
+ */
+export async function queryGeminiForFirestarting({ apiKey, model, query, fetchImpl }) {
+  const schema = {
+    type: 'OBJECT',
+    required: ['sceneName', 'mode', 'structure', 'fuelPreset', 'fuelMoisturePct', 'canopy', 'airTempC', 'humidityPct', 'windSpeedMs', 'pressureHpa', 'ambientLight', 'notes'],
+    properties: {
+      sceneName: { type: 'STRING' },
+      mode: { type: 'STRING', enum: ['build_warmth', 'stealth_heat', 'smoke_signal', 'sustain_dry'] },
+      structure: { type: 'STRING', enum: ['dakota_hole', 'standard_tepee', 'log_cabin_platform', 'signal_pyre'] },
+      fuelPreset: { type: 'STRING', enum: ['dry_pine_deadwood', 'hardwood_oak', 'damp_forest', 'soaked_woodland', 'sparse_desert', 'green_signal_boughs', 'rubber_oil_signal'] },
+      fuelMoisturePct: { type: 'NUMBER' },
+      canopy: { type: 'STRING', enum: ['open_sky', 'sparse_woods', 'dense_canopy'] },
+      airTempC: { type: 'NUMBER' },
+      humidityPct: { type: 'NUMBER' },
+      windSpeedMs: { type: 'NUMBER' },
+      pressureHpa: { type: 'NUMBER' },
+      ambientLight: { type: 'STRING', enum: ['daylight', 'twilight', 'starlight', 'pitch_dark'] },
+      notes: { type: 'STRING' }
+    }
+  };
+
+  const systemText = [
+    'You are a wilderness survival & SERE instructor populating a fire-starting & smoke-signaling calculator.',
+    'Given any campsite, mountain altitude, sleet/storm, desert scrub, stealth bivouac, or rescue smoke signal prompt, estimate realistic fuel type, fuel moisture % (8-65%), canopy, ambient temperature C, humidity %, wind m/s, barometric pressure hPa, and ambient light.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  return {
+    fire: {
+      preset: 'custom',
+      sceneName: String(parsed?.sceneName || cleanQuery).trim(),
+      mode: cleanEnum(parsed?.mode, ['build_warmth', 'stealth_heat', 'smoke_signal', 'sustain_dry'], 'build_warmth'),
+      structure: cleanEnum(parsed?.structure, ['dakota_hole', 'standard_tepee', 'log_cabin_platform', 'signal_pyre'], 'standard_tepee'),
+      fuelPreset: cleanEnum(parsed?.fuelPreset, ['dry_pine_deadwood', 'hardwood_oak', 'damp_forest', 'soaked_woodland', 'sparse_desert', 'green_signal_boughs', 'rubber_oil_signal'], 'dry_pine_deadwood'),
+      fuelMoisturePct: cleanNum(parsed?.fuelMoisturePct, 3, 75, 16, 0),
+      canopy: cleanEnum(parsed?.canopy, ['open_sky', 'sparse_woods', 'dense_canopy'], 'sparse_woods'),
+      airTempC: cleanNum(parsed?.airTempC, -50, 55, 12, 1),
+      humidityPct: cleanNum(parsed?.humidityPct, 0, 100, 60, 0),
+      windSpeedMs: cleanNum(parsed?.windSpeedMs, 0, 45, 3.0, 1),
+      pressureHpa: cleanNum(parsed?.pressureHpa, 480, 1080, 1013, 0),
+      ambientLight: cleanEnum(parsed?.ambientLight, ['daylight', 'twilight', 'starlight', 'pitch_dark'], 'daylight'),
+      notes: String(parsed?.notes || '').trim()
+    },
+    notes: String(parsed?.notes || '').trim(),
+    model: chosenModel
+  };
+}

@@ -68,5 +68,9 @@ All Skill Solvers live under **`Skill Solvers ▾`** on the top bar. Each solver
 * **Integrated Scene Pulls**: Pull **`Investigator`** skill, **`Victim Body`** (auto-reading real wounds, cavity size, bleed severity, and clothing insulation from any combatant), **`Weapon`** (caliber mm & semi-auto vs. revolver casing pattern), and **`Weather`**.
 * **Ballistic, GSR & Spatter Vector Math**: Reconstructs entry cavitation energy, muzzle contact/tattooing distance (`GSR`), brass scatter arcs, and bloodstain impact angle (`W/L = sin θ`), alongside Henssge **Algor / Rigor / Livor Mortis** post-mortem interval (`PMI`) windows—even with scene contamination or deliberate culprit staging—plus **Gemini AI Scene Autofill**.
 
+## 11. Fire-Starting & Smoke Signaling (`Survival ▾ → Fire-Starting & Smoke`)
+* **Ignition Tools & Moisture Mitigation**: Simulates *Storm Matches*, *Ferro Rod*, *Flint & Steel*, *Solar Lens* (Daylight-only), and exhausting *Bow / Hand Friction Drills* against fuel moisture (`3–75%`), **Split Wet Heartwood** prep, accelerants, cold-hand shivering penalties, and **Wind Stoking vs. Blowout** across windbreaks and pits.
+* **Stealth Dakota Hole vs. Signal Pyres & Warming**: Calculates `kW` heat output, altitude water-boiling time (`pressureHpa`), daytime smoke column height/wind-tilt/spot distance (`km`), night flame glow (`Eye` vs `NVG`), LWIR thermal detection (`km`), and downwind scent cones—and once lit, **`Warm & Dry Target / Party`** feeds real radiant heat straight into single-source **Medical / Survival** `coreTempC` & `wetnessPct`, plus **Gemini AI Site Autofill**.
+
 ---
 [← Medical & Environment](medical-and-environment.md) · [Next: Skills & Progression Benchmarks →](skills-and-progression.md)

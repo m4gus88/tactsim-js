@@ -76,4 +76,10 @@
 * **Spatter Trigonometry, GSR & Scene Staging (`evaluateForensicsScenario`)**: Computes ellipse impact ratio $\sin\theta = W/L$, firearm discharge range tiers (`FORENSIC_GSR_PRESETS`), extractor/brass dispersion (`FORENSIC_BRASS_PRESETS`), scene time/kit curves (`FORENSIC_KIT_PRESETS`), deliberate staging deception penalties, and two-tier reconstruction rolls (`applyForensicsRoll()`), plus `queryGeminiForForensics()`.
 
 ---
+
+## 11. Fire-Starting, Combustion & Smoke Signaling (`js/firestarting.js`)
+* **Ignition & Wind Physics (`evaluateFirestartingScenario`)**: Combines effective fuel moisture (`effMoisturePct` scaled by `splitHeartwood` `0.64×` and accelerants), wind stoking (`0.8–3.6 m/s`) vs. blowout chill, solar blocking, cold-hand dexterity loss (`< 35 °C`), altitude boiling temperature ($T_{\text{boil}} \approx 100 + 28.5\ln(P/1013.25)$), and staged `applyFirestartingRoll()` ember-to-flame progression with friction exertion cost.
+* **Signatures & Hearth Warming (`applyFireWarmthToCombatants`)**: Outputs daytime smoke plume height/tilt/visibility (`km`), night flame glow (`unaidedM`, `nvgM`), LWIR detection (`irDetectKm` masked by `dakota_hole` & forest canopy), and downwind scent reach (`scentDownwindM`), then feeds `shelterHeatW` cleanly into single-source `stepThermalBalanceSec()` (`js/medical.js`), plus `queryGeminiForFirestarting()`.
+
+---
 [← Medical & Visibility](medical-and-visibility.md) · [Technical Index](../../TECHNICAL.md)

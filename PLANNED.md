@@ -1,6 +1,5 @@
 ### Planned
 * `Survival` menu:
-  * Fire-starting & smoke signaling (fuel moisture, wind stoking/cooling, ember time, thermal/smoke cues)
   * Hunting, snaring & trapping (prey density, wind scent cone & spooking, stalking vs stand, deadfall/snare trigger, yield & spoilage)
   * Fishing & aquatic trapping (water temp/turbidity, hook/line/spear/net/weir, feeding windows, calorie yield vs time)
   * Gathering, foraging & preservation (biome/season yield, plant ID misidentification/toxicity risk, smoking/drying shelf-life)
