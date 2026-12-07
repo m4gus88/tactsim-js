@@ -106,3 +106,8 @@ export {
   renderWaterModal,
   renderWaterAiState
 } from './ui/modals-water-sourcing.js';
+export {
+  readShelterModalInputs,
+  renderShelterModal,
+  renderShelterAiState
+} from './ui/modals-shelter.js';

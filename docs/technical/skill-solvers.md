@@ -106,4 +106,10 @@
 * **Pathogen, Virus, Salt & Freeze-Crack Gates (`applyWaterSourcingRoll`)**: Separates bacterial/protozoal filtration from `0.1 µm` enteric virus penetration (`viralClearPct`), turbidity clogging (`clogRiskPct`), wet-frozen fiber failure (`freezeDamagedFilter`), salinity osmotic blocks (`isSaline` vs. `condenser_still`), and `queryGeminiForWaterSourcing()`.
 
 ---
+
+## 16. Shelter Construction & Thermoregulation (`js/shelter.js`)
+* **Envelope R-Value, Conduction & Overnight Rest (`evaluateShelterScenario`)**: Combines wall shielding (`windShield`, `rainBlock`, `sunShield`, `rWall`) with ground conduction drain (`groundLossW`), NOAA windchill equivalents, warm-slush snow-cave collapse blocks, tight-cavity fire CO alerts, heavy winter exertion sweating alerts, and an 8-hour stepped simulation across `stepThermalBalanceSec()`.
+* **Build Pitch & Direct Medical Thermal Integration (`applyShelterBuildRoll`, `applyShelterToCombatants`)**: Supports `d100` shelter craftsmanship (`1.12×` expert vs. `0.72×` drafty leak) and applies shelter interior temperature, air movement, fire radiation, or leaky rain wetting onto combatants' single-source `coreTempC`, `wetnessPct`, and `frostbitePct`, plus `queryGeminiForShelter()`.
+
+---
 [← Medical & Visibility](medical-and-visibility.md) · [Technical Index](../../TECHNICAL.md)

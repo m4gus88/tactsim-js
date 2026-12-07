@@ -1,6 +1,5 @@
 ### Planned
 * `Survival` menu:
-  * Shelter construction & thermoregulation (insulation R-value, windchill, ground conduction, wet gear chill, hypothermia/frostbite)
   * Land navigation & orienteering (dead-reckoning drift, slope/terrain error, visibility/celestial fixes, declination)
   * Crafting, cooking, repairing, salvaging ???
 * `Social Skill Solvers ▾` menu:

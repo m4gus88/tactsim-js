@@ -88,5 +88,9 @@ All Skill Solvers live under **`Skill Solvers ▾`** on the top bar. Each solver
 * **Catchment, Snow Melt & Solar Still Hydrology**: Computes stream, tarp catchment (`rain mm/h × m²`), latent-heat snow melt (`334 kJ/kg` fusion fuel spike), desert solar still yields vs. **collection sweat cost (`mL`)** (flagging negative-net dehydration traps), and ocean/brackish salinity blocks (`35,000 ppm`).
 * **Boiling Altitude, Filters & Chemical Dwell Gates**: Evaluates exact barometric boiling point (`pressureHpa`), `0.1 µm` microfilter virus bypass, sediment filter-clogging, sub-zero freeze-damaged hollow fibers, cold-water chlorine dioxide *Cryptosporidium* delays, SODIS solar UV limits, condenser desalination, and **Gemini AI Hydrology Autofill**.
 
+## 16. Shelter Construction & Thermoregulation (`Survival ▾ → Shelter & Thermoregulation`)
+* **Structures, Ground Conduction `R`-Value & Safety**: Covers *Open Bivouac*, *Tarp Lean-To + Reflector Fire*, *Stuffed Conifer Bough Debris Hut*, *Brush Wickiup*, *Snow Cave / Quinzhee Dome*, and *Alpine Tent*, pitting bare frozen soil conductive drain (`-165 W`) against bough/foam/insulated mattresses (`R 2.4–4.8`), clear-sky radiative chill, leaky-roof soaking, snow-melt roof collapse, and tent/snow-cave CO poisoning hazards.
+* **Warm, Cool & Dry Combatants (`Apply to Target / Party`)**: Computes exterior vs. interior NOAA windchill, 8-hour overnight core temperature & frostbite projections via `stepThermalBalanceSec()`, and lets you directly warm/dry hypothermic personnel, cool heat-stressed personnel under desert shade canopies, or simulate exposure wetting onto single-source Medical state (`coreTempC`, `wetnessPct`, `frostbitePct`), plus **Gemini AI Shelter Autofill**.
+
 ---
 [← Medical & Environment](medical-and-environment.md) · [Next: Skills & Progression Benchmarks →](skills-and-progression.md)

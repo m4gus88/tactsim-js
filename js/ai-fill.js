@@ -1930,3 +1930,66 @@ export async function queryGeminiForWaterSourcing({ apiKey, model, query, fetchI
   };
 }
 
+/**
+ * Use Gemini API to populate a Shelter Construction & Thermoregulation scenario from a campsite/weather description.
+ */
+export async function queryGeminiForShelter({ apiKey, model, query, fetchImpl }) {
+  const schema = {
+    type: 'OBJECT',
+    required: ['sceneName', 'shelterType', 'groundIns', 'clothing', 'airTempC', 'humidityPct', 'windSpeedMs', 'rainMmHr', 'clearNightSky', 'hasTarpKit', 'hasCuttingTool', 'fireWarmed', 'ventHoleOpen', 'notes'],
+    properties: {
+      sceneName: { type: 'STRING' },
+      shelterType: { type: 'STRING', enum: ['open_bivy', 'tarp_leanto', 'debris_hut', 'brush_wickiup', 'snow_cave', 'alpine_tent'] },
+      groundIns: { type: 'STRING', enum: ['bare_earth', 'bough_mattress', 'foam_pad', 'insulated_air'] },
+      clothing: { type: 'STRING', enum: ['light_base', 'combat_bdu', 'winter_bivy', 'arctic_bag'] },
+      airTempC: { type: 'NUMBER' },
+      humidityPct: { type: 'NUMBER' },
+      windSpeedMs: { type: 'NUMBER' },
+      rainMmHr: { type: 'NUMBER' },
+      clearNightSky: { type: 'BOOLEAN' },
+      hasTarpKit: { type: 'BOOLEAN' },
+      hasCuttingTool: { type: 'BOOLEAN' },
+      fireWarmed: { type: 'BOOLEAN' },
+      ventHoleOpen: { type: 'BOOLEAN' },
+      notes: { type: 'STRING' }
+    }
+  };
+
+  const systemText = [
+    'You are an arctic mountaineer, wilderness survival instructor & thermal physicist populating a shelter construction & thermoregulation calculator.',
+    'Given any shelter site, climate/storm, bedding/pad, clothing/sleeping bag, fire, and tools, estimate shelterType, groundIns, clothing, airTempC, humidityPct, windSpeedMs, rainMmHr, clearNightSky, hasTarpKit, hasCuttingTool, fireWarmed, and ventHoleOpen.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  return {
+    shelter: {
+      preset: 'custom',
+      sceneName: String(parsed?.sceneName || cleanQuery).trim(),
+      shelterType: cleanEnum(parsed?.shelterType, ['open_bivy', 'tarp_leanto', 'debris_hut', 'brush_wickiup', 'snow_cave', 'alpine_tent'], 'tarp_leanto'),
+      groundIns: cleanEnum(parsed?.groundIns, ['bare_earth', 'bough_mattress', 'foam_pad', 'insulated_air'], 'bough_mattress'),
+      clothing: cleanEnum(parsed?.clothing, ['light_base', 'combat_bdu', 'winter_bivy', 'arctic_bag'], 'combat_bdu'),
+      airTempC: cleanNum(parsed?.airTempC, -55, 55, 5, 1),
+      humidityPct: cleanNum(parsed?.humidityPct, 5, 100, 70, 0),
+      windSpeedMs: cleanNum(parsed?.windSpeedMs, 0, 45, 4.0, 1),
+      rainMmHr: cleanNum(parsed?.rainMmHr, 0, 80, 0, 1),
+      clearNightSky: Boolean(parsed?.clearNightSky),
+      hasTarpKit: Boolean(parsed?.hasTarpKit),
+      hasCuttingTool: Boolean(parsed?.hasCuttingTool),
+      fireWarmed: Boolean(parsed?.fireWarmed),
+      ventHoleOpen: parsed?.ventHoleOpen !== false,
+      notes: String(parsed?.notes || '').trim()
+    },
+    notes: String(parsed?.notes || '').trim(),
+    model: chosenModel
+  };
+}
+
