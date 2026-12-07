@@ -10,11 +10,34 @@ import { getSpeciesLimbs, getLimbLabel } from '../species.js';
 import { VISION_OPTIC_PRESETS } from '../visibility.js';
 import {
   TREATMENT_CATALOG,
+  CONDITION_CATALOG,
+  CONDITION_SEVERITIES,
+  formatConditionDuration,
   normalizeMedicalState,
   computeEffectiveCapabilities,
   computeAggregateWoundPrognosis,
   formatMedDuration
 } from '../medical.js';
+
+let condSelectsPopulated = false;
+function ensureConditionSelectsPopulated() {
+  if (condSelectsPopulated) return;
+  const typeSel = document.getElementById('med-cond-type');
+  const sevSel = document.getElementById('med-cond-sev');
+  if (!typeSel || !sevSel) return;
+  if (typeSel.options.length === 0) {
+    Object.values(CONDITION_CATALOG).forEach((spec) => {
+      typeSel.add(new Option(spec.label, spec.key));
+    });
+  }
+  if (sevSel.options.length === 0) {
+    Object.values(CONDITION_SEVERITIES).forEach((sev) => {
+      sevSel.add(new Option(sev.label, sev.key));
+    });
+    sevSel.value = 'moderate';
+  }
+  condSelectsPopulated = true;
+}
 import { BODY_ARMOR_PRESETS, HELMET_PRESETS } from '../terminal.js';
 import { computePhysicalProfile } from '../physique.js';
 import { renderWoundProfileSVG } from './target-svg.js';
@@ -24,6 +47,7 @@ export function renderMedicalModal(db, combatantId, callbacks) {
   const modal = document.getElementById('medical-modal');
   const char = db.combatants.find((c) => c.id === combatantId);
   if (!modal || !char) return;
+  ensureConditionSelectsPopulated();
 
   const med = normalizeMedicalState(char.medical, char);
   const caps = computeEffectiveCapabilities(char, db);
@@ -117,6 +141,34 @@ export function renderMedicalModal(db, combatantId, callbacks) {
   document.querySelectorAll('[data-fatigue-preset]').forEach((btn) => { btn.disabled = isDead; });
   const surgeBtn = document.getElementById('btn-med-adr-surge');
   if (surgeBtn) surgeBtn.disabled = isDead;
+
+  const condListEl = document.getElementById('med-cond-list');
+  const condTpl = document.getElementById('tpl-med-condition');
+  const activeConds = med.conditions || [];
+  if (condListEl && condTpl) {
+    condListEl.replaceChildren();
+    if (activeConds.length === 0) {
+      const none = document.createElement('span');
+      none.className = 'muted-text';
+      none.style.fontSize = '0.75rem';
+      none.textContent = 'No active preexisting conditions or substances.';
+      condListEl.appendChild(none);
+    } else {
+      const condDrivers = caps.conditions?.drivers || [];
+      activeConds.forEach((c, idx) => {
+        const spec = CONDITION_CATALOG[c.type];
+        const drv = condDrivers[idx];
+        if (!spec) return;
+        const frag = condTpl.content.cloneNode(true);
+        const sevLbl = CONDITION_SEVERITIES[c.severity]?.label || c.severity;
+        const durLbl = c.isChronic ? 'Chronic (Persistent)' : `${formatConditionDuration(c.remainingHours, false)} left`;
+        frag.querySelector('.med-cond-title').textContent = `${spec.label.split(' (')[0]} — ${sevLbl} (${durLbl})`;
+        frag.querySelector('.med-cond-meta').textContent = drv?.detail || '';
+        frag.querySelector('.btn-cond-remove')?.addEventListener('click', () => callbacks.onRemoveCondition?.(char.id, c.id));
+        condListEl.appendChild(frag);
+      });
+    }
+  }
 
   const agg = computeAggregateWoundPrognosis(med);
   const critEl = document.getElementById('med-comb-crit');

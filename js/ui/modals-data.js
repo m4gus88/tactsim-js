@@ -556,6 +556,21 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
       syncDmSectionToggleButton(toggleSectionsBtn, formEl);
     });
     updateDmPhysPreview();
+    const condPrev = formEl.querySelector('#dm-char-cond-preview');
+    const condBtn = formEl.querySelector('#btn-dm-edit-conditions');
+    if (condPrev && condBtn) {
+      const badges = currentItem?.medical?.conditions || [];
+      if (!currentItem) {
+        condPrev.textContent = 'Save character first to manage preexisting conditions.';
+        condBtn.disabled = true;
+      } else {
+        condPrev.textContent = badges.length > 0
+          ? `Active Conditions (${badges.length}): ${badges.map((c) => c.type.replace('_', ' ')).join(', ')}`
+          : 'Preexisting Conditions: None';
+        condBtn.disabled = false;
+        condBtn.addEventListener('click', () => callbacks.onEditConditions?.(currentItem.id));
+      }
+    }
   }
 
   if (activeTab === 'weapons') {

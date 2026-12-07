@@ -23,8 +23,18 @@ import {
   stepFatigueAndAdrenaline,
   computeFatigueCapabilities
 } from './fatigue.js';
+import {
+  CONDITION_CATALOG,
+  CONDITION_SEVERITIES,
+  formatConditionDuration,
+  normalizeConditionsList,
+  addOrUpdateCondition,
+  removeConditionById,
+  stepConditionsOverHours,
+  computeConditionsAggregate
+} from './conditions.js';
 
-export { FATIGUE_PRESETS };
+export { FATIGUE_PRESETS, CONDITION_CATALOG, CONDITION_SEVERITIES, formatConditionDuration };
 
 function clamp(val, min, max) {
   return Math.min(max, Math.max(min, val));
@@ -150,6 +160,7 @@ export function createDefaultMedicalState(combatant = null) {
     lastRollSummary: null,
     fatigue: createDefaultFatigueState(),
     survival: createDefaultSurvivalState(),
+    conditions: [],
     vitals: {
       hrBpm: 72,
       sbpMmHg: 120,
@@ -235,6 +246,7 @@ export function normalizeMedicalState(rawMed, combatant = null) {
     lastSurvivalRoll: rawMed.lastSurvivalRoll || null,
     fatigue: normalizeFatigueState(rawMed.fatigue),
     survival: normalizeSurvivalState(rawMed.survival),
+    conditions: normalizeConditionsList(rawMed.conditions),
     vitals: Object.assign({}, def.vitals, rawMed.vitals && typeof rawMed.vitals === 'object' ? rawMed.vitals : {}),
     wounds: Array.isArray(rawMed.wounds) ? rawMed.wounds : [],
     activeBurns: normBurns,
@@ -828,10 +840,14 @@ export function recomputeVitalsSnapshot(med) {
   }
   const surv = normalizeSurvivalState(med.survival);
   med.survival = surv;
+  const condAgg = computeConditionsAggregate(med.conditions, { aerobicFatiguePct: fatState.aerobicFatiguePct });
+  med.conditions = condAgg.conditions;
   const dehHrAdd = surv.dehydrationPct >= 2 ? (surv.dehydrationPct - 1.5) * 2.1 : 0;
   const dehBpMult = surv.dehydrationPct >= 4.5 ? clamp(1 - (surv.dehydrationPct - 4.5) * 0.048, 0.45, 1.0) : 1.0;
   const fatigueHrAdd = fatState.oxygenDebtPct * 0.58 + (100 - fatState.anaerobicReservePct) * 0.22 + fatState.aerobicFatiguePct * 0.20 + fatState.adrenalinePct * 0.50;
   const adrSbpAdd = lossFrac < 0.30 ? fatState.adrenalinePct * 0.22 : 0;
+  const condHrAdd = condAgg.hrAdd || 0;
+  const condBpAdd = condAgg.bpAdd || 0;
 
   if (med.consciousness === 'dead') {
     hrBpm = 0;
@@ -840,17 +856,17 @@ export function recomputeVitalsSnapshot(med) {
   } else {
     if (lossFrac < 0.15) {
       const f = lossFrac / 0.15;
-      hrBpm = 74 + 26 * f + 32 * stressBoost + fatigueHrAdd + tempHrShift + dehHrAdd;
-      sbpMmHg = (120 + 16 * stressBoost + adrSbpAdd - 6 * f) * tempBpMult * dehBpMult;
-      dbpMmHg = (80 + 8 * stressBoost + adrSbpAdd * 0.35 + 2 * f) * tempBpMult * dehBpMult;
+      hrBpm = 74 + 26 * f + 32 * stressBoost + fatigueHrAdd + tempHrShift + dehHrAdd + condHrAdd;
+      sbpMmHg = (120 + 16 * stressBoost + adrSbpAdd + condBpAdd - 6 * f) * tempBpMult * dehBpMult;
+      dbpMmHg = (80 + 8 * stressBoost + adrSbpAdd * 0.35 + condBpAdd * 0.5 + 2 * f) * tempBpMult * dehBpMult;
     } else if (lossFrac < 0.30) {
       const f = (lossFrac - 0.15) / 0.15;
-      hrBpm = 100 + 28 * f + 15 * stressBoost + fatigueHrAdd * 0.72 + tempHrShift * 0.85 + dehHrAdd * 0.8;
-      sbpMmHg = (116 - 18 * f + 6 * stressBoost + adrSbpAdd * 0.5) * tempBpMult * dehBpMult;
-      dbpMmHg = (82 - 6 * f) * tempBpMult * dehBpMult;
+      hrBpm = 100 + 28 * f + 15 * stressBoost + fatigueHrAdd * 0.72 + tempHrShift * 0.85 + dehHrAdd * 0.8 + condHrAdd * 0.7;
+      sbpMmHg = (116 - 18 * f + 6 * stressBoost + adrSbpAdd * 0.5 + condBpAdd * 0.5) * tempBpMult * dehBpMult;
+      dbpMmHg = (82 - 6 * f + condBpAdd * 0.3) * tempBpMult * dehBpMult;
     } else if (lossFrac < 0.42) {
       const f = (lossFrac - 0.30) / 0.12;
-      hrBpm = 128 + 24 * f + fatigueHrAdd * 0.35 + tempHrShift * 0.65 + dehHrAdd * 0.5;
+      hrBpm = 128 + 24 * f + fatigueHrAdd * 0.35 + tempHrShift * 0.65 + dehHrAdd * 0.5 + condHrAdd * 0.4;
       sbpMmHg = (98 - 36 * f) * tempBpMult * dehBpMult;
       dbpMmHg = (76 - 30 * f) * tempBpMult * dehBpMult;
     } else {
@@ -877,7 +893,7 @@ export function recomputeVitalsSnapshot(med) {
   const hypoTempSpo2Pen = coreTempC < 33.5 ? (33.5 - coreTempC) * 1.4 : 0;
   const spO2Pct = med.consciousness === 'dead'
     ? 0
-    : Math.round(clamp(98 - effPneumo * 34 + o2Boost * 100 - hypoperfPenalty - hypoTempSpo2Pen, 42, 100));
+    : Math.round(clamp(98 - effPneumo * 34 + o2Boost * 100 - hypoperfPenalty - hypoTempSpo2Pen - (condAgg.spO2Drop || 0), 42, 100));
 
   // Cold coagulopathy worsens ongoing hemorrhage below 35.0 C (lethal triad)
   const coagMult = coreTempC < 35.0 ? 1 + clamp((35.0 - coreTempC) * 0.12, 0, 0.45) : 1.0;
@@ -1295,6 +1311,7 @@ export function stepCombatantPhysiology(combatant, dtSec, clockSec = 0, activity
     f.adrenalinePct <= 0.01 &&
     f.adrenalineCrashPct <= 0.01;
   const hasFatigueWork = !isAtBaselineFatigue || Boolean(activityCtx?.moving) || Boolean(activityCtx?.currentAction);
+  const hasTimedConditions = Array.isArray(med.conditions) && med.conditions.some((c) => !c.isChronic);
   if (
     med.wounds.length === 0 &&
     med.activeBurns.length === 0 &&
@@ -1302,7 +1319,8 @@ export function stepCombatantPhysiology(combatant, dtSec, clockSec = 0, activity
     med.painLoad <= 0 &&
     med.concussionLoad <= 0 &&
     !med.treatments.ivResuscitation &&
-    !hasFatigueWork
+    !hasFatigueWork &&
+    !hasTimedConditions
   ) {
     return;
   }
@@ -1455,6 +1473,11 @@ export function stepCombatantPhysiology(combatant, dtSec, clockSec = 0, activity
       break;
     }
   }
+  if (hasTimedConditions && med.consciousness !== 'dead') {
+    const stepRes = stepConditionsOverHours(med.conditions, dtSec / 3600);
+    med.conditions = stepRes.conditions;
+    recomputeVitalsSnapshot(med);
+  }
 }
 
 function computeTreatmentBonusSecForWound(w, treatmentKey) {
@@ -1511,7 +1534,44 @@ export function applyMedicalTreatment(combatant, treatmentKey, active = true) {
 
 export function resetCombatantMedical(combatant) {
   if (!combatant) return;
+  const keptConditions = normalizeConditionsList(combatant.medical?.conditions);
   combatant.medical = createDefaultMedicalState(combatant);
+  combatant.medical.conditions = keptConditions;
+  recomputeVitalsSnapshot(combatant.medical);
+}
+
+export function clearCombatantConditions(combatant) {
+  if (!combatant) return;
+  combatant.medical = normalizeMedicalState(combatant.medical, combatant);
+  combatant.medical.conditions = [];
+  if (combatant.medical.coreTempC > 37.2 && combatant.medical.coreTempC < 40.5) {
+    combatant.medical.coreTempC = 37.0;
+  }
+  recomputeVitalsSnapshot(combatant.medical);
+}
+
+export function addCombatantCondition(combatant, opts = {}) {
+  if (!combatant) return null;
+  combatant.medical = normalizeMedicalState(combatant.medical, combatant);
+  combatant.medical.conditions = addOrUpdateCondition(combatant.medical.conditions, opts);
+  const agg = computeConditionsAggregate(combatant.medical.conditions);
+  if (agg.coreTempShiftC > 0) {
+    combatant.medical.coreTempC = Math.round(Math.max(combatant.medical.coreTempC || 37.0, 37.0 + agg.coreTempShiftC) * 10) / 10;
+  }
+  recomputeVitalsSnapshot(combatant.medical);
+  return combatant.medical.conditions;
+}
+
+export function removeCombatantCondition(combatant, condIdOrType) {
+  if (!combatant) return null;
+  combatant.medical = normalizeMedicalState(combatant.medical, combatant);
+  combatant.medical.conditions = removeConditionById(combatant.medical.conditions, condIdOrType);
+  const agg = computeConditionsAggregate(combatant.medical.conditions);
+  if (agg.coreTempShiftC === 0 && combatant.medical.coreTempC > 37.2 && combatant.medical.coreTempC < 40.5) {
+    combatant.medical.coreTempC = 37.0;
+  }
+  recomputeVitalsSnapshot(combatant.medical);
+  return combatant.medical.conditions;
 }
 
 export function applyCombatantFatiguePreset(combatant, presetKey) {
@@ -2123,7 +2183,13 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   const reloadTimeMult = spSpec.isAnimal ? 1.0 : (lostArmCount >= 2 ? 99 : lostArmCount === 1 ? 1.6 : (effectiveBrokenArm ? 1.5 : 1.0));
 
   const fCaps = computeFatigueCapabilities(combatant, med, spSpec);
-  const painPen = (med.painLoad / 100) * 1.9 * fCaps.painMaskMult;
+  const condAgg = computeConditionsAggregate(med.conditions, {
+    aerobicFatiguePct: fCaps.fatigue?.aerobicFatiguePct ?? 0,
+    environmentSmoke: Boolean(dbOrCarried?.smokePlumes?.length || dbOrCarried?.environment?.smokeActive)
+  });
+  const effPainMask = clamp(fCaps.painMaskMult * condAgg.painMaskMult, 0.14, 1.0);
+  const effPainLoad = clamp((med.painLoad || 0) + condAgg.painAdd, 0, 100);
+  const painPen = (effPainLoad / 100) * 1.9 * effPainMask;
   const concPen = (med.concussionLoad / 100) * 2.4;
   const hrPen = v.hrBpm > 115 ? ((v.hrBpm - 115) / 45) * 1.2 : 0;
   const hypoxiaPen = v.spO2Pct < 93 ? ((93 - v.spO2Pct) / 18) * 2.2 : 0;
@@ -2191,7 +2257,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   // Campaign Survival penalties (Hunger, Dehydration, Sleep Debt, Frostbite)
   const surv = normalizeSurvivalState(med.survival);
   const dehPct = surv.dehydrationPct || 0;
-  const awakeExcess = Math.max(0, (surv.awakeHours || 0) - 18) + Math.max(0, (surv.sleepDebtHours || 0) - 6) * 0.55;
+  const awakeExcess = Math.max(0, (surv.awakeHours || 0) - 18 - (condAgg.sleepMaskHours || 0)) + Math.max(0, (surv.sleepDebtHours || 0) - 6) * 0.55;
   const frostPct = surv.frostbitePct || 0;
   const hungryFrac = surv.kcalReserve < 900 ? clamp((900 - surv.kcalReserve) / 900, 0, 1) : 0;
 
@@ -2206,21 +2272,21 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   const survSwayAdd = sleepSkillPen * 0.12 + (frostPct / 100) * 0.35;
   const survReactAdd = awakeExcess > 0 ? clamp(awakeExcess * 0.012, 0, 0.45) : 0;
 
-  const totalSkillPen = painPen + concPen + hrPen + hypoxiaPen + hypoMapPen + thermalSkillPen + armSkillPen + survSkillPen;
+  const totalSkillPen = painPen + concPen + hrPen + hypoxiaPen + hypoMapPen + thermalSkillPen + armSkillPen + survSkillPen + condAgg.skillPen;
   const effectiveSkill = Math.round(clamp(baseSkill - totalSkillPen, 1, 10) * 10) / 10;
   // Mental calculation (Marksmanship) degrades slightly steeper with concussion/hypoxia/fatigue/sleep focus loss
-  const totalMkPen = painPen * 0.90 + concPen * 1.15 + hrPen * 0.85 + hypoxiaPen * 1.15 + hypoMapPen + thermalSkillPen * 0.9 + survMkPen;
+  const totalMkPen = painPen * 0.90 + concPen * 1.15 + hrPen * 0.85 + hypoxiaPen * 1.15 + hypoMapPen + thermalSkillPen * 0.9 + survMkPen + condAgg.marksmanshipPen;
   const effectiveMarksmanship = Math.round(clamp(baseMarksmanship - totalMkPen, 1, 10) * 10) / 10;
   const effectiveArcherySkill = Math.round(clamp(baseArcherySkill - totalSkillPen - (lostArmCount > 0 ? 4.0 : 0), 1, 10) * 10) / 10;
   const legThrowPen = (lostLegCount >= 1 || effectiveBrokenLeg) ? 0.6 : 0;
   const armThrowExtraPen = lostArmCount >= 2 ? 3.5 : (dominantArmLost ? 0.6 : 0);
-  const totalThrowPen = totalSkillPen + legThrowPen + armThrowExtraPen;
+  const totalThrowPen = totalSkillPen + (condAgg.throwPen - condAgg.skillPen) + legThrowPen + armThrowExtraPen;
   const effectiveThrowSkill = Math.round(clamp(baseThrowSkill - totalThrowPen, 1, 10) * 10) / 10;
   const legMeleePen = spSpec.isAnimal
     ? (lostLegCount >= 2 ? 4.5 : lostLegCount === 1 ? (lostForelegCount > 0 ? 2.2 : 1.2) : (effectiveBrokenLeg ? 2.0 : 0))
     : (lostLegCount >= 2 ? 2.5 : (lostLegCount === 1 || effectiveBrokenLeg ? 1.5 : 0));
   const armMeleeExtra = lostArmCount >= 2 ? 1.5 : (lostArmCount === 1 ? 0.3 : (effectiveBrokenArm ? 0.5 : 0));
-  const totalMeleePen = totalSkillPen + legMeleePen + armMeleeExtra;
+  const totalMeleePen = totalSkillPen + (condAgg.meleePen - condAgg.skillPen) + legMeleePen + armMeleeExtra;
   const effectiveMeleeSkill = Math.round(clamp(baseMeleeSkill - totalMeleePen, 1, 10) * 10) / 10;
 
   const armStrFactor = lostArmCount >= 2 ? 0.35 : lostArmCount === 1 ? (effectiveBrokenArm ? 0.45 : 0.65) : (effectiveBrokenArm ? 0.55 : 1.0);
@@ -2228,13 +2294,14 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   const lossFrac = med.bloodLossMl / Math.max(1000, med.bloodVolumeMaxMl);
   const strMult = clamp(
     (1 - lossFrac * 0.95) *
-      (1 - (med.painLoad / 100) * 0.25 * fCaps.painMaskMult) *
+      (1 - (effPainLoad / 100) * 0.25 * effPainMask) *
       (v.spO2Pct < 92 ? 0.82 : 1.0) *
       armStrFactor *
       animalLegStrFactor *
       thermalStrMult *
       survStrMult *
-      fCaps.strMult,
+      fCaps.strMult *
+      condAgg.strMult,
     0.2,
     1.04
   );
@@ -2247,13 +2314,14 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
       : (lostLegCount >= 2 ? 0.25 : (lostLegCount === 1 || effectiveBrokenLeg ? 0.45 : 1.0));
   const agiMult = clamp(
     (1 - lossFrac * 0.70) *
-      (1 - (med.painLoad / 100) * 0.25 * fCaps.painMaskMult) *
+      (1 - (effPainLoad / 100) * 0.25 * effPainMask) *
       (1 - (med.concussionLoad / 100) * 0.30) *
       (v.spO2Pct < 92 ? 0.85 : 1.0) *
       legAgiFactor *
       thermalAgiMult *
       survAgiMult *
-      fCaps.agiMult,
+      fCaps.agiMult *
+      condAgg.agiMult,
     0.15,
     1.0
   );
@@ -2277,7 +2345,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   const armSwayAdd = lostArmCount >= 2 ? 1.50 : lostArmCount === 1 ? (dominantArmLost ? 0.65 : 0.45) : (effectiveBrokenArm ? 0.8 : 0);
   const extraSwayMult = Math.round(
     clamp(
-      1 + (med.painLoad / 100) * 0.65 * fCaps.painMaskMult + (med.concussionLoad / 100) * 0.6 + (v.hrBpm > 115 ? (v.hrBpm - 115) / 80 : 0) + armSwayAdd + thermalSwayAdd + survSwayAdd + fCaps.swayMultAdd,
+      1 + (effPainLoad / 100) * 0.65 * effPainMask + (med.concussionLoad / 100) * 0.6 + (v.hrBpm > 115 ? (v.hrBpm - 115) / 80 : 0) + armSwayAdd + thermalSwayAdd + survSwayAdd + fCaps.swayMultAdd + condAgg.swayAdd,
       1.0,
       3.5
     ) * 100
@@ -2291,7 +2359,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   const legSpeedPen = (lostLegCount >= 1 || effectiveBrokenLeg) ? 0.25 : 0;
   const medActionSpeedMult = !canAct
     ? 0
-    : Math.round(clamp((1 - lossFrac * 0.6 - (med.painLoad / 100) * 0.25 * fCaps.painMaskMult - (med.concussionLoad / 100) * 0.3 - legSpeedPen) * thermalSpeedMult * survSpeedMult * fCaps.actionSpeedMult, 0.25, 1.0) * 100) / 100;
+    : Math.round(clamp((1 - lossFrac * 0.6 - (effPainLoad / 100) * 0.25 * effPainMask - (med.concussionLoad / 100) * 0.3 - legSpeedPen) * thermalSpeedMult * survSpeedMult * fCaps.actionSpeedMult * condAgg.actionSpeedMult, 0.25, 1.0) * 100) / 100;
 
   const speedCtx = {
     agility: effectiveAgility,
@@ -2316,10 +2384,13 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   };
   const actionSpeedMult = speedByDomain.general;
 
-  const reactDelayAddSec = Math.round(Math.max(-0.06, ((med.concussionLoad / 100) * 0.16 + (med.painLoad / 100) * 0.08 * fCaps.painMaskMult + thermalReactAdd + survReactAdd + fCaps.reactDelayAddSec)) * 100) / 100;
+  const reactDelayAddSec = Math.round(Math.max(-0.08, ((med.concussionLoad / 100) * 0.16 + (effPainLoad / 100) * 0.08 * effPainMask + thermalReactAdd + survReactAdd + fCaps.reactDelayAddSec + condAgg.reactDelayAddSec)) * 100) / 100;
 
   // Build exact human-readable physiological impairment drivers & net deltas
   const drivers = [];
+  if (condAgg.drivers.length > 0) {
+    condAgg.drivers.forEach((d) => drivers.push(d));
+  }
   if (med.painLoad >= 1) {
     const pParts = [];
     if (painPen >= 0.05) pParts.push('-' + painPen.toFixed(1) + ' Shoot/Melee');
@@ -2528,6 +2599,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
     speedByDomain,
     encumbrance,
     fatigue: fCaps,
+    conditions: condAgg,
     reactDelayAddSec,
     drivers,
     deltaSummary,
@@ -2543,6 +2615,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
       limbStats.amputated.length > 0 ||
       med.wounds.length > 0 ||
       (med.activeBurns || []).length > 0 ||
+      condAgg.conditions.length > 0 ||
       fCaps.isGassed ||
       fCaps.fatigue.aerobicFatiguePct >= 45 ||
       fCaps.fatigue.adrenalineCrashPct >= 18

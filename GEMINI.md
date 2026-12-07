@@ -91,6 +91,7 @@ tactsim-js/
     ├── cover-damage.js           # Dynamic / Destroyable Cover, Door Swing States, Gunfire/Blast Wear & Breach Gap Engine
     ├── terminal.js               # Cover/Armor/Poncelet tissue solver, wound profile & medical prognosis
     ├── physique.js               # Strength/Agility/Endurance capability readout (lift, carry, speed, jump, sprint endurance)
+    ├── conditions.js             # Preexisting medical conditions, alcohol/BAC, pharmacology, stimulant crash & chronic afflictions engine (zero DOM)
     ├── survival.js               # Campaign hourly/daily metabolism, hydration, sleep debt, extreme heat/cold & custom intake solver
     ├── medical.js                # Persistent wounds, ATLS/Parkland hemorrhage/HR/BP/SpO2, single-source coreTempC & care
     ├── ui.js                     # Barrel re-exporting modular UI renderers & template cloners (js/ui/*.js)

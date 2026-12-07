@@ -8,7 +8,8 @@
       <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
         <button type="button" class="btn btn-sm" id="btn-med-open-inv" title="Open Inventory &amp; Load for this combatant">Inventory</button>
         <button type="button" class="btn btn-sm" id="btn-med-open-physique" title="Open Physical Profile for this combatant">Physique</button>
-        <button type="button" class="btn btn-sm" id="btn-med-reset-heal" title="Clear all wounds and restore baseline vitals">Full Heal / Reset</button>
+        <button type="button" class="btn btn-sm" id="btn-med-reset-heal" title="Clear combat wounds, burns &amp; blood loss (preserves preexisting conditions)">Full Heal / Reset</button>
+        <button type="button" class="btn btn-sm" id="btn-med-clear-conds" title="Clear all preexisting conditions, alcohol, drugs &amp; illnesses">Clear Conditions</button>
         <button type="button" class="btn btn-sm" id="btn-close-medical">✕ Close</button>
       </div>
     </div>
@@ -118,6 +119,34 @@
         </div>
         <div class="term-sub" id="med-fat-debt-text" style="margin-top:6px;">O2 Debt: 0% • Rebound Crash: 0% • Endurance: 5</div>
       </div>
+
+      <div class="input-group-box med-conditions-box" id="med-conditions-box">
+        <div class="target-header" style="margin-bottom:8px; flex-wrap:wrap; gap:6px;">
+          <h3>Preexisting Conditions, Alcohol &amp; Pharmacology</h3>
+          <span class="muted-text" style="font-size:0.74rem;">Temporary decay on clock/hours • Chronic persist until removed</span>
+        </div>
+        <div class="med-cond-add-row">
+          <select id="med-cond-type" class="input-sm" title="Condition, Substance or Illness"></select>
+          <select id="med-cond-sev" class="input-sm" title="Intensity / Dose"></select>
+          <input type="number" id="med-cond-hours" class="input-sm" min="0.5" max="240" step="0.5" value="4.5" title="Duration in hours before wearing off" style="width:74px;" />
+          <label class="checkbox-label" style="font-size:0.75rem; white-space:nowrap;">
+            <input type="checkbox" id="med-cond-chronic" />
+            <span>Chronic</span>
+          </label>
+          <button type="button" class="btn btn-sm btn-primary" id="btn-med-add-cond">+ Add Condition</button>
+        </div>
+        <div class="med-cond-list" id="med-cond-list"></div>
+      </div>
+
+      <template id="tpl-med-condition">
+        <div class="med-cond-chip-row">
+          <div class="med-tr-info">
+            <strong class="med-cond-title"></strong>
+            <span class="med-cond-meta"></span>
+          </div>
+          <button type="button" class="btn btn-sm btn-cond-remove">Remove</button>
+        </div>
+      </template>
 
       <div class="input-group-box med-prognosis-box" id="med-combined-prognosis-box">
         <div class="target-header" style="margin-bottom:8px; flex-wrap:wrap; gap:6px;">

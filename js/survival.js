@@ -11,6 +11,7 @@ import {
   recomputeVitalsSnapshot,
   stepThermalBalanceSec
 } from './medical.js';
+import { computeConditionsAggregate, stepConditionsOverHours } from './conditions.js';
 
 function clamp(val, min, max) {
   return Math.min(max, Math.max(min, val));
@@ -177,22 +178,30 @@ export function stepCombatantSurvivalHours(combatant, {
     const dtSec = dtH * 3600;
     remHr -= dtH;
 
+    // 0. Step temporary conditions (alcohol BAC clearance, stimulant duration -> crash, acute illness)
+    const preStepConds = stepConditionsOverHours(med.conditions, dtH);
+    med.conditions = preStepConds.conditions;
+    const condAgg = computeConditionsAggregate(med.conditions, { aerobicFatiguePct: med.fatigue?.aerobicFatiguePct || 0 });
+
     // 1. Single-source Thermoregulation (updates med.coreTempC & med.wetnessPct)
     stepThermalBalanceSec({
       med,
       dtSec,
       bodyMassKg: massKg,
-      envTempC,
+      envTempC: envTempC - (envTempC < 12 ? condAgg.coldVasodilPenalty * 5.0 : 0),
       envHumidityPct: envHumPct,
       envWindMs,
       clothingClo: clothSpec.clo,
       vaporPerm: clothSpec.vaporPerm,
       windShield: shltSpec.windShield,
       sunLoad: shltSpec.sunLoad,
-      shelterHeatW: shltSpec.heatAddW + (med.treatments?.thermalBlanket ? 260 : 0),
+      shelterHeatW: shltSpec.heatAddW + (med.treatments?.thermalBlanket ? 260 : 0) + (condAgg.coreTempShiftC > 0 ? 75 : 0),
       activityWatts: actSpec.actWatts,
       isCombatTick: false
     });
+    if (condAgg.coreTempShiftC > 0 && med.coreTempC < 37.0 + condAgg.coreTempShiftC) {
+      med.coreTempC = Math.min(37.0 + condAgg.coreTempShiftC, med.coreTempC + 0.65 * dtH);
+    }
 
     // 2. Peripheral Frostbite in freezing windchill (or gentle rewarm when sheltered/warm)
     const effWindCold = envTempC - Math.min(18, envWindMs * shltSpec.windShield * 0.85 * Math.max(0, 12 - envTempC) * 0.05);
@@ -231,7 +240,7 @@ export function stepCombatantSurvivalHours(combatant, {
     const sweatMlHr = actSpec.isSleep
       ? clamp(heatExcessC * 6.5, 0, 220)
       : Math.min(1650 * (massKg / 78), rawSweatMlHr);
-    const stepFluidMl = (baseLossMlHr + sweatMlHr) * dtH;
+    const stepFluidMl = (baseLossMlHr + sweatMlHr + (condAgg.extraDehydrationMlHr || 0)) * dtH;
     surv.dehydrationPct = clamp(surv.dehydrationPct + (stepFluidMl / totalWaterMassMl) * 100, 0, 15);
 
     // 5. Sleep & Circadian Debt

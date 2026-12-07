@@ -16,11 +16,15 @@ import {
 } from '../ai-fill.js';
 import { getSpeciesSpec } from '../species.js';
 import {
+  CONDITION_CATALOG,
   normalizeMedicalState,
   buildCombinedWoundSpec,
   applyWoundSpecToCombatant,
   applyMedicalTreatment,
   resetCombatantMedical,
+  clearCombatantConditions,
+  addCombatantCondition,
+  removeCombatantCondition,
   applyCombatantFatiguePreset,
   setCombatantFatigueValues,
   setCombatantThermalState,
@@ -398,6 +402,15 @@ export function refreshMedicalModalView() {
       drawMap();
       refreshMedicalModalView();
       appHooks.refreshBallisticsView();
+    },
+    onRemoveCondition(charId, condId) {
+      const char = db.combatants.find((c) => c.id === charId);
+      if (!char) return;
+      removeCombatantCondition(char, condId);
+      persistAndRefresh();
+      refreshMedicalModalView();
+      drawMap();
+      appHooks.refreshBallisticsView();
     }
   });
 }
@@ -742,7 +755,50 @@ export function bindCharModalsEvents() {
     resetCombatantMedical(char);
     appState.selectedMedWoundId = null;
     persistAndRefresh();
+    refreshMedicalModalView();
     drawMap();
+    appHooks.refreshBallisticsView();
+  });
+
+  document.getElementById('btn-med-clear-conds')?.addEventListener('click', () => {
+    const char = db.combatants.find((c) => c.id === appState.medModalCharId);
+    if (!char) return;
+    clearCombatantConditions(char);
+    persistAndRefresh();
+    refreshMedicalModalView();
+    drawMap();
+    appHooks.refreshBallisticsView();
+  });
+
+  document.getElementById('med-cond-type')?.addEventListener('change', (e) => {
+    const spec = CONDITION_CATALOG[e.target.value];
+    if (!spec) return;
+    const chrEl = document.getElementById('med-cond-chronic');
+    const hrsEl = document.getElementById('med-cond-hours');
+    if (chrEl) chrEl.checked = Boolean(spec.defaultChronic);
+    if (hrsEl) {
+      hrsEl.disabled = Boolean(spec.defaultChronic);
+      if (!spec.defaultChronic && spec.defaultHours > 0) hrsEl.value = String(spec.defaultHours);
+    }
+  });
+
+  document.getElementById('med-cond-chronic')?.addEventListener('change', (e) => {
+    const hrsEl = document.getElementById('med-cond-hours');
+    if (hrsEl) hrsEl.disabled = Boolean(e.target.checked);
+  });
+
+  document.getElementById('btn-med-add-cond')?.addEventListener('click', () => {
+    const char = db.combatants.find((c) => c.id === appState.medModalCharId);
+    if (!char) return;
+    const type = document.getElementById('med-cond-type')?.value;
+    const severity = document.getElementById('med-cond-sev')?.value || 'moderate';
+    const isChronic = Boolean(document.getElementById('med-cond-chronic')?.checked);
+    const hours = parseFloat(document.getElementById('med-cond-hours')?.value);
+    addCombatantCondition(char, { type, severity, hours, isChronic });
+    persistAndRefresh();
+    refreshMedicalModalView();
+    drawMap();
+    appHooks.refreshBallisticsView();
   });
 
   const refreshAfterFatigueEdit = () => {

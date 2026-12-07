@@ -35,6 +35,13 @@ Sub-stepped at $h \le 0.5\text{ s}$ across each `advanceClock` step:
 
 ---
 
+## 3a. Preexisting Conditions, Pharmacokinetics & Chronic Afflictions (`js/conditions.js`)
+* **Catalog & Severity Scaling (`CONDITION_CATALOG`, `CONDITION_SEVERITIES`)**: 13 structured condition archetypes scaled across `mild` (`0.65x`), `moderate` (`1.0x`), and `severe` (`1.50x`), covering alcohol/hangover (`alcohol_intox` at `0.06% / 0.13% / 0.22%` BAC with `+0.35` cold vasodilation factor & `+45 mL/h` dehydration), pharmacology (`opioid_morphine` `0.30x` analgesia mask & `-5% SpO2` / `-8 mmHg` BP, `stimulant_amphet` with `14h` sleep masking & `+28 bpm` HR, `sedative_benzo`, `hallucinogen_cannabis`), acute illness (`fever_infection` `+1.8 °C` severity-scaled core-temp shift & `+75 mL/h` fluid loss, `dysentery_gi` `+145 mL/h` fluid loss, `migraine_vertigo`), and chronic states (`asthma_copd` `-4%` base / `-6%` extra `SpO2` under `aerobicFatiguePct >= 45` or smoke, `chronic_pain_injury`, `withdrawal_shakes`).
+* **Unified Clock & Survival Wear-Off (`stepConditionsOverHours`)**: Temporary conditions count down `remainingHours` inside both `stepCombatantPhysiology()` (`dtSec / 3600` on the Encounter Clock) and `stepCombatantSurvivalHour()` (`dtHours` campaign ticks), while `isChronic: true` conditions persist until removed by the GM. Expired `stimulant_amphet` transitions automatically into `stimulant_crash` (`2.5h` duration).
+* **Isolation of Reset Controls**: `resetCombatantMedical()` clears combat wounds, burns, blood loss, and shock while preserving preexisting `conditions`; `clearCombatantConditions()` handles condition removal separately. `computeConditionsAggregate()` feeds HR/BP/`SpO2`, pain masking (`painMaskMult`), `sleepMaskHours`, Strength/Agility/Speed multipliers, Marksmanship/Melee/Throw/Skill penalties, `+Sway`, and `+React` delay directly into `recomputeVitalsSnapshot()` and `computeEffectiveCapabilities()`.
+
+---
+
 ## 3. Live Capability Feedback, Treatments & Survival (`computeEffectiveCapabilities`)
 * **`effectiveSkill`**: $\text{skill} - (\text{painPen} + \text{concPen} + \text{hrPen} + \text{hypoxiaPen} + \text{hypoMapPen} + \text{armPen})$, floored at `1.0`.
 * **`effectiveStrength`**: $\text{strength} \cdot (1 - 0.95 f_{\text{loss}})(1 - 0.25 p_{\text{pain}})(0.82\text{ if SpO}_2 < 92)(0.55\text{ if armDisabled})$, floored at `1.0`.

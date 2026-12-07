@@ -76,6 +76,23 @@
   text-overflow: ellipsis;
 }
 
+.card-cond-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: -3px 0 8px 0;
+}
+
+.card-cond-pill {
+  font-size: 0.66rem;
+  font-family: var(--font-mono);
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: rgba(217, 155, 56, 0.14);
+  border: 1px solid rgba(217, 155, 56, 0.45);
+  color: #f6c467;
+}
+
 .card-top {
   display: flex;
   justify-content: space-between;

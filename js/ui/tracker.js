@@ -274,6 +274,20 @@ export function renderCombatantTracker(db, callbacks) {
     }
     card.querySelector('.btn-open-med')?.addEventListener('click', () => callbacks.onOpenMedicalModal?.(char.id));
 
+    const condChipsBox = card.querySelector('.card-cond-chips');
+    const condPillTpl = document.getElementById('tpl-card-cond-pill');
+    const condBadges = caps.conditions?.badges || [];
+    if (condChipsBox && condPillTpl) {
+      condChipsBox.replaceChildren();
+      condChipsBox.classList.toggle('hidden', condBadges.length === 0);
+      condBadges.forEach((b) => {
+        const frag = condPillTpl.content.cloneNode(true);
+        const pill = frag.querySelector('.card-cond-pill');
+        if (pill) pill.textContent = b.text;
+        condChipsBox.appendChild(frag);
+      });
+    }
+
     const invSummary = computeCombatantInventorySummary(char, db);
     const enc = caps.encumbrance;
     const invBadge = card.querySelector('.inv-load-badge');

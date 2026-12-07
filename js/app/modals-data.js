@@ -312,6 +312,10 @@ export function refreshDataManager() {
     appState.dmActiveTab,
     appState.dmSelectedId,
     {
+      onEditConditions(charId) {
+        document.getElementById('data-modal')?.classList.add('hidden');
+        appHooks.openMedicalModal?.(charId);
+      },
       onSelectEntry(id) {
         appState.dmSelectedId = id;
         appState.dmStagedAmmo = [];
