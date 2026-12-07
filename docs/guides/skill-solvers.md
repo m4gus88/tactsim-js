@@ -103,5 +103,9 @@ All Skill Solvers live under **`Skill Solvers ▾`** on the top bar. Each solver
   3. *Gear Repair vs. Field Jury-Rigging:* Contrasts Tier-2+ permanent structural repairs against rapid tape/wire/rawhide jury-rigs carrying real stress/recoil failure odds.
   4. *Tool & Heat-Gated Crafting:* Covers cordage, spears, bow staves (`greenWood` warp risk), hide gear, leaf-spring machetes (requiring coal forge coals), filters, and reloading/ordnance (with burn misfire risk), plus **Gemini AI Task Autofill**.
 
+## 19. Negotiation & Bargaining (`Social ▾ → Negotiation & Bargaining`)
+* **BATNA & ZOPA Hard-Limit Engine**: Supports both **Lower is Better** (haggling prices, bribes, ransoms) and **Higher is Better** (selling salvage, demanding pay/hostage releases). Computes ZOPA overlap bounds vs. negative-ZOPA impasses, showing when a non-cash **Integrative Pie-Expand Sweetener** bridges deadlocks.
+* **Leverage, Deadlines & Multi-Round Patience (`d100`)**: Models asymmetrical BATNA strength, urgency deadlines, trust baseline (`Hostile` -> `Allied`), and tactical choices (*Firm Anchoring*, *Split-the-Difference*, *Integrative Bundle*, *Hardball Ultimatum*) across live round-by-round concessions, reporting equilibrium price prediction, ZOPA surplus captured (`%`), and walk-away collapse risk, plus **Gemini AI Deal Autofill**.
+
 ---
 [← Medical & Environment](medical-and-environment.md) · [Next: Skills & Progression Benchmarks →](skills-and-progression.md)

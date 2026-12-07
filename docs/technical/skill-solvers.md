@@ -123,4 +123,10 @@
 * **Mode-Switched Workshop & Physics Gates (`evaluateCraftingScenario`)**: Evaluates 4-tier tooling gates (`bare_improvised` through `workshop_bench`), carcass byproduct tables (`carcass_small`, `carcass_deer`, `carcass_heavy`), urban/vehicle salvage rates & tetanus/acid hazards, cooking caloric bioavailability (`bioGainPct`) + wet river-rock shrapnel risk (`porosityRisk`), permanent vs. jury-rig stress failure probabilities (`rebreakOrHazardPct`), and coal-heat/green-wood/ordnance misfire crafting gates (`applyCraftingRoll()`), plus `queryGeminiForCrafting()`.
 
 ---
+
+## 19. Negotiation & Bargaining (`js/negotiation.js`)
+* **BATNA/ZOPA Bounds & Leverage Math (`evaluateNegotiationScenario`)**: Maps `ourWalkLimit` vs. `effTheirLimit` (shifted by `sweetenerValue` under `integrative_bundle`) across `lower_better` and `higher_better` goals to compute ZOPA width/impasse gaps (`zopaSpan`), leverage-weighted equilibrium (`estEquilibrium`), extreme-anchor outrage penalties, and `walkAwayRiskPct`.
+* **Diminishing Concessions & Patience Curve (`applyNegotiationRound`, `acceptTheirCurrentOffer`)**: Steps `theirCurrentOffer` and `ourCurrentOffer` inside `[zopaLow, zopaHigh]`, tracks cumulative `patiencePct` exhaustion (`walked` state) vs. surplus capture (`surplusCapturedPct`), plus `queryGeminiForNegotiation()`.
+
+---
 [← Medical & Visibility](medical-and-visibility.md) · [Technical Index](../../TECHNICAL.md)

@@ -37,7 +37,7 @@ tactsim-js/
 │       ├── physique.html         # Combatant Physical Profile modal (Baseline vs Live Strength/Agility/Endurance)
 │       ├── survival.html         # Survival Metabolism, Hydration, Sleep & Extreme Climate modal (with Gemini Nutrition Lookup)
 │       ├── atmosphere.html       # Environment & Atmosphere modal
-│       └── skills/               # Standalone skill-solver modals (detection.html, lockpicking.html, hotwiring.html, comms.html, climbing.html, swimming.html, eod.html, breaching.html, tracking.html, forensics.html, firestarting.html, hunting.html, fishing.html, gathering.html, water-sourcing.html, shelter.html, navigation.html, crafting.html)
+│       └── skills/               # Standalone skill-solver modals (detection.html, lockpicking.html, hotwiring.html, comms.html, climbing.html, swimming.html, eod.html, breaching.html, tracking.html, forensics.html, firestarting.html, hunting.html, fishing.html, gathering.html, water-sourcing.html, shelter.html, navigation.html, crafting.html, negotiation.html)
 ├── assets/
 │   └── silhouettes/              # Subdirectories by species (human/, canine/, feline/, boar/, bear/, deer/, horse/) with 8 directional SVGs per pose (shooter, melee-1h/2h/shield, crouched-melee, standing, prone, reared)
 ├── css/                          # Modular dark tactical stylesheets (#12161b bg, #1b2128 panels, #d99b38 amber)
@@ -54,7 +54,7 @@ tactsim-js/
     ├── species.js                # Species catalog (human + 6 animals), melee stance resolution & posture bounds
     ├── data.js                   # schemaVersion migration, localStorage & JSON I/O (imports js/data/defaults.js)
     ├── data/                     # Extracted default database catalog (defaults.js)
-    ├── ai-fill.js                # Shared Gemini REST API structured-JSON autofill (Data Manager, Atmosphere, Nutrition, Tracking, Forensics, Firestarting, Hunting, Fishing, Gathering, WaterSourcing, Shelter, Navigation, Crafting, Vehicles, Locks, Comms/Drones, Climbing, Water, EOD, Breaching)
+    ├── ai-fill.js                # Shared Gemini REST API structured-JSON autofill (Data Manager, Atmosphere, Nutrition, Tracking, Forensics, Firestarting, Hunting, Fishing, Gathering, WaterSourcing, Shelter, Navigation, Crafting, Negotiation, Vehicles, Locks, Comms/Drones, Climbing, Water, EOD, Breaching)
     ├── map.js                    # Barrel re-exporting 2D overhead map modules (js/map/*.js)
     ├── map/                      # Split map geometry/raytracing (geometry.js), shared SVG state (state.js), renderer (render.js) & pointer controls (interactions.js)
     ├── internal-ballistics.js    # Nobel–Abel + Vieille + Lagrange RK4 chamber/barrel solver (zero DOM)
@@ -84,6 +84,7 @@ tactsim-js/
     ├── shelter.js                # Shelter Construction, Ground R-Value, Windchill, Overnight Core Projection & Medical Warm/Cool/Dry solver (with Gemini AI Site Autofill)
     ├── navigation.js             # Standalone Land Navigation, Magnetic Declination, Naismith Climb, Whiteout Veer & GPS/Celestial Drift solver (with Gemini AI Route Autofill)
     ├── crafting.js               # Standalone Vehicle/Urban Salvage, Carcass Byproducts (Hide/Sinew/Bone/Lard), Cooking, Repair/Jury-Rig & Crafting solver (with Gemini AI Task Autofill)
+    ├── negotiation.js            # Standalone Social BATNA/ZOPA Bargaining, Leverage, Patience & Multi-Round Concession solver (with Gemini AI Deal Autofill)
     ├── cover-damage.js           # Dynamic / Destroyable Cover, Door Swing States, Gunfire/Blast Wear & Breach Gap Engine
     ├── terminal.js               # Cover/Armor/Poncelet tissue solver, wound profile & medical prognosis
     ├── physique.js               # Strength/Agility/Endurance capability readout (lift, carry, speed, jump, sprint endurance)
@@ -92,7 +93,7 @@ tactsim-js/
     ├── ui.js                     # Barrel re-exporting modular UI renderers & template cloners (js/ui/*.js)
     ├── ui/                       # Split UI modules (tracker, timeline, target-svg, terminal-panel, workbench-*, melee-panel, modals-*)
     ├── app.js                    # Slim startup shell, top-bar chrome & partial bootstrapper orchestrating js/app/*.js
-    └── app/                      # Split controller modules (state, clock, workbench, workbench-combat, melee-panel, map-events, modals-char, modals-data, modals-lockpicking, modals-hotwiring, modals-comms, modals-climbing, modals-swimming, modals-eod, modals-breaching, modals-tracking, modals-forensics, modals-firestarting, modals-hunting, modals-fishing, modals-gathering, modals-water-sourcing, modals-shelter, modals-navigation, modals-crafting, modals-survival)
+    └── app/                      # Split controller modules (state, clock, workbench, workbench-combat, melee-panel, map-events, modals-char, modals-data, modals-lockpicking, modals-hotwiring, modals-comms, modals-climbing, modals-swimming, modals-eod, modals-breaching, modals-tracking, modals-forensics, modals-firestarting, modals-hunting, modals-fishing, modals-gathering, modals-water-sourcing, modals-shelter, modals-navigation, modals-crafting, modals-negotiation, modals-survival)
 ```
 
 ## SVG Hit-Zone & Anatomy Contract (`assets/silhouettes/*.svg`)

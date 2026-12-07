@@ -1,0 +1,171 @@
+<div class="modal-backdrop hidden" id="negotiation-modal">
+  <div class="modal-window modal-detection">
+    <div class="modal-header">
+      <div class="inv-header-title">
+        <h3>Negotiation &amp; Bargaining (BATNA / ZOPA Engine)</h3>
+        <span class="badge" id="neg-verdict-badge">Open ZOPA Margin</span>
+      </div>
+      <div class="det-header-tools">
+        <button type="button" class="btn btn-tiny" id="btn-neg-pull-negotiator" title="Pull effective Fieldcraft Skill &amp; visible Shock/Pain/Fatigue poise penalty from active Combatant">Pull Negotiator</button>
+        <button type="button" class="btn btn-tiny" id="btn-neg-reset-round" title="Reset current offers back to openings, restore 100% Patience &amp; clear deal status">Reset Parley</button>
+        <button type="button" class="btn btn-tiny" id="btn-neg-reset-all" title="Reset all negotiation &amp; BATNA parameters to defaults">Reset All</button>
+        <button type="button" class="btn btn-sm" id="btn-close-negotiation">✕</button>
+      </div>
+    </div>
+
+    <div class="det-modal-body">
+      <div class="dm-ai-box skill-ai-box" id="neg-ai-box">
+        <div class="dm-ai-header">
+          <span class="dm-ai-title">AI Deal Stakes, BATNA &amp; Counterpart Autofill (Gemini)</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="badge dm-ai-key-badge" id="neg-ai-key-status">API Key Needed</span>
+            <button type="button" class="btn btn-tiny" id="btn-neg-ai-settings">API Settings</button>
+          </div>
+        </div>
+        <div class="dm-ai-query-row">
+          <input type="text" id="neg-ai-query" placeholder="Describe bargain (e.g., Bribing a wary bridge guard for night passage, selling stolen fuel drums to desperate convoy)..." />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-neg-ai-fill">Autofill Deal</button>
+        </div>
+        <div class="dm-ai-settings hidden" id="neg-ai-settings">
+          <div class="dm-ai-settings-grid">
+            <input type="password" id="neg-ai-key-input" placeholder="Paste Gemini API key (shared locally)..." autocomplete="off" />
+            <input type="text" id="neg-ai-model-input" list="neg-ai-model-list" value="gemini-2.5-flash" placeholder="Gemini Model ID" />
+            <datalist id="neg-ai-model-list">
+              <option value="gemini-2.5-flash"></option>
+              <option value="gemini-2.5-pro"></option>
+              <option value="gemini-2.5-flash-lite"></option>
+            </datalist>
+          </div>
+          <div class="dm-ai-settings-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-neg-ai-save-cfg">Save Settings</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-neg-ai-clear-cfg">Clear Key</button>
+            <span class="muted-text" style="font-size:0.72rem;">Shares the same local browser Gemini API key as Data Manager.</span>
+          </div>
+        </div>
+        <div class="dm-ai-status hidden" id="neg-ai-status"></div>
+      </div>
+
+      <div class="lock-progress-strip">
+        <div class="lock-prog-top">
+          <span class="lock-prog-label" id="neg-prog-label">Arms Dealer Ammunition Buy • Counterpart Patience: 100% • Round 0</span>
+          <span class="lock-prog-flags" id="neg-status-flags">—</span>
+        </div>
+        <div class="lock-prog-track">
+          <div class="lock-prog-fill" id="neg-prog-fill" style="width: 100%;"></div>
+        </div>
+        <div class="hw-vehicle-note muted-text" id="neg-note">—</div>
+      </div>
+
+      <div class="det-results-grid">
+        <div class="det-out-card">
+          <div class="det-out-title">ZOPA Margin &amp; BATNA Surplus</div>
+          <div class="det-out-primary" id="neg-out-zopa">—</div>
+          <div class="det-out-sub" id="neg-out-eq">—</div>
+          <div class="det-out-detail" id="neg-out-strat">—</div>
+        </div>
+        <div class="det-out-card">
+          <div class="det-out-title">Leverage, Odds &amp; Walk-Away Snap Risk</div>
+          <div class="det-out-primary" id="neg-out-pct">—</div>
+          <div class="det-out-sub" id="neg-out-walk">—</div>
+          <div class="det-out-detail" id="neg-out-gap">—</div>
+        </div>
+        <div class="det-out-card det-out-combined">
+          <div class="det-out-title">Negotiate Round (d100) / Close Deal</div>
+          <div class="det-out-primary" id="neg-out-offers">—</div>
+          <div class="det-roll-bar">
+            <input type="number" id="neg-d100-input" min="1" max="100" step="1" placeholder="d100" title="Optional manual d100 persuasion roll (leave blank for random)" />
+            <button type="button" class="btn btn-primary btn-tiny" id="btn-neg-roll">Press Round</button>
+            <button type="button" class="btn btn-accent-outline btn-tiny" id="btn-neg-accept" title="Accept Counterpart's live ask immediately and close bargain">Accept Ask</button>
+          </div>
+          <div class="det-out-detail" id="neg-out-roll-result">Roll &lt;= Round % to pull Counterpart across remaining ZOPA without exhausting patience.</div>
+        </div>
+      </div>
+
+      <div class="det-inputs-grid">
+        <div class="input-group-box">
+          <div class="group-title">Stakes, Anchors &amp; Walk-Away BATNA</div>
+          <div class="form-row">
+            <label for="neg-preset">Scenario Preset</label>
+            <select id="neg-preset"></select>
+          </div>
+          <div class="form-row">
+            <label for="neg-name">Deal / Parley Label</label>
+            <input type="text" id="neg-name" />
+          </div>
+          <div class="form-row">
+            <label for="neg-direction">Goal Framing</label>
+            <select id="neg-direction"></select>
+          </div>
+          <div class="form-row">
+            <label for="neg-unit">Stake Unit / Trade Sweetener</label>
+            <div class="split-input">
+              <input type="text" id="neg-unit" value="$" />
+              <input type="number" id="neg-sweetener" min="0" step="10" value="120" title="Non-cash value added when using Integrative Pie-Expand Bundle" />
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="neg-our-open">Our Opening / Walk Limit (BATNA)</label>
+            <div class="split-input">
+              <input type="number" id="neg-our-open" min="0" step="10" value="580" />
+              <input type="number" id="neg-our-walk" min="0" step="10" value="950" />
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="neg-their-open">Their Opening / Est. Their Limit</label>
+            <div class="split-input">
+              <input type="number" id="neg-their-open" min="0" step="10" value="1150" />
+              <input type="number" id="neg-their-walk" min="0" step="10" value="680" />
+            </div>
+          </div>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Leverage, Deadlines, Trust &amp; Tactic</div>
+          <div class="form-row">
+            <label for="neg-our-batna">Our Alternative Power (BATNA)</label>
+            <select id="neg-our-batna"></select>
+          </div>
+          <div class="form-row">
+            <label for="neg-their-batna">Their Alternative Power (BATNA)</label>
+            <select id="neg-their-batna"></select>
+          </div>
+          <div class="form-row">
+            <label for="neg-urgency">Deadline &amp; Time Urgency</label>
+            <select id="neg-urgency"></select>
+          </div>
+          <div class="form-row">
+            <label for="neg-trust">Trust &amp; Relationship Baseline</label>
+            <select id="neg-trust"></select>
+          </div>
+          <div class="form-row">
+            <label for="neg-tactic">Bargaining Strategy / Tactic</label>
+            <select id="neg-tactic"></select>
+          </div>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Negotiator, Live Offers &amp; Poise</div>
+          <div class="form-row">
+            <label for="neg-skill">Negotiation / Streetwise Skill (1–10)</label>
+            <input type="number" id="neg-skill" min="1" max="10" step="0.5" value="6" />
+          </div>
+          <div class="form-row">
+            <label for="neg-our-curr">Live Our Offer / Their Counter</label>
+            <div class="split-input">
+              <input type="number" id="neg-our-curr" min="0" step="10" value="580" />
+              <input type="number" id="neg-their-curr" min="0" step="10" value="1150" />
+            </div>
+          </div>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="neg-impaired" />
+            <span>Visibly Wounded / Shocked / Exhausted (-14% Composure)</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-done-negotiation">Done</button>
+      </div>
+    </div>
+  </div>
+</div>

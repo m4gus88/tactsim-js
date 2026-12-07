@@ -2129,3 +2129,71 @@ export async function queryGeminiForCrafting({ apiKey, model, query, fetchImpl }
   };
 }
 
+/**
+ * Use Gemini API to populate a BATNA/ZOPA Negotiation & Bargaining scenario from a natural description.
+ */
+export async function queryGeminiForNegotiation({ apiKey, model, query, fetchImpl }) {
+  const schema = {
+    type: 'OBJECT',
+    required: ['sceneName', 'stakeUnit', 'direction', 'ourOpening', 'ourWalkLimit', 'theirOpening', 'theirWalkLimit', 'sweetenerValue', 'ourBatna', 'theirBatna', 'urgency', 'trust', 'tactic', 'notes'],
+    properties: {
+      sceneName: { type: 'STRING' },
+      stakeUnit: { type: 'STRING' },
+      direction: { type: 'STRING', enum: ['lower_better', 'higher_better'] },
+      ourOpening: { type: 'NUMBER' },
+      ourWalkLimit: { type: 'NUMBER' },
+      theirOpening: { type: 'NUMBER' },
+      theirWalkLimit: { type: 'NUMBER' },
+      sweetenerValue: { type: 'NUMBER' },
+      ourBatna: { type: 'STRING', enum: ['desperate', 'weak', 'solid', 'dominant'] },
+      theirBatna: { type: 'STRING', enum: ['desperate', 'weak', 'solid', 'dominant'] },
+      urgency: { type: 'STRING', enum: ['we_hurry', 'mutual_calm', 'they_hurry'] },
+      trust: { type: 'STRING', enum: ['hostile', 'wary', 'professional', 'allied'] },
+      tactic: { type: 'STRING', enum: ['firm_anchor', 'split_fair', 'integrative_bundle', 'hardball_ultimatum'] },
+      notes: { type: 'STRING' }
+    }
+  };
+
+  const systemText = [
+    'You are an expert conflict mediator, intelligence negotiator & behavioral economist populating a BATNA/ZOPA bargaining model.',
+    'Given any trade deal, bribe, ransom, hostage release, contractor fee, or ceasefire parley, estimate stakeUnit (e.g. $, Crates, Prisoners, Days), direction (lower_better or higher_better for us), realistic ourOpening, ourWalkLimit (our BATNA), theirOpening, estimated theirWalkLimit (their BATNA), optional non-cash sweetenerValue, BATNA power tiers, urgency, trust baseline, and tactic.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  const ourOpen = cleanNum(parsed?.ourOpening, 0, 1e7, 500, 1);
+  const theirOpen = cleanNum(parsed?.theirOpening, 0, 1e7, 1000, 1);
+
+  return {
+    neg: {
+      preset: 'custom',
+      sceneName: String(parsed?.sceneName || cleanQuery).trim(),
+      stakeUnit: String(parsed?.stakeUnit || '$').slice(0, 24),
+      direction: cleanEnum(parsed?.direction, ['lower_better', 'higher_better'], 'lower_better'),
+      ourOpening: ourOpen,
+      ourWalkLimit: cleanNum(parsed?.ourWalkLimit, 0, 1e7, 850, 1),
+      theirOpening: theirOpen,
+      theirWalkLimit: cleanNum(parsed?.theirWalkLimit, 0, 1e7, 650, 1),
+      sweetenerValue: cleanNum(parsed?.sweetenerValue, 0, 1e7, 100, 1),
+      ourBatna: cleanEnum(parsed?.ourBatna, ['desperate', 'weak', 'solid', 'dominant'], 'solid'),
+      theirBatna: cleanEnum(parsed?.theirBatna, ['desperate', 'weak', 'solid', 'dominant'], 'weak'),
+      urgency: cleanEnum(parsed?.urgency, ['we_hurry', 'mutual_calm', 'they_hurry'], 'mutual_calm'),
+      trust: cleanEnum(parsed?.trust, ['hostile', 'wary', 'professional', 'allied'], 'wary'),
+      tactic: cleanEnum(parsed?.tactic, ['firm_anchor', 'split_fair', 'integrative_bundle', 'hardball_ultimatum'], 'firm_anchor'),
+      ourCurrentOffer: ourOpen,
+      theirCurrentOffer: theirOpen,
+      notes: String(parsed?.notes || '').trim()
+    },
+    notes: String(parsed?.notes || '').trim(),
+    model: chosenModel
+  };
+}
+

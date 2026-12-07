@@ -24,6 +24,7 @@ import { bindWaterSourcingModalEvents } from './app/modals-water-sourcing.js';
 import { bindShelterModalEvents } from './app/modals-shelter.js';
 import { bindNavigationModalEvents } from './app/modals-navigation.js';
 import { bindCraftingModalEvents } from './app/modals-crafting.js';
+import { bindNegotiationModalEvents } from './app/modals-negotiation.js';
 import { bindSurvivalModalEvents } from './app/modals-survival.js';
 import { bindDataModalsEvents } from './app/modals-data.js';
 
@@ -81,6 +82,7 @@ function bindTopbarShellEvents() {
   };
   bindTopbarMenu('survival-menu-wrap', 'btn-survival-menu', 'survival-menu-dropdown');
   bindTopbarMenu('skills-menu-wrap', 'btn-skills-menu', 'skills-menu-dropdown');
+  bindTopbarMenu('social-menu-wrap', 'btn-social-menu', 'social-menu-dropdown');
   bindTopbarMenu('data-menu-wrap', 'btn-data-menu', 'data-menu-dropdown');
   document.addEventListener('click', (e) => {
     topbarMenus.forEach((m) => {
@@ -128,7 +130,8 @@ async function init() {
         'partials/modals/skills/water-sourcing.html',
         'partials/modals/skills/shelter.html',
         'partials/modals/skills/navigation.html',
-        'partials/modals/skills/crafting.html'
+        'partials/modals/skills/crafting.html',
+        'partials/modals/skills/negotiation.html'
       ]
     }
   ]);
@@ -157,6 +160,7 @@ async function init() {
   bindShelterModalEvents();
   bindNavigationModalEvents();
   bindCraftingModalEvents();
+  bindNegotiationModalEvents();
   bindSurvivalModalEvents();
   bindDataModalsEvents();
   syncEnvStateToDom();

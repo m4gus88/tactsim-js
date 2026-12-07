@@ -35,6 +35,7 @@ import { normalizeWaterSourcingState } from './water-sourcing.js';
 import { normalizeShelterState } from './shelter.js';
 import { normalizeNavigationState } from './navigation.js';
 import { normalizeCraftingState } from './crafting.js';
+import { normalizeNegotiationState } from './negotiation.js';
 import { normalizeSurvivalConfig } from './survival.js';
 import { normalizeClinchesList } from './grappling.js';
 import { normalizeMartialArtsList } from './martial-arts.js';
@@ -490,6 +491,7 @@ function normalizeDatabase(parsed) {
   merged.shelterCalc = normalizeShelterState(merged.shelterCalc);
   merged.navigationCalc = normalizeNavigationState(merged.navigationCalc);
   merged.craftingCalc = normalizeCraftingState(merged.craftingCalc);
+  merged.negotiationCalc = normalizeNegotiationState(merged.negotiationCalc);
   merged.survivalConfig = normalizeSurvivalConfig(merged.survivalConfig);
   const prevVersion = Number(parsed && parsed.schemaVersion) || 1;
   if (prevVersion < 27) {
