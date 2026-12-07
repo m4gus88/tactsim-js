@@ -80,5 +80,9 @@ All Skill Solvers live under **`Skill Solvers ▾`** on the top bar. Each solver
 * **Active Angling / Spearing vs. Nets & Weirs**: Pulls angler Fieldcraft + cold-hand dexterity (`< 35 °C`) and Atmosphere air temp, barometer, and ambient window, modeling cold-blooded water-temperature activity (`waterTempC`), turbidity/clarity (crushing sight-spearing in muddy flood water while slightly helping hook/trap cover), pre-storm barometric feeding (`<= 1004 hPa`), line breaking test vs. fish fight force snap risk, stone weir current flow requirements (`>= 0.25 m/s`), and flood washout penalties.
 * **Fillet Weight, Net Calorie Efficiency & Keep-Alive Stringers**: Calculates expected net `kcal/hr` against method labor cost, per-catch edible fillet weight (`kg`) and total `kcal`, **300 g cooked portion nutrition (`kcal` + `mL` water)** for optional entry into **Metabolism & Climate**, faster fish spoilage vs. **3.5× Keep-Alive Stringer** extension (`<= 18 °C`), and **Gemini AI Waterway Autofill**.
 
+## 14. Gathering, Foraging & Food Preservation (`Survival ▾ → Gathering & Preservation`)
+* **Biome × Season Ecological Matrix & Lookalike Risk**: Models plant yields, hydration contribution (`mL`), digging/shelling calorie burn (`kcal/hr`), frozen soil gates, botanical Field Guide verification against toxic lookalikes (e.g., water hemlock in spring greens or amatoxin fungi), and oak acorn tannin leaching / boiling prep.
+* **Food Preservation (Air-Drying, Cold-Smoke, Salt Curing, Brine & Snow Cache)**: Converts raw batches (`kg`) of lean meat, fatty fish, mushrooms, berries, or roots into lightweight trail rations, reporting finished pack weight (`kg`), salt requirements, humidity mold / fly-blow spoilage %, fat-rancidity shelf-life (`days`), **300 g** reference values, and **Gemini AI Biome Autofill**.
+
 ---
 [← Medical & Environment](medical-and-environment.md) · [Next: Skills & Progression Benchmarks →](skills-and-progression.md)

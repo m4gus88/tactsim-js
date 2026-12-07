@@ -1792,3 +1792,74 @@ export async function queryGeminiForFishing({ apiKey, model, query, fetchImpl })
   };
 }
 
+/**
+ * Use Gemini API to populate a Gathering, Foraging & Food Preservation scenario from a biome or curing description.
+ */
+export async function queryGeminiForGathering({ apiKey, model, query, fetchImpl }) {
+  const schema = {
+    type: 'OBJECT',
+    required: ['sceneName', 'mode', 'biome', 'season', 'crop', 'light', 'forageHours', 'hasDiggingTool', 'willDetoxCook', 'airTempC', 'humidityPct', 'windSpeedMs', 'preserveMethod', 'preserveStock', 'rawBatchKg', 'fireTended', 'flyMeshScreen', 'notes'],
+    properties: {
+      sceneName: { type: 'STRING' },
+      mode: { type: 'STRING', enum: ['forage_gather', 'preserve_food'] },
+      biome: { type: 'STRING', enum: ['deciduous_forest', 'riparian_marsh', 'conifer_taiga', 'arid_scrub', 'alpine_tundra'] },
+      season: { type: 'STRING', enum: ['spring', 'summer', 'autumn', 'winter'] },
+      crop: { type: 'STRING', enum: ['greens_herbs', 'berries_fruit', 'tubers_roots', 'mushrooms', 'acorns_nuts', 'bark_lichen'] },
+      light: { type: 'STRING', enum: ['daylight', 'overcast', 'twilight'] },
+      forageHours: { type: 'NUMBER' },
+      hasDiggingTool: { type: 'BOOLEAN' },
+      willDetoxCook: { type: 'BOOLEAN' },
+      airTempC: { type: 'NUMBER' },
+      humidityPct: { type: 'NUMBER' },
+      windSpeedMs: { type: 'NUMBER' },
+      preserveMethod: { type: 'STRING', enum: ['sun_air_dry', 'cold_smoke', 'dry_salt_cure', 'wet_brine', 'snow_stream_cache'] },
+      preserveStock: { type: 'STRING', enum: ['lean_meat', 'fatty_fish', 'mushrooms_veg', 'berries_fruit', 'roots_nuts'] },
+      rawBatchKg: { type: 'NUMBER' },
+      fireTended: { type: 'BOOLEAN' },
+      flyMeshScreen: { type: 'BOOLEAN' },
+      notes: { type: 'STRING' }
+    }
+  };
+
+  const systemText = [
+    'You are an experienced wilderness botanist, ethnobotanist & survival food-preservation expert.',
+    'Given any season, biome, wild plant/fungus foraging goal OR meat/fish/plant drying, smoking, salting, or snow-caching setup, return realistic parameters for mode, biome, season, target crop, light, hours, weather (temp C, RH %, wind m/s), preservation method, stock type, batch weight kg, fire tended, and mesh protection.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  return {
+    gather: {
+      preset: 'custom',
+      sceneName: String(parsed?.sceneName || cleanQuery).trim(),
+      mode: cleanEnum(parsed?.mode, ['forage_gather', 'preserve_food'], 'forage_gather'),
+      biome: cleanEnum(parsed?.biome, ['deciduous_forest', 'riparian_marsh', 'conifer_taiga', 'arid_scrub', 'alpine_tundra'], 'deciduous_forest'),
+      season: cleanEnum(parsed?.season, ['spring', 'summer', 'autumn', 'winter'], 'autumn'),
+      crop: cleanEnum(parsed?.crop, ['greens_herbs', 'berries_fruit', 'tubers_roots', 'mushrooms', 'acorns_nuts', 'bark_lichen'], 'acorns_nuts'),
+      light: cleanEnum(parsed?.light, ['daylight', 'overcast', 'twilight'], 'daylight'),
+      forageHours: cleanNum(parsed?.forageHours, 0.5, 16, 2.5, 1),
+      hasDiggingTool: Boolean(parsed?.hasDiggingTool),
+      willDetoxCook: parsed?.willDetoxCook !== false,
+      airTempC: cleanNum(parsed?.airTempC, -45, 50, 12, 1),
+      humidityPct: cleanNum(parsed?.humidityPct, 5, 100, 62, 0),
+      windSpeedMs: cleanNum(parsed?.windSpeedMs, 0, 35, 2.5, 1),
+      preserveMethod: cleanEnum(parsed?.preserveMethod, ['sun_air_dry', 'cold_smoke', 'dry_salt_cure', 'wet_brine', 'snow_stream_cache'], 'sun_air_dry'),
+      preserveStock: cleanEnum(parsed?.preserveStock, ['lean_meat', 'fatty_fish', 'mushrooms_veg', 'berries_fruit', 'roots_nuts'], 'lean_meat'),
+      rawBatchKg: cleanNum(parsed?.rawBatchKg, 0.2, 50, 4.0, 1),
+      fireTended: Boolean(parsed?.fireTended),
+      flyMeshScreen: Boolean(parsed?.flyMeshScreen),
+      notes: String(parsed?.notes || '').trim()
+    },
+    notes: String(parsed?.notes || '').trim(),
+    model: chosenModel
+  };
+}
+

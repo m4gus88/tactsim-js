@@ -1,0 +1,186 @@
+<div class="modal-backdrop hidden" id="gathering-modal">
+  <div class="modal-window modal-detection">
+    <div class="modal-header">
+      <div class="inv-header-title">
+        <h3>Gathering, Botanical ID &amp; Food Preservation</h3>
+        <span class="badge" id="gath-verdict-badge">Rich Forage Patch</span>
+      </div>
+      <div class="det-header-tools">
+        <button type="button" class="btn btn-tiny" id="btn-gath-pull-forager" title="Pull effective Fieldcraft Skill &amp; Cold-Hand status (&lt; 35 °C) from active Combatant">Pull Forager</button>
+        <button type="button" class="btn btn-tiny" id="btn-gath-pull-weather" title="Pull Temp, RH, Wind Speed &amp; Ambient Light from Atmosphere">Pull Weather</button>
+        <button type="button" class="btn btn-tiny" id="btn-gath-reset-bag" title="Reset gathered/cured ration weight, total kcal, hours &amp; last roll">Reset Pack Log</button>
+        <button type="button" class="btn btn-tiny" id="btn-gath-reset-all" title="Reset all gathering &amp; preservation parameters to defaults">Reset All</button>
+        <button type="button" class="btn btn-sm" id="btn-close-gathering">✕</button>
+      </div>
+    </div>
+
+    <div class="det-modal-body">
+      <div class="dm-ai-box skill-ai-box" id="gath-ai-box">
+        <div class="dm-ai-header">
+          <span class="dm-ai-title">AI Biome Forage, Toxicity &amp; Preservation Autofill (Gemini)</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="badge dm-ai-key-badge" id="gath-ai-key-status">API Key Needed</span>
+            <button type="button" class="btn btn-tiny" id="btn-gath-ai-settings">API Settings</button>
+          </div>
+        </div>
+        <div class="dm-ai-query-row">
+          <input type="text" id="gath-ai-query" placeholder="Describe forage ground or preservation setup (e.g., Spring wet creek mushrooms, smoke-drying 5 kg venison in misty pine forest)..." />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-gath-ai-fill">Autofill Biome</button>
+        </div>
+        <div class="dm-ai-settings hidden" id="gath-ai-settings">
+          <div class="dm-ai-settings-grid">
+            <input type="password" id="gath-ai-key-input" placeholder="Paste Gemini API key (shared locally)..." autocomplete="off" />
+            <input type="text" id="gath-ai-model-input" list="gath-ai-model-list" value="gemini-2.5-flash" placeholder="Gemini Model ID" />
+            <datalist id="gath-ai-model-list">
+              <option value="gemini-2.5-flash"></option>
+              <option value="gemini-2.5-pro"></option>
+              <option value="gemini-2.5-flash-lite"></option>
+            </datalist>
+          </div>
+          <div class="dm-ai-settings-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-gath-ai-save-cfg">Save Settings</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-gath-ai-clear-cfg">Clear Key</button>
+            <span class="muted-text" style="font-size:0.72rem;">Shares the same local browser Gemini API key as Data Manager.</span>
+          </div>
+        </div>
+        <div class="dm-ai-status hidden" id="gath-ai-status"></div>
+      </div>
+
+      <div class="lock-progress-strip">
+        <div class="lock-prog-top">
+          <span class="lock-prog-label" id="gath-prog-label">Oak Ridge Autumn Mast Patch • Pack: 0.0 kg / 0 kcal • 0.0h spent</span>
+          <span class="lock-prog-flags" id="gath-status-flags">—</span>
+        </div>
+        <div class="lock-prog-track">
+          <div class="lock-prog-fill" id="gath-prog-fill" style="width: 50%;"></div>
+        </div>
+        <div class="hw-vehicle-note muted-text" id="gath-note">—</div>
+      </div>
+
+      <div class="det-results-grid">
+        <div class="det-out-card">
+          <div class="det-out-title" id="gath-card1-title">Forage Odds, ID Cleanliness &amp; Toxicity</div>
+          <div class="det-out-primary" id="gath-out-pct">—</div>
+          <div class="det-out-sub" id="gath-out-risk">—</div>
+          <div class="det-out-detail" id="gath-out-compat">—</div>
+        </div>
+        <div class="det-out-card">
+          <div class="det-out-title" id="gath-card2-title">Pack Weight, Calories &amp; Shelf-Life</div>
+          <div class="det-out-primary" id="gath-out-yield">—</div>
+          <div class="det-out-sub" id="gath-out-portion">—</div>
+          <div class="det-out-detail" id="gath-out-spoil">—</div>
+        </div>
+        <div class="det-out-card det-out-combined">
+          <div class="det-out-title">Forage Patch / Cure Batch (d100)</div>
+          <div class="det-out-primary" id="gath-out-bag">—</div>
+          <div class="det-roll-bar">
+            <input type="number" id="gath-d100-input" min="1" max="100" step="1" placeholder="d100" title="Optional manual d100 roll (leave blank for random)" />
+            <button type="button" class="btn btn-primary btn-tiny" id="btn-gath-roll">Forage / Cure Batch</button>
+          </div>
+          <div class="det-out-detail" id="gath-out-roll-result">Roll &lt;= Odds % to gather cleanly or cure rations without mold/toxicity.</div>
+        </div>
+      </div>
+
+      <div class="det-inputs-grid">
+        <div class="input-group-box">
+          <div class="group-title">Activity, Biome &amp; Wild Crop</div>
+          <div class="form-row">
+            <label for="gath-mode">Activity Mode</label>
+            <select id="gath-mode"></select>
+          </div>
+          <div class="form-row">
+            <label for="gath-preset">Scenario Preset</label>
+            <select id="gath-preset"></select>
+          </div>
+          <div class="form-row">
+            <label for="gath-name">Site / Rack Label</label>
+            <input type="text" id="gath-name" />
+          </div>
+          <div class="form-row">
+            <label for="gath-biome">Ecological Biome</label>
+            <select id="gath-biome"></select>
+          </div>
+          <div class="form-row">
+            <label for="gath-season">Season</label>
+            <select id="gath-season"></select>
+          </div>
+          <div class="form-row">
+            <label for="gath-crop">Target Plant / Fungus Crop</label>
+            <select id="gath-crop"></select>
+          </div>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Light, Weather &amp; Field Prep</div>
+          <div class="form-row">
+            <label for="gath-light">Canopy / Light Quality</label>
+            <select id="gath-light"></select>
+          </div>
+          <div class="form-row">
+            <label for="gath-hours">Search &amp; Gather Hours</label>
+            <input type="number" id="gath-hours" min="0.5" max="16" step="0.5" value="3.0" />
+          </div>
+          <div class="form-row">
+            <label for="gath-temp">Air Temp (°C) / RH (%)</label>
+            <div class="split-input">
+              <input type="number" id="gath-temp" min="-45" max="50" step="1" value="11" />
+              <input type="number" id="gath-hum" min="5" max="100" step="5" value="62" />
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="gath-wind">Wind Speed (m/s)</label>
+            <input type="number" id="gath-wind" min="0" max="35" step="0.5" value="2.5" />
+          </div>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="gath-guide" />
+            <span>Botanical Field Guide / Reference (+26% Safe Plant ID)</span>
+          </label>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="gath-dig" checked />
+            <span>Digging Stick / Trowel / Harvest Blade</span>
+          </label>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="gath-detox" checked />
+            <span>Boil / Cold-Water Leach Prep (Detoxes Tannins &amp; Roots)</span>
+          </label>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Forager &amp; Preservation Setup</div>
+          <div class="form-row">
+            <label for="gath-skill">Fieldcraft / Botanist Skill (1–10)</label>
+            <input type="number" id="gath-skill" min="1" max="10" step="0.5" value="6" />
+          </div>
+          <div class="form-row">
+            <label for="gath-preserve-method">Preservation Method</label>
+            <select id="gath-preserve-method"></select>
+          </div>
+          <div class="form-row">
+            <label for="gath-preserve-stock">Raw Batch Stock</label>
+            <select id="gath-preserve-stock"></select>
+          </div>
+          <div class="form-row">
+            <label for="gath-batch-kg">Raw Food Batch Weight (kg)</label>
+            <input type="number" id="gath-batch-kg" min="0.2" max="50" step="0.2" value="4.0" />
+          </div>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="gath-cold-hands" />
+            <span>Cold-Stiff Hands (&lt; 35 °C Core Temp, -10% Foraging/ID)</span>
+          </label>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="gath-fire-tended" checked />
+            <span>Active Smoldering Hardwood Fire (Needed for Cold-Smoke)</span>
+          </label>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="gath-fly-mesh" />
+            <span>Bug / Cheesecloth Fly Screen Over Rack</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-done-gathering">Done</button>
+      </div>
+    </div>
+  </div>
+</div>

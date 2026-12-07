@@ -96,3 +96,8 @@ export {
   renderFishingModal,
   renderFishingAiState
 } from './ui/modals-fishing.js';
+export {
+  readGatheringModalInputs,
+  renderGatheringModal,
+  renderGatheringAiState
+} from './ui/modals-gathering.js';

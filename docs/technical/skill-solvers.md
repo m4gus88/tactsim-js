@@ -94,4 +94,10 @@
 * **Fillet Yield, Calorie Efficiency & Spoilage (`applyFishingRoll`)**: Outputs expected `expectedNetKcalHr` net of method labor `effortKcalHr`, edible fillet weight (`perCatchEdibleKg`), **300 g** cooked portion reference (`kcal`, `waterMl`), exponential fish spoilage (`rawSafeHours` with `3.5×` cool-water live stringer extension), and `queryGeminiForFishing()`.
 
 ---
+
+## 14. Gathering, Botanical ID & Food Preservation (`js/gathering.js`)
+* **Biome/Season Yield & Lookalike Toxicology (`evaluateGatheringScenario`)**: Evaluates seasonal crop density multipliers (`richnessBySeason`), frozen soil root digging penalties, net `expectedNetKcalHr` comparing greens hydration vs. mast nut calorie surplus, independent **Find % × Botanical ID Clean %** gating (`applyGatheringRoll`) against hemlock/amatoxin lookalikes, and `needsLeaching` / `needsBoil` detox warnings.
+* **Vapor-Drive Drying, Salting & Rancidity (`preserve_food` mode)**: Models ambient temperature/RH/wind evaporative drive, humidity excess mold & fly-blow spoilage (`rawSpoilLossPct`), smoke/snow-cache prerequisite blocks, raw-to-dried shrinkage (`finishedWeightKg`, `savedWeightKg`), salt mass consumption (`saltNeededKg`), fat-oxidation shelf life (`shelfLifeDays`), and `queryGeminiForGathering()`.
+
+---
 [← Medical & Visibility](medical-and-visibility.md) · [Technical Index](../../TECHNICAL.md)
