@@ -1,0 +1,180 @@
+<div class="modal-backdrop hidden" id="crafting-modal">
+  <div class="modal-window modal-detection">
+    <div class="modal-header">
+      <div class="inv-header-title">
+        <h3>Salvage, Butcher Materials, Cooking, Repair &amp; Crafting</h3>
+        <span class="badge" id="crft-verdict-badge">Reliable Craft / Prep</span>
+      </div>
+      <div class="det-header-tools">
+        <button type="button" class="btn btn-tiny" id="btn-crft-pull-worker" title="Pull effective Fieldcraft Skill, Strength, Cold-Hand status &amp; workshop tools from active Combatant">Pull Worker / Gear</button>
+        <button type="button" class="btn btn-tiny" id="btn-crft-pull-weather" title="Pull Air Temp &amp; RH (%) from Atmosphere">Pull Weather</button>
+        <button type="button" class="btn btn-tiny" id="btn-crft-reset-log" title="Reset accumulated recovered kg, cooked kcal, hours spent &amp; last roll">Reset Session Log</button>
+        <button type="button" class="btn btn-tiny" id="btn-crft-reset-all" title="Reset all workbench parameters to defaults">Reset All</button>
+        <button type="button" class="btn btn-sm" id="btn-close-crafting">✕</button>
+      </div>
+    </div>
+
+    <div class="det-modal-body">
+      <div class="dm-ai-box skill-ai-box" id="crft-ai-box">
+        <div class="dm-ai-header">
+          <span class="dm-ai-title">AI Salvage, Butcher Byproducts, Cooking, Repair &amp; Craft Autofill (Gemini)</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="badge dm-ai-key-badge" id="crft-ai-key-status">API Key Needed</span>
+            <button type="button" class="btn btn-tiny" id="btn-crft-ai-settings">API Settings</button>
+          </div>
+        </div>
+        <div class="dm-ai-query-row">
+          <input type="text" id="crft-ai-query" placeholder="Describe project (e.g., Butcher 120 kg bear for hide/sinew/grease, jury-rig broken rifle bolt, forge leaf-spring blade)..." />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-crft-ai-fill">Autofill Task</button>
+        </div>
+        <div class="dm-ai-settings hidden" id="crft-ai-settings">
+          <div class="dm-ai-settings-grid">
+            <input type="password" id="crft-ai-key-input" placeholder="Paste Gemini API key (shared locally)..." autocomplete="off" />
+            <input type="text" id="crft-ai-model-input" list="crft-ai-model-list" value="gemini-2.5-flash" placeholder="Gemini Model ID" />
+            <datalist id="crft-ai-model-list">
+              <option value="gemini-2.5-flash"></option>
+              <option value="gemini-2.5-pro"></option>
+              <option value="gemini-2.5-flash-lite"></option>
+            </datalist>
+          </div>
+          <div class="dm-ai-settings-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-crft-ai-save-cfg">Save Settings</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-crft-ai-clear-cfg">Clear Key</button>
+            <span class="muted-text" style="font-size:0.72rem;">Shares the same local browser Gemini API key as Data Manager.</span>
+          </div>
+        </div>
+        <div class="dm-ai-status hidden" id="crft-ai-status"></div>
+      </div>
+
+      <div class="lock-progress-strip">
+        <div class="lock-prog-top">
+          <span class="lock-prog-label" id="crft-prog-label">Wild Boar Carcass Breakdown • Output: 0.0 kg / 0 kcal • 0.0h spent</span>
+          <span class="lock-prog-flags" id="crft-status-flags">—</span>
+        </div>
+        <div class="lock-prog-track">
+          <div class="lock-prog-fill" id="crft-prog-fill" style="width: 50%;"></div>
+        </div>
+        <div class="hw-vehicle-note muted-text" id="crft-note">—</div>
+      </div>
+
+      <div class="det-results-grid">
+        <div class="det-out-card">
+          <div class="det-out-title">Feasibility, Tool Gates &amp; Safety Hazards</div>
+          <div class="det-out-primary" id="crft-out-pct">—</div>
+          <div class="det-out-sub" id="crft-out-time">—</div>
+          <div class="det-out-detail" id="crft-out-hazard">—</div>
+        </div>
+        <div class="det-out-card">
+          <div class="det-out-title" id="crft-card2-title">Recovered Materials / Cooked Nutrition / Specs</div>
+          <div class="det-out-primary" id="crft-out-primary">—</div>
+          <div class="det-out-sub" id="crft-out-secondary">—</div>
+          <div class="det-out-detail" id="crft-out-tools">—</div>
+        </div>
+        <div class="det-out-card det-out-combined">
+          <div class="det-out-title">Execute Task (d100)</div>
+          <div class="det-out-primary" id="crft-out-log">—</div>
+          <div class="det-roll-bar">
+            <input type="number" id="crft-d100-input" min="1" max="100" step="1" placeholder="d100" title="Optional manual d100 roll (leave blank for random)" />
+            <button type="button" class="btn btn-primary btn-tiny" id="btn-crft-roll">Execute Work</button>
+          </div>
+          <div class="det-out-detail" id="crft-out-roll-result">Roll &lt;= Odds % for clean salvage, sterilized ration, true fix, or durable craft.</div>
+        </div>
+      </div>
+
+      <div class="det-inputs-grid">
+        <div class="input-group-box">
+          <div class="group-title">Workbench Mode, Preset &amp; Target</div>
+          <div class="form-row">
+            <label for="crft-mode">Workbench Mode</label>
+            <select id="crft-mode"></select>
+          </div>
+          <div class="form-row">
+            <label for="crft-preset">Scenario Preset</label>
+            <select id="crft-preset"></select>
+          </div>
+          <div class="form-row">
+            <label for="crft-name">Project / Batch Label</label>
+            <input type="text" id="crft-name" />
+          </div>
+          <div class="form-row">
+            <label for="crft-tool-tier">Tooling &amp; Workshop Tier</label>
+            <select id="crft-tool-tier"></select>
+          </div>
+          <div class="form-row" id="row-crft-salvage">
+            <label for="crft-salvage-source">Salvage / Carcass Source</label>
+            <select id="crft-salvage-source"></select>
+          </div>
+          <div class="form-row hidden" id="row-crft-cook">
+            <label for="crft-cook-recipe">Cooking Dish / Ration</label>
+            <select id="crft-cook-recipe"></select>
+          </div>
+          <div class="form-row hidden" id="row-crft-repair-tgt">
+            <label for="crft-repair-target">Damaged Gear Item</label>
+            <select id="crft-repair-target"></select>
+          </div>
+          <div class="form-row hidden" id="row-crft-repair-sev">
+            <label for="crft-repair-severity">Damage Severity</label>
+            <select id="crft-repair-severity"></select>
+          </div>
+          <div class="form-row hidden" id="row-crft-blueprint">
+            <label for="crft-blueprint">Crafting Blueprint</label>
+            <select id="crft-blueprint"></select>
+          </div>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Hours, Batch Mass, Fire &amp; Site Weather</div>
+          <div class="form-row">
+            <label for="crft-hours">Salvage Hours / Raw Batch (kg)</label>
+            <div class="split-input">
+              <input type="number" id="crft-hours" min="0.3" max="24" step="0.5" value="3.5" />
+              <input type="number" id="crft-batch" min="0.3" max="25" step="0.5" value="5.0" />
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="crft-temp">Air Temp (°C) / RH (%)</label>
+            <div class="split-input">
+              <input type="number" id="crft-temp" min="-45" max="55" step="1" value="10" />
+              <input type="number" id="crft-hum" min="5" max="100" step="5" value="68" />
+            </div>
+          </div>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="crft-fire-ready" checked />
+            <span>Campfire / Cooking Pot / Glowing Forge Coals Ready</span>
+          </label>
+          <label class="checkbox-label det-chk-row hidden" id="row-crft-jury">
+            <input type="checkbox" id="crft-jury-rig" />
+            <span>Field Jury-Rig Mode (Fast Tape/Wire/Rawhide — Has Re-Break Risk!)</span>
+          </label>
+          <label class="checkbox-label det-chk-row hidden" id="row-crft-porosity">
+            <input type="checkbox" id="crft-porosity" />
+            <span>Porous Wet River Stones in Pit (Steam Shrapnel Explosion Hazard!)</span>
+          </label>
+          <label class="checkbox-label det-chk-row hidden" id="row-crft-greenwood">
+            <input type="checkbox" id="crft-green-wood" />
+            <span>Green Unseasoned Stave Wood (Bow Warping &amp; Power Loss)</span>
+          </label>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Artisan / Butcher / Chef Stats</div>
+          <div class="form-row">
+            <label for="crft-skill">Fieldcraft Skill (1–10) / Strength (1–10)</label>
+            <div class="split-input">
+              <input type="number" id="crft-skill" min="1" max="10" step="0.5" value="6" />
+              <input type="number" id="crft-strength" min="1" max="10" step="0.5" value="5" />
+            </div>
+          </div>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="crft-cold-hands" />
+            <span>Cold-Stiff Hands (&lt; 35 °C Core Temp, -Dexterity)</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-done-crafting">Done</button>
+      </div>
+    </div>
+  </div>
+</div>

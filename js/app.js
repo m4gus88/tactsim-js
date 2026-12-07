@@ -23,6 +23,7 @@ import { bindGatheringModalEvents } from './app/modals-gathering.js';
 import { bindWaterSourcingModalEvents } from './app/modals-water-sourcing.js';
 import { bindShelterModalEvents } from './app/modals-shelter.js';
 import { bindNavigationModalEvents } from './app/modals-navigation.js';
+import { bindCraftingModalEvents } from './app/modals-crafting.js';
 import { bindSurvivalModalEvents } from './app/modals-survival.js';
 import { bindDataModalsEvents } from './app/modals-data.js';
 
@@ -126,7 +127,8 @@ async function init() {
         'partials/modals/skills/gathering.html',
         'partials/modals/skills/water-sourcing.html',
         'partials/modals/skills/shelter.html',
-        'partials/modals/skills/navigation.html'
+        'partials/modals/skills/navigation.html',
+        'partials/modals/skills/crafting.html'
       ]
     }
   ]);
@@ -154,6 +156,7 @@ async function init() {
   bindWaterSourcingModalEvents();
   bindShelterModalEvents();
   bindNavigationModalEvents();
+  bindCraftingModalEvents();
   bindSurvivalModalEvents();
   bindDataModalsEvents();
   syncEnvStateToDom();

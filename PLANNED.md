@@ -1,6 +1,4 @@
 ### Planned
-* `Survival` menu:
-  * Crafting, cooking, repairing, salvaging ???
 * `Social Skill Solvers ▾` menu:
   * Negotiation & bargaining (BATNA/ZOPA hard limits, leverage, urgency/deadlines, trust baseline, concession & walk-away curves)
   * Deception, bluffing & social engineering (truth-default vs scrutiny tier, plausibility, verifiable props/credentials, cognitive-load questioning decay)

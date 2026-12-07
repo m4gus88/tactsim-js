@@ -116,3 +116,8 @@ export {
   renderNavigationModal,
   renderNavigationAiState
 } from './ui/modals-navigation.js';
+export {
+  readCraftingModalInputs,
+  renderCraftingModal,
+  renderCraftingAiState
+} from './ui/modals-crafting.js';

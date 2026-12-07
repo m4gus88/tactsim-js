@@ -96,5 +96,12 @@ All Skill Solvers live under **`Skill Solvers ▾`** on the top bar. Each solver
 * **Dead-Reckoning, Declination Blunders & Naismith Climb**: Calculates terrain pace, Naismith vertical climb time (`+10 min/100 m`), systematic lateral miss from forgotten magnetic declination ($D \cdot \sin\Delta\theta$) or nearby iron anomalies (`~7°` needle deflection), fog/whiteout curved veer, and celestial sun/Polaris fixes.
 * **GPS Denial, Aiming-Off & Route Leg Resolution (`d100`)**: Simulates GNSS lock loss under dense forest canopies, hostile EW jamming, or sub-zero battery collapse (`<= -24 °C`), reports `95%` uncertainty ellipses (`CEP95`), compares objective catch width (`Pinpoint Cache` vs. `Aiming Off onto Linear Handrail`), and logs elapsed march `km`/`hours` plus directional left/right drift, with **Gemini AI Route Autofill**.
 
+## 18. Salvage, Butchery Materials, Field Cooking, Repair & Crafting (`Survival ▾ → Salvage, Cooking, Repair & Craft`)
+* **4-Mode Physical Workbench**:
+  1. *Salvage Parts & Butcher Carcass Materials:* Recovers usable leaf springs, copper wire, webbing, brass/powder, or real animal non-food yields (**Raw Hide `m²`/`kg`**, **Backstrap Sinew `m`**, **Long Bones**, **Rendered Tallow/Lard `kg`**) scaled by quarry class & tool tier.
+  2. *Field Cooking & Rations:* Models *Boiled Stew/Bone Broth*, *Open Spit Roast* (`-18%` drip loss), *Hot-Rock Earth Pit* (wet porous rock shrapnel warning!), *Starch Porridge* (`+35%` caloric bioavailability), and **4,850 kcal/kg Pemmican Trail Blocks** with **300 g** portion readouts for manual entry into **Metabolism & Climate**.
+  3. *Gear Repair vs. Field Jury-Rigging:* Contrasts Tier-2+ permanent structural repairs against rapid tape/wire/rawhide jury-rigs carrying real stress/recoil failure odds.
+  4. *Tool & Heat-Gated Crafting:* Covers cordage, spears, bow staves (`greenWood` warp risk), hide gear, leaf-spring machetes (requiring coal forge coals), filters, and reloading/ordnance (with burn misfire risk), plus **Gemini AI Task Autofill**.
+
 ---
 [← Medical & Environment](medical-and-environment.md) · [Next: Skills & Progression Benchmarks →](skills-and-progression.md)

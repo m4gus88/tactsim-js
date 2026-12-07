@@ -2060,3 +2060,72 @@ export async function queryGeminiForNavigation({ apiKey, model, query, fetchImpl
   };
 }
 
+/**
+ * Use Gemini API to populate a Salvage, Butchery Materials, Cooking, Repair or Crafting scenario.
+ */
+export async function queryGeminiForCrafting({ apiKey, model, query, fetchImpl }) {
+  const schema = {
+    type: 'OBJECT',
+    required: ['sceneName', 'mode', 'toolTier', 'salvageSource', 'cookRecipe', 'repairTarget', 'repairSeverity', 'craftBlueprint', 'workHours', 'batchKg', 'isJuryRig', 'fireReady', 'porosityRisk', 'greenWood', 'airTempC', 'humidityPct', 'notes'],
+    properties: {
+      sceneName: { type: 'STRING' },
+      mode: { type: 'STRING', enum: ['salvage_butcher', 'field_cooking', 'gear_repair', 'craft_project'] },
+      toolTier: { type: 'STRING', enum: ['bare_improvised', 'knife_multitool', 'field_kit', 'workshop_bench'] },
+      salvageSource: { type: 'STRING', enum: ['wrecked_vehicle', 'urban_ruin', 'tactical_gear', 'carcass_small', 'carcass_deer', 'carcass_heavy'] },
+      cookRecipe: { type: 'STRING', enum: ['game_stew_broth', 'open_spit_roast', 'hot_rock_pit', 'starch_porridge', 'pemmican_cake'] },
+      repairTarget: { type: 'STRING', enum: ['firearm_mech', 'wood_haft_stock', 'pack_armor_boots', 'tarp_bladder', 'optics_radio'] },
+      repairSeverity: { type: 'STRING', enum: ['minor_foul', 'structural_tear', 'broken_critical'] },
+      craftBlueprint: { type: 'STRING', enum: ['cordage_lashing', 'bone_spear', 'self_bow_sinew', 'tanned_hide_gear', 'leaf_spring_blade', 'filter_smoke_rack', 'ordnance_reload'] },
+      workHours: { type: 'NUMBER' },
+      batchKg: { type: 'NUMBER' },
+      isJuryRig: { type: 'BOOLEAN' },
+      fireReady: { type: 'BOOLEAN' },
+      porosityRisk: { type: 'BOOLEAN' },
+      greenWood: { type: 'BOOLEAN' },
+      airTempC: { type: 'NUMBER' },
+      humidityPct: { type: 'NUMBER' },
+      notes: { type: 'STRING' }
+    }
+  };
+
+  const systemText = [
+    'You are an experienced bushcraft instructor, blacksmith, field armorer & trail chef populating a realistic crafting/salvaging/cooking/repair physics workbench.',
+    'Given any carcass breakdown, vehicle/urban wreck salvage, wilderness cooking/pemmican, gear repair/jury-rigging, or crafting request, select mode, toolTier, appropriate target enum, realistic hours/kg, fire readiness, material hazards (river rock porosity, green wood), airTempC and humidityPct.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  return {
+    craft: {
+      preset: 'custom',
+      sceneName: String(parsed?.sceneName || cleanQuery).trim(),
+      mode: cleanEnum(parsed?.mode, ['salvage_butcher', 'field_cooking', 'gear_repair', 'craft_project'], 'salvage_butcher'),
+      toolTier: cleanEnum(parsed?.toolTier, ['bare_improvised', 'knife_multitool', 'field_kit', 'workshop_bench'], 'knife_multitool'),
+      salvageSource: cleanEnum(parsed?.salvageSource, ['wrecked_vehicle', 'urban_ruin', 'tactical_gear', 'carcass_small', 'carcass_deer', 'carcass_heavy'], 'wrecked_vehicle'),
+      cookRecipe: cleanEnum(parsed?.cookRecipe, ['game_stew_broth', 'open_spit_roast', 'hot_rock_pit', 'starch_porridge', 'pemmican_cake'], 'game_stew_broth'),
+      repairTarget: cleanEnum(parsed?.repairTarget, ['firearm_mech', 'wood_haft_stock', 'pack_armor_boots', 'tarp_bladder', 'optics_radio'], 'pack_armor_boots'),
+      repairSeverity: cleanEnum(parsed?.repairSeverity, ['minor_foul', 'structural_tear', 'broken_critical'], 'structural_tear'),
+      craftBlueprint: cleanEnum(parsed?.craftBlueprint, ['cordage_lashing', 'bone_spear', 'self_bow_sinew', 'tanned_hide_gear', 'leaf_spring_blade', 'filter_smoke_rack', 'ordnance_reload'], 'cordage_lashing'),
+      workHours: cleanNum(parsed?.workHours, 0.3, 24, 2.0, 1),
+      batchKg: cleanNum(parsed?.batchKg, 0.3, 25, 3.0, 1),
+      isJuryRig: Boolean(parsed?.isJuryRig),
+      fireReady: Boolean(parsed?.fireReady),
+      porosityRisk: Boolean(parsed?.porosityRisk),
+      greenWood: Boolean(parsed?.greenWood),
+      airTempC: cleanNum(parsed?.airTempC, -45, 55, 14, 1),
+      humidityPct: cleanNum(parsed?.humidityPct, 5, 100, 60, 0),
+      notes: String(parsed?.notes || '').trim()
+    },
+    notes: String(parsed?.notes || '').trim(),
+    model: chosenModel
+  };
+}
+

@@ -118,4 +118,9 @@
 * **Course Resolution (`applyNavigationRoll`)**: Resolves `d100 <= navSuccessPct` clean objective hits (with resection & linear handrail aiming-off bonuses) versus signed left/right miss distances (`expectedLateralMissM`) and recovery box-search time (`+0.5–4.5h`), plus `queryGeminiForNavigation()`.
 
 ---
+
+## 18. Salvage, Butchery Materials, Cooking, Repair & Crafting (`js/crafting.js`)
+* **Mode-Switched Workshop & Physics Gates (`evaluateCraftingScenario`)**: Evaluates 4-tier tooling gates (`bare_improvised` through `workshop_bench`), carcass byproduct tables (`carcass_small`, `carcass_deer`, `carcass_heavy`), urban/vehicle salvage rates & tetanus/acid hazards, cooking caloric bioavailability (`bioGainPct`) + wet river-rock shrapnel risk (`porosityRisk`), permanent vs. jury-rig stress failure probabilities (`rebreakOrHazardPct`), and coal-heat/green-wood/ordnance misfire crafting gates (`applyCraftingRoll()`), plus `queryGeminiForCrafting()`.
+
+---
 [← Medical & Visibility](medical-and-visibility.md) · [Technical Index](../../TECHNICAL.md)
