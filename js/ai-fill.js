@@ -2250,3 +2250,113 @@ export async function queryGeminiForDeception({ apiKey, model, query, fetchImpl 
   };
 }
 
+/**
+ * Use Gemini API to populate an Intimidation, Coercion & Surrender scenario.
+ */
+export async function queryGeminiForCoercion({ apiKey, model, query, fetchImpl }) {
+  const schema = {
+    type: 'OBJECT',
+    required: ['sceneName', 'posture', 'morale', 'complianceCost', 'escapeRoute', 'ourCount', 'theirCount', 'distanceM', 'demonstratedShot', 'targetWoundedShock', 'targetArmed', 'notes'],
+    properties: {
+      sceneName: { type: 'STRING' },
+      posture: { type: 'STRING', enum: ['empty_bluff_weapon', 'unarmed_imposing', 'bladed_brandish', 'aimed_firearm', 'overwhelming_crossfire'] },
+      morale: { type: 'STRING', enum: ['panicked_green', 'steady_regular', 'veteran_hard', 'fanatic_desperate'] },
+      complianceCost: { type: 'STRING', enum: ['low_yield', 'moderate_surrender', 'high_betrayal', 'fatal_no_quarter'] },
+      escapeRoute: { type: 'STRING', enum: ['clear_exit', 'partial_cover', 'cornered_trapped'] },
+      ourCount: { type: 'INTEGER' },
+      theirCount: { type: 'INTEGER' },
+      distanceM: { type: 'NUMBER' },
+      demonstratedShot: { type: 'BOOLEAN' },
+      targetWoundedShock: { type: 'BOOLEAN' },
+      targetArmed: { type: 'BOOLEAN' },
+      notes: { type: 'STRING' }
+    }
+  };
+
+  const systemText = [
+    'You are a tactical SWAT negotiator & combat behavioral analyst populating a coercion/intimidation/surrender solver.',
+    'Given any standoff, ambush surrender demand, hold-up, or extortion confrontation, estimate weapon posture, target morale, cost of compliance, escape route ("Golden Bridge"), force counts, range m, warning shot, target wounded/shock status, and target armed status.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  return {
+    coercion: {
+      preset: 'custom',
+      sceneName: String(parsed?.sceneName || cleanQuery).trim(),
+      posture: cleanEnum(parsed?.posture, ['empty_bluff_weapon', 'unarmed_imposing', 'bladed_brandish', 'aimed_firearm', 'overwhelming_crossfire'], 'aimed_firearm'),
+      morale: cleanEnum(parsed?.morale, ['panicked_green', 'steady_regular', 'veteran_hard', 'fanatic_desperate'], 'steady_regular'),
+      complianceCost: cleanEnum(parsed?.complianceCost, ['low_yield', 'moderate_surrender', 'high_betrayal', 'fatal_no_quarter'], 'moderate_surrender'),
+      escapeRoute: cleanEnum(parsed?.escapeRoute, ['clear_exit', 'partial_cover', 'cornered_trapped'], 'clear_exit'),
+      ourCount: Math.round(cleanNum(parsed?.ourCount, 1, 50, 2, 0)),
+      theirCount: Math.round(cleanNum(parsed?.theirCount, 1, 50, 1, 0)),
+      distanceM: cleanNum(parsed?.distanceM, 0.5, 400, 10, 1),
+      demonstratedShot: Boolean(parsed?.demonstratedShot),
+      targetWoundedShock: Boolean(parsed?.targetWoundedShock),
+      targetArmed: parsed?.targetArmed !== false,
+      notes: String(parsed?.notes || '').trim()
+    },
+    notes: String(parsed?.notes || '').trim(),
+    model: chosenModel
+  };
+}
+
+/**
+ * Use Gemini API to populate an Interrogation & Elicitation scenario.
+ */
+export async function queryGeminiForInterrogation({ apiKey, model, query, fetchImpl }) {
+  const schema = {
+    type: 'OBJECT',
+    required: ['sceneName', 'approach', 'subject', 'evidence', 'interpreterBarrier', 'subjectWounded', 'timeUrgent', 'notes'],
+    properties: {
+      sceneName: { type: 'STRING' },
+      approach: { type: 'STRING', enum: ['peace_rapport', 'sue_evidence', 'good_bad_cop', 'harsh_coercion'] },
+      subject: { type: 'STRING', enum: ['unwitting_bystander', 'ordinary_fighter', 'trained_operative', 'fanatic_martyr'] },
+      evidence: { type: 'STRING', enum: ['zero_evidence', 'circumstantial', 'solid_dossier'] },
+      interpreterBarrier: { type: 'BOOLEAN' },
+      subjectWounded: { type: 'BOOLEAN' },
+      timeUrgent: { type: 'BOOLEAN' },
+      notes: { type: 'STRING' }
+    }
+  };
+
+  const systemText = [
+    'You are an experienced High-Value Detainee Interrogation Group (HIG) & PEACE methodology advisor.',
+    'Given any prisoner interrogation, suspect interview, or field elicitation scenario, classify approach (PEACE rapport, Strategic Use of Evidence, good/bad cop, harsh coercion), subject resistance/knowledge profile, evidence tier, interpreter barrier, subject injury/trauma, and urgency pressure.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  return {
+    interr: {
+      preset: 'custom',
+      sceneName: String(parsed?.sceneName || cleanQuery).trim(),
+      approach: cleanEnum(parsed?.approach, ['peace_rapport', 'sue_evidence', 'good_bad_cop', 'harsh_coercion'], 'sue_evidence'),
+      subject: cleanEnum(parsed?.subject, ['unwitting_bystander', 'ordinary_fighter', 'trained_operative', 'fanatic_martyr'], 'ordinary_fighter'),
+      evidence: cleanEnum(parsed?.evidence, ['zero_evidence', 'circumstantial', 'solid_dossier'], 'circumstantial'),
+      interpreterBarrier: Boolean(parsed?.interpreterBarrier),
+      subjectWounded: Boolean(parsed?.subjectWounded),
+      timeUrgent: Boolean(parsed?.timeUrgent),
+      notes: String(parsed?.notes || '').trim()
+    },
+    notes: String(parsed?.notes || '').trim(),
+    model: chosenModel
+  };
+}
+

@@ -135,4 +135,14 @@
 * **Staged Probe Progression (`applyDeceptionRound`)**: Updates `cogLoadPct` and `coverIntegrityPct` on `d100` checks, separating Truth-Default borderline **Probing Follow-Ups** from critical **Cover Blown** collapses and **Cover Sold** passes, plus `queryGeminiForDeception()`.
 
 ---
+
+## 21. Intimidation, Coercion & Tactical Surrender (`js/coercion.js`)
+* **Force Ratio, Credibility & Non-Compliance Partition (`evaluateCoercionScenario`, `applyCoercionRoll`)**: Combines `log2(ourCount / theirCount)` leverage, weapon posture credibility, lunge-range distance decay, morale resistance, compliance cost, and escape-route options (`clear_exit` vs. `cornered_trapped`), splitting non-compliant `100 - complyPct` mass dynamically into `flightPct` vs. `fightBackPct`, plus `queryGeminiForCoercion()`.
+
+---
+
+## 22. Interrogation & Intelligence Elicitation (`js/interrogation.js`)
+* **Erosion vs. Distortion (`evaluateInterrogationScenario`, `applyInterrogationRound`)**: Computes session `breakTalkPct` (boosted by `resistancePct` erosion and SUE `solid_dossier` proof) separately from conditional `trueIntelPct` (penalized by `harsh_coercion` × `uninformedFabricationRisk`), resolving dual `Break` + `Truth` `d100` rolls into **Verified True Intel** vs. **False Confession / Bad Intel**, plus `queryGeminiForInterrogation()`.
+
+---
 [← Medical & Visibility](medical-and-visibility.md) · [Technical Index](../../TECHNICAL.md)

@@ -111,5 +111,11 @@ All Skill Solvers live under **`Skill Solvers ▾`** on the top bar. Each solver
 * **Truth-Default Theory & Verifiable Credentials**: Contrasts *Distracted / Routine Truth-Default* targets against *Standard Security*, *BOLO Lockdown*, and *Trained Counter-Intel*. Weighs pretext vectors (*90% True Omission* with tiny memory load vs. *Authority Pretext*, *Crisis Distraction*, and *Empty Threat Bluffs*) alongside forged paperwork collapsing against live dispatch database checks (`CREDENTIAL EXPOSURE TRAP`).
 * **Cognitive-Load Questioning Decay (`d100`)**: Tracks rising mental cognitive load across follow-up interrogation probes (`cogLoadPct`), physical contradiction masking in darkness/fog (`poorLightCover`), Cover Integrity decay (`Probing Follow-Up` vs. `Cover Sold` vs. `Cover Blown`), subject fatigue/shock tells via **Pull Subject**, and **Gemini AI Pretext Autofill**.
 
+## 21. Intimidation, Coercion & Surrender (`Social ▾ → Intimidation & Surrender`)
+* **Perceived Threat, "Golden Bridge" Escape & Backfire Split**: Weighs weapon posture (unarmed menace, drawn steel, aimed firearms, crossfire suppression), numeric force disparity (`ourCount : theirCount`), confrontation range, target wounds/shock, and compliance cost—flagging the **"Cornered + No Quarter"** trap that drives desperate shootouts instead of surrenders, with `d100` outcomes split cleanly into **Yield/Surrender**, **Panic Flight**, and **Violent Escalation**, plus **Pull Standoff** and **Gemini AI Standoff Autofill**.
+
+## 22. Interrogation & Elicitation (`Social ▾ → Interrogation & Elicitation`)
+* **PEACE / SUE Science vs. Harsh Coercion Lies**: Models *HIG/PEACE Rapport*, *Strategic Use of Evidence (SUE)*, *Good-Cop/Bad-Cop*, and *Harsh Physical/Sleep Coercion* across uniformed/uninformed/trained subjects and evidence tiers. Tracks **Resistance Erosion** and pairs **`Talk / Break %`** with conditional **`Intel Truthfulness %`** so torture's high false-confession distortion stands out cleanly, plus **Pull Session** and **Gemini AI Session Autofill**.
+
 ---
 [← Medical & Environment](medical-and-environment.md) · [Next: Skills & Progression Benchmarks →](skills-and-progression.md)

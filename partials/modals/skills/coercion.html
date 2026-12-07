@@ -1,0 +1,156 @@
+<div class="modal-backdrop hidden" id="coercion-modal">
+  <div class="modal-window modal-detection">
+    <div class="modal-header">
+      <div class="inv-header-title">
+        <h3>Intimidation, Coercion &amp; Tactical Surrender</h3>
+        <span class="badge" id="crc-verdict-badge">Likely Surrender / Comply</span>
+      </div>
+      <div class="det-header-tools">
+        <button type="button" class="btn btn-tiny" id="btn-crc-pull-combatants" title="Pull active Shooter weapon/skill/strength &amp; Target wounds/distance from map">Pull Standoff</button>
+        <button type="button" class="btn btn-tiny" id="btn-crc-reset-roll" title="Clear last roll outcome">Clear Outcome</button>
+        <button type="button" class="btn btn-tiny" id="btn-crc-reset-all" title="Reset all coercion &amp; surrender parameters to defaults">Reset All</button>
+        <button type="button" class="btn btn-sm" id="btn-close-coercion">✕</button>
+      </div>
+    </div>
+
+    <div class="det-modal-body">
+      <div class="dm-ai-box skill-ai-box" id="crc-ai-box">
+        <div class="dm-ai-header">
+          <span class="dm-ai-title">AI Standoff, Morale &amp; Surrender Demand Autofill (Gemini)</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="badge dm-ai-key-badge" id="crc-ai-key-status">API Key Needed</span>
+            <button type="button" class="btn btn-tiny" id="btn-crc-ai-settings">API Settings</button>
+          </div>
+        </div>
+        <div class="dm-ai-query-row">
+          <input type="text" id="crc-ai-query" placeholder="Describe standoff (e.g., 3 riflemen cornering wounded sniper in dead-end stairwell, knife hold-up on clerk)..." />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-crc-ai-fill">Autofill Standoff</button>
+        </div>
+        <div class="dm-ai-settings hidden" id="crc-ai-settings">
+          <div class="dm-ai-settings-grid">
+            <input type="password" id="crc-ai-key-input" placeholder="Paste Gemini API key (shared locally)..." autocomplete="off" />
+            <input type="text" id="crc-ai-model-input" list="crc-ai-model-list" value="gemini-2.5-flash" placeholder="Gemini Model ID" />
+            <datalist id="crc-ai-model-list">
+              <option value="gemini-2.5-flash"></option>
+              <option value="gemini-2.5-pro"></option>
+              <option value="gemini-2.5-flash-lite"></option>
+            </datalist>
+          </div>
+          <div class="dm-ai-settings-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-crc-ai-save-cfg">Save Settings</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-crc-ai-clear-cfg">Clear Key</button>
+            <span class="muted-text" style="font-size:0.72rem;">Shares the same local browser Gemini API key as Data Manager.</span>
+          </div>
+        </div>
+        <div class="dm-ai-status hidden" id="crc-ai-status"></div>
+      </div>
+
+      <div class="lock-progress-strip">
+        <div class="lock-prog-top">
+          <span class="lock-prog-label" id="crc-prog-label">Rear Alley Ambush Surrender Call • Threat Credibility: 78%</span>
+          <span class="lock-prog-flags" id="crc-status-flags">—</span>
+        </div>
+        <div class="lock-prog-track">
+          <div class="lock-prog-fill" id="crc-prog-fill" style="width: 72%;"></div>
+        </div>
+        <div class="hw-vehicle-note muted-text" id="crc-note">—</div>
+      </div>
+
+      <div class="det-results-grid">
+        <div class="det-out-card">
+          <div class="det-out-title">Surrender / Compliance Breakdown</div>
+          <div class="det-out-primary" id="crc-out-pct">—</div>
+          <div class="det-out-sub" id="crc-out-cred">—</div>
+          <div class="det-out-detail" id="crc-out-warn">—</div>
+        </div>
+        <div class="det-out-card">
+          <div class="det-out-title">Flight vs. Shootout Escalation Split</div>
+          <div class="det-out-primary" id="crc-out-fight">—</div>
+          <div class="det-out-sub" id="crc-out-flight">—</div>
+          <div class="det-out-detail" id="crc-out-ratio">—</div>
+        </div>
+        <div class="det-out-card det-out-combined">
+          <div class="det-out-title">Demand Compliance / Challenge (d100)</div>
+          <div class="det-out-primary" id="crc-out-bands">—</div>
+          <div class="det-roll-bar">
+            <input type="number" id="crc-d100-input" min="1" max="100" step="1" placeholder="d100" title="Optional manual d100 roll (leave blank for random)" />
+            <button type="button" class="btn btn-primary btn-tiny" id="btn-crc-roll">Issue Demand</button>
+          </div>
+          <div class="det-out-detail" id="crc-out-roll-result">Roll &lt;= Comply % for clean surrender; mid-band bolts/flees; high triggers fight-back!</div>
+        </div>
+      </div>
+
+      <div class="det-inputs-grid">
+        <div class="input-group-box">
+          <div class="group-title">Threat Posture, Morale &amp; Golden Bridge</div>
+          <div class="form-row">
+            <label for="crc-preset">Scenario Preset</label>
+            <select id="crc-preset"></select>
+          </div>
+          <div class="form-row">
+            <label for="crc-name">Standoff / Demand Label</label>
+            <input type="text" id="crc-name" />
+          </div>
+          <div class="form-row">
+            <label for="crc-posture">Weapon / Menace Posture</label>
+            <select id="crc-posture"></select>
+          </div>
+          <div class="form-row">
+            <label for="crc-morale">Target Discipline &amp; Morale</label>
+            <select id="crc-morale"></select>
+          </div>
+          <div class="form-row">
+            <label for="crc-cost">Cost of Compliance</label>
+            <select id="crc-cost"></select>
+          </div>
+          <div class="form-row">
+            <label for="crc-escape">Target Retreat / Escape Route</label>
+            <select id="crc-escape"></select>
+          </div>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Force Disparity, Range &amp; Shock</div>
+          <div class="form-row">
+            <label for="crc-our-cnt">Our Fighters / Target Fighters</label>
+            <div class="split-input">
+              <input type="number" id="crc-our-cnt" min="1" max="50" step="1" value="2" />
+              <input type="number" id="crc-their-cnt" min="1" max="50" step="1" value="1" />
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="crc-dist">Confrontation Distance (m)</label>
+            <input type="number" id="crc-dist" min="0.5" max="400" step="0.5" value="8" />
+          </div>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="crc-demo-shot" />
+            <span>Warning Shot / Brutal Demonstration Already Shown (+12%)</span>
+          </label>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="crc-target-wound" />
+            <span>Target Visibly Wounded, Bleeding or Shocked (+18%)</span>
+          </label>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="crc-target-armed" checked />
+            <span>Target Holds Drawn / Ready Weapon (Boosts Shootout Risk)</span>
+          </label>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Enforcer Intimidation Profile</div>
+          <div class="form-row">
+            <label for="crc-skill">Intimidation / Command Skill (1–10) / Str</label>
+            <div class="split-input">
+              <input type="number" id="crc-skill" min="1" max="10" step="0.5" value="6" />
+              <input type="number" id="crc-strength" min="1" max="10" step="0.5" value="6" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-done-coercion">Done</button>
+      </div>
+    </div>
+  </div>
+</div>

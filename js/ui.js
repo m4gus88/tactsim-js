@@ -131,3 +131,13 @@ export {
   renderDeceptionModal,
   renderDeceptionAiState
 } from './ui/modals-deception.js';
+export {
+  readCoercionModalInputs,
+  renderCoercionModal,
+  renderCoercionAiState
+} from './ui/modals-coercion.js';
+export {
+  readInterrogationModalInputs,
+  renderInterrogationModal,
+  renderInterrogationAiState
+} from './ui/modals-interrogation.js';
