@@ -86,3 +86,8 @@ export {
   renderFirestartingModal,
   renderFirestartingAiState
 } from './ui/modals-firestarting.js';
+export {
+  readHuntingModalInputs,
+  renderHuntingModal,
+  renderHuntingAiState
+} from './ui/modals-hunting.js';

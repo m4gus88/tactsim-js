@@ -72,5 +72,9 @@ All Skill Solvers live under **`Skill Solvers ▾`** on the top bar. Each solver
 * **Ignition Tools & Moisture Mitigation**: Simulates *Storm Matches*, *Ferro Rod*, *Flint & Steel*, *Solar Lens* (Daylight-only), and exhausting *Bow / Hand Friction Drills* against fuel moisture (`3–75%`), **Split Wet Heartwood** prep, accelerants, cold-hand shivering penalties, and **Wind Stoking vs. Blowout** across windbreaks and pits.
 * **Stealth Dakota Hole vs. Signal Pyres & Warming**: Calculates `kW` heat output, altitude water-boiling time (`pressureHpa`), daytime smoke column height/wind-tilt/spot distance (`km`), night flame glow (`Eye` vs `NVG`), LWIR thermal detection (`km`), and downwind scent cones—and once lit, **`Warm & Dry Target / Party`** feeds real radiant heat straight into single-source **Medical / Survival** `coreTempC` & `wetnessPct`, plus **Gemini AI Site Autofill**.
 
+## 12. Hunting, Snaring & Trapping (`Survival ▾ → Hunting & Trapping`)
+* **Active Stalk / Stand vs. Traplines**: Pulls hunter skill, archery/marksmanship, equipped weapon energy (`Broadhead` vital cut vs. ballistic shock KE vs. small-game overkill mangling), and weather, evaluating downwind scent cones, ground crunch noise, and overnight snare/deadfall/Conibear/pitfall soak probabilities.
+* **Harvest Nutritional Yield & Spoilage**: Outputs total edible meat (`kg`), total `kcal`, **300 g cooked portion nutrition (`kcal` + `mL` water)** for optional entry into **Metabolism & Climate**, and temperature-driven raw hang spoilage (`hours`) vs. smoked shelf-life (`days`), plus **Gemini AI Game & Habitat Autofill**.
+
 ---
 [← Medical & Environment](medical-and-environment.md) · [Next: Skills & Progression Benchmarks →](skills-and-progression.md)

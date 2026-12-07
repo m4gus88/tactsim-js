@@ -17,6 +17,7 @@ import { bindBreachingModalEvents } from './app/modals-breaching.js';
 import { bindTrackingModalEvents } from './app/modals-tracking.js';
 import { bindForensicsModalEvents } from './app/modals-forensics.js';
 import { bindFirestartingModalEvents } from './app/modals-firestarting.js';
+import { bindHuntingModalEvents } from './app/modals-hunting.js';
 import { bindSurvivalModalEvents } from './app/modals-survival.js';
 import { bindDataModalsEvents } from './app/modals-data.js';
 
@@ -114,7 +115,8 @@ async function init() {
         'partials/modals/skills/breaching.html',
         'partials/modals/skills/tracking.html',
         'partials/modals/skills/forensics.html',
-        'partials/modals/skills/firestarting.html'
+        'partials/modals/skills/firestarting.html',
+        'partials/modals/skills/hunting.html'
       ]
     }
   ]);
@@ -136,6 +138,7 @@ async function init() {
   bindTrackingModalEvents();
   bindForensicsModalEvents();
   bindFirestartingModalEvents();
+  bindHuntingModalEvents();
   bindSurvivalModalEvents();
   bindDataModalsEvents();
   syncEnvStateToDom();

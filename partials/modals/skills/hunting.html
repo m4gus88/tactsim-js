@@ -1,0 +1,195 @@
+<div class="modal-backdrop hidden" id="hunting-modal">
+  <div class="modal-window modal-detection">
+    <div class="modal-header">
+      <div class="inv-header-title">
+        <h3>Hunting, Snaring, Trapping &amp; Butcher Yield</h3>
+        <span class="badge" id="hunt-verdict-badge">Prime Harvest Window</span>
+      </div>
+      <div class="det-header-tools">
+        <button type="button" class="btn btn-tiny" id="btn-hunt-pull-hunter" title="Pull Stealth/Fieldcraft, Archery/Marksmanship, Equipped Weapon Energy &amp; Hunting Knife from active Combatant">Pull Hunter / Weapon</button>
+        <button type="button" class="btn btn-tiny" id="btn-hunt-pull-weather" title="Pull Temp, Humidity, Wind Speed &amp; Ambient Light from Atmosphere">Pull Weather</button>
+        <button type="button" class="btn btn-tiny" id="btn-hunt-reset-bag" title="Reset harvested animal count, food kg, total kcal, hours spent &amp; last roll">Reset Harvest Log</button>
+        <button type="button" class="btn btn-tiny" id="btn-hunt-reset-all" title="Reset all hunting &amp; trapping parameters to defaults">Reset All</button>
+        <button type="button" class="btn btn-sm" id="btn-close-hunting">✕</button>
+      </div>
+    </div>
+
+    <div class="det-modal-body">
+      <div class="dm-ai-box skill-ai-box" id="hunt-ai-box">
+        <div class="dm-ai-header">
+          <span class="dm-ai-title">AI Game Trail, Quarry &amp; Habitat Autofill (Gemini)</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="badge dm-ai-key-badge" id="hunt-ai-key-status">API Key Needed</span>
+            <button type="button" class="btn btn-tiny" id="btn-hunt-ai-settings">API Settings</button>
+          </div>
+        </div>
+        <div class="dm-ai-query-row">
+          <input type="text" id="hunt-ai-query" placeholder="Describe hunt/trapping site (e.g., Dusk wild boar wallow in muddy oak forest, 10 wire hare snares in snowy brush)..." />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-hunt-ai-fill">Autofill Hunt</button>
+        </div>
+        <div class="dm-ai-settings hidden" id="hunt-ai-settings">
+          <div class="dm-ai-settings-grid">
+            <input type="password" id="hunt-ai-key-input" placeholder="Paste Gemini API key (shared locally)..." autocomplete="off" />
+            <input type="text" id="hunt-ai-model-input" list="hunt-ai-model-list" value="gemini-2.5-flash" placeholder="Gemini Model ID" />
+            <datalist id="hunt-ai-model-list">
+              <option value="gemini-2.5-flash"></option>
+              <option value="gemini-2.5-pro"></option>
+              <option value="gemini-2.5-flash-lite"></option>
+            </datalist>
+          </div>
+          <div class="dm-ai-settings-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-hunt-ai-save-cfg">Save Settings</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-hunt-ai-clear-cfg">Clear Key</button>
+            <span class="muted-text" style="font-size:0.72rem;">Shares the same local browser Gemini API key as Data Manager.</span>
+          </div>
+        </div>
+        <div class="dm-ai-status hidden" id="hunt-ai-status"></div>
+      </div>
+
+      <div class="lock-progress-strip">
+        <div class="lock-prog-top">
+          <span class="lock-prog-label" id="hunt-prog-label">Dawn Oak Ridge Deer Stalk • Harvested: 0 animals (0.0 kg / 0 kcal) • 0.0 hrs spent</span>
+          <span class="lock-prog-flags" id="hunt-status-flags">—</span>
+        </div>
+        <div class="lock-prog-track">
+          <div class="lock-prog-fill" id="hunt-prog-fill" style="width: 50%;"></div>
+        </div>
+        <div class="hw-vehicle-note muted-text" id="hunt-note">—</div>
+      </div>
+
+      <div class="det-results-grid">
+        <div class="det-out-card">
+          <div class="det-out-title">Harvest Odds, Wind Scent Cone &amp; Range</div>
+          <div class="det-out-primary" id="hunt-out-pct">—</div>
+          <div class="det-out-sub" id="hunt-out-scent">—</div>
+          <div class="det-out-detail" id="hunt-out-compat">—</div>
+        </div>
+        <div class="det-out-card">
+          <div class="det-out-title">Edible Meat Weight, Nutrition &amp; Spoilage</div>
+          <div class="det-out-primary" id="hunt-out-yield">—</div>
+          <div class="det-out-sub" id="hunt-out-portion">—</div>
+          <div class="det-out-detail" id="hunt-out-spoil">—</div>
+        </div>
+        <div class="det-out-card det-out-combined">
+          <div class="det-out-title">Attempt Hunt / Check Trapline (d100)</div>
+          <div class="det-out-primary" id="hunt-out-bag">—</div>
+          <div class="det-roll-bar">
+            <input type="number" id="hunt-d100-input" min="1" max="100" step="1" placeholder="d100" title="Optional manual d100 roll (leave blank for random)" />
+            <button type="button" class="btn btn-primary btn-tiny" id="btn-hunt-roll">Attempt Hunt / Check</button>
+          </div>
+          <div class="det-out-detail" id="hunt-out-roll-result">Roll &lt;= Overall % for clean kill/capture and butcher yield readout.</div>
+        </div>
+      </div>
+
+      <div class="det-inputs-grid">
+        <div class="input-group-box">
+          <div class="group-title">Quarry, Method &amp; Habitat</div>
+          <div class="form-row">
+            <label for="hunt-mode">Hunting / Trapping Mode</label>
+            <select id="hunt-mode"></select>
+          </div>
+          <div class="form-row">
+            <label for="hunt-preset">Scenario Preset</label>
+            <select id="hunt-preset"></select>
+          </div>
+          <div class="form-row">
+            <label for="hunt-name">Hunting Ground Label</label>
+            <input type="text" id="hunt-name" />
+          </div>
+          <div class="form-row">
+            <label for="hunt-quarry">Target Quarry Species</label>
+            <select id="hunt-quarry"></select>
+          </div>
+          <div class="form-row">
+            <label for="hunt-biome">Prey Population Density</label>
+            <select id="hunt-biome"></select>
+          </div>
+          <div class="form-row">
+            <label for="hunt-window">Time Window</label>
+            <select id="hunt-window"></select>
+          </div>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Wind Scent, Terrain &amp; Active Weapon</div>
+          <div class="form-row">
+            <label for="hunt-wind-angle">Wind Orientation</label>
+            <select id="hunt-wind-angle"></select>
+          </div>
+          <div class="form-row">
+            <label for="hunt-noise">Ground Cover Crunch</label>
+            <select id="hunt-noise"></select>
+          </div>
+          <div class="form-row">
+            <label for="hunt-weapon">Weapon Preset</label>
+            <select id="hunt-weapon"></select>
+          </div>
+          <div class="form-row">
+            <label for="hunt-energy">Energy (J) / Eff. Range (m)</label>
+            <div class="split-input">
+              <input type="number" id="hunt-energy" min="15" max="20000" step="10" value="3200" />
+              <input type="number" id="hunt-eff-range" min="4" max="1000" step="5" value="180" />
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="hunt-dist">Shot / Approach Range (m)</label>
+            <input type="number" id="hunt-dist" min="3" max="600" step="5" value="95" />
+          </div>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="hunt-broadhead" />
+            <span>Broadhead Cutting Arrow/Bolt (Vital Hemorrhage vs Shock KE)</span>
+          </label>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Hunter Skills, Traps &amp; Weather</div>
+          <div class="form-row">
+            <label for="hunt-hunter-skill">Fieldcraft / Shot Skill (1–10)</label>
+            <div class="split-input">
+              <input type="number" id="hunt-hunter-skill" min="1" max="10" step="0.5" value="6" />
+              <input type="number" id="hunt-shot-skill" min="1" max="10" step="0.5" value="6" />
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="hunt-trap-type">Trap / Snare Type</label>
+            <select id="hunt-trap-type"></select>
+          </div>
+          <div class="form-row">
+            <label for="hunt-trap-count">Trap Count / Soak Hours</label>
+            <div class="split-input">
+              <input type="number" id="hunt-trap-count" min="1" max="24" step="1" value="6" />
+              <input type="number" id="hunt-soak" min="2" max="72" step="1" value="14" />
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="hunt-bait">Bait / Set Strategy</label>
+            <select id="hunt-bait"></select>
+          </div>
+          <div class="form-row">
+            <label for="hunt-temp">Temp (°C) / RH (%)</label>
+            <div class="split-input">
+              <input type="number" id="hunt-temp" min="-45" max="50" step="1" value="9" />
+              <input type="number" id="hunt-hum" min="0" max="100" step="5" value="68" />
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="hunt-wind">Wind Speed (m/s)</label>
+            <input type="number" id="hunt-wind" min="0" max="35" step="0.5" value="3.0" />
+          </div>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="hunt-knife" checked />
+            <span>Sharp Skinning / Butcher Blade (+Clean Meat Yield)</span>
+          </label>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="hunt-scent-mask" />
+            <span>Scent-Masked (Smoke/Earth Cover, Cuts Scent Cone -45%)</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-done-hunting">Done</button>
+      </div>
+    </div>
+  </div>
+</div>

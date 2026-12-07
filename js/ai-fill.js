@@ -1642,3 +1642,66 @@ export async function queryGeminiForFirestarting({ apiKey, model, query, fetchIm
     model: chosenModel
   };
 }
+
+/**
+ * Use Gemini API to populate a Hunting, Snaring & Trapping scenario from a natural biome/quarry description.
+ */
+export async function queryGeminiForHunting({ apiKey, model, query, fetchImpl }) {
+  const schema = {
+    type: 'OBJECT',
+    required: ['sceneName', 'mode', 'quarry', 'biome', 'timeWindow', 'windAngle', 'groundNoise', 'shotDistanceM', 'airTempC', 'humidityPct', 'windSpeedMs', 'trapType', 'trapCount', 'notes'],
+    properties: {
+      sceneName: { type: 'STRING' },
+      mode: { type: 'STRING', enum: ['stalk_hunt', 'blind_ambush', 'snare_trap'] },
+      quarry: { type: 'STRING', enum: ['small_rabbit', 'waterfowl_flock', 'medium_fox', 'large_deer', 'wild_boar', 'black_bear'] },
+      biome: { type: 'STRING', enum: ['abundant_game', 'temperate_woods', 'hunted_sparse', 'arctic_barren'] },
+      timeWindow: { type: 'STRING', enum: ['dawn_dusk', 'morning_late', 'midday_bedded', 'night_nocturnal'] },
+      windAngle: { type: 'STRING', enum: ['headwind', 'crosswind', 'calm_swirl', 'tailwind'] },
+      groundNoise: { type: 'STRING', enum: ['damp_moss', 'grass_dirt', 'dry_leaves', 'crusted_snow'] },
+      shotDistanceM: { type: 'NUMBER' },
+      airTempC: { type: 'NUMBER' },
+      humidityPct: { type: 'NUMBER' },
+      windSpeedMs: { type: 'NUMBER' },
+      trapType: { type: 'STRING', enum: ['wire_snare', 'figure4_deadfall', 'conibear_jaw', 'pitfall_stake'] },
+      trapCount: { type: 'INTEGER' },
+      notes: { type: 'STRING' }
+    }
+  };
+
+  const systemText = [
+    'You are a wilderness tracker, bowhunter & trapper populating a realistic hunting/trapping physics calculator.',
+    'Given any terrain, weather, quarry species, stalking/stand/trapline description, estimate quarry class, habitat density, active window, wind orientation, ground cover noise, shot range m, temperature C, humidity %, wind speed m/s, trap type and trap count.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  return {
+    hunt: {
+      preset: 'custom',
+      sceneName: String(parsed?.sceneName || cleanQuery).trim(),
+      mode: cleanEnum(parsed?.mode, ['stalk_hunt', 'blind_ambush', 'snare_trap'], 'stalk_hunt'),
+      quarry: cleanEnum(parsed?.quarry, ['small_rabbit', 'waterfowl_flock', 'medium_fox', 'large_deer', 'wild_boar', 'black_bear'], 'large_deer'),
+      biome: cleanEnum(parsed?.biome, ['abundant_game', 'temperate_woods', 'hunted_sparse', 'arctic_barren'], 'temperate_woods'),
+      timeWindow: cleanEnum(parsed?.timeWindow, ['dawn_dusk', 'morning_late', 'midday_bedded', 'night_nocturnal'], 'dawn_dusk'),
+      windAngle: cleanEnum(parsed?.windAngle, ['headwind', 'crosswind', 'calm_swirl', 'tailwind'], 'crosswind'),
+      groundNoise: cleanEnum(parsed?.groundNoise, ['damp_moss', 'grass_dirt', 'dry_leaves', 'crusted_snow'], 'grass_dirt'),
+      shotDistanceM: cleanNum(parsed?.shotDistanceM, 3, 600, 65, 0),
+      airTempC: cleanNum(parsed?.airTempC, -45, 50, 10, 1),
+      humidityPct: cleanNum(parsed?.humidityPct, 0, 100, 65, 0),
+      windSpeedMs: cleanNum(parsed?.windSpeedMs, 0, 35, 3.0, 1),
+      trapType: cleanEnum(parsed?.trapType, ['wire_snare', 'figure4_deadfall', 'conibear_jaw', 'pitfall_stake'], 'wire_snare'),
+      trapCount: Math.round(cleanNum(parsed?.trapCount, 1, 24, 6, 0)),
+      notes: String(parsed?.notes || '').trim()
+    },
+    notes: String(parsed?.notes || '').trim(),
+    model: chosenModel
+  };
+}

@@ -82,4 +82,10 @@
 * **Signatures & Hearth Warming (`applyFireWarmthToCombatants`)**: Outputs daytime smoke plume height/tilt/visibility (`km`), night flame glow (`unaidedM`, `nvgM`), LWIR detection (`irDetectKm` masked by `dakota_hole` & forest canopy), and downwind scent reach (`scentDownwindM`), then feeds `shelterHeatW` cleanly into single-source `stepThermalBalanceSec()` (`js/medical.js`), plus `queryGeminiForFirestarting()`.
 
 ---
+
+## 12. Hunting, Snaring & Trapping (`js/hunting.js`)
+* **Scent Cone, Lethality & Traplines (`evaluateHuntingScenario`)**: Models downwind scent reach (`scentReachM`) across `HUNT_WIND_ANGLE_PRESETS`, ground-noise stalk vs. zero-motion stand ambush, `Broadhead` bleeding equivalence vs. ballistic shock KE and small-game overkill meat loss (`meatLossFrac`), and multi-trap binomial catch odds ($1 - (1-p)^N$) with quarry size-class trapping gates (`trapSizeBlocked`).
+* **Butcher Yield & Spoilage (`applyHuntingRoll`)**: Converts harvested `liveMassKg * edibleFrac` into edible weight (`kg`), total `kcal`, 300 g cooked portion reference (`kcal`, `waterMl`), exponential temperature spoilage windows (`rawSafeHours`), and smoked shelf-life (`smokedShelfDays`), plus `queryGeminiForHunting()`.
+
+---
 [← Medical & Visibility](medical-and-visibility.md) · [Technical Index](../../TECHNICAL.md)
