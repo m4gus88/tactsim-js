@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="css/timeline.css" />
   <link rel="stylesheet" href="css/modals.css" />
   <link rel="stylesheet" href="css/skills.css" />
+  <link rel="stylesheet" href="css/vehicles.css" />
 </head>
 <body>
   <header class="topbar">
@@ -28,6 +29,7 @@
         <button class="btn btn-sm toggle-btn active" id="btn-toggle-tracker" title="Show/Hide Combatant Tracker panel">Combatants</button>
         <button class="btn btn-sm toggle-btn" id="btn-toggle-ballistics" title="Open/Hide Ballistics &amp; Ranged Attack Workbench">Ballistics</button>
         <button class="btn btn-sm toggle-btn" id="btn-toggle-melee" title="Open/Hide Dedicated Melee &amp; Grappling panel">Melee</button>
+        <button class="btn btn-sm toggle-btn" id="btn-toggle-vehicles" title="Switch to Dedicated High-Speed Chase &amp; Vehicle Combat Screen">Vehicles</button>
       </div>
       <button class="btn btn-sm" id="btn-open-atmosphere" title="Open Environment, Weather, Wind &amp; Ambient Light settings">Atmosphere</button>
       <div class="topbar-menu-wrap" id="survival-menu-wrap">
@@ -90,6 +92,8 @@
       <div id="mount-melee" class="dock-slot"></div>
     </aside>
   </main>
+
+  <div id="mount-vehicles" style="display:contents"></div>
 
   <div id="mount-timeline" style="display:contents"></div>
   <div id="mount-modals" style="display:contents"></div>

@@ -2360,3 +2360,56 @@ export async function queryGeminiForInterrogation({ apiKey, model, query, fetchI
   };
 }
 
+/**
+ * Use Gemini API to classify and spawn any real-world civilian or military vehicle into TactSim Vehicles Mode.
+ */
+export async function queryGeminiForVehicleUnit({ apiKey, model, query, fetchImpl }) {
+  const archetypes = [
+    'civ_sedan', 'civ_wagon', 'civ_sports_coupe', 'civ_pickup_4x4', 'civ_suv_armored', 'civ_semi_truck', 'civ_moto_sport',
+    'mil_humvee_uparmored', 'mil_mrap', 'mil_apc_wheeled', 'mil_ifv_tracked', 'mil_mbt'
+  ];
+  const weaponChoices = [
+    'none', 'vw_coax_762', 'vw_m2hb_50', 'vw_kpvt_145', 'vw_mk19_40', 'vw_bushmaster_25',
+    'vw_2a42_30', 'vw_tank_105', 'vw_tank_120', 'vw_tank_125', 'vw_artillery_155', 'vw_tow2a_atgm'
+  ];
+  const schema = {
+    type: 'OBJECT',
+    required: ['name', 'archetypeKey', 'faction', 'driverSkill', 'weaponId', 'notes'],
+    properties: {
+      name: { type: 'STRING' },
+      archetypeKey: { type: 'STRING', enum: archetypes },
+      faction: { type: 'STRING', enum: ['friendly', 'hostile', 'neutral'] },
+      driverSkill: { type: 'INTEGER' },
+      weaponId: { type: 'STRING', enum: weaponChoices },
+      notes: { type: 'STRING' }
+    }
+  };
+
+  const systemText = [
+    'You are an automotive and armored-warfare technical analyst for a physics-based tabletop wargame.',
+    'Given any real-world car, truck, motorcycle, technical, MRAP, APC, IFV, or tank description, map it to the closest vehicle archetype and mounted ordnance.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  return {
+    unit: {
+      name: String(parsed?.name || cleanQuery).trim(),
+      archetypeKey: cleanEnum(parsed?.archetypeKey, archetypes, 'civ_sedan'),
+      faction: cleanEnum(parsed?.faction, ['friendly', 'hostile', 'neutral'], 'neutral'),
+      driverSkill: Math.min(10, Math.max(1, Math.round(Number(parsed?.driverSkill) || 6))),
+      weaponId: cleanEnum(parsed?.weaponId, weaponChoices, 'none')
+    },
+    notes: String(parsed?.notes || '').trim(),
+    model: chosenModel
+  };
+}
+

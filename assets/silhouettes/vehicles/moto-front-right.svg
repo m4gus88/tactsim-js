@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-103 -170 207 190">
+  <g fill="#36414f" stroke="#718399" stroke-width="2.2" opacity="0.94">
+    <ellipse data-armor-zone="Front Wheel (3/4)" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="18" data-wheel-key="front" fill="#1a2028" cx="-48" cy="-31" rx="18" ry="31" />
+    <ellipse data-armor-zone="Rear Wheel (3/4)" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="18" data-wheel-key="rear" fill="#1a2028" cx="52" cy="-31" rx="18" ry="31" />
+    <path data-armor-zone="Motorcycle Body / Fairing" data-material="auto_steel" data-thickness-mm="0.8" data-slope-deg="28" d="M -58 -68 L 10 -90 L 62 -52 L 45 -30 L -42 -30 Z" />
+    <g data-layer="internals" stroke="none">
+      <rect data-module="engine" data-module-label="Engine Block" data-z-ranges="0.25-0.75" fill="#ef4444" fill-opacity="0.72" x="-16" y="-58" width="32" height="28" rx="4" />
+      <ellipse data-seat-role="driver" data-seat-index="0" data-seat-label="Rider" data-z-ranges="0.20-0.80" fill="#f59e0b" fill-opacity="0.68" cx="10" cy="-102" rx="18" ry="24" />
+    </g>
+  </g>
+</svg>

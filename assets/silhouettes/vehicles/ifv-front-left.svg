@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-274 -353 548 373">
+  <g fill="#36414f" stroke="#718399" stroke-width="2.2" opacity="0.94">
+    <path data-armor-zone="Frontal Glacis / Grill (3/4)" data-material="aluminum_5083" data-thickness-mm="65.0" data-slope-deg="83" data-era="true" d="M 239 -44 L 239 -151 L 29 -155 L 29 -44 Z" />
+    <path data-armor-zone="Left Flank / Doors (3/4)" data-material="aluminum_5083" data-thickness-mm="44.0" data-slope-deg="35" data-era="true" d="M 29 -44 L 29 -155 L -239 -171 L -239 -50 Z" />
+    <path data-armor-zone="Turret Left Quarter" data-material="aluminum_5083" data-thickness-mm="71.5" data-slope-deg="42" data-era="true" d="M -138.62 -157 L -100.38 -298 L 100.38 -298 L 138.62 -167 Z" />
+    <rect data-armor-zone="Main Gun Tube" data-material="rha_steel" data-thickness-mm="35" data-slope-deg="25" fill="#526173" x="170" y="-232" width="172" height="14" rx="3" />
+    <rect data-armor-zone="Left Track Run" data-material="rha_steel" data-thickness-mm="28" data-slope-deg="15" data-wheel-key="left_track" fill="#1e242c" x="-231" y="-66.3" width="260" height="64.6" rx="12" />
+    <g data-layer="internals" stroke="none">
+      <rect data-module="engine" data-module-label="Engine Bay" data-z-ranges="0.20-0.65" fill="#ef4444" fill-opacity="0.72" x="-72" y="-155" width="143" height="38" rx="4" />
+      <rect data-module="fuel_tank" data-module-label="Fuel Tank" data-z-ranges="0.35-0.80" fill="#f97316" fill-opacity="0.72" x="-114" y="-78" width="54" height="30" rx="4" />
+      <ellipse data-seat-role="driver" data-seat-index="0" data-seat-label="Driver" data-z-ranges="0.20-0.55" fill="#f59e0b" fill-opacity="0.68" cx="39" cy="-232" rx="18" ry="24" />
+      <ellipse data-seat-role="commander" data-seat-index="1" data-seat-label="Commander / Co-Driver" data-z-ranges="0.45-0.80" fill="#f59e0b" fill-opacity="0.68" cx="-13" cy="-232" rx="18" ry="24" />
+    </g>
+  </g>
+</svg>

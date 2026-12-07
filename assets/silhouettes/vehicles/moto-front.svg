@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-79 -170 158 190">
+  <g fill="#36414f" stroke="#718399" stroke-width="2.2" opacity="0.94">
+    <rect data-armor-zone="Front Wheel / Fork" data-material="auto_steel" data-thickness-mm="2.0" data-slope-deg="15" data-wheel-key="front" fill="#1f2937" x="-10" y="-62" width="20" height="62" rx="8" />
+    <path data-armor-zone="Front Fairing" data-material="auto_steel" data-thickness-mm="1.0" data-slope-deg="25" d="M -28 -68 L 28 -68 L 22 -100 L -22 -100 Z" />
+    <path data-armor-zone="Windscreen" data-material="tempered_glass" data-thickness-mm="3" data-slope-deg="35" fill="#38bdf8" d="M -18 -100 L 18 -100 L 12 -118 L -12 -118 Z" />
+    <g data-layer="internals" stroke="none">
+      <rect data-module="engine" data-module-label="Engine Block" data-z-ranges="0.25-0.75" fill="#ef4444" fill-opacity="0.72" x="-14" y="-62" width="28" height="34" rx="4" />
+      <rect data-module="steering" data-module-label="Fork / Steering Triple" data-z-ranges="0.10-0.35" fill="#38bdf8" fill-opacity="0.72" x="-6" y="-90" width="12" height="40" />
+      <ellipse data-seat-role="driver" data-seat-index="0" data-seat-label="Rider" data-z-ranges="0.35-0.85" fill="#f59e0b" fill-opacity="0.68" cx="0" cy="-106" rx="16" ry="22" />
+    </g>
+  </g>
+</svg>

@@ -100,6 +100,7 @@ export function syncDockVisibility() {
   const showTracker = db.uiPanels?.tracker !== false;
   const showBallistics = db.uiPanels?.ballistics !== false;
   const showMelee = Boolean(db.uiPanels?.melee);
+  const showVehicles = Boolean(db.uiPanels?.vehicles);
   const isAdv = Boolean(db.uiPanels?.workbenchAdvanced);
   const isTlCollapsed = Boolean(db.uiPanels?.timelineCollapsed);
 
@@ -110,10 +111,13 @@ export function syncDockVisibility() {
   const dockEmpty = !showTracker && !showBallistics && !showMelee;
   document.getElementById('right-dock')?.classList.toggle('hidden', dockEmpty);
   document.getElementById('workbench')?.classList.toggle('dock-hidden', dockEmpty);
+  document.getElementById('workbench')?.classList.toggle('hidden', showVehicles);
+  document.getElementById('vehicles-workspace')?.classList.toggle('hidden', !showVehicles);
 
   document.getElementById('btn-toggle-tracker')?.classList.toggle('active', showTracker);
   document.getElementById('btn-toggle-ballistics')?.classList.toggle('active', showBallistics);
   document.getElementById('btn-toggle-melee')?.classList.toggle('active', showMelee);
+  document.getElementById('btn-toggle-vehicles')?.classList.toggle('active', showVehicles);
 
   const simPanel = document.getElementById('simulator-panel');
   if (simPanel) simPanel.classList.toggle('is-advanced', isAdv);

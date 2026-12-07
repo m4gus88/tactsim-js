@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-139 -317 278 635">
+  <g fill="#36414f" stroke="#718399" stroke-width="2.2" opacity="0.94">
+    <rect data-armor-zone="Hood / Front Glacis (Top)" data-material="auto_steel" data-thickness-mm="2.0" data-slope-deg="8" x="-99.0" y="-272.5" width="198" height="185" rx="6" />
+    <rect data-armor-zone="Cabin Roof / Turret Deck" data-material="auto_steel" data-thickness-mm="1.1" data-slope-deg="12" x="-99.0" y="-87.5" width="198" height="207" rx="3" />
+    <rect data-armor-zone="Rear Deck / Engine Louvers" data-material="auto_steel" data-thickness-mm="1.4" data-slope-deg="15" x="-99.0" y="119.5" width="198" height="153" rx="5" />
+    <rect data-armor-zone="Windshield (Top)" data-material="tempered_glass" data-thickness-mm="5" data-slope-deg="46" fill="#437490" x="-83" y="-119.5" width="166" height="76" rx="4" />
+    <g data-layer="internals" stroke="none">
+      <rect data-module="engine" data-module-label="Engine Block" data-z-ranges="0.25-0.85" fill="#ef4444" fill-opacity="0.72" x="-42" y="-223" width="83" height="98" rx="4" />
+      <rect data-module="fuel_tank" data-module-label="Fuel Tank" data-z-ranges="0.40-0.88" fill="#f97316" fill-opacity="0.72" x="-64" y="98" width="79" height="55" rx="4" />
+      <ellipse data-seat-role="driver" data-seat-index="0" data-seat-label="Driver" data-z-ranges="0.20-0.65" fill="#f59e0b" fill-opacity="0.68" cx="-42" cy="-22" rx="20" ry="24" />
+      <ellipse data-seat-role="passenger" data-seat-index="1" data-seat-label="Front Passenger" data-z-ranges="0.20-0.65" fill="#f59e0b" fill-opacity="0.68" cx="42" cy="-22" rx="20" ry="24" />
+    </g>
+  </g>
+</svg>

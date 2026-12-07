@@ -6,6 +6,7 @@ import { bindMapPanelEvents } from './app/map-events.js';
 import { bindWorkbenchEvents, syncEnvStateToDom, syncTargetControls, refreshBallisticsView } from './app/workbench.js';
 import { bindCombatWorkbenchEvents } from './app/workbench-combat.js';
 import { bindMeleePanelEvents, refreshMeleePanelView } from './app/melee-panel.js';
+import { bindVehiclesPanelEvents, refreshVehiclesView } from './app/vehicles-panel.js';
 import { bindCharModalsEvents } from './app/modals-char.js';
 import { bindLockpickingModalEvents } from './app/modals-lockpicking.js';
 import { bindHotwiringModalEvents } from './app/modals-hotwiring.js';
@@ -104,6 +105,7 @@ async function init() {
     { url: 'partials/tracker.html', mountId: 'mount-tracker' },
     { url: 'partials/ballistics.html', mountId: 'mount-ballistics' },
     { url: 'partials/melee.html', mountId: 'mount-melee' },
+    { url: 'partials/vehicles.html', mountId: 'mount-vehicles' },
     { url: 'partials/timeline.html', mountId: 'mount-timeline' },
     {
       mountId: 'mount-modals',
@@ -112,6 +114,7 @@ async function init() {
         'partials/modals/action-queue.html',
         'partials/modals/medical.html',
         'partials/modals/transfer.html',
+        'partials/modals/vehicle-editor.html',
         'partials/modals/inventory.html',
         'partials/modals/physique.html',
         'partials/modals/survival.html',
@@ -148,6 +151,7 @@ async function init() {
   bindWorkbenchEvents();
   bindCombatWorkbenchEvents();
   bindMeleePanelEvents();
+  bindVehiclesPanelEvents();
   bindCharModalsEvents();
   bindLockpickingModalEvents();
   bindHotwiringModalEvents();
@@ -176,6 +180,7 @@ async function init() {
   syncTargetControls();
   persistAndRefresh();
   refreshMeleePanelView();
+  if (db.uiPanels?.vehicles) refreshVehiclesView();
   await refreshBallisticsView();
 }
 

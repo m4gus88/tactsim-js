@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-79 -170 158 190">
+  <g fill="#36414f" stroke="#718399" stroke-width="2.2" opacity="0.94">
+    <rect data-armor-zone="Rear Tire / Swingarm" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="5" data-wheel-key="rear" fill="#1a2028" x="-12" y="-62" width="24" height="62" rx="8" />
+    <rect data-armor-zone="Tail / Exhaust / Frame" data-material="auto_steel" data-thickness-mm="0.8" data-slope-deg="15" x="-20" y="-92" width="40" height="34" rx="5" />
+    <g data-layer="internals" stroke="none">
+      <rect data-module="fuel_tank" data-module-label="Fuel Tank" data-z-ranges="0.25-0.75" fill="#f97316" fill-opacity="0.72" x="-14" y="-88" width="28" height="22" />
+      <ellipse data-seat-role="driver" data-seat-index="0" data-seat-label="Rider" data-z-ranges="0.25-0.85" fill="#f59e0b" fill-opacity="0.68" cx="0" cy="-106" rx="18" ry="24" />
+    </g>
+  </g>
+</svg>

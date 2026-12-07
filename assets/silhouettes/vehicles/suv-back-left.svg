@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-208 -247 416 267">
+  <g fill="#36414f" stroke="#718399" stroke-width="2.2" opacity="0.94">
+    <path data-armor-zone="Left Rear Flank (3/4)" data-material="hh_steel" data-thickness-mm="6.5" data-slope-deg="32" d="M -173 -24 L -173 -112 L -24 -98 L -24 -18 Z" />
+    <path data-armor-zone="Rear Hull / Ramp / Engine Deck (3/4)" data-material="hh_steel" data-thickness-mm="6.5" data-slope-deg="28" d="M -24 -18 L -24 -98 L 173 -94 L 173 -18 Z" />
+    <path data-armor-zone="Rear Glass & Left Quarter Window" data-material="ballistic_glass" data-thickness-mm="42" data-slope-deg="35" fill="#437490" d="M -124.56 -108 L -95.15 -192 L -59 -192 L -74 -100 Z" />
+    <ellipse data-armor-zone="Rear (rl) Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="15" data-wheel-key="rl" fill="#1a2028" cx="8" cy="-39" rx="22" ry="39" />
+    <ellipse data-armor-zone="Front (fl) Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="15" data-wheel-key="fl" fill="#1a2028" cx="-139" cy="-39" rx="20" ry="39" />
+    <g data-layer="internals" stroke="none">
+      <rect data-module="fuel_tank" data-module-label="Rear Fuel Cell" data-z-ranges="0.15-0.55" fill="#f97316" fill-opacity="0.72" x="-12" y="-54" width="54" height="32" rx="4" />
+      <rect data-module="engine" data-module-label="Engine Block" data-z-ranges="0.25-0.75" fill="#ef4444" fill-opacity="0.72" x="-30" y="-96" width="60" height="36" rx="4" />
+      <ellipse data-seat-role="passenger" data-seat-index="3" data-seat-label="Rear Crew / Pass" data-z-ranges="0.25-0.65" fill="#f59e0b" fill-opacity="0.68" cx="0" cy="-150" rx="18" ry="22" />
+    </g>
+  </g>
+</svg>

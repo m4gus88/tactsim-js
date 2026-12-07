@@ -1,7 +1,7 @@
 import { buildDefaultArmorArray } from '../terminal.js';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 31,
+  schemaVersion: 32,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -22,11 +22,61 @@ export const DEFAULT_DATABASE = {
   uiPanels: {
     tracker: true,
     ballistics: false,
+    melee: false,
+    vehicles: false,
     cardMode: 'selected',
     cardDetailsOpen: false,
     workbenchAdvanced: false,
     timelineCollapsed: false
   },
+  vehicleMap: {
+    roadPreset: 'highway_sweep',
+    surfaceKey: 'dry_asphalt',
+    followRoad: true,
+    followSelected: true,
+    viewCenterX: 0,
+    viewCenterY: 20,
+    viewWidthM: 220,
+    selectedVehicleId: 'veh_pursuit_coupe',
+    targetVehicleId: 'veh_tech_pickup',
+    showXray: false,
+    tool: 'select',
+    selectedObstacleId: null,
+    selectedTerrainId: null,
+    drawObsPreset: 'jersey_barrier',
+    drawTerSurface: 'ice_snow',
+    drawTerRadiusM: 18,
+    obstacles: [
+      { id: 'vobs_demo_1', label: 'Highway Concrete Barrier', preset: 'jersey_barrier', x1M: 47.0, y1M: 145, x2M: 54.0, y2M: 145, massKg: 1850, stiffnessKNm: 3200, thicknessMm: 380, heightM: 1.05, integrityPct: 100, destroyed: false }
+    ],
+    terrainZones: [
+      { id: 'vter_demo_1', label: 'Black Ice Curve', surfaceKey: 'ice_snow', xM: 44.3, yM: 122, radiusM: 14 }
+    ]
+  },
+  vehicles: [
+    {
+      id: 'veh_pursuit_coupe',
+      name: 'Interceptor Coupe',
+      archetypeKey: 'civ_sports_coupe',
+      faction: 'friendly',
+      driverSkill: 7,
+      pos: { xM: 2.0, yM: -0.9, facingDeg: 25.3 },
+      vel: { vxFwdMs: 22.0, vyRightMs: 0, yawRateDegS: 0 },
+      drivetrain: { gearMode: 'auto', gear: 3 },
+      control: { mode: 'pursuit', targetSpeedKmh: 95, targetVehicleId: 'veh_tech_pickup' }
+    },
+    {
+      id: 'veh_tech_pickup',
+      name: 'Hostile Technical 4x4',
+      archetypeKey: 'civ_pickup_4x4',
+      faction: 'hostile',
+      driverSkill: 6,
+      pos: { xM: 23.9, yM: 47.2, facingDeg: 22.7 },
+      vel: { vxFwdMs: 20.5, vyRightMs: 0, yawRateDegS: 0 },
+      drivetrain: { gearMode: 'auto', gear: 3 },
+      control: { mode: 'cruise', targetSpeedKmh: 85 }
+    }
+  ],
   map: {
     viewCenterX: 0,
     viewCenterY: 0,

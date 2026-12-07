@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-142 -247 285 267">
+  <g fill="#36414f" stroke="#718399" stroke-width="2.2" opacity="0.94">
+    <rect data-armor-zone="Front-Left Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="5" data-wheel-key="fl" fill="#1a2028" x="-102.5" y="-74.1" width="29" height="74.1" rx="5" />
+    <rect data-armor-zone="Front-Right Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="5" data-wheel-key="fr" fill="#1a2028" x="73.5" y="-74.1" width="29" height="74.1" rx="5" />
+    <rect data-armor-zone="Lower Glacis / Front Bumper" data-material="hh_steel" data-thickness-mm="5.6" data-slope-deg="35" x="-96.5" y="-67.39200000000001" width="193" height="49.39200000000001" rx="4" />
+    <rect data-armor-zone="Upper Glacis / Hood" data-material="hh_steel" data-thickness-mm="7.5" data-slope-deg="10" x="-96.5" y="-103.68" width="193" height="40.288" rx="3" />
+    <path data-armor-zone="Windshield / Cab Armor" data-material="ballistic_glass" data-thickness-mm="42" data-slope-deg="42" fill="#437490" d="M -81.0 -103.68 L -68.03999999999999 -192 L 68.03999999999999 -192 L 81.0 -103.68 Z" />
+    <rect data-armor-zone="Roof / A-Pillar Header" data-material="hh_steel" data-thickness-mm="4.5" data-slope-deg="25" x="-68" y="-192" width="136" height="10" />
+    <g data-layer="internals" stroke="none">
+      <rect data-module="radiator" data-module-label="Radiator / Intercooler" data-z-ranges="0.06-0.20" fill="#06b6d4" fill-opacity="0.72" x="-58" y="-98" width="116" height="24" rx="3" />
+      <rect data-module="engine" data-module-label="Engine Block" data-z-ranges="0.22-0.55" fill="#ef4444" fill-opacity="0.72" x="-42" y="-91" width="85" height="38" rx="4" />
+      <rect data-module="optics_fcs" data-module-label="FCS / Sighting Optics" data-z-ranges="0.10-0.30" fill="#38bdf8" fill-opacity="0.72" x="12" y="-182" width="22" height="16" />
+      <rect data-module="steering" data-module-label="Front Axle / Steering Rack" data-z-ranges="0.20-0.45" fill="#a855f7" fill-opacity="0.72" x="-69" y="-30" width="139" height="12" />
+      <ellipse data-seat-role="driver" data-seat-index="0" data-seat-label="Driver" data-z-ranges="0.35-0.65" fill="#f59e0b" fill-opacity="0.68" cx="-46" cy="-148" rx="18" ry="24" />
+      <ellipse data-seat-role="passenger" data-seat-index="1" data-seat-label="Co-Driver / Cmdr" data-z-ranges="0.35-0.65" fill="#f59e0b" fill-opacity="0.68" cx="46" cy="-148" rx="18" ry="24" />
+    </g>
+  </g>
+</svg>

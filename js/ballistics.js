@@ -35,6 +35,10 @@ const ARROW_TABLE = [
   [1.0, 2.85], [1.5, 3.10]
 ];
 
+const ZERO_DRAG_TABLE = [
+  [0.0, 0.0], [5.0, 0.0]
+];
+
 export const CHOKE_PRESETS = {
   none: { label: 'None / Open Bore', sigmaMoa: 34.0 },
   cylinder: { label: 'Cylinder (Open)', sigmaMoa: 34.0 },
@@ -166,9 +170,10 @@ function computeShooterDispersionParams(shooter, aimTimeSec, visibility = null, 
   const shooterSpeedMs = shooterMotion && shooterMotion.active && Number.isFinite(shooterMotion.speedMs)
     ? Math.max(0, shooterMotion.speedMs)
     : 0;
+  const isVehicleShooter = Boolean(shooterMotion?.isVehicle);
   const setup = !archeryMode && weapon
     ? resolveEffectiveWeaponSetup(weapon, shooter, {
-        speedMs: shooterSpeedMs,
+        speedMs: isVehicleShooter ? 0 : shooterSpeedMs,
         bipodDeployed: shotOpts?.bipodDeployed,
         rangeM: shotOpts?.rangeM ?? motion?.rangeM
       })
@@ -178,7 +183,9 @@ function computeShooterDispersionParams(shooter, aimTimeSec, visibility = null, 
   const baseProneSway = 0.35 + 2.15 * Math.pow(1 - s, 1.5);
   const rawAimTime = Math.max(0, Number.isFinite(aimTimeSec) ? aimTimeSec : 1.2);
   const safeAimTime = shooterSpeedMs > 0.15
-    ? Math.min(rawAimTime, shooterSpeedMs > 3.5 ? 0.25 : shooterSpeedMs > 1.8 ? 0.55 : 0.90)
+    ? (isVehicleShooter
+        ? (shooterMotion.stabilizer === '2axis' ? rawAimTime : Math.min(rawAimTime, shooterSpeedMs > 10 ? 0.35 : 0.65))
+        : Math.min(rawAimTime, shooterSpeedMs > 3.5 ? 0.25 : shooterSpeedMs > 1.8 ? 0.55 : 0.90))
     : rawAimTime;
   const baseThreshold = posture === 'Prone' ? 10.0 : posture === 'Crouched' ? 6.0 : 4.0;
   const fatigueThreshold = baseThreshold * (setup?.fatigueThresholdMult ?? 1.0);
@@ -213,9 +220,30 @@ function computeShooterDispersionParams(shooter, aimTimeSec, visibility = null, 
     visSigmaMoa = Math.round((hazeSigma + silSigma + blindSigma) * (setup?.visSigmaMult ?? 1.0) * 100) / 100;
   }
 
-  // Moving-shooter stride/bob weapon instability (MOA), mitigated by skill + agility
+  // Moving-shooter instability: on-foot stride/bob OR moving-vehicle suspension/cornering/drift vibration (MOA)
   let moveSigmaMoa = 0;
-  if (shooterSpeedMs > 0.15) {
+  if (isVehicleShooter) {
+    const fcsPenaltyMoa = Math.max(0, Number(shooterMotion.opticsPenaltyMoa) || 0);
+    if (shooterSpeedMs > 0.4 || shooterMotion.isDrifting || (Number(shooterMotion.latAccelG) || 0) > 0.12) {
+      const surfRoughness = {
+        dry_asphalt: 1.0,
+        wet_asphalt: 1.15,
+        ice_snow: 1.45,
+        gravel: 1.85,
+        dirt_mud: 2.30,
+        offroad_rough: 2.85
+      }[shooterMotion.surfaceKey] || 1.0;
+      const latG = Math.max(0, Number(shooterMotion.latAccelG) || 0);
+      const blownMult = 1 + (Number(shooterMotion.blownTires) || 0) * 0.45;
+      const driftAdd = shooterMotion.isDrifting ? 18.0 : 0;
+      const rawVehSway = (1.5 + 0.14 * shooterSpeedMs + latG * 16.0 + driftAdd) * surfRoughness * blownMult;
+      const stabilizerMult = shooterMotion.stabilizer === '2axis' ? 0.14 : (shooterMotion.mounted ? 0.68 : 1.0);
+      const shooterControl = (1.18 - 0.045 * skill) * (1.10 - 0.025 * agi);
+      moveSigmaMoa = Math.round((rawVehSway * stabilizerMult * shooterControl + fcsPenaltyMoa) * 100) / 100;
+    } else if (fcsPenaltyMoa > 0) {
+      moveSigmaMoa = Math.round(fcsPenaltyMoa * 100) / 100;
+    }
+  } else if (shooterSpeedMs > 0.15) {
     const agiControl = 1.15 - 0.03 * agi;
     const skillMoveControl = 1.25 - 0.055 * skill;
     const postureMovePen = posture === 'Prone' ? 1.45 : posture === 'Crouched' ? 1.12 : 1.0;
@@ -228,28 +256,36 @@ function computeShooterDispersionParams(shooter, aimTimeSec, visibility = null, 
   }
 
   // Moving-target tracking & shooter lead uncertainty over bullet time-of-flight (MOA)
+  // When firing from a moving vehicle, use target velocity RELATIVE to shooter velocity for angular pan rate!
   const targetMotion = motion?.targetMotion || null;
   const targetSpeedMs = targetMotion && targetMotion.active && Number.isFinite(targetMotion.speedMs)
     ? Math.max(0, targetMotion.speedMs)
     : 0;
   let targetCrossSpeedMs = 0;
   let targetLeadSigmaMoa = 0;
-  if (targetSpeedMs > 0.15) {
+  const hasShooterVehVel = isVehicleShooter && shooterMotion.active && (Number.isFinite(shooterMotion.vx) || Number.isFinite(shooterMotion.vy));
+  if (targetSpeedMs > 0.15 || hasShooterVehVel) {
     const azRad = (Number(motion?.azimuthDeg) || 0) * DEG_TO_RAD;
     const lox = Math.sin(azRad);
     const loy = Math.cos(azRad);
     const rx = loy;
     const ry = -lox;
-    const vx = Number(targetMotion.vx) || 0;
-    const vy = Number(targetMotion.vy) || 0;
-    targetCrossSpeedMs = Math.round(Math.abs(vx * rx + vy * ry) * 100) / 100;
-    const targetRadialSpeedMs = Math.abs(vx * lox + vy * loy);
+    const tvx = targetSpeedMs > 0.15 ? (Number(targetMotion?.vx) || 0) : 0;
+    const tvy = targetSpeedMs > 0.15 ? (Number(targetMotion?.vy) || 0) : 0;
+    const svx = hasShooterVehVel ? (Number(shooterMotion.vx) || 0) : 0;
+    const svy = hasShooterVehVel ? (Number(shooterMotion.vy) || 0) : 0;
+    const rvx = tvx - svx;
+    const rvy = tvy - svy;
+    targetCrossSpeedMs = Math.round(Math.abs(rvx * rx + rvy * ry) * 100) / 100;
+    const targetRadialSpeedMs = Math.abs(rvx * lox + rvy * loy);
+    const shooterCrossSpeedMs = Math.abs(svx * rx + svy * ry);
     const rangeM = Math.max(2, Number(motion?.rangeM) || 25);
     const tofSec = Math.max(0.01, Number(motion?.nominalTofSec) || rangeM / 750);
 
     const omegaDegPerSec = (targetCrossSpeedMs / rangeM) * RAD_TO_DEG;
     const panMoa = omegaDegPerSec * 60 * 0.14 * (setup?.panMult ?? 1.0);
-    const leadErrM = targetCrossSpeedMs * tofSec * 0.22 + targetRadialSpeedMs * tofSec * 0.06;
+    // Muzzle inherits shooter cross-velocity laterally during TOF; add tracking + lateral deflection uncertainty
+    const leadErrM = targetCrossSpeedMs * tofSec * 0.22 + targetRadialSpeedMs * tofSec * 0.06 + shooterCrossSpeedMs * tofSec * 0.28;
     const leadErrMoa = (leadErrM / rangeM) * 3437.74677;
     const skillLeadMult = 1.25 - 0.055 * skill;
     const agiLeadMult = 1.12 - 0.024 * agi;
@@ -372,9 +408,9 @@ function integrateTrajectory(opts) {
     const corY = -2 * (omegaZ * vvx - omegaX * vvz);
     const corZ = -2 * (omegaX * vvy - omegaY * vvx);
 
-    const ax = -dragFactor * vRelX + corX;
-    const ay = -dragFactor * vRelY - GRAVITY + corY;
-    const az = -dragFactor * vRelZ + corZ;
+    const ax = opts.sustainedThrust ? 0 : (-dragFactor * vRelX + corX);
+    const ay = opts.sustainedThrust ? 0 : (-dragFactor * vRelY - GRAVITY + corY);
+    const az = opts.sustainedThrust ? 0 : (-dragFactor * vRelZ + corZ);
 
     return { dx: vvx, dy: vvy, dz: vvz, dvx: ax, dvy: ay, dvz: az };
   }
@@ -441,12 +477,17 @@ function solveZeroAngle(params, zeroRangeM) {
 }
 
 function resolveExternalAerodynamics(ammo) {
-  const massKg = (Number(ammo?.massGrains) || 175) * 0.00006479891;
+  const massKg = Number.isFinite(ammo?.massKg) && ammo.massKg > 0
+    ? ammo.massKg
+    : (Number(ammo?.massGrains) || 175) * 0.00006479891;
   const dragModel = ammo?.dragModel || 'G1';
+  if (ammo?.sustainedThrust) {
+    return { massKg, bcMetric: 5000, dragTable: ZERO_DRAG_TABLE, sustainedThrust: true };
+  }
   if (dragModel === 'SPHERE') {
     const rM = (Number(ammo?.diameterMm) || 8.38) * 0.0005;
     const areaM2 = Math.max(1e-8, Math.PI * rM * rM);
-    return { massKg, bcMetric: massKg / areaM2, dragTable: SPHERE_TABLE };
+    return { massKg, bcMetric: massKg / areaM2, dragTable: SPHERE_TABLE, sustainedThrust: false };
   }
   if (dragModel === 'ARROW') {
     const rM = (Number(ammo?.diameterMm) || 8.5) * 0.0005;
@@ -454,15 +495,16 @@ function resolveExternalAerodynamics(ammo) {
     const aeroScale = Number.isFinite(ammo?.ballisticCoefficient) && ammo.ballisticCoefficient > 0
       ? Math.min(2.5, Math.max(0.35, ammo.ballisticCoefficient))
       : 1.0;
-    return { massKg, bcMetric: (massKg / areaM2) * aeroScale, dragTable: ARROW_TABLE };
+    return { massKg, bcMetric: (massKg / areaM2) * aeroScale, dragTable: ARROW_TABLE, sustainedThrust: false };
   }
   const bcMetric = (Number(ammo?.ballisticCoefficient) || 0.35) * LB_IN2_TO_KG_M2;
   const dragTable = dragModel === 'G7' ? G7_TABLE : G1_TABLE;
-  return { massKg, bcMetric, dragTable };
+  return { massKg, bcMetric, dragTable, sustainedThrust: false };
 }
 
 function prepareExternalShotContext({ shooter, weapon, ammo, geometry, environment }) {
   const archeryMode = isArcheryWeapon(weapon);
+  const fixedMv = Number(ammo?.fixedMuzzleVelMs) || 0;
   const setup = !archeryMode && weapon
     ? resolveEffectiveWeaponSetup(weapon, shooter, { rangeM: geometry?.rangeM })
     : null;
@@ -473,11 +515,28 @@ function prepareExternalShotContext({ shooter, weapon, ammo, geometry, environme
         massKg: setup.effectiveMassKg
       })
     : weapon;
-  const actualInternal = archeryMode
-    ? simulateBowLaunch({ shooter, weapon, ammo, tempC: environment.tempC })
-    : simulateInternalBallistics({ weapon: effWeapon, ammo, tempC: environment.tempC });
-  const zeroInternal =
-    Math.abs((environment.tempC ?? 15) - 15) < 0.05
+  const buildFixedInternal = (tempC) => {
+    const mv = ammo?.sustainedThrust
+      ? fixedMv
+      : fixedMv * (1 + 0.0004 * ((Number.isFinite(tempC) ? tempC : 15) - 15));
+    const mKg = Number(ammo?.massKg) || ((Number(ammo?.massGrains) || 175) * 0.00006479891);
+    return {
+      muzzleVelocityMs: mv,
+      muzzleEnergyJ: 0.5 * mKg * mv * mv,
+      peakPressurePsi: 0,
+      peakPressureMpa: 0,
+      barrelTransitTimeMs: 0,
+      burnEfficiencyPct: 100
+    };
+  };
+  const actualInternal = fixedMv > 0
+    ? buildFixedInternal(environment.tempC)
+    : archeryMode
+      ? simulateBowLaunch({ shooter, weapon, ammo, tempC: environment.tempC })
+      : simulateInternalBallistics({ weapon: effWeapon, ammo, tempC: environment.tempC });
+  const zeroInternal = fixedMv > 0
+    ? buildFixedInternal(15.0)
+    : Math.abs((environment.tempC ?? 15) - 15) < 0.05
       ? actualInternal
       : (archeryMode
           ? simulateBowLaunch({ shooter, weapon, ammo, tempC: 15.0 })
@@ -485,7 +544,7 @@ function prepareExternalShotContext({ shooter, weapon, ammo, geometry, environme
 
   const muzzleVel = actualInternal.muzzleVelocityMs;
   const zeroMuzzleVel = zeroInternal.muzzleVelocityMs;
-  const { massKg, bcMetric, dragTable } = resolveExternalAerodynamics(ammo);
+  const { massKg, bcMetric, dragTable, sustainedThrust } = resolveExternalAerodynamics(ammo);
   const sightHeightM = ((setup ? setup.effectiveSightHeightMm : weapon.sightHeightMm) || 45) / 1000;
 
   const atm = computeAtmosphere(
@@ -507,6 +566,8 @@ function prepareExternalShotContext({ shooter, weapon, ammo, geometry, environme
     sightHeightM,
     bcMetric,
     dragTable,
+    sustainedThrust,
+    disableCoriolis: Boolean(sustainedThrust),
     rho: atm.rho,
     speedOfSound: atm.speedOfSound,
     latitudeRad,

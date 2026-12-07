@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-312 -243 625 263">
+  <g fill="#36414f" stroke="#718399" stroke-width="2.2" opacity="0.94">
+    <rect data-armor-zone="Lower Left Hull / Rocker" data-material="auto_steel" data-thickness-mm="1.6" data-slope-deg="15" x="-272.5" y="-87" width="545" height="69" rx="4" />
+    <rect data-armor-zone="Left Fender / Engine Bay" data-material="auto_steel" data-thickness-mm="1.4" data-slope-deg="8" x="-272.5" y="-109" width="191" height="24" rx="3" />
+    <rect data-armor-zone="Left Doors / Side Body" data-material="auto_steel" data-thickness-mm="1.4" data-slope-deg="8" x="-82" y="-109" width="278" height="24" rx="2" />
+    <path data-armor-zone="Left Cabin Windows" data-material="tempered_glass" data-thickness-mm="5" data-slope-deg="15" fill="#437490" d="M 180 -109 L 158 -188 L -56 -188 L -82 -109 Z" />
+    <rect data-armor-zone="Roof / Bed Weapon Station" data-material="rha_steel" data-thickness-mm="10" data-slope-deg="15" fill="#475569" x="16" y="-222" width="48" height="34" rx="3" />
+    <circle data-armor-zone="Front (fl) Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="5" data-wheel-key="fl" fill="#1a2028" cx="-169" cy="-40" r="40" />
+    <circle data-armor-zone="Rear (rl) Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="5" data-wheel-key="rl" fill="#1a2028" cx="169" cy="-40" r="40" />
+    <g data-layer="internals" stroke="none">
+      <rect data-module="engine" data-module-label="Engine Block" data-z-ranges="0.25-0.75" fill="#ef4444" fill-opacity="0.72" x="-202" y="-95" width="87" height="42" rx="4" />
+      <rect data-module="radiator" data-module-label="Radiator" data-z-ranges="0.25-0.75" fill="#06b6d4" fill-opacity="0.72" x="-203" y="-95" width="22" height="38" rx="2" />
+      <rect data-module="transmission" data-module-label="Transmission" data-z-ranges="0.35-0.65" fill="#eab308" fill-opacity="0.72" x="-150" y="-42" width="48" height="22" rx="3" />
+      <rect data-module="fuel_tank" data-module-label="Fuel Cell / Tank" data-z-ranges="0.20-0.80" fill="#f97316" fill-opacity="0.72" x="88" y="-52" width="64" height="30" rx="4" />
+      <ellipse data-seat-role="driver" data-seat-index="0" data-seat-label="Driver" data-z-ranges="0.18-0.52" fill="#f59e0b" fill-opacity="0.68" cx="-44" cy="-152" rx="18" ry="24" />
+      <ellipse data-seat-role="commander" data-seat-index="1" data-seat-label="Commander / Co-Driver" data-z-ranges="0.48-0.82" fill="#f59e0b" fill-opacity="0.68" cx="10" cy="-152" rx="18" ry="24" />
+      <ellipse data-seat-role="gunner" data-seat-index="2" data-seat-label="Gunner" data-z-ranges="0.25-0.65" fill="#f59e0b" fill-opacity="0.68" cx="45" cy="-162" rx="17" ry="22" />
+    </g>
+  </g>
+</svg>

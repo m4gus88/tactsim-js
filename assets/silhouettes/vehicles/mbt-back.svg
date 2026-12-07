@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-223 -299 446 319">
+  <g fill="#36414f" stroke="#718399" stroke-width="2.2" opacity="0.94">
+    <rect data-armor-zone="Left Track (Rear)" data-material="rha_steel" data-thickness-mm="28" data-slope-deg="10" data-wheel-key="left_track" fill="#1e242c" x="-183.0" y="-75.60000000000001" width="62" height="75.60000000000001" rx="5" />
+    <rect data-armor-zone="Right Track (Rear)" data-material="rha_steel" data-thickness-mm="28" data-slope-deg="10" data-wheel-key="right_track" fill="#1e242c" x="121.0" y="-75.60000000000001" width="62" height="75.60000000000001" rx="5" />
+    <rect data-armor-zone="Rear Hull / Ramp / Bumper" data-material="composite_chobham" data-thickness-mm="45.0" data-slope-deg="10" x="-121.0" y="-136.64000000000001" width="242" height="92.64000000000001" rx="4" />
+    <rect data-armor-zone="Turret Rear / Bustle" data-material="composite_chobham" data-thickness-mm="54.0" data-slope-deg="15" x="-87" y="-244" width="174" height="107.35999999999999" rx="3" />
+    <g data-layer="internals" stroke="none">
+      <rect data-module="ammo_rack" data-module-label="Turret Bustle Ammo Rack" data-z-ranges="0.10-0.38" fill="#dc2626" fill-opacity="0.72" x="-68" y="-234" width="136" height="32" />
+      <rect data-module="fuel_tank" data-module-label="Rear Fuel Cell" data-z-ranges="0.15-0.45" fill="#f97316" fill-opacity="0.72" x="-73" y="-120.64000000000001" width="145" height="34" rx="4" />
+      <rect data-module="transmission" data-module-label="Rear Differential / Final Drive" data-z-ranges="0.20-0.50" fill="#eab308" fill-opacity="0.72" x="-53" y="-68" width="106" height="20" />
+      <ellipse data-seat-role="passenger" data-seat-index="3" data-seat-label="Rear Crew / Pass" data-z-ranges="0.25-0.70" fill="#f59e0b" fill-opacity="0.68" cx="-48" cy="-190" rx="18" ry="22" />
+    </g>
+  </g>
+</svg>

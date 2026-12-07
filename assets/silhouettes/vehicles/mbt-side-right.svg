@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-436 -299 873 319">
+  <g fill="#36414f" stroke="#718399" stroke-width="2.2" opacity="0.94">
+    <rect data-armor-zone="Lower Right Hull / Rocker" data-material="composite_chobham" data-thickness-mm="126.5" data-slope-deg="15" data-era="true" x="-396.5" y="-119" width="793" height="75" rx="4" />
+    <path data-armor-zone="Upper Right Hull / Glacis" data-material="composite_chobham" data-thickness-mm="110.0" data-slope-deg="30" data-era="true" d="M -396.5 -119 L -384.5 -151 L 354.5 -151 L 396.5 -119 Z" />
+    <path data-armor-zone="Turret Right Armor" data-material="composite_chobham" data-thickness-mm="154.0" data-slope-deg="22" data-era="true" d="M -191.95000000000002 -151 L -146.57999999999998 -244 L 157.05 -244 L 202.42 -151 Z" />
+    <rect data-armor-zone="Main Gun Barrel" data-material="rha_steel" data-thickness-mm="35" data-slope-deg="15" fill="#526173" x="192" y="-198" width="285" height="14" rx="3" />
+    <rect data-armor-zone="Right Track & Roadwheels" data-material="rha_steel" data-thickness-mm="28" data-slope-deg="10" data-wheel-key="right_track" fill="#1e242c" x="-349" y="-72.0" width="698" height="72.0" rx="16" />
+    <g data-layer="internals" stroke="none">
+      <rect data-module="engine" data-module-label="Engine Block" data-z-ranges="0.25-0.75" fill="#ef4444" fill-opacity="0.72" x="-310" y="-127" width="127" height="42" rx="4" />
+      <rect data-module="radiator" data-module-label="Radiator" data-z-ranges="0.25-0.75" fill="#06b6d4" fill-opacity="0.72" x="-223" y="-127" width="22" height="38" rx="2" />
+      <rect data-module="transmission" data-module-label="Transmission" data-z-ranges="0.35-0.65" fill="#eab308" fill-opacity="0.72" x="-302" y="-68" width="48" height="22" rx="3" />
+      <rect data-module="fuel_tank" data-module-label="Fuel Cell / Tank" data-z-ranges="0.20-0.80" fill="#f97316" fill-opacity="0.72" x="-206" y="-78" width="64" height="30" rx="4" />
+      <rect data-module="ammo_rack" data-module-label="Ammunition Rack / Bustle" data-z-ranges="0.25-0.75" fill="#dc2626" fill-opacity="0.72" x="-127" y="-226" width="56" height="34" rx="3" />
+      <rect data-module="turret_ring" data-module-label="Turret Ring Drive" data-z-ranges="0.20-0.80" fill="#8b5cf6" fill-opacity="0.72" x="-50" y="-151" width="100" height="12" />
+      <ellipse data-seat-role="driver" data-seat-index="0" data-seat-label="Driver" data-z-ranges="0.48-0.82" fill="#f59e0b" fill-opacity="0.68" cx="63" cy="-198" rx="18" ry="24" />
+      <ellipse data-seat-role="commander" data-seat-index="1" data-seat-label="Commander / Co-Driver" data-z-ranges="0.18-0.52" fill="#f59e0b" fill-opacity="0.68" cx="-10" cy="-198" rx="18" ry="24" />
+      <ellipse data-seat-role="gunner" data-seat-index="2" data-seat-label="Gunner" data-z-ranges="0.25-0.65" fill="#f59e0b" fill-opacity="0.68" cx="-45" cy="-218" rx="17" ry="22" />
+    </g>
+  </g>
+</svg>

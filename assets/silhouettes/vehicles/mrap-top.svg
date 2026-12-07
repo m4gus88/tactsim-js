@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-167 -367 335 735">
+  <g fill="#36414f" stroke="#718399" stroke-width="2.2" opacity="0.94">
+    <rect data-armor-zone="Hood / Front Glacis (Top)" data-material="rha_steel" data-thickness-mm="28.0" data-slope-deg="22" x="-127.5" y="-322.5" width="255" height="219" rx="6" />
+    <rect data-armor-zone="Cabin Roof / Turret Deck" data-material="rha_steel" data-thickness-mm="16.0" data-slope-deg="12" x="-127.5" y="-103.5" width="255" height="245" rx="3" />
+    <rect data-armor-zone="Rear Deck / Engine Louvers" data-material="rha_steel" data-thickness-mm="18.0" data-slope-deg="15" x="-127.5" y="141.5" width="255" height="181" rx="5" />
+    <g data-layer="internals" stroke="none">
+      <rect data-module="engine" data-module-label="Engine Block" data-z-ranges="0.25-0.85" fill="#ef4444" fill-opacity="0.72" x="-54" y="-264" width="107" height="116" rx="4" />
+      <rect data-module="fuel_tank" data-module-label="Fuel Tank" data-z-ranges="0.40-0.88" fill="#f97316" fill-opacity="0.72" x="-83" y="116" width="102" height="55" rx="4" />
+      <rect data-module="ammo_rack" data-module-label="Ammunition Stowage" data-z-ranges="0.25-0.80" fill="#dc2626" fill-opacity="0.72" x="-57" y="39" width="115" height="44" rx="3" />
+      <circle data-module="turret_ring" data-module-label="Turret Ring" data-z-ranges="0.35-0.65" fill="#8b5cf6" fill-opacity="0.72" cx="0" cy="-15" r="82" />
+      <ellipse data-seat-role="driver" data-seat-index="0" data-seat-label="Driver" data-z-ranges="0.20-0.65" fill="#f59e0b" fill-opacity="0.68" cx="-54" cy="-26" rx="20" ry="24" />
+      <ellipse data-seat-role="commander" data-seat-index="1" data-seat-label="Commander" data-z-ranges="0.20-0.60" fill="#f59e0b" fill-opacity="0.68" cx="43" cy="-10" rx="18" ry="22" />
+      <ellipse data-seat-role="gunner" data-seat-index="2" data-seat-label="Gunner" data-z-ranges="0.20-0.60" fill="#f59e0b" fill-opacity="0.68" cx="-41" cy="-18" rx="18" ry="22" />
+    </g>
+  </g>
+</svg>

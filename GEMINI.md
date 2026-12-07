@@ -91,6 +91,10 @@ tactsim-js/
     ├── cover-damage.js           # Dynamic / Destroyable Cover, Door Swing States, Gunfire/Blast Wear & Breach Gap Engine
     ├── terminal.js               # Cover/Armor/Poncelet tissue solver, wound profile & medical prognosis
     ├── physique.js               # Strength/Agility/Endurance capability readout (lift, carry, speed, jump, sprint endurance)
+    ├── vehicles.js               # Civilian & military vehicle archetypes, torque/gearbox/stall, slip-circle grip, drifting, rollover & crash G-physics
+    ├── vehicle-weapons.js        # Heavy ordnance catalog (.50/14.5/25/30/105/120/125/155mm/ATGM), RHAe oblique pen, ERA & behind-armor spall
+    ├── vehicle-terminal.js       # Multi-aspect SVG armor/module/crew `isPointInFill` solver & crew station readiness
+    ├── vehicle-map.js            # Procedural winding road/track geometry & scaled Chase Map SVG renderer
     ├── conditions.js             # Preexisting medical conditions, alcohol/BAC, pharmacology, stimulant crash & chronic afflictions engine (zero DOM)
     ├── survival.js               # Campaign hourly/daily metabolism, hydration, sleep debt, extreme heat/cold & custom intake solver
     ├── medical.js                # Persistent wounds, ATLS/Parkland hemorrhage/HR/BP/SpO2, single-source coreTempC & care

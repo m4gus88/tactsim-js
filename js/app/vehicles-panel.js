@@ -1,0 +1,1224 @@
+/**
+ * Vehicles & High-Speed Chases Controller (`partials/vehicles.html`).
+ * Shares `db.combatants`, `js/medical.js`, and the topbar Encounter Clock with Infantry mode.
+ */
+
+import {
+  CHASE_OBSTACLE_PRESETS,
+  normalizeChaseObstacle,
+  normalizeChaseTerrain,
+  detectVehicleObstacleCollision,
+  detectUpcomingObstacleEvasion,
+  placePoseOnRoad,
+  resolveRoadGuidanceSteer,
+  resolveVehicleRoadSurface
+} from '../vehicle-map.js';
+import {
+  VEHICLE_ARCHETYPES,
+  SURFACE_TYPES,
+  normalizeVehicleState,
+  setVehicleInstantSpeed,
+  stepVehiclePhysics,
+  attemptRestartEngine,
+  resolveVehicleImpactPhysics
+} from '../vehicles.js';
+import {
+  VEHICLE_WEAPONS,
+  buildBallisticsAdapterForVehicleWeapon,
+  buildVehicleArmorProjectileFromShot,
+  convertSmallArmHitToVehicleProjectile
+} from '../vehicle-weapons.js';
+import { simulateBurstBallistics, computeBurstShotCount } from '../ballistics.js';
+import { evaluateSightlineVisibility } from '../visibility.js';
+import { getCombatantMotionState } from '../movement.js';
+import { canCombatantShoot } from '../species.js';
+import { queryVehicleSvgHit, resolveAndApplyVehicleHit, evaluateVehicleCrewReadiness } from '../vehicle-terminal.js';
+import { applyWoundSpecToCombatant, computeEffectiveCapabilities, buildEffectiveCombatant, startActiveBurnOnCombatant } from '../medical.js';
+import { renderVehiclesWorkspace, syncVehicleAmmoDropdown, populateVehicleEditorModal } from '../ui/vehicles-panel.js';
+import { saveDatabase } from '../data.js';
+import { loadAiConfig, queryGeminiForVehicleUnit } from '../ai-fill.js';
+import { appHooks, appState, db, persistAndRefresh, syncDockVisibility } from './state.js';
+
+import { clientToWorldM } from '../map/state.js';
+
+let mapDrag = null;
+const vehObsCooldowns = new Map();
+
+function resetVehicleDamage(vehicle) {
+  if (!vehicle) return null;
+  const repaired = normalizeVehicleState({
+    id: vehicle.id,
+    name: vehicle.name,
+    archetypeKey: vehicle.archetypeKey,
+    faction: vehicle.faction,
+    driverSkill: vehicle.driverSkill,
+    pos: vehicle.pos,
+    vel: vehicle.vel,
+    drivetrain: {
+      gearMode: vehicle.drivetrain?.gearMode,
+      gear: vehicle.drivetrain?.gear,
+      rpm: vehicle.drivetrain?.rpm,
+      engineStalled: false,
+      restartRemainingSec: 0,
+      shiftDelaySec: 0
+    },
+    control: vehicle.control,
+    seats: vehicle.seats
+  });
+  const idx = db.vehicles.findIndex((x) => x.id === vehicle.id);
+  if (idx >= 0) db.vehicles[idx] = repaired;
+  return repaired;
+}
+
+function getActiveVehicle() {
+  const vm = db.vehicleMap || {};
+  return (db.vehicles || []).find((v) => v.id === vm.selectedVehicleId) || (db.vehicles || [])[0] || null;
+}
+
+function getTargetVehicle() {
+  const vm = db.vehicleMap || {};
+  const active = getActiveVehicle();
+  return (db.vehicles || []).find((v) => v.id === vm.targetVehicleId)
+    || (db.vehicles || []).find((v) => v.id !== active?.id)
+    || active;
+}
+
+function applyCrashTraumaToOccupants(vehicle, occupantEffG, crushLabel) {
+  if (!vehicle || occupantEffG < 6.0) return [];
+  const applied = [];
+  const severity = Math.min(1.0, (occupantEffG - 5.5) / 32);
+  vehicle.seats.forEach((seat) => {
+    if (!seat.combatantId) return;
+    const crew = (db.combatants || []).find((c) => c.id === seat.combatantId);
+    if (!crew) return;
+    const crashSpec = {
+      hitZone: 'Crash Deceleration Trauma',
+      label: `${crushLabel} (${occupantEffG.toFixed(1)} G)`,
+      flags: occupantEffG >= 18 ? ['Severe Crash Shock', 'Blunt Internal / Concussion'] : ['Crash Impact / Whiplash'],
+      bleedExtremityMlSec: 0,
+      bleedPackableMlSec: occupantEffG >= 22 ? severity * 2.5 : 0,
+      bleedInternalMlSec: occupantEffG >= 18 ? severity * 3.8 : 0,
+      burnFluidLossMlSec: 0,
+      burnTbsaPct: 0,
+      pneumoAdd: occupantEffG >= 26 ? 0.25 : 0,
+      cardiacAdd: 0,
+      concussionAdd: Math.round(severity * 42),
+      painAdd: Math.round(12 + severity * 45),
+      paralyzed: false,
+      legsDisabled: false,
+      armsDisabled: false,
+      lethalCns: false,
+      incapCategory: occupantEffG >= 20 ? 'shock' : 'stun',
+      incapPct: Math.round(Math.min(92, severity * 68)),
+      unconsciousPct: Math.round(Math.min(75, Math.max(0, (occupantEffG - 16) * 2.2)))
+    };
+    const res = applyWoundSpecToCombatant(crew, crashSpec, null, Math.random, db.clock);
+    applied.push({ name: crew.name, outcome: res?.rollResult?.outcome || crew.medical?.consciousness || 'conscious' });
+  });
+  return applied;
+}
+
+/**
+ * Step every vehicle + mounted crew effects forward on the shared Encounter Clock (`dtSec`).
+ */
+export function stepVehiclesOnClock(deltaSeconds) {
+  if (!Array.isArray(db.vehicles) || db.vehicles.length === 0 || deltaSeconds <= 0) return;
+  const vm = db.vehicleMap || {};
+  const roadKey = vm.roadPreset || 'highway_sweep';
+  const baseSurface = vm.surfaceKey || 'dry_asphalt';
+
+  const d100El = document.getElementById('veh-drive-d100');
+  const rawRollVal = d100El && d100El.value.trim() !== '' ? Number(d100El.value) : null;
+  const activeId = vm.selectedVehicleId || db.vehicles[0]?.id;
+
+  db.vehicles = db.vehicles.map((rawV) => {
+    const drvSeat = (rawV.seats || []).find((s) => s.role === 'driver');
+    const drvChar = drvSeat?.combatantId ? (db.combatants || []).find((c) => c.id === drvSeat.combatantId) : null;
+    const drvCaps = drvChar ? computeEffectiveCapabilities(drvChar, db) : null;
+    const skillPen = drvChar && drvCaps ? Math.max(0, (drvChar.skill || 6) - drvCaps.effectiveSkill) : 0;
+
+    const roadCheck = resolveVehicleRoadSurface(rawV, roadKey, baseSurface, vm.terrainZones || []);
+    const evasion = rawV.control?.mode !== 'ram' && rawV.control?.mode !== 'manual'
+      ? detectUpcomingObstacleEvasion(rawV, vm.obstacles || [])
+      : { evading: false, swerveSteer: null };
+    const useGuidance = vm.followRoad !== false && (rawV.control?.mode !== 'manual');
+    const roadSteerFn = (vehState) => {
+      if (vehState.control?.mode !== 'ram' && vehState.control?.mode !== 'manual') {
+        const subEv = detectUpcomingObstacleEvasion(vehState, vm.obstacles || []);
+        if (subEv.evading && subEv.swerveSteer !== null) return subEv.swerveSteer;
+      }
+      return useGuidance ? resolveRoadGuidanceSteer(vehState, roadKey) : undefined;
+    };
+
+    let nextV = stepVehiclePhysics(rawV, {
+      surfaceKey: roadCheck.surfaceKey,
+      allVehicles: db.vehicles,
+      driverConscious: drvChar ? drvChar.medical?.consciousness === 'conscious' : true,
+      skillPenalty: skillPen,
+      roadSteerFn,
+      evadingObstacle: evasion.evading,
+      trippedCurb: roadCheck.hitGuardrail && Math.abs(rawV.telemetry?.latAccelG || 0) > 0.45,
+      d100Roll: rawV.id === activeId ? rawRollVal : null
+    }, db.environment, deltaSeconds);
+
+    // Check swept + endpoint Chase Map barrier/obstacle collisions
+    const obsHit = detectVehicleObstacleCollision(nextV, vm.obstacles || [], rawV.pos);
+    if (obsHit && obsHit.obs && (nextV.telemetry?.speedMs || 0) > 1.5) {
+      const cdKey = `${nextV.id}:${obsHit.obs.id}`;
+      if ((vehObsCooldowns.get(cdKey) || -1) <= db.clock) {
+        vehObsCooldowns.set(cdKey, db.clock + 0.9);
+        const crash = resolveVehicleImpactPhysics({
+          vehicleA: nextV,
+          vehicleB: null,
+          barrierMassKg: obsHit.obs.massKg,
+          barrierStiffnessKNm: obsHit.obs.stiffnessKNm,
+          impactAngleDeg: obsHit.impactAngleDeg
+        });
+        nextV = crash.vehicleA;
+        const obs = obsHit.obs;
+        const obsDmg = Math.min(100, Math.round((crash.crushEnergyKj * 100) / Math.max(25, obs.massKg * 0.08)));
+        obs.integrityPct = Math.max(0, Math.round(obs.integrityPct - obsDmg));
+        if (obs.integrityPct <= 5) obs.destroyed = true;
+        const trauma = applyCrashTraumaToOccupants(nextV, crash.occupantEffectiveG_A, `${obs.label} Crash`);
+        const logEl = document.getElementById('veh-crash-log');
+        if (logEl) {
+          logEl.textContent = `${nextV.name} hit ${obs.label} @ ${crash.closingSpeedKmh} km/h: ${crash.peakG_A}G (${crash.occupantEffectiveG_A}G crew) • Barrier ${obs.integrityPct}%` +
+            (trauma.length ? ` • Crew: ${trauma.map((t) => `${t.name}:${t.outcome}`).join(', ')}` : '');
+        }
+      }
+    }
+
+    // Advance turret reload timers & active cabin fire heat against mounted crew
+    nextV.mounts.forEach((m) => {
+      if (m.reloadRemainingSec > 0) {
+        const loaderSeat = nextV.seats.find((s) => s.role === 'loader') || nextV.seats.find((s) => s.role === 'gunner');
+        const loaderChar = loaderSeat?.combatantId ? (db.combatants || []).find((c) => c.id === loaderSeat.combatantId) : null;
+        const loadSpd = m.autoloader ? 1.0 : (loaderChar ? computeEffectiveCapabilities(loaderChar, db).actionSpeedMult : 1.0);
+        m.reloadRemainingSec = Math.max(0, m.reloadRemainingSec - deltaSeconds * loadSpd);
+      }
+    });
+
+    if (nextV.modules?.onFire) {
+      nextV.seats.forEach((s) => {
+        if (!s.combatantId) return;
+        const cr = (db.combatants || []).find((c) => c.id === s.combatantId);
+        if (cr && (cr.medical?.activeBurns || []).length === 0) {
+          startActiveBurnOnCombatant(cr, {
+            sourceId: `veh_fire_${nextV.id}`,
+            label: `${nextV.name} Cabin Fire`,
+            heatFluxKwM2: 32,
+            coverageMode: 'region',
+            zoneName: 'Thorax (Center Mass)'
+          }, db.clock);
+        }
+      });
+    }
+
+    return nextV;
+  });
+}
+
+export async function refreshVehiclesView() {
+  await renderVehiclesWorkspace(db, appState, {
+    onSelectVehicle(vehId, isTarget) {
+      if (!db.vehicleMap) db.vehicleMap = {};
+      if (isTarget) {
+        db.vehicleMap.targetVehicleId = vehId;
+        appState.vehLastShots = null;
+      } else {
+        db.vehicleMap.selectedVehicleId = vehId;
+      }
+      saveDatabase(db);
+      refreshVehiclesView();
+    },
+    onRemoveVehicle(vehId) {
+      db.vehicles = (db.vehicles || []).filter((v) => v.id !== vehId);
+      if (db.vehicleMap?.selectedVehicleId === vehId) {
+        db.vehicleMap.selectedVehicleId = db.vehicles[0]?.id || null;
+      }
+      if (db.vehicleMap?.targetVehicleId === vehId) {
+        db.vehicleMap.targetVehicleId = db.vehicles[1]?.id || db.vehicles[0]?.id || null;
+      }
+      saveDatabase(db);
+      refreshVehiclesView();
+    },
+    onAssignSeat(vehId, seatId, combatantId) {
+      const v = (db.vehicles || []).find((x) => x.id === vehId);
+      if (!v) return;
+      // Remove combatant from any other seat first so nobody is duplicated
+      if (combatantId) {
+        db.vehicles.forEach((ov) => ov.seats.forEach((os) => {
+          if (os.combatantId === combatantId) os.combatantId = null;
+        }));
+      }
+      const seat = v.seats.find((s) => s.id === seatId);
+      if (seat) seat.combatantId = combatantId;
+      saveDatabase(db);
+      refreshVehiclesView();
+    },
+    onToggleHatch(vehId, seatId) {
+      const v = (db.vehicles || []).find((x) => x.id === vehId);
+      const seat = v?.seats.find((s) => s.id === seatId);
+      if (!seat) return;
+      seat.hatchOpen = !Boolean(seat.hatchOpen);
+      seat.exposed = seat.hatchOpen;
+      saveDatabase(db);
+      refreshVehiclesView();
+    },
+    onOpenOccupantMed(charId) {
+      appHooks.openMedicalModal?.(charId);
+    }
+  });
+}
+
+export function bindVehiclesPanelEvents() {
+  document.getElementById('btn-toggle-vehicles')?.addEventListener('click', () => {
+    if (!db.uiPanels) db.uiPanels = {};
+    db.uiPanels.vehicles = !Boolean(db.uiPanels.vehicles);
+    saveDatabase(db);
+    syncDockVisibility();
+    if (db.uiPanels.vehicles) refreshVehiclesView();
+  });
+
+  // Dock tabs (Drive / Crew / Combat)
+  document.querySelectorAll('.veh-dock-tabs .veh-tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tab = btn.dataset.vehTab;
+      document.querySelectorAll('.veh-dock-tabs .veh-tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      document.getElementById('veh-pane-drive')?.classList.toggle('hidden', tab !== 'drive');
+      document.getElementById('veh-pane-crew')?.classList.toggle('hidden', tab !== 'crew');
+      document.getElementById('veh-pane-combat')?.classList.toggle('hidden', tab !== 'combat');
+      if (tab === 'combat') refreshVehiclesView();
+    });
+  });
+
+  // Road, Surface, Follow, Zoom & Chase Step
+  document.getElementById('veh-road-select')?.addEventListener('change', (e) => {
+    db.vehicleMap.roadPreset = e.target.value;
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+  document.getElementById('veh-surface-select')?.addEventListener('change', (e) => {
+    db.vehicleMap.surfaceKey = e.target.value;
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+  document.getElementById('veh-follow-road')?.addEventListener('change', (e) => {
+    db.vehicleMap.followRoad = e.target.checked;
+    saveDatabase(db);
+  });
+  document.getElementById('veh-cam-follow')?.addEventListener('change', (e) => {
+    db.vehicleMap.followSelected = e.target.checked;
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+  document.getElementById('veh-zoom-in')?.addEventListener('click', () => {
+    db.vehicleMap.viewWidthM = Math.max(40, Math.round((db.vehicleMap.viewWidthM || 240) * 0.72));
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+  document.getElementById('veh-zoom-out')?.addEventListener('click', () => {
+    db.vehicleMap.viewWidthM = Math.min(2400, Math.round((db.vehicleMap.viewWidthM || 240) * 1.38));
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+  document.getElementById('btn-veh-step-2s')?.addEventListener('click', () => {
+    appHooks.advanceClock?.(2.0);
+  });
+
+  // Chase Map Tool Switch & Obstacle / Terrain Edit Controls
+  const setTool = (tool) => {
+    db.vehicleMap.tool = tool;
+    if (tool !== 'select') {
+      db.vehicleMap.selectedObstacleId = null;
+      db.vehicleMap.selectedTerrainId = null;
+    }
+    saveDatabase(db);
+    refreshVehiclesView();
+  };
+  document.getElementById('btn-veh-tool-select')?.addEventListener('click', () => setTool('select'));
+  document.getElementById('btn-veh-tool-place')?.addEventListener('click', () => setTool('place_vehicle'));
+  document.getElementById('btn-veh-tool-obs')?.addEventListener('click', () => setTool('draw_obstacle'));
+  document.getElementById('btn-veh-tool-ter')?.addEventListener('click', () => setTool('draw_terrain'));
+
+  const getSelObs = () => (db.vehicleMap?.obstacles || []).find((o) => o.id === db.vehicleMap.selectedObstacleId) || null;
+  const getSelTer = () => (db.vehicleMap?.terrainZones || []).find((t) => t.id === db.vehicleMap.selectedTerrainId) || null;
+
+  document.getElementById('veh-obs-preset')?.addEventListener('change', (e) => {
+    const p = CHASE_OBSTACLE_PRESETS[e.target.value];
+    if (!p) return;
+    const obs = getSelObs();
+    if (obs) {
+      obs.preset = p.key;
+      obs.label = p.label;
+      obs.massKg = p.massKg;
+      obs.stiffnessKNm = p.stiffnessKNm;
+      obs.thicknessMm = p.thicknessMm;
+      obs.heightM = p.heightM;
+    } else {
+      db.vehicleMap.drawObsPreset = p.key;
+    }
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+  const bindObsNum = (id, fn) => {
+    document.getElementById(id)?.addEventListener('change', (e) => {
+      const obs = getSelObs();
+      if (!obs) return;
+      fn(obs, e);
+      saveDatabase(db);
+      refreshVehiclesView();
+    });
+  };
+  bindObsNum('veh-obs-label', (o, e) => { o.label = e.target.value.trim() || 'Barrier'; });
+  bindObsNum('veh-obs-mass', (o, e) => { o.massKg = Math.max(40, Number(e.target.value) || 500); });
+  bindObsNum('veh-obs-stiff', (o, e) => { o.stiffnessKNm = Math.max(80, Number(e.target.value) || 500); });
+  bindObsNum('veh-obs-int', (o, e) => {
+    o.integrityPct = Math.min(100, Math.max(0, Number(e.target.value) || 0));
+    o.destroyed = o.integrityPct <= 5;
+  });
+  document.getElementById('btn-veh-obs-repair')?.addEventListener('click', () => {
+    const obs = getSelObs();
+    if (!obs) return;
+    obs.integrityPct = 100;
+    obs.destroyed = false;
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+  document.getElementById('btn-veh-obs-delete')?.addEventListener('click', () => {
+    if (!db.vehicleMap.selectedObstacleId) return;
+    db.vehicleMap.obstacles = (db.vehicleMap.obstacles || []).filter((o) => o.id !== db.vehicleMap.selectedObstacleId);
+    db.vehicleMap.selectedObstacleId = null;
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+
+  document.getElementById('veh-ter-surface')?.addEventListener('change', (e) => {
+    const ter = getSelTer();
+    const sKey = e.target.value;
+    if (ter) {
+      ter.surfaceKey = sKey;
+      ter.label = SURFACE_TYPES[sKey]?.label || sKey;
+    } else {
+      db.vehicleMap.drawTerSurface = sKey;
+    }
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+  document.getElementById('veh-ter-label')?.addEventListener('change', (e) => {
+    const ter = getSelTer();
+    if (!ter) return;
+    ter.label = e.target.value.trim() || 'Terrain';
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+  document.getElementById('veh-ter-radius')?.addEventListener('change', (e) => {
+    const r = Math.min(250, Math.max(3, Number(e.target.value) || 18));
+    const ter = getSelTer();
+    if (ter) ter.radiusM = r;
+    else db.vehicleMap.drawTerRadiusM = r;
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+  document.getElementById('btn-veh-ter-delete')?.addEventListener('click', () => {
+    if (!db.vehicleMap.selectedTerrainId) return;
+    db.vehicleMap.terrainZones = (db.vehicleMap.terrainZones || []).filter((t) => t.id !== db.vehicleMap.selectedTerrainId);
+    db.vehicleMap.selectedTerrainId = null;
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+
+  // Chase Map Zoom Wheel, Pan, Free Vehicle Move, Rotation & Obstacle/Terrain Drawing
+  const mapSvg = document.getElementById('vehicle-map-svg');
+  if (mapSvg) {
+    mapSvg.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const factor = e.deltaY > 0 ? 1.18 : 0.84;
+      db.vehicleMap.viewWidthM = Math.max(40, Math.min(2400, Math.round((db.vehicleMap.viewWidthM || 240) * factor)));
+      saveDatabase(db);
+      refreshVehiclesView();
+    }, { passive: false });
+    mapSvg.addEventListener('pointerdown', (e) => {
+      const worldPt = clientToWorldM(mapSvg, e.clientX, e.clientY);
+      const tool = db.vehicleMap?.tool || 'select';
+      if (tool === 'place_vehicle' && worldPt) {
+        e.stopPropagation();
+        const activeVeh = getActiveVehicle();
+        if (activeVeh) {
+          activeVeh.pos.xM = Math.round(worldPt.xM * 10) / 10;
+          activeVeh.pos.yM = Math.round(worldPt.yM * 10) / 10;
+          appState.vehPlacePreview = { xM: activeVeh.pos.xM, yM: activeVeh.pos.yM, facingDeg: activeVeh.pos.facingDeg || 0 };
+          mapDrag = { mode: 'place_veh', vehId: activeVeh.id, xM: activeVeh.pos.xM, yM: activeVeh.pos.yM, startX: e.clientX, startY: e.clientY, moved: false };
+          refreshVehiclesView();
+        }
+        return;
+      }
+      if (tool === 'draw_obstacle' && worldPt) {
+        e.stopPropagation();
+        mapDrag = { mode: 'draw_obs', startX: e.clientX, startY: e.clientY, x1M: worldPt.xM, y1M: worldPt.yM, moved: false };
+        appState.vehObsPreview = { x1M: worldPt.xM, y1M: worldPt.yM, x2M: worldPt.xM, y2M: worldPt.yM };
+        return;
+      }
+      if (tool === 'draw_terrain' && worldPt) {
+        e.stopPropagation();
+        const sKey = db.vehicleMap.drawTerSurface || 'ice_snow';
+        const r = db.vehicleMap.drawTerRadiusM || 18;
+        const newTer = normalizeChaseTerrain({
+          id: `vter_${Date.now().toString(36).slice(-4)}`,
+          label: SURFACE_TYPES[sKey]?.label || 'Terrain Patch',
+          surfaceKey: sKey,
+          xM: Math.round(worldPt.xM * 10) / 10,
+          yM: Math.round(worldPt.yM * 10) / 10,
+          radiusM: r
+        }, (db.vehicleMap.terrainZones || []).length);
+        if (!Array.isArray(db.vehicleMap.terrainZones)) db.vehicleMap.terrainZones = [];
+        db.vehicleMap.terrainZones.push(newTer);
+        db.vehicleMap.selectedObstacleId = null;
+        db.vehicleMap.selectedTerrainId = newTer.id;
+        db.vehicleMap.tool = 'select';
+        saveDatabase(db);
+        refreshVehiclesView();
+        return;
+      }
+
+      const rotEl = e.target.closest?.('[data-veh-rotate-id]');
+      if (rotEl) {
+        e.stopPropagation();
+        const vehId = rotEl.getAttribute('data-veh-rotate-id');
+        mapDrag = { mode: 'rotate', vehId, startX: e.clientX, startY: e.clientY, moved: false };
+        return;
+      }
+      const vehEl = e.target.closest?.('[data-vehicle-id]');
+      if (vehEl) {
+        e.stopPropagation();
+        const vehId = vehEl.getAttribute('data-vehicle-id');
+        const v = (db.vehicles || []).find((x) => x.id === vehId);
+        if (v && worldPt) {
+          db.vehicleMap.selectedObstacleId = null;
+          db.vehicleMap.selectedTerrainId = null;
+          mapDrag = {
+            mode: e.shiftKey ? 'shift_select' : 'move',
+            vehId,
+            shiftKey: e.shiftKey,
+            startX: e.clientX,
+            startY: e.clientY,
+            moved: false,
+            offsetX: v.pos.xM - worldPt.xM,
+            offsetY: v.pos.yM - worldPt.yM
+          };
+        }
+        return;
+      }
+      const obsEl = e.target.closest?.('[data-veh-obs-id]');
+      if (obsEl) {
+        e.stopPropagation();
+        db.vehicleMap.selectedObstacleId = obsEl.getAttribute('data-veh-obs-id');
+        db.vehicleMap.selectedTerrainId = null;
+        saveDatabase(db);
+        refreshVehiclesView();
+        return;
+      }
+      const terEl = e.target.closest?.('[data-veh-ter-id]');
+      if (terEl && worldPt) {
+        e.stopPropagation();
+        const terId = terEl.getAttribute('data-veh-ter-id');
+        const ter = (db.vehicleMap.terrainZones || []).find((t) => t.id === terId);
+        db.vehicleMap.selectedTerrainId = terId;
+        db.vehicleMap.selectedObstacleId = null;
+        if (ter) {
+          mapDrag = {
+            mode: 'move_ter',
+            terId,
+            startX: e.clientX,
+            startY: e.clientY,
+            moved: false,
+            offsetX: ter.xM - worldPt.xM,
+            offsetY: ter.yM - worldPt.yM
+          };
+        }
+        return;
+      }
+      db.vehicleMap.selectedObstacleId = null;
+      db.vehicleMap.selectedTerrainId = null;
+      mapDrag = {
+        mode: 'pan',
+        startX: e.clientX,
+        startY: e.clientY,
+        moved: false,
+        cx0: db.vehicleMap.viewCenterX || 0,
+        cy0: db.vehicleMap.viewCenterY || 0
+      };
+      db.vehicleMap.followSelected = false;
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!mapDrag) return;
+      if (Math.hypot(e.clientX - mapDrag.startX, e.clientY - mapDrag.startY) > 4) {
+        mapDrag.moved = true;
+      }
+      if (mapDrag.mode === 'pan') {
+        const rect = mapSvg.getBoundingClientRect();
+        const mPerPx = (db.vehicleMap.viewWidthM || 240) / Math.max(100, rect.width);
+        db.vehicleMap.viewCenterX = mapDrag.cx0 - (e.clientX - mapDrag.startX) * mPerPx;
+        db.vehicleMap.viewCenterY = mapDrag.cy0 + (e.clientY - mapDrag.startY) * mPerPx;
+        refreshVehiclesView();
+        return;
+      }
+      const worldPt = clientToWorldM(mapSvg, e.clientX, e.clientY);
+      if (!worldPt) return;
+      if (mapDrag.mode === 'place_veh') {
+        const vPlace = (db.vehicles || []).find((x) => x.id === mapDrag.vehId);
+        if (vPlace) {
+          const dx = worldPt.xM - mapDrag.xM;
+          const dy = worldPt.yM - mapDrag.yM;
+          if (Math.hypot(dx, dy) > 0.6) {
+            vPlace.pos.facingDeg = Math.round((((Math.atan2(dx, dy) * 180) / Math.PI) + 360) % 360);
+          }
+          appState.vehPlacePreview = { xM: vPlace.pos.xM, yM: vPlace.pos.yM, facingDeg: vPlace.pos.facingDeg };
+          refreshVehiclesView();
+        }
+        return;
+      }
+      if (mapDrag.mode === 'draw_obs') {
+        appState.vehObsPreview = { x1M: mapDrag.x1M, y1M: mapDrag.y1M, x2M: worldPt.xM, y2M: worldPt.yM };
+        refreshVehiclesView();
+        return;
+      }
+      if (mapDrag.mode === 'move_ter' && mapDrag.moved) {
+        const ter = (db.vehicleMap.terrainZones || []).find((t) => t.id === mapDrag.terId);
+        if (ter) {
+          ter.xM = Math.round((worldPt.xM + mapDrag.offsetX) * 10) / 10;
+          ter.yM = Math.round((worldPt.yM + mapDrag.offsetY) * 10) / 10;
+          refreshVehiclesView();
+        }
+        return;
+      }
+      const v = (db.vehicles || []).find((x) => x.id === mapDrag.vehId);
+      if (!v || !mapDrag.moved) return;
+      if (mapDrag.mode === 'move') {
+        appState.isDraggingVehicle = true;
+        v.pos.xM = Math.round((worldPt.xM + mapDrag.offsetX) * 10) / 10;
+        v.pos.yM = Math.round((worldPt.yM + mapDrag.offsetY) * 10) / 10;
+        refreshVehiclesView();
+      } else if (mapDrag.mode === 'rotate' || (mapDrag.mode === 'shift_select' && mapDrag.moved)) {
+        const dx = worldPt.xM - v.pos.xM;
+        const dy = worldPt.yM - v.pos.yM;
+        if (Math.hypot(dx, dy) > 0.2) {
+          v.pos.facingDeg = Math.round((((Math.atan2(dx, dy) * 180) / Math.PI) + 360) % 360);
+          refreshVehiclesView();
+        }
+      }
+    });
+    window.addEventListener('pointerup', () => {
+      if (!mapDrag) return;
+      const d = mapDrag;
+      mapDrag = null;
+      appState.isDraggingVehicle = false;
+      appState.vehPlacePreview = null;
+      if (d.mode === 'place_veh') {
+        db.vehicleMap.tool = 'select';
+      } else if (d.mode === 'draw_obs') {
+        const prev = appState.vehObsPreview;
+        appState.vehObsPreview = null;
+        if (prev && Math.hypot(prev.x2M - prev.x1M, prev.y2M - prev.y1M) >= 1.5) {
+          const pKey = db.vehicleMap.drawObsPreset || 'jersey_barrier';
+          const newObs = normalizeChaseObstacle({
+            id: `vobs_${Date.now().toString(36).slice(-4)}`,
+            preset: pKey,
+            x1M: Math.round(prev.x1M * 10) / 10,
+            y1M: Math.round(prev.y1M * 10) / 10,
+            x2M: Math.round(prev.x2M * 10) / 10,
+            y2M: Math.round(prev.y2M * 10) / 10
+          }, (db.vehicleMap.obstacles || []).length);
+          if (!Array.isArray(db.vehicleMap.obstacles)) db.vehicleMap.obstacles = [];
+          db.vehicleMap.obstacles.push(newObs);
+          db.vehicleMap.selectedObstacleId = newObs.id;
+          db.vehicleMap.selectedTerrainId = null;
+          db.vehicleMap.tool = 'select';
+        }
+      } else if (!d.moved && (d.mode === 'move' || d.mode === 'shift_select') && d.vehId) {
+        if (d.shiftKey) db.vehicleMap.targetVehicleId = d.vehId;
+        else db.vehicleMap.selectedVehicleId = d.vehId;
+      }
+      saveDatabase(db);
+      refreshVehiclesView();
+    });
+  }
+
+  // Spawn New Vehicle directly onto current road
+  document.getElementById('btn-veh-spawn')?.addEventListener('click', () => {
+    const archKey = document.getElementById('veh-spawn-arch')?.value || 'civ_sedan';
+    const faction = document.getElementById('veh-spawn-faction')?.value || 'neutral';
+    const active = getActiveVehicle();
+    const spawnY = active ? active.pos.yM - 25 : (db.vehicles.length * -20);
+    const lane = (db.vehicles.length % 2 === 0) ? 2.2 : -2.2;
+    const roadPose = placePoseOnRoad(db.vehicleMap?.roadPreset || 'highway_sweep', spawnY, lane);
+    const v = normalizeVehicleState({
+      id: `veh_${archKey}_${Date.now().toString(36).slice(-4)}`,
+      archetypeKey: archKey,
+      faction,
+      pos: roadPose
+    }, db.vehicles.length);
+    db.vehicles.push(v);
+    db.vehicleMap.selectedVehicleId = v.id;
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+
+  // Drive Controls
+  const bindCtrl = (id, fn) => {
+    document.getElementById(id)?.addEventListener('change', (e) => {
+      const v = getActiveVehicle();
+      if (!v) return;
+      fn(v, e);
+      saveDatabase(db);
+      refreshVehiclesView();
+    });
+  };
+  bindCtrl('veh-ctrl-mode', (v, e) => { v.control.mode = e.target.value; });
+  bindCtrl('veh-ctrl-target-veh', (v, e) => { v.control.targetVehicleId = e.target.value || null; });
+  bindCtrl('veh-ctrl-speed', (v, e) => { v.control.targetSpeedKmh = Number(e.target.value) || 0; });
+  bindCtrl('veh-ctrl-gearmode', (v, e) => { v.drivetrain.gearMode = e.target.value; });
+  bindCtrl('veh-ctrl-gear', (v, e) => { v.drivetrain.gear = parseInt(e.target.value, 10) || 1; });
+  bindCtrl('veh-ctrl-handbrake', (v, e) => { v.control.handbrake = e.target.checked; });
+  bindCtrl('veh-pos-x', (v, e) => { v.pos.xM = Number(e.target.value) || 0; });
+  bindCtrl('veh-pos-y', (v, e) => { v.pos.yM = Number(e.target.value) || 0; });
+  bindCtrl('veh-pos-heading', (v, e) => { v.pos.facingDeg = (((Number(e.target.value) || 0) % 360) + 360) % 360; });
+  document.getElementById('veh-pos-speed')?.addEventListener('change', (e) => {
+    const v = getActiveVehicle();
+    if (!v) return;
+    const updated = setVehicleInstantSpeed(v, Number(e.target.value) || 0);
+    const idx = db.vehicles.findIndex((x) => x.id === v.id);
+    if (idx >= 0 && updated) db.vehicles[idx] = updated;
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+  document.getElementById('btn-veh-snap-road')?.addEventListener('click', () => {
+    const v = getActiveVehicle();
+    if (!v) return;
+    const lane = (String(v.id || '').length % 2 === 0) ? 2.2 : -2.2;
+    v.pos = placePoseOnRoad(db.vehicleMap?.roadPreset || 'highway_sweep', v.pos?.yM || 0, lane);
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+
+  const skillBox = document.getElementById('veh-ctrl-driver-skill');
+  if (skillBox) {
+    const syncSkill = () => {
+      const v = getActiveVehicle();
+      if (!v) return;
+      v.driverSkill = Math.min(10, Math.max(1, Math.round(Number(skillBox.value) || 6)));
+      saveDatabase(db);
+    };
+    skillBox.addEventListener('input', syncSkill);
+    skillBox.addEventListener('change', () => {
+      syncSkill();
+      refreshVehiclesView();
+    });
+  }
+
+  const bindRange = (id, lblId, prop) => {
+    document.getElementById(id)?.addEventListener('input', (e) => {
+      const v = getActiveVehicle();
+      if (!v) return;
+      const pct = Number(e.target.value) || 0;
+      v.control[prop] = pct / 100;
+      document.getElementById(lblId).textContent = `${pct}%`;
+      saveDatabase(db);
+    });
+  };
+  bindRange('veh-ctrl-throttle', 'veh-lbl-throttle', 'throttle');
+  bindRange('veh-ctrl-brake', 'veh-lbl-brake', 'brake');
+  bindRange('veh-ctrl-steer', 'veh-lbl-steer', 'steerRatio');
+
+  document.getElementById('btn-veh-restart')?.addEventListener('click', () => {
+    const v = getActiveVehicle();
+    if (!v) return;
+    const res = attemptRestartEngine(v, v.driverSkill);
+    const idx = db.vehicles.findIndex((x) => x.id === v.id);
+    if (idx >= 0) db.vehicles[idx] = res.vehicle;
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+
+  // Crashes & Ram/PIT
+  document.getElementById('btn-veh-crash-barrier')?.addEventListener('click', () => {
+    const v = getActiveVehicle();
+    if (!v) return;
+    const res = resolveVehicleImpactPhysics({ vehicleA: v, vehicleB: null, impactAngleDeg: 0 });
+    const idx = db.vehicles.findIndex((x) => x.id === v.id);
+    if (idx >= 0) db.vehicles[idx] = res.vehicleA;
+    const trauma = applyCrashTraumaToOccupants(res.vehicleA, res.occupantEffectiveG_A, 'Barrier Crash');
+    document.getElementById('veh-crash-log').textContent =
+      `Crash @ ${res.closingSpeedKmh} km/h: ${res.peakG_A}G peak (${res.occupantEffectiveG_A}G crew) • Crush ${res.crushEnergyKj} kJ` +
+      (trauma.length ? ` • Crew: ${trauma.map((t) => `${t.name}:${t.outcome}`).join(', ')}` : '');
+    persistAndRefresh();
+    refreshVehiclesView();
+  });
+
+  document.getElementById('btn-veh-ram-target')?.addEventListener('click', () => {
+    const v = getActiveVehicle();
+    const tgt = getTargetVehicle();
+    if (!v || !tgt || v.id === tgt.id) return;
+    const isPit = v.control.mode === 'pit';
+    const res = resolveVehicleImpactPhysics({ vehicleA: v, vehicleB: tgt, impactAngleDeg: isPit ? 22 : 5, isPitManeuver: isPit });
+    const iA = db.vehicles.findIndex((x) => x.id === v.id);
+    const iB = db.vehicles.findIndex((x) => x.id === tgt.id);
+    if (iA >= 0) db.vehicles[iA] = res.vehicleA;
+    if (iB >= 0) db.vehicles[iB] = res.vehicleB;
+    applyCrashTraumaToOccupants(res.vehicleA, res.occupantEffectiveG_A, isPit ? 'PIT Impact' : 'Vehicle Ram');
+    applyCrashTraumaToOccupants(res.vehicleB, res.occupantEffectiveG_B, isPit ? 'PIT Spinout' : 'Rammed');
+    document.getElementById('veh-crash-log').textContent =
+      `${isPit ? 'PIT' : 'Ram'} Δv ${res.closingSpeedKmh} km/h: Attacker ${res.peakG_A}G / Target ${res.peakG_B}G (Yaw ${res.vehicleB.vel.yawRateDegS}°/s)`;
+    persistAndRefresh();
+    refreshVehiclesView();
+  });
+
+  // Crew Bail Out & Full Repair
+  document.getElementById('btn-veh-bailout')?.addEventListener('click', () => {
+    const v = getActiveVehicle();
+    if (!v) return;
+    let count = 0;
+    v.seats.forEach((s, i) => {
+      if (!s.combatantId) return;
+      const crew = (db.combatants || []).find((c) => c.id === s.combatantId);
+      if (crew) {
+        crew.pos = { xM: (i % 2 === 0 ? -3 : 3) + i, yM: -2 + i, facingDeg: 0 };
+        count++;
+      }
+      s.combatantId = null;
+    });
+    saveDatabase(db);
+    persistAndRefresh();
+    refreshVehiclesView();
+    if (count > 0) document.getElementById('veh-crash-log').textContent = `Bailed out ${count} crew member(s) to Tactical Map.`;
+  });
+
+  const handleRepairActive = () => {
+    const v = getActiveVehicle();
+    if (!v) return;
+    resetVehicleDamage(v);
+    saveDatabase(db);
+    refreshVehiclesView();
+  };
+  document.getElementById('btn-veh-repair-all')?.addEventListener('click', handleRepairActive);
+  document.getElementById('btn-veh-reset-damage')?.addEventListener('click', handleRepairActive);
+  document.getElementById('btn-veh-reset-target-dmg')?.addEventListener('click', () => {
+    const tgt = getTargetVehicle();
+    if (!tgt) return;
+    resetVehicleDamage(tgt);
+    appState.vehLastShots = null;
+    const outEl = document.getElementById('veh-hit-readout');
+    if (outEl) outEl.textContent = `${tgt.name} damage & fires reset to 100%.`;
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+
+  // Target Silhouette Aiming, X-Ray & Unified Ballistics Combat Resolution
+  document.getElementById('veh-aspect-select')?.addEventListener('change', () => {
+    appState.vehLastShots = null;
+    refreshVehiclesView();
+  });
+  document.getElementById('btn-veh-xray')?.addEventListener('click', () => {
+    db.vehicleMap.showXray = !Boolean(db.vehicleMap.showXray);
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+  document.getElementById('veh-wpn-select')?.addEventListener('change', (e) => {
+    syncVehicleAmmoDropdown(e.target.value);
+  });
+  document.getElementById('veh-shooter-source')?.addEventListener('change', () => refreshVehiclesView());
+  document.getElementById('veh-char-shooter-select')?.addEventListener('change', () => refreshVehiclesView());
+  document.getElementById('veh-fire-mode')?.addEventListener('change', () => refreshVehiclesView());
+  document.getElementById('veh-sync-range')?.addEventListener('change', () => refreshVehiclesView());
+  const disableRangeSync = () => {
+    const chk = document.getElementById('veh-sync-range');
+    if (chk && chk.checked) chk.checked = false;
+  };
+  document.getElementById('veh-hit-range')?.addEventListener('input', disableRangeSync);
+  document.getElementById('veh-hit-range')?.addEventListener('change', disableRangeSync);
+
+  document.getElementById('veh-target-svg')?.addEventListener('click', (e) => {
+    const svg = e.currentTarget;
+    const ctm = svg.getScreenCTM();
+    if (!ctm) return;
+    const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm.inverse());
+    appState.vehAimPoint = { x: Math.round(pt.x * 10) / 10, y: Math.round(pt.y * 10) / 10 };
+    refreshVehiclesView();
+  });
+
+  document.getElementById('btn-veh-fire-hit')?.addEventListener('click', () => {
+    const tgt = getTargetVehicle();
+    const attacker = getActiveVehicle();
+    const svg = document.getElementById('veh-target-svg');
+    const outEl = document.getElementById('veh-hit-readout');
+    if (!tgt || !svg) return;
+
+    const srcMode = document.getElementById('veh-shooter-source')?.value || 'vehicle_mount';
+    const sightMode = document.getElementById('veh-sight-mode')?.value || 'zeroed';
+    const rangeM = Math.max(5, Number(document.getElementById('veh-hit-range')?.value) || 250);
+    const extraObliq = Math.max(0, Number(document.getElementById('veh-hit-obliq')?.value) || 0);
+    const rawAimTime = parseFloat(document.getElementById('veh-aim-time')?.value);
+    const aimTimeSec = Number.isFinite(rawAimTime) ? Math.max(0, rawAimTime) : 1.2;
+    const fireMode = document.getElementById('veh-fire-mode')?.value || 'single';
+    const customShots = Math.min(30, Math.max(1, parseInt(document.getElementById('veh-burst-shots')?.value, 10) || 3));
+    const rawD100 = parseFloat(document.getElementById('veh-hit-d100')?.value);
+    const d100Roll = Number.isFinite(rawD100) ? rawD100 : null;
+    const clockVal = document.getElementById('veh-hit-clock')?.value || 'random';
+    const parsedClock = parseInt(clockVal, 10);
+    const clockHour = clockVal !== 'random' && Number.isFinite(parsedClock) ? parsedClock : null;
+
+    const env = Object.assign({
+      tempC: 18,
+      pressureHpa: 1013,
+      humidityPct: 55,
+      windSpeedMs: 4.2,
+      windDirDeg: 270,
+      latitudeDeg: 32,
+      visibilityM: 5000,
+      ambientLight: 'daylight'
+    }, db.environment || {});
+
+    const crewReadiness = evaluateVehicleCrewReadiness(attacker, db);
+    const activeMount = (attacker?.mounts || [])[0] || null;
+
+    let weapon = null;
+    let ammo = null;
+    let sourceAmmo = null;
+    let effShooter = null;
+    let shooterMotion = null;
+    let shooterOriginPos = attacker?.pos || null;
+    let platformDesc = '';
+
+    if (srcMode === 'combatant') {
+      const charId = document.getElementById('veh-char-shooter-select')?.value;
+      const shooter = (db.combatants || []).find((c) => c.id === charId) || db.combatants?.[0];
+      if (!shooter || !canCombatantShoot(shooter)) {
+        if (outEl) outEl.textContent = 'Select a human combatant equipped with a firearm.';
+        return;
+      }
+      weapon = shooter.weaponId ? (db.weapons || []).find((w) => w.id === shooter.weaponId) : null;
+      ammo = shooter.ammoId ? (db.ammo || []).find((a) => a.id === shooter.ammoId) : null;
+      if (!weapon || !ammo) {
+        if (outEl) outEl.textContent = `${shooter.name} has no equipped firearm or ammunition.`;
+        return;
+      }
+      effShooter = buildEffectiveCombatant(shooter, db);
+      const carrier = (db.vehicles || []).find((vx) => (vx.seats || []).some((s) => s.combatantId === shooter.id)) || null;
+      if (carrier) {
+        shooterOriginPos = carrier.pos;
+        const cRoad = resolveVehicleRoadSurface(carrier, db.vehicleMap?.roadPreset, db.vehicleMap?.surfaceKey, db.vehicleMap?.terrainZones);
+        const cRad = (carrier.pos?.facingDeg || 0) * Math.PI / 180;
+        shooterMotion = {
+          active: (carrier.telemetry?.speedMs || 0) > 0.4 || Boolean(carrier.telemetry?.isDrifting) || Math.abs(carrier.telemetry?.latAccelG || 0) > 0.12,
+          isVehicle: true,
+          speedMs: carrier.telemetry?.speedMs || 0,
+          vx: (carrier.vel?.vxFwdMs || 0) * Math.sin(cRad) + (carrier.vel?.vyRightMs || 0) * Math.cos(cRad),
+          vy: (carrier.vel?.vxFwdMs || 0) * Math.cos(cRad) - (carrier.vel?.vyRightMs || 0) * Math.sin(cRad),
+          latAccelG: Math.abs(carrier.telemetry?.latAccelG || 0),
+          isDrifting: Boolean(carrier.telemetry?.isDrifting),
+          surfaceKey: cRoad?.surfaceKey || db.vehicleMap?.surfaceKey || 'dry_asphalt',
+          blownTires: (carrier.modules?.wheels || []).filter((w) => w.blown).length,
+          stabilizer: 'none',
+          mounted: false,
+          opticsPenaltyMoa: 0
+        };
+        platformDesc = `${shooter.name} (${weapon.name} from ${carrier.name} @ ${Math.round(carrier.telemetry?.speedKmh || 0)} km/h)`;
+      } else {
+        shooterOriginPos = shooter.pos || shooterOriginPos;
+        shooterMotion = getCombatantMotionState(shooter, db);
+        platformDesc = `${shooter.name} on foot (${weapon.name})`;
+      }
+    } else {
+      const wpnKey = document.getElementById('veh-wpn-select')?.value || 'vw_m2hb_50';
+      const ammoKey = document.getElementById('veh-ammo-select')?.value || null;
+      const adapted = buildBallisticsAdapterForVehicleWeapon(wpnKey, ammoKey);
+      weapon = adapted.weapon;
+      ammo = adapted.ammo;
+      sourceAmmo = adapted.sourceAmmo;
+
+      if (activeMount && attacker && attacker.id !== tgt.id && activeMount.reloadRemainingSec <= 0.05) {
+        activeMount.reloadRemainingSec = crewReadiness?.effectiveReloadSec || activeMount.baseReloadSec || 6.0;
+      }
+      const gunnerChar = crewReadiness?.gunner?.char || crewReadiness?.commander?.char || null;
+      effShooter = gunnerChar
+        ? Object.assign(buildEffectiveCombatant(gunnerChar, db), { zeroRangeM: rangeM, posture: 'Crouched' })
+        : { id: 'veh_gunner', name: 'Vehicle Gunner', skill: attacker?.driverSkill || 6, agility: 6, posture: 'Crouched', zeroRangeM: rangeM };
+
+      const hasAtkVeh = Boolean(attacker && attacker.id !== tgt.id);
+      if (hasAtkVeh) {
+        const atkRoad = resolveVehicleRoadSurface(attacker, db.vehicleMap?.roadPreset, db.vehicleMap?.surfaceKey, db.vehicleMap?.terrainZones);
+        const aRad = (attacker.pos?.facingDeg || 0) * Math.PI / 180;
+        shooterMotion = {
+          active: (attacker.telemetry?.speedMs || 0) > 0.4 || Boolean(attacker.telemetry?.isDrifting) || Math.abs(attacker.telemetry?.latAccelG || 0) > 0.12,
+          isVehicle: true,
+          speedMs: attacker.telemetry?.speedMs || 0,
+          vx: (attacker.vel?.vxFwdMs || 0) * Math.sin(aRad) + (attacker.vel?.vyRightMs || 0) * Math.cos(aRad),
+          vy: (attacker.vel?.vxFwdMs || 0) * Math.cos(aRad) - (attacker.vel?.vyRightMs || 0) * Math.sin(aRad),
+          latAccelG: Math.abs(attacker.telemetry?.latAccelG || 0),
+          isDrifting: Boolean(attacker.telemetry?.isDrifting),
+          surfaceKey: atkRoad?.surfaceKey || db.vehicleMap?.surfaceKey || 'dry_asphalt',
+          blownTires: (attacker.modules?.wheels || []).filter((w) => w.blown).length,
+          stabilizer: activeMount?.stabilizer || 'none',
+          mounted: true,
+          opticsPenaltyMoa: Math.max(0, (1 - ((attacker.modules?.optics_fcs ?? 100) / 100)) * 6.0)
+        };
+        platformDesc = `${attacker.name} (${weapon.name} @ ${Math.round(attacker.telemetry?.speedKmh || 0)} km/h)`;
+      } else {
+        shooterMotion = { active: false, isVehicle: true, speedMs: 0, vx: 0, vy: 0, stabilizer: '2axis', mounted: true, opticsPenaltyMoa: 0 };
+        platformDesc = `Test Mount (${weapon.name})`;
+      }
+    }
+
+    const tRad = (tgt.pos?.facingDeg || 0) * Math.PI / 180;
+    const targetMotion = {
+      active: (tgt.telemetry?.speedMs || 0) > 0.4,
+      speedMs: tgt.telemetry?.speedMs || 0,
+      vx: (tgt.vel?.vxFwdMs || 0) * Math.sin(tRad) + (tgt.vel?.vyRightMs || 0) * Math.cos(tRad),
+      vy: (tgt.vel?.vxFwdMs || 0) * Math.cos(tRad) - (tgt.vel?.vyRightMs || 0) * Math.sin(tRad)
+    };
+
+    let azimuthDeg = 0;
+    if (shooterOriginPos && tgt.pos && (shooterOriginPos.xM !== tgt.pos.xM || shooterOriginPos.yM !== tgt.pos.yM)) {
+      azimuthDeg = ((Math.atan2(tgt.pos.xM - shooterOriginPos.xM, tgt.pos.yM - shooterOriginPos.yM) * 180) / Math.PI + 360) % 360;
+    }
+
+    const geometry = { rangeM, elevationDeg: 0, azimuthDeg, latitudeDeg: env.latitudeDeg ?? 32 };
+    const visibility = evaluateSightlineVisibility({ rangeM, environment: env });
+    const shotCount = fireMode === 'custom'
+      ? customShots
+      : computeBurstShotCount(weapon, fireMode, 1, fireMode === 'auto' ? 1.0 : 0.5);
+
+    const simResult = simulateBurstBallistics({
+      shooter: effShooter,
+      weapon,
+      ammo,
+      geometry,
+      environment: env,
+      shot: { aimTimeSec, d100Roll, clockHour },
+      visibility,
+      motion: { shooterMotion, targetMotion },
+      fireMode,
+      shotCount,
+      burstWindowSec: fireMode === 'auto' ? 1.0 : 0.5
+    });
+
+    const aim = appState.vehAimPoint || { x: 0, y: -55 };
+    const shots = Array.isArray(simResult?.shots) ? simResult.shots : [];
+    const landedShots = [];
+    const modDamageSet = new Map();
+    const crewSet = new Map();
+    let hitCount = 0;
+    let penCount = 0;
+    let anyFire = false;
+    let anyCookoff = false;
+
+    shots.forEach((sh, i) => {
+      const coords = sightMode === 'zeroed' ? sh.zeroedCoords : sh.boreCoords;
+      const svgX = Math.round((aim.x + (coords?.xCm || 0)) * 10) / 10;
+      const svgY = Math.round((aim.y - (coords?.yCm || 0)) * 10) / 10;
+      const svgHit = queryVehicleSvgHit(svg, svgX, svgY);
+
+      if (!svgHit.hit) {
+        landedShots.push({ idx: i + 1, svgX, svgY, hit: false, outcome: 'miss', vel: sh.impactVelocity });
+        return;
+      }
+
+      hitCount++;
+      const proj = srcMode === 'combatant'
+        ? convertSmallArmHitToVehicleProjectile(ammo, sh.impactVelocity, ammo.bulletType)
+        : buildVehicleArmorProjectileFromShot(sourceAmmo, sh.impactVelocity);
+      const res = resolveAndApplyVehicleHit({
+        vehicle: tgt,
+        svgHit,
+        projectile: proj,
+        extraObliquityDeg: extraObliq,
+        combatants: db.combatants || [],
+        clockSec: db.clock
+      });
+      if (res.armorEval.outcome === 'perforated') penCount++;
+      if (res.fireStarted) anyFire = true;
+      if (res.ammoCookoff) anyCookoff = true;
+      (res.moduleDamages || []).forEach((md) => modDamageSet.set(md.label, `${md.label} → ${md.remainingPct}%`));
+      (res.crewResults || []).forEach((cr) => crewSet.set(cr.combatantId, `${cr.combatantName} (${cr.role}): ${cr.outcome}`));
+      landedShots.push({
+        idx: i + 1,
+        svgX,
+        svgY,
+        hit: true,
+        outcome: res.armorEval.outcome,
+        zone: res.armorZone.name,
+        mat: res.armorZone.material,
+        thick: res.armorZone.thicknessMm,
+        obliq: res.combinedObliquityDeg,
+        penMm: res.armorEval.penAtRangeMm,
+        armorMm: res.armorEval.armorRhaeMm,
+        vel: sh.impactVelocity
+      });
+    });
+
+    appState.vehLastShots = landedShots;
+
+    if (outEl) {
+      const first = shots[0];
+      const disp = first?.dispersion?.shooter || {};
+      const totMoa = first?.dispersion?.totalMoa?.radialMoa || 0;
+      const firstHit = landedShots.find((x) => x.hit) || landedShots[0];
+      const modTxt = modDamageSet.size ? Array.from(modDamageSet.values()).join(', ') : 'No internals damaged';
+      const crewTxt = crewSet.size ? Array.from(crewSet.values()).join('; ') : 'No crew struck';
+      const summaryLine = hitCount === 0
+        ? `MISS (${shots.length} rd${shots.length > 1 ? 's' : ''} off-silhouette • Last: ${(firstHit?.svgX ?? 0).toFixed(0)}/${(firstHit?.svgY ?? 0).toFixed(0)} cm)`
+        : `${hitCount}/${shots.length} HIT (${penCount} PERFORATED) • ${firstHit.zone} (${firstHit.thick}mm ${firstHit.mat}, ${firstHit.obliq}° eff) → ${firstHit.outcome.toUpperCase()} (${firstHit.penMm} vs ${firstHit.armorMm}mm RHAe)`;
+
+      outEl.textContent =
+        `${platformDesc} → ${tgt.name} @ ${rangeM}m\n` +
+        `Ballistics: ${Math.round(first?.impactVelocity || 0)} m/s • TOF ${(first?.timeOfFlight || 0).toFixed(2)}s • Wind ${(first?.windageDriftCm || 0).toFixed(1)}cm • Roll d100=${disp.d100Roll ?? '?'} @ ${disp.clockLabel || 'Auto'}\n` +
+        `Dispersion 1σ: ${disp.totalSigmaMoa?.toFixed(1) ?? '0.0'} MOA (Veh Motion +${(disp.moveSigmaMoa || 0).toFixed(1)}, Lead +${(disp.targetLeadSigmaMoa || 0).toFixed(1)}, Shot Δ ${totMoa.toFixed(1)} MOA)\n` +
+        `${summaryLine}\nModules: ${modTxt}\nCrew: ${crewTxt}` +
+        (anyFire ? '\n🔥 VEHICLE FIRE IGNITED!' : '') +
+        (anyCookoff ? '\n💥 CATASTROPHIC AMMO COOK-OFF!' : '');
+    }
+
+    persistAndRefresh();
+    refreshVehiclesView();
+  });
+
+  // Edit Custom Vehicle Modal (Type, Silhouette, Engine, Gear Ratios & Chassis)
+  const closeVed = () => document.getElementById('vehicle-editor-modal')?.classList.add('hidden');
+  document.getElementById('btn-veh-edit')?.addEventListener('click', () => {
+    const v = getActiveVehicle();
+    if (!v) return;
+    populateVehicleEditorModal(v);
+    document.getElementById('vehicle-editor-modal')?.classList.remove('hidden');
+  });
+  document.getElementById('btn-close-ved')?.addEventListener('click', closeVed);
+  document.getElementById('btn-ved-cancel')?.addEventListener('click', closeVed);
+
+  document.getElementById('btn-ved-load-arch')?.addEventListener('click', () => {
+    const v = getActiveVehicle();
+    const archKey = document.getElementById('ved-arch')?.value;
+    const base = VEHICLE_ARCHETYPES[archKey];
+    if (v && base) populateVehicleEditorModal(v, base);
+  });
+
+  document.getElementById('btn-ved-reset-preset')?.addEventListener('click', () => {
+    const v = getActiveVehicle();
+    if (!v) return;
+    v.customSpec = null;
+    const base = VEHICLE_ARCHETYPES[v.archetypeKey] || VEHICLE_ARCHETYPES.civ_sedan;
+    populateVehicleEditorModal(v, base);
+    const idx = db.vehicles.findIndex((x) => x.id === v.id);
+    if (idx >= 0) db.vehicles[idx] = normalizeVehicleState(v);
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+
+  document.getElementById('btn-ved-save')?.addEventListener('click', () => {
+    const v = getActiveVehicle();
+    if (!v) return;
+    const rawRatios = (document.getElementById('ved-trans-ratios')?.value || '')
+      .split(',')
+      .map((s) => parseFloat(s.trim()))
+      .filter((n) => Number.isFinite(n) && n >= 0.4 && n <= 18.0);
+
+    v.name = (document.getElementById('ved-name')?.value || v.name).trim() || v.name;
+    v.faction = document.getElementById('ved-faction')?.value || v.faction;
+    v.archetypeKey = document.getElementById('ved-arch')?.value || v.archetypeKey;
+    const driveType = document.getElementById('ved-drive-type')?.value || 'rwd';
+    v.customSpec = {
+      svgClass: document.getElementById('ved-svg-class')?.value || 'sedan',
+      driveType,
+      isTracked: driveType === 'tracked',
+      massKg: Number(document.getElementById('ved-mass')?.value) || 1500,
+      dragCd: Number(document.getElementById('ved-drag')?.value) || 0.30,
+      wheelRadiusM: Number(document.getElementById('ved-wheel-r')?.value) || 0.33,
+      maxBrakeDecelG: Number(document.getElementById('ved-brake-g')?.value) || 0.90,
+      lengthM: Number(document.getElementById('ved-len')?.value) || 4.7,
+      widthM: Number(document.getElementById('ved-wid')?.value) || 1.85,
+      cgHeightM: Number(document.getElementById('ved-cg')?.value) || 0.54,
+      maxSteerDeg: Number(document.getElementById('ved-steer')?.value) || 35,
+      hasAbs: Boolean(document.getElementById('ved-abs')?.checked),
+      hasEsc: Boolean(document.getElementById('ved-esc')?.checked),
+      runFlatTires: Boolean(document.getElementById('ved-runflat')?.checked),
+      engine: {
+        label: (document.getElementById('ved-eng-label')?.value || 'Custom Engine').trim(),
+        fuelType: document.getElementById('ved-eng-fuel')?.value || 'gasoline',
+        peakTorqueNm: Number(document.getElementById('ved-eng-torque')?.value) || 350,
+        peakTorqueRpm: Number(document.getElementById('ved-eng-trpm')?.value) || 2800,
+        peakPowerKw: Number(document.getElementById('ved-eng-power')?.value) || 180,
+        peakPowerRpm: Number(document.getElementById('ved-eng-prpm')?.value) || 5800,
+        idleRpm: Number(document.getElementById('ved-eng-idle')?.value) || 750,
+        stallRpm: Number(document.getElementById('ved-eng-stall')?.value) || 540,
+        redlineRpm: Number(document.getElementById('ved-eng-redline')?.value) || 6500
+      },
+      transmission: {
+        type: document.getElementById('ved-trans-type')?.value || 'auto',
+        finalDrive: Number(document.getElementById('ved-trans-final')?.value) || 3.6,
+        gearRatios: rawRatios.length > 0 ? rawRatios : undefined,
+        reverseRatio: Number(document.getElementById('ved-trans-rev')?.value) || 3.45
+      },
+      armorSummary: {
+        hasEra: Boolean(document.getElementById('ved-era')?.checked)
+      }
+    };
+    const idx = db.vehicles.findIndex((x) => x.id === v.id);
+    if (idx >= 0) db.vehicles[idx] = normalizeVehicleState(v);
+    saveDatabase(db);
+    closeVed();
+    refreshVehiclesView();
+  });
+
+  // Gemini AI Vehicle Spawn
+  document.getElementById('btn-veh-ai-spawn')?.addEventListener('click', async () => {
+    const query = (document.getElementById('veh-ai-query')?.value || '').trim();
+    const statusEl = document.getElementById('veh-ai-status');
+    const cfg = loadAiConfig();
+    if (!query || !cfg.apiKey) {
+      if (statusEl) statusEl.textContent = !cfg.apiKey ? 'Configure Gemini API key in Data Manager first.' : 'Enter a vehicle description.';
+      return;
+    }
+    if (statusEl) statusEl.textContent = 'Querying Gemini...';
+    try {
+      const { unit, notes } = await queryGeminiForVehicleUnit({ apiKey: cfg.apiKey, model: cfg.model, query });
+      const active = getActiveVehicle();
+      const spawnY = active ? active.pos.yM - 25 : 0;
+      const lane = (db.vehicles.length % 2 === 0) ? 2.2 : -2.2;
+      const roadPose = placePoseOnRoad(db.vehicleMap?.roadPreset || 'highway_sweep', spawnY, lane);
+      const v = normalizeVehicleState({
+        id: `veh_ai_${Date.now().toString(36).slice(-4)}`,
+        name: unit.name,
+        archetypeKey: unit.archetypeKey,
+        faction: unit.faction,
+        driverSkill: unit.driverSkill,
+        pos: roadPose
+      }, db.vehicles.length);
+      if (unit.weaponId && unit.weaponId !== 'none' && VEHICLE_WEAPONS[unit.weaponId]) {
+        const w = VEHICLE_WEAPONS[unit.weaponId];
+        v.mounts.unshift({
+          id: `mnt_ai_${Date.now().toString(36).slice(-3)}`,
+          slot: 'ai_mount',
+          label: w.label,
+          weaponId: w.key,
+          ammoKey: w.defaultAmmo,
+          stabilizer: '2axis',
+          traverseRateDegS: 45,
+          poweredTraverse: true,
+          autoloader: w.rpm > 60,
+          baseReloadSec: w.rpm > 60 ? 0.3 : 7.0,
+          reloadRemainingSec: 0,
+          gunAzimuthDeg: 0,
+          targetAzimuthDeg: 0,
+          roundsReady: 30
+        });
+      }
+      db.vehicles.push(v);
+      db.vehicleMap.selectedVehicleId = v.id;
+      saveDatabase(db);
+      if (statusEl) statusEl.textContent = `Spawned ${v.name}${notes ? ' — ' + notes : ''}`;
+      refreshVehiclesView();
+    } catch (err) {
+      if (statusEl) statusEl.textContent = `AI error: ${err.message}`;
+    }
+  });
+}
+
+Object.assign(appHooks, { refreshVehiclesView });

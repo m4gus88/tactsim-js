@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-132 -204 265 224">
+  <g fill="#36414f" stroke="#718399" stroke-width="2.2" opacity="0.94">
+    <rect data-armor-zone="Front-Left Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="5" data-wheel-key="fl" fill="#1a2028" x="-92.5" y="-62.699999999999996" width="26" height="62.699999999999996" rx="5" />
+    <rect data-armor-zone="Front-Right Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="5" data-wheel-key="fr" fill="#1a2028" x="66.5" y="-62.699999999999996" width="26" height="62.699999999999996" rx="5" />
+    <rect data-armor-zone="Lower Glacis / Front Bumper" data-material="auto_steel" data-thickness-mm="1.0" data-slope-deg="35" x="-86.5" y="-52.29900000000001" width="173" height="34.29900000000001" rx="4" />
+    <rect data-armor-zone="Upper Glacis / Hood" data-material="auto_steel" data-thickness-mm="1.4" data-slope-deg="10" x="-86.5" y="-80.46000000000001" width="173" height="32.161" rx="3" />
+    <path data-armor-zone="Windshield / Cab Armor" data-material="tempered_glass" data-thickness-mm="5" data-slope-deg="52" fill="#437490" d="M -72.5 -80.46000000000001 L -60.9 -149 L 60.9 -149 L 72.5 -80.46000000000001 Z" />
+    <rect data-armor-zone="Roof / A-Pillar Header" data-material="auto_steel" data-thickness-mm="0.9" data-slope-deg="25" x="-61" y="-149" width="122" height="10" />
+    <g data-layer="internals" stroke="none">
+      <rect data-module="radiator" data-module-label="Radiator / Intercooler" data-z-ranges="0.06-0.20" fill="#06b6d4" fill-opacity="0.72" x="-52" y="-74" width="104" height="24" rx="3" />
+      <rect data-module="engine" data-module-label="Engine Block" data-z-ranges="0.22-0.55" fill="#ef4444" fill-opacity="0.72" x="-38" y="-71" width="76" height="38" rx="4" />
+      <rect data-module="optics_fcs" data-module-label="FCS / Sighting Optics" data-z-ranges="0.10-0.30" fill="#38bdf8" fill-opacity="0.72" x="12" y="-139" width="22" height="16" />
+      <rect data-module="steering" data-module-label="Front Axle / Steering Rack" data-z-ranges="0.20-0.45" fill="#a855f7" fill-opacity="0.72" x="-62" y="-30" width="125" height="12" />
+      <ellipse data-seat-role="driver" data-seat-index="0" data-seat-label="Driver" data-z-ranges="0.35-0.65" fill="#f59e0b" fill-opacity="0.68" cx="-42" cy="-115" rx="18" ry="24" />
+      <ellipse data-seat-role="passenger" data-seat-index="1" data-seat-label="Co-Driver / Cmdr" data-z-ranges="0.35-0.65" fill="#f59e0b" fill-opacity="0.68" cx="42" cy="-115" rx="18" ry="24" />
+    </g>
+  </g>
+</svg>

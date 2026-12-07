@@ -11,6 +11,7 @@ import {
 } from '../melee.js';
 import { normalizeCombatantMeleeState } from '../melee-exchange.js';
 import { stepActiveClinches } from '../grappling.js';
+import { stepVehiclesOnClock } from './vehicles-panel.js';
 import {
   evaluateMeleeVisibility,
   stepSmokeClouds
@@ -439,6 +440,7 @@ export function advanceClock(deltaSeconds) {
 
   stepIncendiaryPools(deltaSeconds);
   const clinchStepped = stepActiveClinches(db, deltaSeconds);
+  stepVehiclesOnClock(deltaSeconds);
   if (Array.isArray(db.map?.smokeClouds)) {
     db.map.smokeClouds = stepSmokeClouds(db.map.smokeClouds, deltaSeconds);
   }
@@ -647,6 +649,7 @@ export function advanceClock(deltaSeconds) {
   persistAndRefresh();
   if (appState.medModalCharId) appHooks.refreshMedicalModalView();
   if (appState.physModalCharId) appHooks.refreshPhysiqueModalView();
+  if (db.uiPanels?.vehicles) appHooks.refreshVehiclesView?.();
   const anyBurning = db.combatants.some((c) => (c.medical?.activeBurns || []).length > 0);
   const anySmoke = (db.map?.smokeClouds || []).length > 0;
   if (detonatedId || dudImpactId || impactedBullet || meleeCompleted || calcSolutionCompleted || moveProgressed || db.simMode === 'explosive' || db.simMode === 'melee' || (db.map?.activeBullets || []).length > 0 || anyBurning || anySmoke) {
@@ -730,6 +733,7 @@ export function bindClockEvents() {
 }
 
 Object.assign(appHooks, {
+  advanceClock,
   getMeleeMatchup,
   executeMeleeOrder,
   applyExplosionAdrenalineStimuli,

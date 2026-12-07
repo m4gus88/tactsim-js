@@ -1,0 +1,389 @@
+<section class="vehicles-workspace hidden" id="vehicles-workspace">
+  <div class="veh-map-col">
+    <div class="veh-toolbar">
+      <div class="veh-tb-group">
+        <label class="veh-lbl" for="veh-road-select">Road / Track</label>
+        <select id="veh-road-select" class="input-sm">
+          <option value="highway_sweep">Sweeping 2-Lane Highway</option>
+          <option value="mountain_switchback">Mountain Switchbacks</option>
+          <option value="urban_grid">Urban Grid Streets</option>
+          <option value="desert_flats">Open Desert / Armor Flats</option>
+        </select>
+        <label class="veh-lbl" for="veh-surface-select">Surface</label>
+        <select id="veh-surface-select" class="input-sm"></select>
+        <label class="checkbox-label" style="font-size:0.74rem;">
+          <input type="checkbox" id="veh-follow-road" checked />
+          <span>Road Guidance</span>
+        </select>
+      </div>
+      <div class="veh-tb-group">
+        <div class="mode-switch mode-switch-xs">
+          <button type="button" class="toggle-btn active" id="btn-veh-tool-select" title="Select, pan, drag vehicles &amp; edit barriers/terrain">Select</button>
+          <button type="button" class="toggle-btn" id="btn-veh-tool-place" title="Click &amp; drag on map to place the active vehicle and set its facing">Set Pose</button>
+          <button type="button" class="toggle-btn" id="btn-veh-tool-obs" title="Click-drag on map to draw a roadblock or barrier">Draw Barrier</button>
+          <button type="button" class="toggle-btn" id="btn-veh-tool-ter" title="Click on map to drop an ice/mud/gravel terrain patch">Paint Terrain</button>
+        </div>
+        <button type="button" class="btn btn-sm" id="veh-zoom-out" title="Zoom out (wider tactical km view)">−</button>
+        <span class="badge" id="veh-scale-badge">240 m</span>
+        <button type="button" class="btn btn-sm" id="veh-zoom-in" title="Zoom in">+</button>
+        <label class="checkbox-label" style="font-size:0.74rem;">
+          <input type="checkbox" id="veh-cam-follow" checked />
+          <span>Follow Active</span>
+        </label>
+        <label class="veh-lbl" for="veh-drive-d100" title="Optional d100 roll for maneuvers/skids (<= Target % passes; blank = Auto)">d100</label>
+        <input type="number" id="veh-drive-d100" class="input-sm" min="1" max="100" step="1" placeholder="Auto" style="width:58px;" />
+        <button type="button" class="btn btn-sm btn-accent-outline" id="btn-veh-step-2s" title="Step all vehicles and mounted crew 2.0 seconds forward">+2.0s Chase</button>
+      </div>
+      <div class="veh-tb-group">
+        <select id="veh-spawn-arch" class="input-sm" title="Select Civilian or Military Vehicle Archetype"></select>
+        <select id="veh-spawn-faction" class="input-sm" style="width:86px;">
+          <option value="friendly">Friendly</option>
+          <option value="hostile">Hostile</option>
+          <option value="neutral">Neutral</option>
+        </select>
+        <button type="button" class="btn btn-sm btn-primary" id="btn-veh-spawn">+ Spawn Vehicle</button>
+      </div>
+    </div>
+
+    <div class="veh-map-edit-bar hidden" id="veh-map-edit-bar">
+      <div class="veh-tb-group hidden" id="veh-obs-edit-fields">
+        <strong class="veh-lbl" style="color:#f8fafc;">Barrier:</strong>
+        <select id="veh-obs-preset" class="input-sm" title="Barrier / Obstacle Preset"></select>
+        <input type="text" id="veh-obs-label" class="input-sm" placeholder="Label" style="width:130px;" />
+        <label class="veh-lbl" for="veh-obs-mass">Mass (kg)</label>
+        <input type="number" id="veh-obs-mass" class="input-sm" min="40" max="100000" step="50" style="width:74px;" />
+        <label class="veh-lbl" for="veh-obs-stiff">Stiff (kN/m)</label>
+        <input type="number" id="veh-obs-stiff" class="input-sm" min="80" max="50000" step="100" style="width:74px;" />
+        <label class="veh-lbl" for="veh-obs-int">Int %</label>
+        <input type="number" id="veh-obs-int" class="input-sm" min="0" max="100" step="5" style="width:54px;" />
+        <button type="button" class="btn btn-sm" id="btn-veh-obs-repair">Repair</button>
+        <button type="button" class="btn btn-sm btn-danger" id="btn-veh-obs-delete">Delete</button>
+      </div>
+      <div class="veh-tb-group hidden" id="veh-ter-edit-fields">
+        <strong class="veh-lbl" style="color:#f8fafc;">Terrain Patch:</strong>
+        <input type="text" id="veh-ter-label" class="input-sm" placeholder="Label" style="width:120px;" />
+        <select id="veh-ter-surface" class="input-sm" title="Surface Friction Type"></select>
+        <label class="veh-lbl" for="veh-ter-radius">Radius (m)</label>
+        <input type="number" id="veh-ter-radius" class="input-sm" min="3" max="250" step="2" style="width:62px;" />
+        <button type="button" class="btn btn-sm btn-danger" id="btn-veh-ter-delete">Delete</button>
+      </div>
+    </div>
+
+    <div class="veh-map-viewport" id="veh-map-viewport">
+      <svg id="vehicle-map-svg" class="vehicle-map-svg" viewBox="-120 -90 240 180"></svg>
+      <div class="veh-hud-overlay" id="veh-hud-overlay">
+        <div class="veh-hud-speed"><span id="veh-hud-kmh">0</span> <small>km/h</small></div>
+        <div class="veh-hud-meta">
+          <span id="veh-hud-gear">G1</span>
+          <span id="veh-hud-rpm">750 RPM</span>
+          <span id="veh-hud-drift">Slip 0°</span>
+          <span id="veh-hud-latg">0.00 G</span>
+        </div>
+        <div class="veh-rpm-track"><div class="veh-rpm-fill" id="veh-hud-rpm-bar" style="width:15%;"></div></div>
+        <div class="veh-hud-alerts" id="veh-hud-alerts"></div>
+      </div>
+      <div class="veh-map-hint" id="veh-map-hint">Drag map to pan • Drag vehicle to move • Drag nose handle (or Shift+Drag) to rotate • Shift+Click to Target</div>
+    </div>
+  </div>
+
+  <aside class="veh-dock">
+    <div class="veh-dock-tabs">
+      <button type="button" class="veh-tab-btn active" data-veh-tab="drive">Fleet &amp; Drive</button>
+      <button type="button" class="veh-tab-btn" data-veh-tab="crew">Crew &amp; Armor</button>
+      <button type="button" class="veh-tab-btn" data-veh-tab="combat">Ordnance &amp; Hit</button>
+    </div>
+
+    <!-- Tab 1: Fleet & Drivetrain Controls -->
+    <div class="veh-tab-pane" id="veh-pane-drive">
+      <div class="veh-fleet-list" id="veh-fleet-list"></div>
+
+      <template id="tpl-vehicle-card">
+        <div class="veh-card">
+          <div class="veh-card-top">
+            <div>
+              <strong class="veh-card-name"></strong>
+              <span class="badge veh-card-faction"></span>
+            </div>
+            <div style="display:flex; gap:4px;">
+              <button type="button" class="btn btn-tiny btn-veh-set-active">Drive</button>
+              <button type="button" class="btn btn-tiny btn-veh-set-target">Target</button>
+              <button type="button" class="btn btn-tiny btn-danger btn-veh-remove" title="Remove vehicle">✕</button>
+            </div>
+          </div>
+          <div class="veh-card-stats"></div>
+        </div>
+      </template>
+
+      <div class="input-group-box veh-ctrl-box">
+        <div class="target-header" style="margin-bottom:6px; gap:6px; flex-wrap:wrap;">
+          <h3 id="veh-ctrl-title">Driving &amp; Gearbox Controls</h3>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="badge" id="veh-ctrl-stall-badge">Running</span>
+            <button type="button" class="btn btn-sm btn-accent-outline" id="btn-veh-edit" title="Edit vehicle type, silhouette, engine, gear ratios &amp; armor">Edit Vehicle…</button>
+            <button type="button" class="btn btn-sm" id="btn-veh-reset-damage" title="Reset hull, engine, tires/tracks &amp; fires to 100%">Reset Damage</button>
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-row">
+            <label for="veh-ctrl-mode">Tactical Maneuver</label>
+            <select id="veh-ctrl-mode" class="input-sm"></select>
+          </div>
+          <div class="form-row">
+            <label for="veh-ctrl-target-veh">Intercept / PIT Target</label>
+            <select id="veh-ctrl-target-veh" class="input-sm"></select>
+          </div>
+        </div>
+        <div class="form-row-3">
+          <div class="form-row">
+            <label for="veh-ctrl-speed">Target km/h</label>
+            <input type="number" id="veh-ctrl-speed" class="input-sm" min="-40" max="260" step="5" value="65" />
+          </div>
+          <div class="form-row">
+            <label for="veh-ctrl-gearmode">Transmission</label>
+            <select id="veh-ctrl-gearmode" class="input-sm">
+              <option value="auto">Auto / Assisted</option>
+              <option value="manual">Manual Shift</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="veh-ctrl-gear">Gear</label>
+            <select id="veh-ctrl-gear" class="input-sm"></select>
+          </div>
+        </div>
+        <div class="form-row-3">
+          <div class="form-row">
+            <label for="veh-pos-x">Pos X (m)</label>
+            <input type="number" id="veh-pos-x" class="input-sm" step="1" value="0" />
+          </div>
+          <div class="form-row">
+            <label for="veh-pos-y">Pos Y (m)</label>
+            <input type="number" id="veh-pos-y" class="input-sm" step="1" value="0" />
+          </div>
+          <div class="form-row">
+            <label for="veh-pos-heading">Heading (°)</label>
+            <input type="number" id="veh-pos-heading" class="input-sm" min="0" max="359" step="5" value="0" />
+          </div>
+        </div>
+        <div class="form-row-2" style="margin-top:4px;">
+          <div class="form-row">
+            <label for="veh-pos-speed" title="Immediately sets live vehicle speed (km/h) &amp; matching gear/RPM for chase setup">Initial / Live Speed (km/h)</label>
+            <input type="number" id="veh-pos-speed" class="input-sm" min="-45" max="280" step="5" value="0" />
+          </div>
+          <div class="form-row" style="align-items:end;">
+            <button type="button" class="btn btn-sm btn-accent-outline" id="btn-veh-snap-road" title="Align active vehicle position and heading cleanly onto the current road">Snap to Road</button>
+          </div>
+        </div>
+        <div class="form-row-3">
+          <div class="form-row">
+            <label for="veh-ctrl-throttle">Throttle <span id="veh-lbl-throttle">0%</span></label>
+            <input type="range" id="veh-ctrl-throttle" min="0" max="100" step="5" value="50" />
+          </div>
+          <div class="form-row">
+            <label for="veh-ctrl-brake">Brake <span id="veh-lbl-brake">0%</span></label>
+            <input type="range" id="veh-ctrl-brake" min="0" max="100" step="5" value="0" />
+          </div>
+          <div class="form-row">
+            <label for="veh-ctrl-steer">Steer <span id="veh-lbl-steer">0%</span></label>
+            <input type="range" id="veh-ctrl-steer" min="-100" max="100" step="5" value="0" />
+          </div>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-top:4px;">
+          <label class="checkbox-label" style="font-size:0.75rem;">
+            <input type="checkbox" id="veh-ctrl-handbrake" />
+            <span>Handbrake (Drift)</span>
+          </label>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <label for="veh-ctrl-driver-skill" style="font-size:0.74rem; color:var(--text-muted);" title="Baseline driver skill (1-10) when no Combatant is in the Driver seat">Base Skill</label>
+            <input type="number" id="veh-ctrl-driver-skill" class="input-sm" min="1" max="10" step="1" value="6" style="width:52px;" />
+            <button type="button" class="btn btn-sm btn-accent-outline" id="btn-veh-restart">Restart Engine</button>
+          </div>
+        </div>
+        <div class="veh-drive-readout" id="veh-drive-readout">Routine Grip — Ready to drive. Enter optional d100 or click +2.0s Chase.</div>
+      </div>
+
+      <div class="input-group-box">
+        <div class="group-title">Crash &amp; Collision Simulation</div>
+        <div class="form-row-2">
+          <button type="button" class="btn btn-sm btn-danger" id="btn-veh-crash-barrier">Simulate Barrier Crash</button>
+          <button type="button" class="btn btn-sm btn-danger" id="btn-veh-ram-target">Ram / PIT Target Vehicle</button>
+        </div>
+        <div class="veh-outcome-log muted-text" id="veh-crash-log" style="margin-top:6px; font-size:0.75rem;">No recent collision events.</div>
+      </div>
+
+      <div class="input-group-box">
+        <div class="group-title">AI Vehicle / Armor Spawn (Gemini)</div>
+        <div style="display:flex; gap:6px;">
+          <input type="text" id="veh-ai-query" class="input-sm" style="flex:1;" placeholder="e.g. T-72B3, BMW M3, Hilux Technical DShK..." />
+          <button type="button" class="btn btn-sm btn-accent-outline" id="btn-veh-ai-spawn">AI Spawn</button>
+        </div>
+        <div class="muted-text" id="veh-ai-status" style="font-size:0.72rem; margin-top:4px;">Uses shared Data Manager Gemini API key.</div>
+      </div>
+    </div>
+
+    <!-- Tab 2: Crew Seats & Module Health -->
+    <div class="veh-tab-pane hidden" id="veh-pane-crew">
+      <div class="input-group-box">
+        <div class="target-header" style="margin-bottom:6px;">
+          <h3 id="veh-crew-title">Crew &amp; Passenger Stations</h3>
+          <button type="button" class="btn btn-sm" id="btn-veh-bailout" title="Emergency dismount all alive crew">Bail Out All</button>
+        </div>
+        <div class="muted-text" id="veh-crew-readiness" style="font-size:0.74rem; margin-bottom:6px;"></div>
+        <div class="veh-seat-list" id="veh-seat-list"></div>
+      </div>
+
+      <template id="tpl-vehicle-seat">
+        <div class="veh-seat-row">
+          <div class="veh-seat-head">
+            <strong class="veh-seat-role"></strong>
+            <span class="badge veh-seat-status">Empty</span>
+          </div>
+          <div class="veh-seat-controls">
+            <select class="input-sm veh-seat-select"></select>
+            <button type="button" class="btn btn-tiny veh-seat-hatch hidden">Hatch</button>
+            <button type="button" class="btn btn-tiny btn-veh-seat-med hidden">Med</button>
+          </div>
+        </div>
+      </template>
+
+      <div class="input-group-box">
+        <div class="target-header" style="margin-bottom:6px;">
+          <h3>Subsystem &amp; Tire / Track Integrity</h3>
+          <button type="button" class="btn btn-sm" id="btn-veh-repair-all" title="Restore all subsystems, hull &amp; tires to 100%">Full Repair</button>
+        </div>
+        <div class="veh-modules-grid" id="veh-modules-grid"></div>
+      </div>
+
+      <template id="tpl-veh-module-chip">
+        <div class="veh-mod-chip">
+          <span class="veh-mod-name"></span>
+          <strong class="veh-mod-pct"></strong>
+        </div>
+      </template>
+    </div>
+
+    <!-- Tab 3: Multi-Aspect SVG Silhouette, Ordnance & Armor Terminal -->
+    <div class="veh-tab-pane hidden" id="veh-pane-combat">
+      <div class="input-group-box">
+        <div class="target-header" style="margin-bottom:6px; flex-wrap:wrap; gap:4px;">
+          <h3 id="veh-sil-title">Target Armor &amp; X-Ray</h3>
+          <div style="display:flex; gap:4px; align-items:center;">
+            <select id="veh-aspect-select" class="input-sm" style="width:106px;">
+              <option value="auto">Auto Aspect</option>
+              <option value="front">Front</option>
+              <option value="front-right">Front-Right</option>
+              <option value="side-right">Side-Right</option>
+              <option value="back-right">Back-Right</option>
+              <option value="back">Back</option>
+              <option value="back-left">Back-Left</option>
+              <option value="side-left">Side-Left</option>
+              <option value="front-left">Front-Left</option>
+              <option value="top">Top (Plunging)</option>
+            </select>
+            <button type="button" class="btn btn-sm toggle-btn" id="btn-veh-xray">X-Ray</button>
+            <button type="button" class="btn btn-sm" id="btn-veh-reset-target-dmg" title="Reset Target vehicle damage &amp; fires to 100%">Reset Dmg</button>
+          </div>
+        </div>
+        <div class="veh-sil-stage" id="veh-sil-stage">
+          <svg id="veh-target-svg" class="veh-target-svg" viewBox="-300 -180 600 220"></svg>
+          <div class="veh-aim-crosshair hidden" id="veh-aim-marker"></div>
+        </div>
+        <div class="muted-text" style="font-size:0.72rem; margin-top:4px;">Click anywhere on the silhouette to set incoming impact coordinates.</div>
+      </div>
+
+      <div class="input-group-box">
+        <div class="target-header" style="margin-bottom:6px; gap:6px; flex-wrap:wrap;">
+          <h3>Ballistic Engagement &amp; Armor Terminal</h3>
+          <label class="checkbox-label" style="font-size:0.72rem;" title="Sync Range &amp; Azimuth automatically between Attacker and Target vehicles on the map">
+            <input type="checkbox" id="veh-sync-range" checked />
+            <span>Map Range Sync</span>
+          </label>
+        </div>
+        <div class="form-row-2">
+          <div class="form-row">
+            <label for="veh-shooter-source">Firing Platform</label>
+            <select id="veh-shooter-source" class="input-sm">
+              <option value="vehicle_mount">Vehicle Mounted Weapon</option>
+              <option value="combatant">Combatant Small Arm</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="veh-sight-mode">Sight Mode</label>
+            <select id="veh-sight-mode" class="input-sm">
+              <option value="zeroed">Zeroed Optic / Iron</option>
+              <option value="bore">Level Bore (0°)</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row-2" id="veh-wpn-row">
+          <div class="form-row">
+            <label for="veh-wpn-select">Firing Weapon</label>
+            <select id="veh-wpn-select" class="input-sm"></select>
+          </div>
+          <div class="form-row">
+            <label for="veh-ammo-select">Ordnance / Shell</label>
+            <select id="veh-ammo-select" class="input-sm"></select>
+          </div>
+        </div>
+        <div class="form-row hidden" id="veh-char-shooter-row">
+          <label for="veh-char-shooter-select">Shooter (Weapon &amp; Motion)</label>
+          <select id="veh-char-shooter-select" class="input-sm"></select>
+        </div>
+        <div class="form-row-3">
+          <div class="form-row">
+            <label for="veh-hit-range">Range (m)</label>
+            <input type="number" id="veh-hit-range" class="input-sm" min="5" max="4500" step="25" value="250" />
+          </div>
+          <div class="form-row">
+            <label for="veh-hit-obliq">Extra Angle (°)</label>
+            <input type="number" id="veh-hit-obliq" class="input-sm" min="0" max="80" step="5" value="0" />
+          </div>
+          <div class="form-row">
+            <label for="veh-aim-time">Aim Time (s)</label>
+            <input type="number" id="veh-aim-time" class="input-sm" min="0" max="15" step="0.2" value="1.2" />
+          </div>
+        </div>
+        <div class="form-row-3">
+          <div class="form-row">
+            <label for="veh-fire-mode">Fire Mode</label>
+            <select id="veh-fire-mode" class="input-sm">
+              <option value="single">Single Shot</option>
+              <option value="burst">Short Burst (0.5s)</option>
+              <option value="auto">Full Auto (1.0s)</option>
+              <option value="custom">Custom Count</option>
+            </select>
+          </div>
+          <div class="form-row hidden" id="veh-burst-shots-wrap">
+            <label for="veh-burst-shots">Rounds</label>
+            <input type="number" id="veh-burst-shots" class="input-sm" min="1" max="30" step="1" value="3" />
+          </div>
+          <div class="form-row">
+            <label for="veh-hit-d100">d100 (1–100)</label>
+            <input type="number" id="veh-hit-d100" class="input-sm" min="1" max="100" step="1" placeholder="Auto" />
+          </div>
+          <div class="form-row">
+            <label for="veh-hit-clock">Clock Dir</label>
+            <select id="veh-hit-clock" class="input-sm">
+              <option value="random">Random</option>
+              <option value="12">12:00</option>
+              <option value="1">1:00</option>
+              <option value="2">2:00</option>
+              <option value="3">3:00</option>
+              <option value="4">4:00</option>
+              <option value="5">5:00</option>
+              <option value="6">6:00</option>
+              <option value="7">7:00</option>
+              <option value="8">8:00</option>
+              <option value="9">9:00</option>
+              <option value="10">10:00</option>
+              <option value="11">11:00</option>
+            </select>
+          </div>
+        </div>
+        <div style="display:flex; justify-content:flex-end; margin-top:4px;">
+          <button type="button" class="btn btn-sm btn-danger" id="btn-veh-fire-hit">Simulate Ballistics &amp; Apply Hit</button>
+        </div>
+        <div class="veh-hit-readout" id="veh-hit-readout">Click target silhouette to aim, then Simulate Ballistics &amp; Apply Hit.</div>
+      </div>
+    </div>
+  </aside>
+</section>

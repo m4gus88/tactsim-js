@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-79 -151 158 302">
+  <g fill="#36414f" stroke="#718399" stroke-width="2.2" opacity="0.94">
+    <rect data-armor-zone="Motorcycle Frame / Tank (Top)" data-material="auto_steel" data-thickness-mm="0.8" data-slope-deg="20" x="-18" y="-106.0" width="36" height="212" rx="14" />
+    <g data-layer="internals" stroke="none">
+      <rect data-module="fuel_tank" data-module-label="Fuel Tank" data-z-ranges="0.15-0.65" fill="#f97316" fill-opacity="0.72" x="-14" y="-42" width="28" height="46" rx="6" />
+      <rect data-module="engine" data-module-label="Engine Block" data-z-ranges="0.45-0.90" fill="#ef4444" fill-opacity="0.72" x="-16" y="4" width="32" height="34" rx="4" />
+      <ellipse data-seat-role="driver" data-seat-index="0" data-seat-label="Rider" data-z-ranges="0.05-0.55" fill="#f59e0b" fill-opacity="0.68" cx="0" cy="18" rx="18" ry="24" />
+    </g>
+  </g>
+</svg>

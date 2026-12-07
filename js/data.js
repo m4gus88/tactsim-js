@@ -43,6 +43,8 @@ import { normalizeSurvivalConfig } from './survival.js';
 import { normalizeClinchesList } from './grappling.js';
 import { normalizeMartialArtsList } from './martial-arts.js';
 import { normalizeObstacleObject } from './cover-damage.js';
+import { normalizeVehicleState } from './vehicles.js';
+import { normalizeChaseObstacle, normalizeChaseTerrain } from './vehicle-map.js';
 
 export { normalizeInventoryList, computeCombatantInventorySummary, normalizeMoveQueue, normalizeDecisionState };
 
@@ -186,11 +188,43 @@ function normalizeDatabase(parsed) {
     tracker: ui.tracker !== undefined ? Boolean(ui.tracker) : defUi.tracker,
     ballistics: ui.ballistics !== undefined ? Boolean(ui.ballistics) : defUi.ballistics,
     melee: ui.melee !== undefined ? Boolean(ui.melee) : Boolean(defUi.melee),
+    vehicles: ui.vehicles !== undefined ? Boolean(ui.vehicles) : Boolean(defUi.vehicles),
     cardMode: ui.cardMode === 'all' ? 'all' : 'selected',
     cardDetailsOpen: ui.cardDetailsOpen !== undefined ? Boolean(ui.cardDetailsOpen) : defUi.cardDetailsOpen,
     workbenchAdvanced: ui.workbenchAdvanced !== undefined ? Boolean(ui.workbenchAdvanced) : defUi.workbenchAdvanced,
     timelineCollapsed: ui.timelineCollapsed !== undefined ? Boolean(ui.timelineCollapsed) : defUi.timelineCollapsed
   };
+  const defVm = DEFAULT_DATABASE.vehicleMap;
+  const vm = merged.vehicleMap && typeof merged.vehicleMap === 'object' ? merged.vehicleMap : {};
+  const rawVmObs = Array.isArray(vm.obstacles) ? vm.obstacles : structuredClone(defVm.obstacles || []);
+  const rawVmTer = Array.isArray(vm.terrainZones) ? vm.terrainZones : structuredClone(defVm.terrainZones || []);
+  merged.vehicleMap = {
+    roadPreset: vm.roadPreset || defVm.roadPreset,
+    surfaceKey: vm.surfaceKey || defVm.surfaceKey,
+    followRoad: vm.followRoad !== undefined ? Boolean(vm.followRoad) : defVm.followRoad,
+    followSelected: vm.followSelected !== undefined ? Boolean(vm.followSelected) : defVm.followSelected,
+    viewCenterX: Number.isFinite(vm.viewCenterX) ? vm.viewCenterX : defVm.viewCenterX,
+    viewCenterY: Number.isFinite(vm.viewCenterY) ? vm.viewCenterY : defVm.viewCenterY,
+    viewWidthM: Number.isFinite(vm.viewWidthM) ? Math.min(2400, Math.max(40, vm.viewWidthM)) : defVm.viewWidthM,
+    selectedVehicleId: vm.selectedVehicleId || defVm.selectedVehicleId,
+    targetVehicleId: vm.targetVehicleId || defVm.targetVehicleId,
+    showXray: Boolean(vm.showXray),
+    tool: ['select', 'draw_obstacle', 'draw_terrain'].includes(vm.tool) ? vm.tool : 'select',
+    selectedObstacleId: vm.selectedObstacleId || null,
+    selectedTerrainId: vm.selectedTerrainId || null,
+    drawObsPreset: vm.drawObsPreset || 'jersey_barrier',
+    drawTerSurface: vm.drawTerSurface || 'ice_snow',
+    drawTerRadiusM: Number.isFinite(vm.drawTerRadiusM) ? Math.min(250, Math.max(3, vm.drawTerRadiusM)) : 18,
+    obstacles: rawVmObs.map((o, idx) => normalizeChaseObstacle(o, idx)),
+    terrainZones: rawVmTer.map((t, idx) => normalizeChaseTerrain(t, idx))
+  };
+  const rawVehicles = Array.isArray(parsed?.vehicles) ? merged.vehicles : structuredClone(DEFAULT_DATABASE.vehicles);
+  merged.vehicles = rawVehicles.map((v, idx) => normalizeVehicleState(v, idx));
+  if (merged.vehicles.length > 0) {
+    const vIds = new Set(merged.vehicles.map((v) => v.id));
+    if (!vIds.has(merged.vehicleMap.selectedVehicleId)) merged.vehicleMap.selectedVehicleId = merged.vehicles[0].id;
+    if (!vIds.has(merged.vehicleMap.targetVehicleId)) merged.vehicleMap.targetVehicleId = merged.vehicles[1]?.id || merged.vehicles[0].id;
+  }
   if (merged.simMode === 'melee') {
     merged.simMode = 'full';
     merged.uiPanels.melee = true;
@@ -666,6 +700,9 @@ export function loadDatabase() {
       if (def.map && Array.isArray(def.map.obstacles)) {
         def.map.obstacles = def.map.obstacles.map((o, idx) => normalizeObstacleObject(o, idx));
       }
+      if (Array.isArray(def.vehicles)) {
+        def.vehicles = def.vehicles.map((v, idx) => normalizeVehicleState(v, idx));
+      }
       return def;
     }
     const parsed = JSON.parse(raw);
@@ -697,6 +734,9 @@ export function resetDatabase() {
   }
   const def = structuredClone(DEFAULT_DATABASE);
   syncArmorCatalog(def.armors);
+  if (Array.isArray(def.vehicles)) {
+    def.vehicles = def.vehicles.map((v, idx) => normalizeVehicleState(v, idx));
+  }
   return def;
 }
 
@@ -708,12 +748,13 @@ export const TRANSFER_CATEGORIES = [
   { key: 'shields', label: 'Shields', defaultLabel: 'No shields' },
   { key: 'armors', label: 'Body Armor & Helmets', defaultLabel: 'No armors' },
   { key: 'explosives', label: 'Explosives, Molotov & Smoke', defaultLabel: 'No explosives' },
+  { key: 'vehicles', label: 'Vehicles & Armor Units', defaultLabel: 'No vehicles' },
   { key: 'environments', label: 'Environment Presets', defaultLabel: 'No environment presets' }
 ];
 
 const SCENE_FIELDS = [
   'clock', 'shooterId', 'targetId', 'sightMode', 'targetAspect', 'showAnatomy',
-  'simMode', 'environment', 'uiPanels', 'map', 'meleeStrike', 'explosiveShot',
+  'simMode', 'environment', 'uiPanels', 'map', 'vehicleMap', 'meleeStrike', 'explosiveShot',
   'directShot', 'aimPoint', 'terminalOverrides', 'terminalOverridesByCombatant'
 ];
 

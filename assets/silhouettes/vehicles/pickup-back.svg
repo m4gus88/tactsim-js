@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-139 -243 278 263">
+  <g fill="#36414f" stroke="#718399" stroke-width="2.2" opacity="0.94">
+    <rect data-armor-zone="Rear-Left Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="5" data-wheel-key="rl" fill="#1a2028" x="-99.0" y="-76.0" width="28" height="76.0" rx="5" />
+    <rect data-armor-zone="Rear-Right Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="5" data-wheel-key="rr" fill="#1a2028" x="71.0" y="-76.0" width="28" height="76.0" rx="5" />
+    <rect data-armor-zone="Rear Hull / Ramp / Bumper" data-material="auto_steel" data-thickness-mm="1.4" data-slope-deg="10" x="-93.0" y="-105.28000000000002" width="186" height="87.28000000000002" rx="4" />
+    <rect data-armor-zone="Rear Window / Cab Glass" data-material="tempered_glass" data-thickness-mm="5" data-slope-deg="30" fill="#437490" x="-74" y="-180" width="149" height="72.71999999999998" rx="3" />
+    <g data-layer="internals" stroke="none">
+      <rect data-module="fuel_tank" data-module-label="Rear Fuel Cell" data-z-ranges="0.15-0.45" fill="#f97316" fill-opacity="0.72" x="-56" y="-89.28000000000002" width="112" height="34" rx="4" />
+      <rect data-module="transmission" data-module-label="Rear Differential / Final Drive" data-z-ranges="0.20-0.50" fill="#eab308" fill-opacity="0.72" x="-41" y="-42" width="82" height="20" />
+      <ellipse data-seat-role="passenger" data-seat-index="3" data-seat-label="Rear Crew / Pass" data-z-ranges="0.25-0.70" fill="#f59e0b" fill-opacity="0.68" cx="-37" cy="-147" rx="18" ry="22" />
+    </g>
+  </g>
+</svg>
