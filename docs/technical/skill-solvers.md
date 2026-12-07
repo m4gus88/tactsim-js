@@ -129,4 +129,10 @@
 * **Diminishing Concessions & Patience Curve (`applyNegotiationRound`, `acceptTheirCurrentOffer`)**: Steps `theirCurrentOffer` and `ourCurrentOffer` inside `[zopaLow, zopaHigh]`, tracks cumulative `patiencePct` exhaustion (`walked` state) vs. surplus capture (`surplusCapturedPct`), plus `queryGeminiForNegotiation()`.
 
 ---
+
+## 20. Deception, Bluffing & Social Engineering (`js/deception.js`)
+* **Scrutiny, Prop Traps & Lighting Masking (`evaluateDeceptionScenario`)**: Models `DECEP_SCRUTINY_TIERS` modifiers and `cogDecayMult`, detects `forged_paper × live_radio_db` exposure clashes (`-28%`), scales visual tell penalties by `0.40×` under `poorLightCover`, and integrates cumulative working-memory drift (`cogPenalty`) above `35%` cognitive load.
+* **Staged Probe Progression (`applyDeceptionRound`)**: Updates `cogLoadPct` and `coverIntegrityPct` on `d100` checks, separating Truth-Default borderline **Probing Follow-Ups** from critical **Cover Blown** collapses and **Cover Sold** passes, plus `queryGeminiForDeception()`.
+
+---
 [← Medical & Visibility](medical-and-visibility.md) · [Technical Index](../../TECHNICAL.md)

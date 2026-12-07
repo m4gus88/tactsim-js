@@ -107,5 +107,9 @@ All Skill Solvers live under **`Skill Solvers ▾`** on the top bar. Each solver
 * **BATNA & ZOPA Hard-Limit Engine**: Supports both **Lower is Better** (haggling prices, bribes, ransoms) and **Higher is Better** (selling salvage, demanding pay/hostage releases). Computes ZOPA overlap bounds vs. negative-ZOPA impasses, showing when a non-cash **Integrative Pie-Expand Sweetener** bridges deadlocks.
 * **Leverage, Deadlines & Multi-Round Patience (`d100`)**: Models asymmetrical BATNA strength, urgency deadlines, trust baseline (`Hostile` -> `Allied`), and tactical choices (*Firm Anchoring*, *Split-the-Difference*, *Integrative Bundle*, *Hardball Ultimatum*) across live round-by-round concessions, reporting equilibrium price prediction, ZOPA surplus captured (`%`), and walk-away collapse risk, plus **Gemini AI Deal Autofill**.
 
+## 20. Deception, Bluffing & Social Engineering (`Social ▾ → Deception & Social Eng.`)
+* **Truth-Default Theory & Verifiable Credentials**: Contrasts *Distracted / Routine Truth-Default* targets against *Standard Security*, *BOLO Lockdown*, and *Trained Counter-Intel*. Weighs pretext vectors (*90% True Omission* with tiny memory load vs. *Authority Pretext*, *Crisis Distraction*, and *Empty Threat Bluffs*) alongside forged paperwork collapsing against live dispatch database checks (`CREDENTIAL EXPOSURE TRAP`).
+* **Cognitive-Load Questioning Decay (`d100`)**: Tracks rising mental cognitive load across follow-up interrogation probes (`cogLoadPct`), physical contradiction masking in darkness/fog (`poorLightCover`), Cover Integrity decay (`Probing Follow-Up` vs. `Cover Sold` vs. `Cover Blown`), subject fatigue/shock tells via **Pull Subject**, and **Gemini AI Pretext Autofill**.
+
 ---
 [← Medical & Environment](medical-and-environment.md) · [Next: Skills & Progression Benchmarks →](skills-and-progression.md)

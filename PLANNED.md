@@ -1,6 +1,5 @@
 ### Planned
 * `Social Skill Solvers ▾` menu:
-  * Deception, bluffing & social engineering (truth-default vs scrutiny tier, plausibility, verifiable props/credentials, cognitive-load questioning decay)
   * Intimidation, coercion & surrender (perceived lethality/immediacy, threat credibility, target morale/wounds, cost of compliance vs flight/escalation backfire)
   * Interrogation & elicitation (HIG/PEACE rapport & strategic use of evidence vs coercive pressure, accurate intel vs false-confession/misinformation risk)
 * Alcohol and drug effects, and maybe other preexisting conditions for combat

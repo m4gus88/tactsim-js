@@ -36,6 +36,7 @@ import { normalizeShelterState } from './shelter.js';
 import { normalizeNavigationState } from './navigation.js';
 import { normalizeCraftingState } from './crafting.js';
 import { normalizeNegotiationState } from './negotiation.js';
+import { normalizeDeceptionState } from './deception.js';
 import { normalizeSurvivalConfig } from './survival.js';
 import { normalizeClinchesList } from './grappling.js';
 import { normalizeMartialArtsList } from './martial-arts.js';
@@ -492,6 +493,7 @@ function normalizeDatabase(parsed) {
   merged.navigationCalc = normalizeNavigationState(merged.navigationCalc);
   merged.craftingCalc = normalizeCraftingState(merged.craftingCalc);
   merged.negotiationCalc = normalizeNegotiationState(merged.negotiationCalc);
+  merged.deceptionCalc = normalizeDeceptionState(merged.deceptionCalc);
   merged.survivalConfig = normalizeSurvivalConfig(merged.survivalConfig);
   const prevVersion = Number(parsed && parsed.schemaVersion) || 1;
   if (prevVersion < 27) {

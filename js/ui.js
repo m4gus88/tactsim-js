@@ -126,3 +126,8 @@ export {
   renderNegotiationModal,
   renderNegotiationAiState
 } from './ui/modals-negotiation.js';
+export {
+  readDeceptionModalInputs,
+  renderDeceptionModal,
+  renderDeceptionAiState
+} from './ui/modals-deception.js';

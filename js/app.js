@@ -25,6 +25,7 @@ import { bindShelterModalEvents } from './app/modals-shelter.js';
 import { bindNavigationModalEvents } from './app/modals-navigation.js';
 import { bindCraftingModalEvents } from './app/modals-crafting.js';
 import { bindNegotiationModalEvents } from './app/modals-negotiation.js';
+import { bindDeceptionModalEvents } from './app/modals-deception.js';
 import { bindSurvivalModalEvents } from './app/modals-survival.js';
 import { bindDataModalsEvents } from './app/modals-data.js';
 
@@ -131,7 +132,8 @@ async function init() {
         'partials/modals/skills/shelter.html',
         'partials/modals/skills/navigation.html',
         'partials/modals/skills/crafting.html',
-        'partials/modals/skills/negotiation.html'
+        'partials/modals/skills/negotiation.html',
+        'partials/modals/skills/deception.html'
       ]
     }
   ]);
@@ -161,6 +163,7 @@ async function init() {
   bindNavigationModalEvents();
   bindCraftingModalEvents();
   bindNegotiationModalEvents();
+  bindDeceptionModalEvents();
   bindSurvivalModalEvents();
   bindDataModalsEvents();
   syncEnvStateToDom();

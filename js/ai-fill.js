@@ -2197,3 +2197,56 @@ export async function queryGeminiForNegotiation({ apiKey, model, query, fetchImp
   };
 }
 
+/**
+ * Use Gemini API to populate a Deception, Bluffing & Social Engineering scenario.
+ */
+export async function queryGeminiForDeception({ apiKey, model, query, fetchImpl }) {
+  const schema = {
+    type: 'OBJECT',
+    required: ['sceneName', 'scrutiny', 'pretext', 'plausibility', 'propQuality', 'verifyChannel', 'hasPhysicalTell', 'poorLightCover', 'notes'],
+    properties: {
+      sceneName: { type: 'STRING' },
+      scrutiny: { type: 'STRING', enum: ['truth_default', 'standard_proc', 'bolo_alert', 'trained_intel'] },
+      pretext: { type: 'STRING', enum: ['civilian_blend', 'omission_true', 'authority_compliance', 'crisis_urgency', 'empty_bluff'] },
+      plausibility: { type: 'STRING', enum: ['routine_fit', 'stretched_coincidence', 'implausible_clash'] },
+      propQuality: { type: 'STRING', enum: ['verbal_only', 'forged_paper', 'stolen_authentic', 'backstopped_comms'] },
+      verifyChannel: { type: 'STRING', enum: ['none_visual', 'manual_logbook', 'live_radio_db'] },
+      hasPhysicalTell: { type: 'BOOLEAN' },
+      poorLightCover: { type: 'BOOLEAN' },
+      notes: { type: 'STRING' }
+    }
+  };
+
+  const systemText = [
+    'You are a counter-intelligence case officer & red-team social engineer populating a realistic deception/bluffing solver.',
+    'Given any bluff, infiltration cover, badge pretext, checkpoint confrontation, or interrogation lie, select target scrutiny tier, pretext vector, story plausibility, physical prop/credential tier, verification channel, physical tell-tales (mud/blood/weapon bulge), and poor lighting cover.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  return {
+    decep: {
+      preset: 'custom',
+      sceneName: String(parsed?.sceneName || cleanQuery).trim(),
+      scrutiny: cleanEnum(parsed?.scrutiny, ['truth_default', 'standard_proc', 'bolo_alert', 'trained_intel'], 'standard_proc'),
+      pretext: cleanEnum(parsed?.pretext, ['civilian_blend', 'omission_true', 'authority_compliance', 'crisis_urgency', 'empty_bluff'], 'civilian_blend'),
+      plausibility: cleanEnum(parsed?.plausibility, ['routine_fit', 'stretched_coincidence', 'implausible_clash'], 'routine_fit'),
+      propQuality: cleanEnum(parsed?.propQuality, ['verbal_only', 'forged_paper', 'stolen_authentic', 'backstopped_comms'], 'forged_paper'),
+      verifyChannel: cleanEnum(parsed?.verifyChannel, ['none_visual', 'manual_logbook', 'live_radio_db'], 'none_visual'),
+      hasPhysicalTell: Boolean(parsed?.hasPhysicalTell),
+      poorLightCover: Boolean(parsed?.poorLightCover),
+      notes: String(parsed?.notes || '').trim()
+    },
+    notes: String(parsed?.notes || '').trim(),
+    model: chosenModel
+  };
+}
+
