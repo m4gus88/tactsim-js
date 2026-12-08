@@ -8,6 +8,7 @@ import {
   getLimbLabel
 } from '../species.js';
 import { VISION_OPTIC_PRESETS } from '../visibility.js';
+import { PPE_PROTECTION_PRESETS } from '../hazards.js';
 import { normalizeMedicalState, computeEffectiveCapabilities, getActionSpeedForItem, getActionRemainingSec } from '../medical.js';
 import {
   MOVE_PACE_PRESETS,
@@ -150,6 +151,9 @@ export function renderCombatantTracker(db, callbacks) {
       if (setup?.isBipodEquipped) attTags.push(setup.isBipodDeployed ? 'Bipod On' : 'Bipod');
       if (setup?.underbarrel?.glSpec && setup.underbarrel.shortLabel) attTags.push(setup.underbarrel.shortLabel);
       if (opticShort) attTags.push(opticShort);
+      if (char.ppeGear && char.ppeGear !== 'none') {
+        attTags.push(PPE_PROTECTION_PRESETS[char.ppeGear]?.shortLabel || char.ppeGear);
+      }
       card.querySelector('.card-gear').textContent =
         (weapon ? weapon.name : 'Unarmed') +
         ' • ' +

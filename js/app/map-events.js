@@ -141,7 +141,7 @@ export function bindMapPanelEvents() {
       if (!Array.isArray(db.map.smokeClouds)) db.map.smokeClouds = [];
       const newSmk = {
         id: 'smk_gm_' + Date.now(),
-        label: 'GM Smoke',
+        label: def.toxicAgent && def.toxicAgent !== 'none' ? `Toxic Gas (${def.toxicAgent.replace(/^[^_]+_/, '').toUpperCase()})` : 'GM Smoke',
         xM,
         yM,
         zM: 0,
@@ -154,6 +154,7 @@ export function bindMapPanelEvents() {
         rampUpSec: 0.1,
         color: def.color || '#cbd5e1',
         irBlocking: Boolean(def.irBlocking),
+        toxicAgent: def.toxicAgent || 'none',
         isGmManual: true
       };
       db.map.smokeClouds.push(newSmk);
@@ -324,11 +325,13 @@ export function bindMapPanelEvents() {
     const radEl = document.getElementById('map-smoke-draw-radius');
     const durEl = document.getElementById('map-smoke-draw-duration');
     const colEl = document.getElementById('map-smoke-draw-color');
+    const agEl = document.getElementById('map-smoke-draw-agent');
     const irEl = document.getElementById('map-smoke-draw-ir');
     if (preEl) preEl.value = def.preset || 'tactical';
     if (radEl) radEl.value = def.radiusM ?? 5.5;
     if (durEl) durEl.value = def.durationSec ?? 0;
     if (colEl) colEl.value = def.color || '#cbd5e1';
+    if (agEl) agEl.value = def.toxicAgent || 'none';
     if (irEl) irEl.checked = Boolean(def.irBlocking);
     saveDatabase(db);
     drawMap();
@@ -364,6 +367,15 @@ export function bindMapPanelEvents() {
   });
   document.getElementById('map-smoke-draw-color')?.addEventListener('change', (e) => {
     db.map.smokeDrawDefaults.color = e.target.value;
+    saveDatabase(db);
+  });
+  document.getElementById('map-smoke-draw-agent')?.addEventListener('change', (e) => {
+    db.map.smokeDrawDefaults.toxicAgent = e.target.value || 'none';
+    if (e.target.value !== 'none' && db.map.smokeDrawDefaults.color === '#cbd5e1') {
+      db.map.smokeDrawDefaults.color = e.target.value.startsWith('nerve') ? '#c084fc' : '#a3e635';
+      const colEl = document.getElementById('map-smoke-draw-color');
+      if (colEl) colEl.value = db.map.smokeDrawDefaults.color;
+    }
     saveDatabase(db);
   });
   document.getElementById('map-smoke-draw-ir')?.addEventListener('change', (e) => {
@@ -409,6 +421,14 @@ export function bindMapPanelEvents() {
     smk.color = e.target.value;
     saveDatabase(db);
     drawMap();
+  });
+  document.getElementById('map-smk-agent')?.addEventListener('change', (e) => {
+    const smk = getSelectedSmoke();
+    if (!smk) return;
+    smk.toxicAgent = e.target.value || 'none';
+    saveDatabase(db);
+    drawMap();
+    appHooks.refreshBallisticsView();
   });
   document.getElementById('map-smk-ir')?.addEventListener('change', (e) => {
     const smk = getSelectedSmoke();
@@ -488,6 +508,27 @@ export function bindMapPanelEvents() {
     saveDatabase(db);
     drawMap();
     appHooks.refreshBallisticsView();
+  });
+  document.getElementById('map-ter-hazard-agent')?.addEventListener('change', (e) => {
+    const tf = getSelectedTerrain();
+    if (!tf) return;
+    tf.hazardAgent = e.target.value || 'sulfuric_acid';
+    saveDatabase(db);
+    drawMap();
+  });
+  document.getElementById('map-ter-hazard-volt')?.addEventListener('input', (e) => {
+    const tf = getSelectedTerrain();
+    const val = parseFloat(e.target.value);
+    if (!tf || !Number.isFinite(val) || val < 12) return;
+    tf.hazardVoltageV = val;
+    saveDatabase(db);
+  });
+  document.getElementById('map-ter-hazard-rad')?.addEventListener('input', (e) => {
+    const tf = getSelectedTerrain();
+    const val = parseFloat(e.target.value);
+    if (!tf || !Number.isFinite(val) || val < 0.05) return;
+    tf.hazardDoseGyHr = val;
+    saveDatabase(db);
   });
   document.getElementById('btn-map-ter-delete')?.addEventListener('click', () => {
     const id = db.map?.selectedTerrainId;

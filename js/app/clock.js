@@ -16,6 +16,7 @@ import {
   evaluateMeleeVisibility,
   stepSmokeClouds
 } from '../visibility.js';
+import { stepCombatantEnvironmentalHazards } from '../hazards.js';
 import {
   buildWoundSpecFromOutcome,
   applyWoundSpecToCombatant,
@@ -572,6 +573,18 @@ export function advanceClock(deltaSeconds) {
       currentAction: actBefore,
       equippedWeapon: eqWeapon
     });
+    const hazEvents = stepCombatantEnvironmentalHazards({
+      combatant: char,
+      dtSec: deltaSeconds,
+      clockSec: db.clock,
+      terrainFeatures: db.map?.terrainFeatures || [],
+      smokeClouds: db.map?.smokeClouds || [],
+      obstacles: db.map?.obstacles || [],
+      environment: db.environment
+    });
+    if (hazEvents.length > 0) {
+      stepCombatantPhysiology(char, 0, db.clock, { db, environment: db.environment });
+    }
     if (char.meleePrep) {
       if ((char.meleePrep.expiresAtClockSec ?? Infinity) <= db.clock || char.medical?.consciousness !== 'conscious') {
         char.meleePrep = null;
@@ -650,9 +663,10 @@ export function advanceClock(deltaSeconds) {
   if (appState.medModalCharId) appHooks.refreshMedicalModalView();
   if (appState.physModalCharId) appHooks.refreshPhysiqueModalView();
   if (db.uiPanels?.vehicles) appHooks.refreshVehiclesView?.();
-  const anyBurning = db.combatants.some((c) => (c.medical?.activeBurns || []).length > 0);
+  const anyBurning = db.combatants.some((c) => (c.medical?.activeBurns || []).length > 0 || (c.medical?.activeHazards || []).length > 0);
+  const anyHazTerrain = (db.map?.terrainFeatures || []).some((t) => ['acid_pool', 'electrified_water', 'rad_hotspot', 'cryo_spill', 'bio_sludge'].includes(t.type));
   const anySmoke = (db.map?.smokeClouds || []).length > 0;
-  if (detonatedId || dudImpactId || impactedBullet || meleeCompleted || calcSolutionCompleted || moveProgressed || db.simMode === 'explosive' || db.simMode === 'melee' || (db.map?.activeBullets || []).length > 0 || anyBurning || anySmoke) {
+  if (detonatedId || dudImpactId || impactedBullet || meleeCompleted || calcSolutionCompleted || moveProgressed || db.simMode === 'explosive' || db.simMode === 'melee' || (db.map?.activeBullets || []).length > 0 || anyBurning || anyHazTerrain || anySmoke) {
     appHooks.refreshBallisticsView();
   } else {
     drawMap();

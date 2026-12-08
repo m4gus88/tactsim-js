@@ -12,6 +12,7 @@ import {
   normalizePostureForSpecies
 } from '../species.js';
 import { BODY_ARMOR_PRESETS, HELMET_PRESETS, coversArrayToMode } from '../terminal.js';
+import { PPE_PROTECTION_PRESETS } from '../hazards.js';
 import { computePhysicalProfile } from '../physique.js';
 import { MARTIAL_ARTS_CATALOG, normalizeMartialArtsList } from '../martial-arts.js';
 import { populateVisionOpticSelect } from './tracker.js';
@@ -399,6 +400,7 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
     const armorSel = formEl.querySelector('[name="bodyArmor"]');
     const helmSel = formEl.querySelector('[name="helmet"]');
     const opticSel = formEl.querySelector('[name="visionOptic"]');
+    const ppeSel = formEl.querySelector('[name="ppeGear"]');
     const wpOpticSel = formEl.querySelector('[name="weaponOptic"]');
     const stockSel = formEl.querySelector('[name="stockMod"]');
     const gripSel = formEl.querySelector('[name="gripMod"]');
@@ -419,6 +421,7 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
     if (armorSel) Object.entries(BODY_ARMOR_PRESETS).forEach(([k, a]) => armorSel.add(new Option(a.label, k)));
     if (helmSel) Object.entries(HELMET_PRESETS).forEach(([k, h]) => helmSel.add(new Option(h.label, k)));
     populateVisionOpticSelect(opticSel);
+    if (ppeSel) Object.values(PPE_PROTECTION_PRESETS).forEach((p) => ppeSel.add(new Option(p.label, p.key)));
     if (wpOpticSel) Object.values(WEAPON_OPTIC_PRESETS).forEach((o) => wpOpticSel.add(new Option(o.label, o.key)));
     if (stockSel) Object.values(STOCK_PRESETS).forEach((s) => stockSel.add(new Option(s.label, s.key)));
     if (gripSel) Object.values(GRIP_PRESETS).forEach((g) => gripSel.add(new Option(g.label, g.key)));
@@ -452,7 +455,7 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
 
   const firstWeapon = db.weapons.at(0) || null;
   const defaults = {
-    characters: { name: '', species: 'human', stance: 'auto', weaponId: firstWeapon?.id ?? '', ammoId: db.ammo.at(0)?.id ?? '', ammoInMag: firstWeapon ? (Number.isFinite(firstWeapon.magCapacity) ? firstWeapon.magCapacity : 30) : '', meleeWeaponId: db.meleeWeapons?.find((m) => m.id !== 'mwpn_unarmed' && m.era !== 'natural')?.id || 'mwpn_unarmed', shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, marksmanship: 5, archerySkill: 5, meleeSkill: 5, throwSkill: 5, strength: 5, agility: 5, endurance: 5, muzzleDevice: 'none', weaponOptic: 'standard', stockMod: 'standard', gripMod: 'standard', underbarrel: 'none', glAmmoId: '', glRoundsLeft: 1, choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none' },
+    characters: { name: '', species: 'human', stance: 'auto', weaponId: firstWeapon?.id ?? '', ammoId: db.ammo.at(0)?.id ?? '', ammoInMag: firstWeapon ? (Number.isFinite(firstWeapon.magCapacity) ? firstWeapon.magCapacity : 30) : '', meleeWeaponId: db.meleeWeapons?.find((m) => m.id !== 'mwpn_unarmed' && m.era !== 'natural')?.id || 'mwpn_unarmed', shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, marksmanship: 5, archerySkill: 5, meleeSkill: 5, throwSkill: 5, strength: 5, agility: 5, endurance: 5, muzzleDevice: 'none', weaponOptic: 'standard', stockMod: 'standard', gripMod: 'standard', underbarrel: 'none', glAmmoId: '', glRoundsLeft: 1, choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none', ppeGear: 'none' },
     weapons: { name: '', weaponCategory: 'firearm', hands: '', launcherCaliber: '40x46', bowProfile: 'recurve', drawWeightLbs: 70, drawLengthIn: 29, braceHeightIn: 6.5, bowEfficiency: 0.78, virtualMassGrains: 220, sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0, massKg: 3.8, cyclicRpm: 600, magCapacity: 30 },
     ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, pelletCount: 1, boreDiameterMm: 0, wadMassGrains: 0, patternModifier: 1.0, ballisticCoefficient: 0.505, dragModel: 'G1', bulletType: 'FMJ', tipAreaMm2: 14.0, bladeWidthMm: 26.0, caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
     meleeWeapons: { name: '', era: 'modern', grip: '1h', massKg: 0.5, lengthM: 0.45, balancePct: 0.5, reachMinM: 0.25, reachMaxM: 1.25, parryRating: 0.65, swingDamageType: 'cut', swingContactLenCm: 8.5, thrustDamageType: 'pierce', thrustTipAreaMm2: 5.5 },
@@ -542,6 +545,7 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
           setF('shieldId', 'shd_none');
           setF('helmet', 'none');
           setF('visionOptic', 'none');
+          setF('ppeGear', 'none');
         }
       }
       syncConditionalFormVisibility(formEl, 'characters');

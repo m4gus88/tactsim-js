@@ -71,10 +71,21 @@
       <label for="map-smoke-draw-color">Color</label>
       <select id="map-smoke-draw-color">
         <option value="#cbd5e1">White / Gray</option>
-        <option value="#a3e635">Green M18</option>
+        <option value="#a3e635">Green M18 / Acid</option>
         <option value="#f87171">Red M18</option>
-        <option value="#facc15">Yellow M18</option>
-        <option value="#c084fc">Violet M18</option>
+        <option value="#facc15">Yellow M18 / Mustard</option>
+        <option value="#c084fc">Violet M18 / Nerve</option>
+      </select>
+    </div>
+    <div class="map-field-inline">
+      <label for="map-smoke-draw-agent" title="Attach a hazardous gas or aerosol agent (Haber C·t inhalation dose)">Gas / Agent</label>
+      <select id="map-smoke-draw-agent">
+        <option value="none">Smoke Only</option>
+        <option value="riot_cs">CS Tear Gas (Riot)</option>
+        <option value="choking_cl2">Chlorine Gas (Choking)</option>
+        <option value="asphyx_co">CO / HCN Smoke</option>
+        <option value="nerve_sarin">Sarin (GB Nerve)</option>
+        <option value="nerve_vx">VX Aerosol (Nerve)</option>
       </select>
     </div>
     <label class="map-field-inline" style="cursor:pointer;" title="Multispectral smoke attenuates LWIR Thermal optics as well as Visible/NVG">
@@ -227,10 +238,21 @@
         <label for="map-smk-color">Color</label>
         <select id="map-smk-color">
           <option value="#cbd5e1">White / Gray</option>
-          <option value="#a3e635">Green M18</option>
+          <option value="#a3e635">Green M18 / Acid</option>
           <option value="#f87171">Red M18</option>
-          <option value="#facc15">Yellow M18</option>
-          <option value="#c084fc">Violet M18</option>
+          <option value="#facc15">Yellow M18 / Mustard</option>
+          <option value="#c084fc">Violet M18 / Nerve</option>
+        </select>
+      </div>
+      <div class="map-field-inline">
+        <label for="map-smk-agent">Gas / Agent</label>
+        <select id="map-smk-agent">
+          <option value="none">Smoke Only</option>
+          <option value="riot_cs">CS Tear Gas</option>
+          <option value="choking_cl2">Chlorine Gas</option>
+          <option value="asphyx_co">CO / HCN</option>
+          <option value="nerve_sarin">Sarin (GB)</option>
+          <option value="nerve_vx">VX Nerve</option>
         </select>
       </div>
       <label class="map-field-inline" style="cursor:pointer;" title="Multispectral IR-blocking smoke attenuates Thermal optics">
@@ -253,6 +275,24 @@
       <div class="map-field-inline">
         <label for="map-ter-radius">Width/Rad (m)</label>
         <input type="number" id="map-ter-radius" min="0.5" max="15" step="0.5" value="2.5" />
+      </div>
+      <div class="map-field-inline hidden" id="map-ter-acid-wrap">
+        <label for="map-ter-hazard-agent">Chemical</label>
+        <select id="map-ter-hazard-agent">
+          <option value="sulfuric_acid">Sulfuric Acid (H2SO4)</option>
+          <option value="hydrochloric_acid">Hydrochloric Acid (HCl)</option>
+          <option value="hydrofluoric_acid">Hydrofluoric Acid (HF)</option>
+          <option value="caustic_lye">Caustic Lye (NaOH)</option>
+          <option value="white_phosphorus">White Phosphorus</option>
+        </select>
+      </div>
+      <div class="map-field-inline hidden" id="map-ter-elec-wrap">
+        <label for="map-ter-hazard-volt">Voltage (V)</label>
+        <input type="number" id="map-ter-hazard-volt" min="12" max="50000" step="10" value="400" style="width:74px;" />
+      </div>
+      <div class="map-field-inline hidden" id="map-ter-rad-wrap">
+        <label for="map-ter-hazard-rad">Dose (Gy/hr@1m)</label>
+        <input type="number" id="map-ter-hazard-rad" min="0.05" max="500" step="0.5" value="12" style="width:74px;" />
       </div>
       <div class="map-role-actions">
         <button type="button" class="btn btn-sm btn-danger" id="btn-map-ter-delete">Delete Terrain</button>

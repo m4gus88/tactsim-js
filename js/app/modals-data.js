@@ -45,7 +45,7 @@ import {
 const DM_STRING_FIELDS = new Set([
   'id', 'name', 'species', 'stance', 'weaponId', 'ammoId', 'glAmmoId', 'meleeWeaponId', 'shieldId',
   'posture', 'twistDirection', 'muzzleDevice', 'weaponOptic', 'stockMod', 'gripMod', 'underbarrel',
-  'choke', 'dragModel', 'propellantClass', 'bulletType', 'bodyArmor', 'helmet', 'visionOptic',
+  'choke', 'dragModel', 'propellantClass', 'bulletType', 'bodyArmor', 'helmet', 'visionOptic', 'ppeGear',
   'ambientLight', 'category', 'delivery', 'launcherCaliber', 'detonateOnImpact', 'era', 'grip', 'material',
   'swingDamageType', 'thrustDamageType', 'slot', 'coversMode', 'meltRisk',
   'weaponCategory', 'bowProfile', 'martialArts'

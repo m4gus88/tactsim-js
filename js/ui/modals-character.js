@@ -39,6 +39,14 @@ function ensureConditionSelectsPopulated() {
   condSelectsPopulated = true;
 }
 import { BODY_ARMOR_PRESETS, HELMET_PRESETS } from '../terminal.js';
+import {
+  PPE_PROTECTION_PRESETS,
+  HAZARD_CHEMICAL_PRESETS,
+  HAZARD_ELECTRIC_PRESETS,
+  HAZARD_RADIATION_PRESETS,
+  HAZARD_GAS_PRESETS,
+  HAZARD_CRYO_PRESETS
+} from '../hazards.js';
 import { computePhysicalProfile } from '../physique.js';
 import { renderWoundProfileSVG } from './target-svg.js';
 import { setSurvivalCard } from './terminal-panel.js';
@@ -169,6 +177,70 @@ export function renderMedicalModal(db, combatantId, callbacks) {
       });
     }
   }
+
+  // Environmental Hazards summary & preset selector sync
+  const hazKindEl = document.getElementById('med-haz-kind');
+  const hazPresetEl = document.getElementById('med-haz-preset');
+  const hazZoneEl = document.getElementById('med-haz-zone');
+  const hazParamLbl = document.getElementById('med-haz-param-lbl');
+  const hazParamEl = document.getElementById('med-haz-param');
+  if (hazKindEl && hazPresetEl) {
+    const kind = hazKindEl.value || 'chemical';
+    if (hazPresetEl.dataset.populatedKind !== kind) {
+      hazPresetEl.replaceChildren();
+      const mapByKind = {
+        chemical: Object.values(HAZARD_CHEMICAL_PRESETS),
+        electric: Object.values(HAZARD_ELECTRIC_PRESETS),
+        radiation: Object.values(HAZARD_RADIATION_PRESETS),
+        toxic_gas: Object.values(HAZARD_GAS_PRESETS).filter((g) => g.key !== 'none'),
+        cryo: Object.values(HAZARD_CRYO_PRESETS)
+      };
+      (mapByKind[kind] || []).forEach((p) => hazPresetEl.add(new Option(p.label, p.key)));
+      hazPresetEl.dataset.populatedKind = kind;
+      if (hazParamLbl && hazParamEl) {
+        if (kind === 'radiation') {
+          hazParamLbl.textContent = 'Dose (Gy)';
+          hazParamEl.value = '2.5';
+        } else if (kind === 'electric') {
+          hazParamLbl.textContent = 'Dur (s)';
+          hazParamEl.value = '1.5';
+        } else if (kind === 'toxic_gas') {
+          hazParamLbl.textContent = 'Dur (s)';
+          hazParamEl.value = '20';
+        } else {
+          hazParamLbl.textContent = 'Dur (s)';
+          hazParamEl.value = '5.0';
+        }
+      }
+    }
+    if (hazZoneEl) hazZoneEl.classList.toggle('hidden', kind !== 'chemical' && kind !== 'cryo');
+  }
+
+  const hazBadgeEl = document.getElementById('med-haz-status-badge');
+  const hazReadoutEl = document.getElementById('med-haz-readout');
+  const ppeSpec = PPE_PROTECTION_PRESETS[char.ppeGear] || PPE_PROTECTION_PRESETS.none;
+  const radGy = Number(med.radiationDoseGy) || 0;
+  const activeHaz = Array.isArray(med.activeHazards) ? med.activeHazards : [];
+  if (hazBadgeEl) {
+    const parts = [`PPE: ${ppeSpec.shortLabel}`, `Rad ${radGy.toFixed(2)} Gy`];
+    if (med.radContaminated) parts.push('Fallout Dust');
+    if (activeHaz.length > 0) parts.push(`${activeHaz.length} Unwashed Chem`);
+    if ((med.nerveToxLoad || 0) > 0.05) parts.push(`Nerve ${Math.round(med.nerveToxLoad * 100)}%`);
+    if ((med.hypoxiaPoisonLoad || 0) > 0.05) parts.push(`CO/HCN ${Math.round(med.hypoxiaPoisonLoad * 100)}%`);
+    hazBadgeEl.textContent = parts.join(' • ');
+  }
+  if (hazReadoutEl && !hazReadoutEl.dataset.hasCustomMsg) {
+    const hazNotes = [];
+    if (activeHaz.length > 0) {
+      hazNotes.push(`Active unwashed contamination: ${activeHaz.map((h) => `${h.label} (${h.zoneName})`).join(', ')}`);
+    }
+    if (med.radContaminated) hazNotes.push('Surface radioactive fallout dust present (Decon recommended)');
+    if ((med.cardiacLoad || 0) >= 0.4) hazNotes.push('ELECTRICAL CARDIAC ARREST / FIBRILLATION — Apply CPR / AED!');
+    hazReadoutEl.textContent = hazNotes.length > 0
+      ? hazNotes.join(' | ')
+      : 'No active unwashed chemicals or cardiac arrest load.';
+  }
+  if (hazReadoutEl) delete hazReadoutEl.dataset.hasCustomMsg;
 
   const agg = computeAggregateWoundPrognosis(med);
   const critEl = document.getElementById('med-comb-crit');

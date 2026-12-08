@@ -105,6 +105,24 @@ export const TREATMENT_CATALOG = [
     label: 'Thermal Wrap / Active Rewarm',
     durationSec: 12.0,
     effectSummary: 'Insulates, accelerates drying & actively rewarms hypothermia'
+  },
+  {
+    key: 'deconWash',
+    label: 'Decontaminate / Flush Wash',
+    durationSec: 15.0,
+    effectSummary: 'Neutralizes & flushes acids, alkalis, tear gas & radioactive dust'
+  },
+  {
+    key: 'atropineOxime',
+    label: 'Atropine / 2-PAM Auto-Injector',
+    durationSec: 3.0,
+    effectSummary: 'Reverses cholinergic nerve agent crisis (Sarin / VX)'
+  },
+  {
+    key: 'cprDefib',
+    label: 'CPR / AED Defibrillation',
+    durationSec: 20.0,
+    effectSummary: 'Clears electrocution ventricular fibrillation & restores cardiac output'
   }
 ];
 
@@ -157,6 +175,12 @@ export function createDefaultMedicalState(combatant = null) {
     anoxiaSec: 0,
     coreTempC: 37.0,
     wetnessPct: 0,
+    radiationDoseGy: 0,
+    radContaminated: false,
+    cardiacLoad: 0,
+    nerveToxLoad: 0,
+    hypoxiaPoisonLoad: 0,
+    activeHazards: [],
     lastRollSummary: null,
     fatigue: createDefaultFatigueState(),
     survival: createDefaultSurvivalState(),
@@ -180,7 +204,10 @@ export function createDefaultMedicalState(combatant = null) {
       chestSeal: false,
       oxygen: false,
       ivResuscitation: false,
-      thermalBlanket: false
+      thermalBlanket: false,
+      deconWash: false,
+      atropineOxime: false,
+      cprDefib: false
     }
   };
 }
@@ -242,6 +269,12 @@ export function normalizeMedicalState(rawMed, combatant = null) {
     anoxiaSec: Number.isFinite(rawMed.anoxiaSec) ? Math.max(0, rawMed.anoxiaSec) : 0,
     coreTempC: Number.isFinite(rawMed.coreTempC) ? clamp(rawMed.coreTempC, 22.0, 43.0) : 37.0,
     wetnessPct: Number.isFinite(rawMed.wetnessPct) ? clamp(rawMed.wetnessPct, 0, 100) : 0,
+    radiationDoseGy: Number.isFinite(rawMed.radiationDoseGy) ? Math.max(0, rawMed.radiationDoseGy) : 0,
+    radContaminated: Boolean(rawMed.radContaminated),
+    cardiacLoad: Number.isFinite(rawMed.cardiacLoad) ? clamp(rawMed.cardiacLoad, 0, 1) : 0,
+    nerveToxLoad: Number.isFinite(rawMed.nerveToxLoad) ? clamp(rawMed.nerveToxLoad, 0, 1) : 0,
+    hypoxiaPoisonLoad: Number.isFinite(rawMed.hypoxiaPoisonLoad) ? clamp(rawMed.hypoxiaPoisonLoad, 0, 1) : 0,
+    activeHazards: Array.isArray(rawMed.activeHazards) ? rawMed.activeHazards.filter((h) => h && typeof h === 'object') : [],
     lastRollSummary: rawMed.lastRollSummary || null,
     lastSurvivalRoll: rawMed.lastSurvivalRoll || null,
     fatigue: normalizeFatigueState(rawMed.fatigue),
@@ -256,7 +289,10 @@ export function normalizeMedicalState(rawMed, combatant = null) {
       chestSeal: Boolean(rawTr.chestSeal),
       oxygen: Boolean(rawTr.oxygen),
       ivResuscitation: Boolean(rawTr.ivResuscitation),
-      thermalBlanket: Boolean(rawTr.thermalBlanket)
+      thermalBlanket: Boolean(rawTr.thermalBlanket),
+      deconWash: Boolean(rawTr.deconWash),
+      atropineOxime: Boolean(rawTr.atropineOxime),
+      cprDefib: Boolean(rawTr.cprDefib)
     }
   };
   recomputeVitalsSnapshot(med);
@@ -877,12 +913,13 @@ export function recomputeVitalsSnapshot(med) {
     }
     hrBpm = clamp(hrBpm, coreTempC < 30 ? 16 : 20, 196);
 
-    // Cardiac tamponade / myocardial rupture collapses cardiac output rapidly
-    if (med.cardiacDamage > 0) {
-      const cMult = 1 - clamp(med.cardiacDamage * 0.78, 0, 0.85);
+    // Cardiac tamponade / electrical fibrillation / myocardial rupture collapses cardiac output rapidly
+    const effCardiac = Math.max(med.cardiacDamage || 0, med.cardiacLoad || 0);
+    if (effCardiac > 0) {
+      const cMult = 1 - clamp(effCardiac * 0.78, 0, 0.88);
       sbpMmHg *= cMult;
-      dbpMmHg *= Math.max(0.30, cMult + 0.1);
-      hrBpm = clamp(hrBpm + 25 * med.cardiacDamage, 30, 175);
+      dbpMmHg *= Math.max(0.28, cMult + 0.1);
+      hrBpm = clamp(hrBpm + 25 * effCardiac, 30, 185);
     }
   }
 
@@ -891,9 +928,10 @@ export function recomputeVitalsSnapshot(med) {
   const o2Boost = tr.oxygen ? 0.08 : 0;
   const hypoperfPenalty = mapMmHg < 70 ? (70 - mapMmHg) * 0.25 : 0;
   const hypoTempSpo2Pen = coreTempC < 33.5 ? (33.5 - coreTempC) * 1.4 : 0;
+  const nerveRespPen = (med.nerveToxLoad || 0) * (tr.atropineOxime ? 0.15 : 1.0) * 26;
   const spO2Pct = med.consciousness === 'dead'
     ? 0
-    : Math.round(clamp(98 - effPneumo * 34 + o2Boost * 100 - hypoperfPenalty - hypoTempSpo2Pen - (condAgg.spO2Drop || 0), 42, 100));
+    : Math.round(clamp(98 - effPneumo * 34 + o2Boost * 100 - hypoperfPenalty - hypoTempSpo2Pen - nerveRespPen - (condAgg.spO2Drop || 0), 38, 100));
 
   // Cold coagulopathy worsens ongoing hemorrhage below 35.0 C (lethal triad)
   const coagMult = coreTempC < 35.0 ? 1 + clamp((35.0 - coreTempC) * 0.12, 0, 0.45) : 1.0;
@@ -903,9 +941,10 @@ export function recomputeVitalsSnapshot(med) {
     : Math.round((rawExt * extFactor + rawPack * packFactor + rawInt + rawBurn) * coagMult * clamp(0.45 + 0.55 * bpFactor, 0.2, 1.25) * 100) / 100;
 
   const coldCerebralMult = coreTempC < 32.5 ? clamp(1 - (32.5 - coreTempC) * 0.14, 0.35, 1.0) : 1.0;
+  const poisonDo2Mult = 1 - clamp((med.hypoxiaPoisonLoad || 0) * 0.58, 0, 0.72);
   const cerebralDO2Pct = med.consciousness === 'dead'
     ? 0
-    : Math.round(clamp((mapMmHg / 93) * (spO2Pct / 98) * (0.35 + 0.65 * bloodFrac) * coldCerebralMult * 100, 0, 120));
+    : Math.round(clamp((mapMmHg / 93) * (spO2Pct / 98) * (0.35 + 0.65 * bloodFrac) * coldCerebralMult * poisonDo2Mult * 100, 0, 120));
 
   med.vitals = {
     hrBpm: Math.round(hrBpm),
@@ -1527,6 +1566,23 @@ export function applyMedicalTreatment(combatant, treatmentKey, active = true) {
   if (Object.prototype.hasOwnProperty.call(med.treatments, treatmentKey)) {
     const nextState = Boolean(active);
     med.treatments[treatmentKey] = nextState;
+    if (nextState && treatmentKey === 'deconWash') {
+      med.activeHazards = (med.activeHazards || []).filter((h) => h.kind !== 'chemical');
+      med.radContaminated = false;
+      med.wetnessPct = Math.max(med.wetnessPct || 0, 35);
+      med.conditions = removeConditionById(med.conditions, 'chem_ocular_irritation');
+    } else if (nextState && treatmentKey === 'atropineOxime') {
+      med.nerveToxLoad = Math.max(0, (med.nerveToxLoad || 0) * 0.15);
+      med.pneumoSeverity = Math.max(0, (med.pneumoSeverity || 0) * 0.4);
+      med.conditions = removeConditionById(med.conditions, 'nerve_poisoning');
+    } else if (nextState && treatmentKey === 'cprDefib') {
+      med.cardiacLoad = 0;
+      med.anoxiaSec = Math.max(0, (med.anoxiaSec || 0) * 0.35);
+      if (med.consciousness === 'unconscious' && (med.cardiacDamage || 0) < 0.55 && med.bloodLossMl < med.bloodVolumeMaxMl * 0.42) {
+        med.consciousness = 'stunned';
+        med.stunRemainingSec = 6.0;
+      }
+    }
     (med.wounds || []).forEach((w) => applyTreatmentExtensionToWound(w, treatmentKey, nextState));
     recomputeVitalsSnapshot(med);
   }

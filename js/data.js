@@ -162,6 +162,7 @@ function normalizeDatabase(parsed) {
       bodyArmor: spSpec.isAnimal ? (c.bodyArmor || 'none') : (c.bodyArmor || 'none'),
       helmet: spSpec.isAnimal ? 'none' : (c.helmet || 'none'),
       visionOptic: spSpec.isAnimal ? 'none' : (c.visionOptic || 'none'),
+      ppeGear: spSpec.isAnimal ? 'none' : (['none', 'half_respirator', 'gasmask', 'hazmat_scba', 'arc_insulated'].includes(c.ppeGear) ? c.ppeGear : 'none'),
       inventory: normalizeInventoryList(c.inventory),
       actionQueue: Array.isArray(c.actionQueue) ? c.actionQueue : [],
       moveQueue: normalizeMoveQueue(c.moveQueue),
@@ -273,6 +274,7 @@ function normalizeDatabase(parsed) {
     rampUpSec: Number.isFinite(sc.rampUpSec) ? Math.max(0.1, sc.rampUpSec) : 7.0,
     color: sc.color || '#cbd5e1',
     irBlocking: Boolean(sc.irBlocking),
+    toxicAgent: ['none', 'riot_cs', 'choking_cl2', 'asphyx_co', 'nerve_sarin', 'nerve_vx'].includes(sc.toxicAgent) ? sc.toxicAgent : 'none',
     isGmManual: Boolean(sc.isGmManual),
     sourceExplosiveId: sc.sourceExplosiveId || null,
     dissipated: Boolean(sc.dissipated)
@@ -302,7 +304,8 @@ function normalizeDatabase(parsed) {
       radiusM: Number.isFinite(smokeDrawDef.radiusM) ? Math.min(25, Math.max(1.5, smokeDrawDef.radiusM)) : 5.5,
       durationSec: Number.isFinite(smokeDrawDef.durationSec) ? Math.max(0, smokeDrawDef.durationSec) : 0,
       color: smokeDrawDef.color || '#cbd5e1',
-      irBlocking: Boolean(smokeDrawDef.irBlocking)
+      irBlocking: Boolean(smokeDrawDef.irBlocking),
+      toxicAgent: ['none', 'riot_cs', 'choking_cl2', 'asphyx_co', 'nerve_sarin', 'nerve_vx'].includes(smokeDrawDef.toxicAgent) ? smokeDrawDef.toxicAgent : 'none'
     },
     terrainDrawDefaults: {
       type: TERRAIN_PRESETS[terrainDrawDef.type] ? terrainDrawDef.type : 'mud',

@@ -42,6 +42,14 @@ Sub-stepped at $h \le 0.5\text{ s}$ across each `advanceClock` step:
 
 ---
 
+## 3b. Environmental Hazards, Toxicology & Field Decon (`js/hazards.js`)
+* **Chemical & Corrosive Kinetics (`evaluateChemicalExposure`)**: Models square-root coagulation necrosis ($\propto k C \sqrt{t}$) for strong mineral acids ($\text{H}_2\text{SO}_4, \text{HCl}$) vs. linear liquefaction/deep-tissue kinetics ($\propto k C t$) for alkalis ($\text{NaOH}$), **White Phosphorus**, **Mustard**, and **Hydrofluoric Acid ($\text{HF}$)** (which injects `cardiacLoad` hypocalcemic toxicity), gated by `ppeGear.chemAtten`. Active unwashed chemical contamination persists inside `med.activeHazards[]` across Encounter Clock steps until removed via **`deconWash` (`decontaminateCombatant`)**.
+* **Ohm's Law & IEC 60479-1 Electrocution (`evaluateElectricShock`)**: Evaluates $I_{\text{mA}} = (V_{\text{eff}} / Z_{\text{total}}) \cdot 1000$ combining pathway resistance, dielectric skin puncture ($\ge 450\text{–}1000\text{ V}$), wet skin / pool immersion impedance reduction (`med.wetnessPct`), and `ppeGear.elecInsulOhm`. Derives let-go tetanic lock ($\ge 12\text{ mA AC equiv.}$), respiratory lock ($\ge 30\text{ mA}$), VFib arrest probability ($I \sqrt{t} \ge 65$), internal $I^2 R t$ heating, and secondary Arc Flash burns ($\ge 480\text{ V}$). Reversed via **`cprDefib`** treatment.
+* **Radiation Attenuation & ARS (`computeRadiationCoverAttenuation`, `applyRadiationDoseToCombatant`)**: Computes $\dot{D}(r) = \dot{D}_{1\text{m}} / \max(0.25, r^2)$ attenuated through intersected `high`/`medium` cover obstacles using material Half-Value Layers (`GAMMA_HVL_MM`), accumulating `med.radiationDoseGy` and triggering Prodromal (`0.7–2 Gy`), Hematopoietic (`2–6 Gy`), GI (`6–10 Gy`), and CNS (`> 10 Gy`) syndromes in `js/conditions.js`.
+* **Haber's Law Gas Plumes & Hazard Map Stepping (`stepCombatantEnvironmentalHazards`)**: Evaluates `acid_pool`, `electrified_water` ($1/r$ step voltage), `rad_hotspot`, `cryo_spill`, `bio_sludge` terrain zones and wind-advected toxic `smokeClouds[]` (`riot_cs`, `choking_cl2`, `asphyx_co`, `nerve_sarin`, `nerve_vx`) gated by `gasPen`/`eyeSeal` into `nerveToxLoad` (treated by **`atropineOxime`**), `hypoxiaPoisonLoad` (`cerebralDO2Pct` reduction), `pneumoSeverity`, and `coreTempC`.
+
+---
+
 ## 3. Live Capability Feedback, Treatments & Survival (`computeEffectiveCapabilities`)
 * **`effectiveSkill`**: $\text{skill} - (\text{painPen} + \text{concPen} + \text{hrPen} + \text{hypoxiaPen} + \text{hypoMapPen} + \text{armPen})$, floored at `1.0`.
 * **`effectiveStrength`**: $\text{strength} \cdot (1 - 0.95 f_{\text{loss}})(1 - 0.25 p_{\text{pain}})(0.82\text{ if SpO}_2 < 92)(0.55\text{ if armDisabled})$, floored at `1.0`.

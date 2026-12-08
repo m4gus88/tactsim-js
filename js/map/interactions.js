@@ -65,12 +65,14 @@ export function syncMapSelectionBar(db) {
     const radEl = document.getElementById('map-smk-radius');
     const durEl = document.getElementById('map-smk-duration');
     const colEl = document.getElementById('map-smk-color');
+    const agEl = document.getElementById('map-smk-agent');
     const irEl = document.getElementById('map-smk-ir');
     if (lblEl && document.activeElement !== lblEl) lblEl.value = smk.label || '';
     if (preEl && document.activeElement !== preEl) preEl.value = smk.preset || 'tactical';
     if (radEl && document.activeElement !== radEl) radEl.value = smk.baseRadiusM || 5.5;
     if (durEl && document.activeElement !== durEl) durEl.value = smk.durationSec || 0;
     if (colEl && document.activeElement !== colEl) colEl.value = smk.color || '#cbd5e1';
+    if (agEl && document.activeElement !== agEl) agEl.value = smk.toxicAgent || 'none';
     if (irEl && document.activeElement !== irEl) irEl.checked = Boolean(smk.irBlocking);
     return;
   }
@@ -89,6 +91,18 @@ export function syncMapSelectionBar(db) {
     if (lblEl && document.activeElement !== lblEl) lblEl.value = ter.label || '';
     if (typeEl && document.activeElement !== typeEl) typeEl.value = ter.type || 'mud';
     if (radEl && document.activeElement !== radEl) radEl.value = ter.radiusM || 2.5;
+    const acidWrap = document.getElementById('map-ter-acid-wrap');
+    const elecWrap = document.getElementById('map-ter-elec-wrap');
+    const radWrap = document.getElementById('map-ter-rad-wrap');
+    acidWrap?.classList.toggle('hidden', ter.type !== 'acid_pool');
+    elecWrap?.classList.toggle('hidden', ter.type !== 'electrified_water');
+    radWrap?.classList.toggle('hidden', ter.type !== 'rad_hotspot');
+    const acidEl = document.getElementById('map-ter-hazard-agent');
+    const voltEl = document.getElementById('map-ter-hazard-volt');
+    const doseEl = document.getElementById('map-ter-hazard-rad');
+    if (acidEl && document.activeElement !== acidEl) acidEl.value = ter.hazardAgent || 'sulfuric_acid';
+    if (voltEl && document.activeElement !== voltEl) voltEl.value = ter.hazardVoltageV || 400;
+    if (doseEl && document.activeElement !== doseEl) doseEl.value = ter.hazardDoseGyHr || 12;
     return;
   }
 

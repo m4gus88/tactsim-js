@@ -47,6 +47,18 @@ import {
   computeCombatantMoveSpeedMs
 } from '../movement.js';
 import {
+  evaluateChemicalExposure,
+  buildChemicalWoundSpec,
+  evaluateElectricShock,
+  buildElectricWoundSpec,
+  evaluateRadiationExposure,
+  applyRadiationDoseToCombatant,
+  decontaminateCombatant,
+  getCombatantPpeSpec,
+  HAZARD_GAS_PRESETS,
+  HAZARD_CRYO_PRESETS
+} from '../hazards.js';
+import {
   renderMedicalModal,
   renderInventoryModal,
   renderPhysiqueModal,
@@ -785,6 +797,135 @@ export function bindCharModalsEvents() {
   document.getElementById('med-cond-chronic')?.addEventListener('change', (e) => {
     const hrsEl = document.getElementById('med-cond-hours');
     if (hrsEl) hrsEl.disabled = Boolean(e.target.checked);
+  });
+
+  document.getElementById('med-haz-kind')?.addEventListener('change', () => {
+    refreshMedicalModalView();
+  });
+
+  document.getElementById('btn-med-decon-now')?.addEventListener('click', () => {
+    const char = db.combatants.find((c) => c.id === appState.medModalCharId);
+    if (!char) return;
+    const removed = decontaminateCombatant(char);
+    applyMedicalTreatment(char, 'deconWash', true);
+    const outEl = document.getElementById('med-haz-readout');
+    if (outEl) {
+      outEl.textContent = `Flushed & decontaminated ${char.name} (${removed} surface contaminant(s) removed).`;
+      outEl.dataset.hasCustomMsg = '1';
+    }
+    persistAndRefresh();
+    drawMap();
+    appHooks.refreshBallisticsView();
+  });
+
+  document.getElementById('btn-med-apply-hazard')?.addEventListener('click', () => {
+    const char = db.combatants.find((c) => c.id === appState.medModalCharId);
+    if (!char) return;
+    const kind = document.getElementById('med-haz-kind')?.value || 'chemical';
+    const presetKey = document.getElementById('med-haz-preset')?.value;
+    const zoneName = document.getElementById('med-haz-zone')?.value || 'Legs';
+    const paramVal = Math.max(0.05, parseFloat(document.getElementById('med-haz-param')?.value) || 5.0);
+    const d100Raw = parseFloat(document.getElementById('med-haz-d100')?.value);
+    const customRoll = Number.isFinite(d100Raw) && d100Raw >= 1 && d100Raw <= 100 ? Math.round(d100Raw) : null;
+    const outEl = document.getElementById('med-haz-readout');
+    let msg = '';
+
+    char.medical = normalizeMedicalState(char.medical, char);
+
+    if (kind === 'chemical') {
+      const chem = evaluateChemicalExposure({
+        agentKey: presetKey || 'sulfuric_acid',
+        durationSec: paramVal,
+        coverageMode: 'region',
+        zoneName,
+        target: char,
+        unwashed: true
+      });
+      const spec = buildChemicalWoundSpec(chem);
+      const res = applyWoundSpecToCombatant(char, spec, customRoll, Math.random, db.clock);
+      if (chem.unwashed) {
+        if (!Array.isArray(char.medical.activeHazards)) char.medical.activeHazards = [];
+        char.medical.activeHazards.push({
+          id: 'hz_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+          sourceId: 'manual_gm',
+          kind: 'chemical',
+          agentKey: chem.agentKey,
+          label: chem.agentLabel,
+          zoneName,
+          concentration: 1.0,
+          coverageMode: 'region',
+          elapsedSec: paramVal
+        });
+      }
+      msg = `${chem.agentLabel} → ${chem.degreeLabel} (${chem.tbsaPct}% TBSA) • Incap Roll ${res?.rollResult?.roll ?? '?'}: ${res?.rollResult?.label ?? 'Applied'}`;
+    } else if (kind === 'electric') {
+      const elec = evaluateElectricShock({
+        presetKey: presetKey || 'mains_230',
+        durationSec: paramVal,
+        target: char
+      });
+      const spec = buildElectricWoundSpec(elec);
+      const res = applyWoundSpecToCombatant(char, spec, customRoll, Math.random, db.clock);
+      if (spec.cardiacAdd >= 0.4) char.medical.cardiacLoad = Math.min(1, (char.medical.cardiacLoad || 0) + spec.cardiacAdd);
+      if (char.medical.consciousness === 'conscious') {
+        char.medical.consciousness = 'stunned';
+        char.medical.stunRemainingSec = Math.max(char.medical.stunRemainingSec || 0, elec.stunSec);
+      }
+      msg = `${elec.label}: ${elec.currentMa} mA (${elec.zoneClass}) • VFib Risk ${elec.vFibProbPct}% • ${res?.rollResult?.label ?? 'Stunned'}`;
+    } else if (kind === 'radiation') {
+      const rad = evaluateRadiationExposure({
+        doseGy: paramVal,
+        alphaBetaDust: presetKey !== 'damaged_isotope',
+        target: char
+      });
+      const applied = applyRadiationDoseToCombatant(char, rad, db.clock);
+      msg = `+${rad.addedGy.toFixed(2)} Gy → Total ${(applied?.totalGy ?? char.medical.radiationDoseGy).toFixed(2)} Gy (${applied?.arsPhase || rad.arsPhase})`;
+    } else if (kind === 'toxic_gas') {
+      const gas = HAZARD_GAS_PRESETS[presetKey] || HAZARD_GAS_PRESETS.riot_cs;
+      const ppe = getCombatantPpeSpec(char);
+      const ct = gas.nominalMgM3 * (paramVal / 60) * ppe.gasPen;
+      if (gas.category === 'riot') {
+        if (!ppe.eyeSeal || ppe.gasPen > 0.05) {
+          addCombatantCondition(char, { type: 'chem_ocular_irritation', severity: 'severe', isChronic: false, remainingHours: 0.45 }, db.clock);
+        }
+        msg = `${gas.label} (${paramVal}s): PPE ${ppe.shortLabel} (${!ppe.eyeSeal ? 'Eye irritation applied' : 'Eyes sealed'})`;
+      } else if (gas.category === 'choking') {
+        const addP = Math.min(0.8, (ct / Math.max(5, gas.ict50MgMinM3)) * 0.25);
+        char.medical.pneumoSeverity = Math.min(0.95, (char.medical.pneumoSeverity || 0) + addP);
+        msg = `${gas.label} (${paramVal}s): Airway/Alveolar edema +${Math.round(addP * 100)}%`;
+      } else if (gas.category === 'asphyxiant') {
+        const tox = Math.min(0.95, (ct / Math.max(20, gas.ict50MgMinM3)) * 0.55);
+        char.medical.hypoxiaPoisonLoad = Math.min(1, (char.medical.hypoxiaPoisonLoad || 0) + tox);
+        if (tox > 0.05) addCombatantCondition(char, { type: 'co_cyanide_hypoxia', severity: char.medical.hypoxiaPoisonLoad > 0.5 ? 'severe' : 'moderate', isChronic: false, remainingHours: 2.0 }, db.clock);
+        msg = `${gas.label} (${paramVal}s): Cellular Hypoxia load ${Math.round(char.medical.hypoxiaPoisonLoad * 100)}%`;
+      } else if (gas.category === 'nerve') {
+        const effPen = Math.max(ppe.gasPen, gas.key === 'nerve_vx' ? ppe.chemAtten * 0.35 : 0);
+        const nerveCt = gas.nominalMgM3 * (paramVal / 60) * effPen;
+        const addN = Math.min(1.0, (nerveCt / Math.max(2, gas.ict50MgMinM3)) * 0.75);
+        char.medical.nerveToxLoad = Math.min(1, (char.medical.nerveToxLoad || 0) + addN);
+        char.medical.pneumoSeverity = Math.min(0.95, (char.medical.pneumoSeverity || 0) + addN * 0.45);
+        if (char.medical.nerveToxLoad > 0.05) addCombatantCondition(char, { type: 'nerve_poisoning', severity: char.medical.nerveToxLoad > 0.5 ? 'severe' : 'moderate', isChronic: false, remainingHours: 4.0 }, db.clock);
+        msg = `${gas.label} (${paramVal}s): Nerve burden ${Math.round(char.medical.nerveToxLoad * 100)}% (PPE ${ppe.shortLabel})`;
+      }
+    } else if (kind === 'cryo') {
+      const cryo = HAZARD_CRYO_PRESETS[presetKey] || HAZARD_CRYO_PRESETS.ln2_spill;
+      const ppe = getCombatantPpeSpec(char);
+      const dropC = Math.min(6.0, 0.35 * paramVal * ppe.frostAtten);
+      setCombatantThermalState(char, { coreTempC: Math.max(24, (char.medical.coreTempC ?? 37.0) - dropC) });
+      if (ppe.frostAtten > 0.45) {
+        addCombatantCondition(char, { type: 'frostbite_injury', severity: paramVal >= 8 ? 'severe' : 'moderate', isChronic: false, remainingHours: 6.0 }, db.clock);
+      }
+      msg = `${cryo.label} (${paramVal}s): Core -${dropC.toFixed(1)}°C (${zoneName} frostbite)`;
+    }
+
+    char.medical = normalizeMedicalState(char.medical, char);
+    if (outEl) {
+      outEl.textContent = msg;
+      outEl.dataset.hasCustomMsg = '1';
+    }
+    persistAndRefresh();
+    drawMap();
+    appHooks.refreshBallisticsView();
   });
 
   document.getElementById('btn-med-add-cond')?.addEventListener('click', () => {
