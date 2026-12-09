@@ -381,25 +381,13 @@ export function computeMeleeProbabilities({
   const atkTerHitMod = atkTer ? Math.round((atkTer.meleeHitModPct || 0) * atkAnimalMult) : 0;
   const atkFatHitMod = attacker?._medCaps?.fatigue?.meleeHitModPct || 0;
 
-  // Dynamic exchange context: Initiative / Counter-Opening, Flank/Rear, Crowding, Overload, Footwork, Clinch exposure
-  const ctx = exchangeContext || {};
-  const initWindMult = Number.isFinite(ctx.atkWindupMult) ? clamp(ctx.atkWindupMult, 0.55, 1.35) : 1.0;
-  if (initWindMult !== 1.0) {
-    kin.windupSec = Math.round(clamp(kin.windupSec * initWindMult, 0.12, 1.45) * 100) / 100;
-  }
-  const ctxAtkHitMod = Number.isFinite(ctx.atkHitModPct) ? ctx.atkHitModPct : 0;
-  const ctxExactMod = Number.isFinite(ctx.atkExactModPct) ? ctx.atkExactModPct : 0;
-  const crowdedPen = kin.attackMode === 'swing' && Number.isFinite(ctx.crowdedSwingPenPct) ? ctx.crowdedSwingPenPct : 0;
-  const techHitMod = techSpec.hitModPct || 0;
-  const techExactMod = (techSpec.exactModPct || 0) + (kin.damageType === 'cut' ? (atkStyleMods.exactCutBonusPct || 0) : 0);
-  const rawHitPct = 36 + atkSkill * 5.6 - kin.telegraph * 14 + reachModPct + postureAtkMod + (kin.feintActive ? 4 : 0) + prepHitBonus + techHitMod + ctxAtkHitMod - crowdedPen - visHitPenPct - defMoveAtkPen + atkTerHitMod + atkFatHitMod;
-  const hitChancePct = reachStatus === 'out_of_reach' ? 0 : Math.round(clamp(rawHitPct, 5, 97));
-  const exactRatio = clamp(0.45 + atkSkill * 0.035 - kin.telegraph * 0.12 + (prepExactBonus + techExactMod + ctxExactMod) * 0.008 - visExactPenPct * 0.006 - defMoveAtkPen * 0.008 + atkTerHitMod * 0.005, 0.20, 0.85);
-  const exactPct = hitChancePct <= 0 ? 0 : Math.max(3, Math.round(clamp(hitChancePct * exactRatio, 3, hitChancePct)));
-
-  // --- Defender Reaction & Defense Probability ---
+  // --- Defender Medical & Defense State (evaluated before hit odds so helpless/stunned/undefended targets are far easier to hit) ---
   const med = defender?.medical;
-  const canAct = defCaps ? defCaps.canAct : (!med || med.consciousness === 'conscious');
+  const defCond = med?.consciousness || 'conscious';
+  const canAct = defCaps ? defCaps.canAct : (!med || defCond === 'conscious');
+  const isDefUnconscious = defCond === 'unconscious' || defCond === 'dead';
+  const isDefParalyzed = Boolean(med?.paralyzed);
+  const isDefStunned = !isDefUnconscious && !isDefParalyzed && (defCond === 'stunned' || !canAct);
   const defLimbs = getLostLimbStats(defender);
   const defSpec = getSpeciesSpec(defender);
   const armsDisabled = Boolean(med?.armsDisabled || (!defSpec.isAnimal && defLimbs.lostArms.length > 0));
@@ -415,6 +403,67 @@ export function computeMeleeProbabilities({
   const hasShield = Boolean(defSpec.canUseShield && canShieldDef && defShield && defShield.id !== 'shd_none' && defWeapon?.grip !== '2h');
   if (activeDefMode === 'shield' && !hasShield) activeDefMode = (defSpec.canParryWeapon && !twoArmsLost) ? 'parry' : 'dodge';
   if (activeDefMode === 'parry' && (!defSpec.canParryWeapon || twoArmsLost)) activeDefMode = 'dodge';
+
+  // Dynamic exchange context: Initiative / Counter-Opening, Flank/Rear, Crowding, Overload, Footwork, Clinch exposure
+  const ctx = exchangeContext || {};
+  const initWindMult = Number.isFinite(ctx.atkWindupMult) ? clamp(ctx.atkWindupMult, 0.55, 1.35) : 1.0;
+  if (initWindMult !== 1.0) {
+    kin.windupSec = Math.round(clamp(kin.windupSec * initWindMult, 0.12, 1.45) * 100) / 100;
+  }
+  const ctxAtkHitMod = Number.isFinite(ctx.atkHitModPct) ? ctx.atkHitModPct : 0;
+  const ctxExactMod = Number.isFinite(ctx.atkExactModPct) ? ctx.atkExactModPct : 0;
+  const crowdedPen = kin.attackMode === 'swing' && Number.isFinite(ctx.crowdedSwingPenPct) ? ctx.crowdedSwingPenPct : 0;
+  const techHitMod = techSpec.hitModPct || 0;
+  const techExactMod = (techSpec.exactModPct || 0) + (kin.damageType === 'cut' ? (atkStyleMods.exactCutBonusPct || 0) : 0);
+
+  // Target Vulnerability Bonuses (hitting a stunned, unconscious, paralyzed, or undefended opponent)
+  let targetVulnHitMod = 0;
+  let targetVulnExactMod = 0;
+  let targetVulnLabel = null;
+  let telegraphHitPen = kin.telegraph * 12;
+  let hitMaxCap = 97;
+
+  if (isDefUnconscious) {
+    targetVulnHitMod = 38;
+    targetVulnExactMod = 30;
+    targetVulnLabel = 'Unconscious / Helpless (+38% Hit)';
+    telegraphHitPen = 0;
+    hitMaxCap = 99;
+  } else if (isDefParalyzed) {
+    targetVulnHitMod = 34;
+    targetVulnExactMod = 25;
+    targetVulnLabel = 'Paralyzed (+34% Hit)';
+    telegraphHitPen = 0;
+    hitMaxCap = 99;
+  } else if (isDefStunned) {
+    targetVulnHitMod = 26;
+    targetVulnExactMod = 18;
+    targetVulnLabel = 'Stunned / Guard Dropped (+26% Hit)';
+    telegraphHitPen = 0;
+    hitMaxCap = 98;
+  } else {
+    if (activeDefMode === 'none') {
+      targetVulnHitMod += 15;
+      targetVulnExactMod += 10;
+      targetVulnLabel = 'Undefended (+15% Hit)';
+      telegraphHitPen *= 0.4;
+      hitMaxCap = 98;
+    }
+    if ((defender?.posture === 'Prone' || legsDisabled) && attacker?.posture !== 'Prone') {
+      targetVulnHitMod += 10;
+      targetVulnExactMod += 6;
+      if (!targetVulnLabel) targetVulnLabel = 'Downed / Prone Target (+10% Hit)';
+    }
+    if (armsDisabled) {
+      targetVulnHitMod += 8;
+      if (!targetVulnLabel) targetVulnLabel = 'Arms Disabled (+8% Hit)';
+    }
+  }
+
+  const rawHitPct = 42 + atkSkill * 5.4 - telegraphHitPen + reachModPct + postureAtkMod + (kin.feintActive ? 4 : 0) + prepHitBonus + techHitMod + ctxAtkHitMod + targetVulnHitMod - crowdedPen - visHitPenPct - defMoveAtkPen + atkTerHitMod + atkFatHitMod;
+  const hitChancePct = reachStatus === 'out_of_reach' ? 0 : Math.round(clamp(rawHitPct, 5, hitMaxCap));
+  const exactRatio = clamp(0.48 + atkSkill * 0.035 - (telegraphHitPen > 0 ? kin.telegraph * 0.10 : 0) + (prepExactBonus + techExactMod + ctxExactMod + targetVulnExactMod) * 0.008 - visExactPenPct * 0.006 - defMoveAtkPen * 0.008 + atkTerHitMod * 0.005, 0.22, 0.90);
+  const exactPct = hitChancePct <= 0 ? 0 : Math.max(3, Math.round(clamp(hitChancePct * exactRatio, 3, hitChancePct)));
 
   let feintPenaltySec = 0;
   if (kin.feintActive) {
@@ -516,6 +565,8 @@ export function computeMeleeProbabilities({
     reachStatus,
     hitChancePct,
     exactPct,
+    targetVulnHitMod,
+    targetVulnLabel,
     defenseMode: activeDefMode,
     hasShield,
     atkPrep: prepSpec ? { type: prepSpec.key, label: prepSpec.label, shortLabel: prepSpec.shortLabel } : null,
@@ -1021,6 +1072,8 @@ export function evaluateMeleeTerminal({
   let meleeBleedBonusMlSec = 0;
   let meleeConcussionAdd = 0;
   let meleeUnconProb = 0;
+  let meleePainAdd = 0;
+  let meleeIncapProb = 0;
 
   if (resolvedType === 'blunt') {
     // Non-penetrating mechanical stress wave + bone bending fracture + brain acceleration
@@ -1030,6 +1083,9 @@ export function evaluateMeleeTerminal({
     let eLeft = remainingEnergyJ;
     const isHead = hitZone.includes('Head');
     const isThorax = hitZone.includes('Thorax');
+    const isAbdomen = hitZone.includes('Abdomen');
+    const isNeck = hitZone.includes('Neck');
+    let skullFractured = false;
 
     layers.forEach((layer) => {
       const startDepthCm = Math.round(sCm * 10) / 10;
@@ -1044,11 +1100,13 @@ export function evaluateMeleeTerminal({
       let status = 'Bruised / Contused';
       let effDepJ = Math.round(fracE * 10) / 10;
       if (isBone) {
-        const boneThresh = layer.type === 'rib_bone' ? 18 : (layer.label.includes('Skull') ? 38 : 48);
-        if (stressFactor >= boneThresh * 1.1) {
+        const boneThresh = layer.type === 'rib_bone' ? 20 : (layer.label.includes('Skull') ? 34 : 28);
+        const boneStress = stressFactor + remainingImpulseNs * 0.42;
+        if (boneStress >= boneThresh * 1.05) {
           status = 'Fractured / Shattered';
           effDepJ = Math.max(effDepJ, layer.type === 'rib_bone' ? 32 : 62);
-        } else if (stressFactor >= boneThresh * 0.58) {
+          if (layer.label.includes('Skull')) skullFractured = true;
+        } else if (boneStress >= boneThresh * 0.60) {
           status = 'Chipped / Cracked';
           effDepJ = Math.max(effDepJ, 15);
         } else {
@@ -1056,20 +1114,21 @@ export function evaluateMeleeTerminal({
         }
       } else if (layer.type === 'brain') {
         const koBoost = techSpec?.koMult || 1.0;
-        const gSeverity = clamp(((remainingImpulseNs * 3.2 + stressFactor * 0.45) * koBoost) / 100, 0.08, 1.0);
-        meleeConcussionAdd = Math.max(meleeConcussionAdd, Math.round(20 + 68 * gSeverity));
-        meleeUnconProb = Math.max(meleeUnconProb, clamp(0.12 + 0.72 * gSeverity, 0.05, 0.90));
-        effDepJ = gSeverity > 0.35 ? Math.max(effDepJ, 18) : Math.min(effDepJ, 8);
-        status = gSeverity >= 0.65 ? 'Severe Concussion / Contusion' : gSeverity >= 0.30 ? 'Moderate Concussion' : 'Mild Concussive Shock';
+        const gSeverity = clamp(((remainingImpulseNs * 2.2 + stressFactor * 0.42) * koBoost) / 115, 0.08, 1.0);
+        meleeConcussionAdd = Math.max(meleeConcussionAdd, Math.round(18 + 68 * gSeverity));
+        meleeUnconProb = Math.max(meleeUnconProb, clamp(0.10 + 0.76 * gSeverity, 0.05, 0.92));
+        // Only deposit penetrating-level brain energy if the skull actually fractured; otherwise closed-skull concussion drives KO/stun
+        effDepJ = skullFractured ? Math.max(effDepJ, 24) : Math.min(effDepJ, 7.5);
+        status = skullFractured ? 'Depressed Skull Contusion' : gSeverity >= 0.62 ? 'Severe Concussion / KO' : gSeverity >= 0.30 ? 'Moderate Concussion' : 'Mild Concussive Shock';
       } else if (isThorax && (layer.type === 'lung' || layer.type === 'heart')) {
         const vc = (remainingImpulseNs / 18) * (remainingEnergyJ / 180);
         if (vc >= 0.85) {
           status = 'Blunt Contusion';
           effDepJ = Math.max(effDepJ, 22);
         }
-      } else if (layer.type === 'skin' && stressFactor >= 55) {
+      } else if (layer.type === 'skin' && stressFactor >= 42) {
         status = 'Split / Lacerated';
-        meleeBleedBonusMlSec += 0.25;
+        meleeBleedBonusMlSec += 0.30;
       }
 
       layerResults.push({
@@ -1088,9 +1147,18 @@ export function evaluateMeleeTerminal({
     });
 
     if (isHead && meleeConcussionAdd === 0) {
-      const gSeverity = clamp((remainingImpulseNs * 2.5 + remainingEnergyJ * 0.28) / 110, 0.05, 0.85);
-      meleeConcussionAdd = Math.round(14 + 55 * gSeverity);
-      meleeUnconProb = clamp(0.08 + 0.58 * gSeverity, 0.04, 0.82);
+      const koBoost = techSpec?.koMult || 1.0;
+      const gSeverity = clamp(((remainingImpulseNs * 2.1 + remainingEnergyJ * 0.25) * koBoost) / 115, 0.06, 0.88);
+      meleeConcussionAdd = Math.round(14 + 58 * gSeverity);
+      meleeUnconProb = clamp(0.08 + 0.66 * gSeverity, 0.04, 0.86);
+    }
+
+    // Realistic mechanical blunt pain & visceral/body-blow shock (solar plexus, liver, ribs, heavy limb impact)
+    meleePainAdd = Math.round(clamp(7 + stressFactor * 0.62 + remainingImpulseNs * 0.34, 7, 52));
+    const bodyShockMult = isNeck ? 1.35 : (isAbdomen || isThorax) ? 1.15 : 0.72;
+    meleeIncapProb = clamp(((stressFactor * 0.55 + remainingImpulseNs * 0.72) * bodyShockMult) / 100, 0.08, 0.64);
+    if (isAbdomen && stressFactor >= 24) {
+      meleeBleedBonusMlSec += clamp((stressFactor - 20) * 0.03, 0.2, 1.4);
     }
 
     profile.push(
@@ -1146,10 +1214,16 @@ export function evaluateMeleeTerminal({
         status = penFrac >= 0.5 ? 'Severe Laceration' : 'Penetrated';
       } else if (isCut && layer.type === 'muscle' && penCm >= 1.5) {
         status = 'Deep Slash Laceration';
-        meleeBleedBonusMlSec += clamp(contactLenCm * 0.14 * penFrac, 0.2, 1.8);
+        meleeBleedBonusMlSec += clamp(contactLenCm * 0.16 * penFrac, 0.25, 2.2);
+      } else if (!isCut && layer.type === 'muscle' && penCm >= 1.2) {
+        status = 'Deep Stab Channel';
+        meleeBleedBonusMlSec += clamp(penCm * 0.18, 0.30, 1.8);
       } else if (isCut && layer.type === 'skin') {
         status = `Gash (${contactLenCm.toFixed(1)} cm)`;
-        meleeBleedBonusMlSec += 0.35;
+        meleeBleedBonusMlSec += 0.45;
+      } else if (!isCut && layer.type === 'skin') {
+        status = 'Puncture Entry';
+        meleeBleedBonusMlSec += 0.25;
       }
 
       layerResults.push({
@@ -1180,6 +1254,10 @@ export function evaluateMeleeTerminal({
         break;
       }
     }
+
+    // Realistic blade laceration/stab pain & soft-tissue traumatic shock (blades slice cleanly at low J!)
+    meleePainAdd = Math.round(clamp(12 + sCm * (isCut ? 2.2 : 2.5) + (isCut ? contactLenCm * 0.95 : 2.5), 12, 58));
+    meleeIncapProb = clamp(sCm * (isCut ? 0.036 : 0.034) + (isCut ? contactLenCm * 0.014 : 0.07), 0.12, 0.64);
   }
 
   const totalEnergyDepositedJ = Math.round(layerResults.reduce((acc, l) => acc + l.energyDepositedJ, 0) * 10) / 10;
@@ -1235,12 +1313,27 @@ export function evaluateMeleeTerminal({
     maxTempCavityCm: 0,
     trauma,
     target,
+    isMelee: true,
+    damageType: resolvedType,
     amputation
   });
 
-  if (meleeUnconProb > 0 && prognosis) {
-    prognosis.incapacitationPct = Math.max(prognosis.incapacitationPct, Math.round(clamp(meleeUnconProb * 115, 5, 95)));
-    if (meleeConcussionAdd >= 30) prognosis.incapacitationDriver = 'Cranial Impulse / Concussion';
+  if (prognosis) {
+    if (meleeIncapProb > 0) {
+      const baseP = clamp((prognosis.incapacitationPct || 0) / 100, 0, 0.99);
+      const combinedP = 1 - (1 - baseP) * (1 - meleeIncapProb * 0.85);
+      const nextIncap = Math.round(clamp(Math.max(prognosis.incapacitationPct, combinedP * 100), 1, 99));
+      if (nextIncap > prognosis.incapacitationPct + 6 && prognosis.incapacitationDriver === 'Soft-Tissue Trauma') {
+        prognosis.incapacitationDriver = resolvedType === 'blunt'
+          ? 'Blunt Force Shock / Impact Pain'
+          : (resolvedType === 'cut' ? 'Deep Laceration / Hemorrhagic Pain' : 'Deep Penetrating Stab Trauma');
+      }
+      prognosis.incapacitationPct = nextIncap;
+    }
+    if (meleeUnconProb > 0) {
+      prognosis.incapacitationPct = Math.max(prognosis.incapacitationPct, Math.round(clamp(meleeUnconProb * 125, 8, 96)));
+      if (meleeConcussionAdd >= 25) prognosis.incapacitationDriver = 'Cranial Impulse / Concussion';
+    }
   }
   const atkStyles = getCombatantStyleModifiers(attacker);
   const punchSelfMult = (techSpec?.handInjuryMult ?? (atkWeapon?.category === 'unarmed' ? 1.0 : 0)) * (atkStyles.selfInjuryMult || 1.0);
@@ -1277,7 +1370,8 @@ export function evaluateMeleeTerminal({
     prognosis,
     meleeConcussionAdd,
     meleeUnconProb,
-    meleeBleedBonusMlSec
+    meleeBleedBonusMlSec,
+    meleePainAdd
   };
 }
 

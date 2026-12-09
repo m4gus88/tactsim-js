@@ -391,7 +391,11 @@ export function buildWoundSpecFromOutcome({
       const pIncap = clamp((terminal.prognosis?.incapacitationPct || 0) / 100, 0, 0.99);
       ableAll *= 1 - pIncap;
 
-      painAdd += clamp(eTotal * 0.035 + crushTotal * 0.65, 3, 55);
+      const energyPain = clamp(eTotal * 0.035 + crushTotal * 0.65, 3, 55);
+      painAdd += Math.max(energyPain, Number(terminal.meleePainAdd) || 0);
+
+      const isLowVelPen = Boolean(terminal.isArrow || (terminal.isMelee && terminal.damageType !== 'blunt'));
+      const orgThresh = (def) => (isLowVelPen ? 3.5 : def);
 
       const brainE = sumE((l) => l.type === 'brain');
       const heartE = sumE((l) => l.type === 'heart');
@@ -400,18 +404,19 @@ export function buildWoundSpecFromOutcome({
       const viscE = sumE((l) => l.type === 'viscera');
 
       const sevArteries = layers.filter((l) => l.type === 'artery' && l.status.includes('Severed'));
-      const spineFrac = layers.some((l) => l.label.includes('Spine') && l.status.includes('Fractured'));
-      const legBoneFrac = layers.some((l) => ['Femur', 'Tibia', 'Pelvic Bone'].some((b) => l.label.includes(b)) && l.status.includes('Fractured'));
+      const spineFrac = layers.some((l) => l.label.includes('Spine') && (l.status.includes('Fractured') || l.status.includes('Cleft')));
+      const legBoneFrac = layers.some((l) => ['Femur', 'Tibia', 'Pelvic Bone'].some((b) => l.label.includes(b)) && (l.status.includes('Fractured') || l.status.includes('Cleft'))) ||
+        (hitZone.includes('Leg') && hasL((l) => l.type === 'bone' && (l.status.includes('Fractured') || l.status.includes('Cleft'))));
       const armBoneFrac = layers.some((l) => ['Humerus', 'Radius', 'Clavicle'].some((b) => l.label.includes(b)) && (l.status.includes('Fractured') || l.status.includes('Cleft'))) ||
         (hitZone.includes('Arm') && hasL((l) => l.type === 'bone' && (l.status.includes('Fractured') || l.status.includes('Cleft'))));
 
-      if (brainE > 10) {
-        const sev = clamp(brainE / 120, 0.4, 1.0);
+      if (brainE > orgThresh(10)) {
+        const sev = clamp(brainE / (isLowVelPen ? 40 : 120), 0.4, 1.0);
         awakeProb *= 1 - (0.88 + 0.11 * sev);
         concussionAdd += 70 + 30 * sev;
         bleedInternalMlSec += 3.5;
         incapCategory = 'cns';
-        if (brainE > 45 || hasL((l) => l.type === 'brain' && l.status === 'Cavitation Rupture')) {
+        if (brainE > (isLowVelPen ? 18 : 45) || hasL((l) => l.type === 'brain' && (l.status === 'Cavitation Rupture' || l.status === 'Severe Laceration'))) {
           lethalCns = true;
         }
       }
@@ -421,8 +426,8 @@ export function buildWoundSpecFromOutcome({
         awakeProb *= 0.70;
         if (incapCategory === 'shock') incapCategory = 'spine';
       }
-      if (heartE > 15) {
-        const sev = clamp(heartE / 180, 0.35, 1.0);
+      if (heartE > orgThresh(15)) {
+        const sev = clamp(heartE / (isLowVelPen ? 45 : 180), 0.35, 1.0);
         cardiacAdd = Math.max(cardiacAdd, 0.45 + 0.48 * sev);
         bleedInternalMlSec += 28 + 38 * sev;
         awakeProb *= 1 - (0.45 + 0.35 * sev);
@@ -438,19 +443,19 @@ export function buildWoundSpecFromOutcome({
           awakeProb *= 0.85;
         }
       }
-      if (liverE > 20) {
-        const sev = clamp(liverE / 300, 0.35, 1.0);
+      if (liverE > orgThresh(20)) {
+        const sev = clamp(liverE / (isLowVelPen ? 55 : 300), 0.35, 1.0);
         bleedInternalMlSec += 5.5 + 8.5 * sev;
         awakeProb *= 1 - (0.18 + 0.25 * sev);
       }
-      if (lungE > 15) {
-        const sev = clamp(lungE / 350, 0.3, 1.0);
+      if (lungE > orgThresh(15)) {
+        const sev = clamp(lungE / (isLowVelPen ? 45 : 350), 0.3, 1.0);
         pneumoAdd += 0.28 + 0.45 * sev;
         bleedInternalMlSec += 2.0 + 3.0 * sev;
         awakeProb *= 1 - (0.10 + 0.20 * sev);
       }
-      if (viscE > 20) {
-        bleedInternalMlSec += 1.5 + clamp(viscE / 350, 0, 1) * 3.0;
+      if (viscE > orgThresh(20)) {
+        bleedInternalMlSec += 1.5 + clamp(viscE / (isLowVelPen ? 60 : 350), 0, 1) * 3.0;
         awakeProb *= 0.90;
       }
       if (legBoneFrac) {
@@ -966,7 +971,40 @@ export function applyWoundSpecToCombatant(combatant, spec, rawRoll = null, rng =
   if (!combatant || !spec) return null;
   combatant.medical = normalizeMedicalState(combatant.medical, combatant);
   const med = combatant.medical;
-  const res = resolveIncapacitationRoll(spec, rawRoll, rng);
+
+  // Cumulative shock escalation: prior wounds, pain, concussion & blood loss reduce shock tolerance on repeated hits
+  const isMeaningfulHit = (spec.incapPct || 0) >= 6 || (spec.painAdd || 0) >= 6 || (spec.concussionAdd || 0) >= 10;
+  let cumulIncapAdd = 0;
+  let cumulUnconAdd = 0;
+  if (isMeaningfulHit && (med.wounds.length > 0 || med.painLoad > 0 || med.concussionLoad > 0 || med.bloodLossMl > 0)) {
+    const fCaps = computeFatigueCapabilities(med.fatigue);
+    const prePainEff = (med.painLoad || 0) * (fCaps?.painMaskMult ?? 1.0);
+    const preConc = med.concussionLoad || 0;
+    const preLossFrac = clamp((med.bloodLossMl || 0) / Math.max(1000, med.bloodVolumeMaxMl || 5460), 0, 1);
+    cumulIncapAdd = Math.round(clamp(
+      prePainEff * 0.36 + preConc * 0.42 + preLossFrac * 70 + Math.min(20, med.wounds.length * 4),
+      0,
+      48
+    ));
+    cumulUnconAdd = Math.round(clamp(
+      preConc * 0.45 + preLossFrac * 55 + Math.max(0, prePainEff - 30) * 0.25,
+      0,
+      42
+    ));
+  }
+  const effectiveIncapPct = Math.round(clamp((spec.incapPct || 0) + cumulIncapAdd, 1, 99));
+  const effectiveUnconPct = Math.min(effectiveIncapPct, Math.round(clamp((spec.unconsciousPct || 0) + cumulUnconAdd, 0, 99)));
+  const rollSpec = cumulIncapAdd > 0 || cumulUnconAdd > 0
+    ? Object.assign({}, spec, { incapPct: effectiveIncapPct, unconsciousPct: effectiveUnconPct })
+    : spec;
+
+  const res = resolveIncapacitationRoll(rollSpec, rawRoll, rng);
+  if (res) {
+    res.baseIncapPct = spec.incapPct || 0;
+    res.effectiveIncapPct = effectiveIncapPct;
+    res.effectiveUnconPct = effectiveUnconPct;
+    res.cumulIncapAdd = cumulIncapAdd;
+  }
   const amputationRolls = [];
   const candidates = Array.isArray(spec.limbAmputations) ? spec.limbAmputations : [];
   let extraStumpBleed = 0;

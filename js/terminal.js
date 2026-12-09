@@ -493,6 +493,8 @@ export function computeMedicalPrognosis({
   trauma,
   target = null,
   isArrow = false,
+  isMelee = false,
+  damageType = null,
   amputation = null
 }) {
   // Survival probability multipliers across [Untreated, First Aid, Aid Station, Hospital/Surgery]
@@ -549,12 +551,13 @@ export function computeMedicalPrognosis({
 
   const sumEnergy = (pred) => layerResults.filter(pred).reduce((acc, l) => acc + l.energyDepositedJ, 0);
   const hasLayer = (pred) => layerResults.some(pred);
-  const orgThresh = (def) => (isArrow ? 3.5 : def);
+  const isLowVelPen = Boolean(isArrow || (isMelee && damageType !== 'blunt'));
+  const orgThresh = (def) => (isLowVelPen ? 3.5 : def);
 
   // 1. Brain / CNS
   const brainE = sumEnergy((l) => l.type === 'brain');
   if (brainE > orgThresh(10)) {
-    const sev = clamp(brainE / (isArrow ? 40 : 150), 0.35, 1.0);
+    const sev = clamp(brainE / (isLowVelPen ? 40 : 150), 0.35, 1.0);
     applyHazard([
       0.03 * (1 - 0.85 * sev),
       0.04 * (1 - 0.80 * sev),
@@ -570,7 +573,7 @@ export function computeMedicalPrognosis({
   // 2. Heart / Great Vessels
   const heartE = sumEnergy((l) => l.type === 'heart');
   if (heartE > orgThresh(15)) {
-    const sev = clamp(heartE / (isArrow ? 45 : 200), 0.35, 1.0);
+    const sev = clamp(heartE / (isLowVelPen ? 45 : 200), 0.35, 1.0);
     applyHazard([
       0.02 * (1 - 0.80 * sev),
       0.04 * (1 - 0.70 * sev),
@@ -604,7 +607,7 @@ export function computeMedicalPrognosis({
   // 4. Liver / Spleen
   const liverE = sumEnergy((l) => l.type === 'liver');
   if (liverE > orgThresh(20)) {
-    const sev = clamp(liverE / (isArrow ? 55 : 350), 0.35, 1.0);
+    const sev = clamp(liverE / (isLowVelPen ? 55 : 350), 0.35, 1.0);
     applyHazard([
       0.22 * (1 - 0.60 * sev),
       0.28 * (1 - 0.55 * sev),
@@ -619,7 +622,7 @@ export function computeMedicalPrognosis({
   // 5. Lungs (Pneumothorax)
   const lungE = sumEnergy((l) => l.type === 'lung');
   if (lungE > orgThresh(15)) {
-    const sev = clamp(lungE / (isArrow ? 45 : 400), 0.3, 1.0);
+    const sev = clamp(lungE / (isLowVelPen ? 45 : 400), 0.3, 1.0);
     applyHazard([
       0.55 * (1 - 0.45 * sev),
       0.74 * (1 - 0.30 * sev),
@@ -634,7 +637,7 @@ export function computeMedicalPrognosis({
   // 6. Abdominal Viscera (GI perforation / sepsis risk)
   const visceraE = sumEnergy((l) => l.type === 'viscera');
   if (visceraE > orgThresh(20)) {
-    const sev = clamp(visceraE / 400, 0.3, 1.0);
+    const sev = clamp(visceraE / (isLowVelPen ? 60 : 400), 0.3, 1.0);
     applyHazard([
       0.28 * (1 - 0.45 * sev),
       0.36 * (1 - 0.40 * sev),

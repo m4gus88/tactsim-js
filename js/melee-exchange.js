@@ -356,6 +356,15 @@ export function analyzeMeleeSituation({
     tags.push('Target Grappling Another Fighter (-42% Def, No Parry)');
   }
 
+  const defMedCond = defender?.medical?.consciousness || 'conscious';
+  if (defMedCond === 'unconscious' || defMedCond === 'dead') {
+    tags.push('Defender Unconscious / Helpless (+38% Hit, No Defense)');
+  } else if (defender?.medical?.paralyzed) {
+    tags.push('Defender Paralyzed (+34% Hit, No Defense)');
+  } else if (defMedCond === 'stunned') {
+    tags.push('Defender Stunned (+26% Hit, Guard Dropped)');
+  }
+
   if (atkCounter) {
     atkWindupMult *= 0.78;
     atkHitModPct += 10;

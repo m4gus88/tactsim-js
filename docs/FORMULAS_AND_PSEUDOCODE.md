@@ -495,9 +495,11 @@ Let `tel in [0..1]` (`snap=0.10`, `balanced=0.35`, `heavy=0.75`), `strScale = 0.
 
 ### 7.2 Hit Chance & Reaction-Gated Defense (`computeMeleeProbabilities`)
 ```text
-// Attacker Hit & Exact Precision %
-hitPct   = clamp(36 + 5.6*atkSkill - 14*tel + reachMod + postureMod + feint(4) + setup + tech + ctx - crowdPen - visPen - movePen, 5, 97)
-exactPct = clamp(hitPct * clamp(0.45 + 0.035*atkSkill - 0.12*tel + mods, 0.20, 0.85), 3, hitPct)
+// Attacker Hit & Exact Precision % (including defender vulnerability bonuses)
+// targetVulnHitMod: Unconscious +38% (telPen=0), Paralyzed +34% (telPen=0), Stunned +26% (telPen=0),
+//                   Undefended +15% (telPen*0.4), Downed/Prone +10%, Arms Disabled +8%
+hitPct   = clamp(42 + 5.4*atkSkill - telPen + reachMod + postureMod + feint(4) + setup + tech + ctx + targetVulnHitMod - crowdPen - visPen - movePen, 5, hitMaxCap)
+exactPct = clamp(hitPct * clamp(0.48 + 0.035*atkSkill - telExactPen + mods, 0.22, 0.90), 3, hitPct)
 
 // Defender Choice Reaction vs Attacker Wind-up
 feintDelay = canFeint ? clamp(0.08 + 0.03 * (atkSkill - defSkill), 0.04, 0.28) : 0
@@ -524,8 +526,8 @@ cleanDefPct = round(defPct * cleanMult)   // ~0.52-0.72 depending on mode & reco
   * *Cut:* Stopped if `E <= cutDefeatJ` (bleeds `0.75*(1 - bluntDamping)*E` as blunt BFD if `bfdMm >= 14`); else penetrates with `E -= 0.65 * cutDefeatJ`.
   * *Pierce:* `thresh = pierceDefeatJ * clamp(tipMm2 / 7.5, 0.35, 1.45) * pierceTipFactor / gapMult`; if penetrated, `E -= 0.55 * thresh`.
 * **Tissue Damage:**
-  * *Blunt:* `stress = E / sqrt(areaCm2)`; fractures bone at `stress >= 1.1 * boneThresh` (`rib 18`, `skull 38`, `long bone 48`); brain concussion `gSev = clamp((3.2*J + 0.45*stress) * koMult / 100, 0.08, 1.0)` → unconscious prob `0.12 + 0.72*gSev`.
-  * *Cut / Pierce:* Sharpness scales `eAvail` by `24 / bevelDeg` (cut) or `22 / taperDeg` (pierce). Consumes linear energy per cm (`skin ~12–21`, `muscle ~4.8–9`, `rib 12–18`, `bone 38–52 J/cm`, with cut wedging `1 + 0.16*sCm`). Unfractured bone halts penetration immediately.
+  * *Blunt:* `stress = E / sqrt(areaCm2)`; bone fracture evaluates `boneStress = stress + 0.42*J` against `1.05 * boneThresh` (`rib 20`, `long bone 28`, `skull 34`); closed-skull concussion drives KO (`gSev = clamp((2.2*J + 0.42*stress)*koMult / 115, 0.08, 1.0)`) without triggering penetrating brain hemorrhage unless the skull fractures; body/limb blunt hits add mechanical pain (`7 + 0.62*stress + 0.34*J`) and visceral shock incap.
+  * *Cut / Pierce:* Sharpness scales `eAvail` by `24 / bevelDeg` (cut) or `22 / taperDeg` (pierce). Consumes linear energy per cm (`skin ~12–21`, `muscle ~4.8–9`, `rib 12–18`, `bone 38–52 J/cm`, with cut wedging `1 + 0.16*sCm`). Unfractured bone halts penetration immediately. Uses low-velocity penetrating organ thresholds (`3.5 J`, matching arrows) plus depth-scaled blade pain, bleed, and shock.
 
 ### 7.4 Dynamic 2D Map Modifiers, Clashes & Stop-Hits (`js/melee-exchange.js`)
 * **Spatial Modifiers:**
@@ -585,10 +587,11 @@ function stepMedical(med, dt):
     if lossFrac >= 0.52 or MAP <= 26 or anoxiaSec >= 180 or dehydration >= 14.2 or coreTempC < 26.0 or coreTempC >= 42.6:
         consciousness = DEAD
 ```
-* **Roll-Under Wound Commit (`d100`):**
-  1. `lethalCns && roll <= max(25, 0.5*unconsciousPct)` → **Dead**
-  2. `roll <= unconsciousPct` → **Unconscious**
-  3. `roll <= incapPct` → **Paralyzed / Downed / Stunned** (`4–24 s`)
+* **Roll-Under Wound Commit (`d100`) & Cumulative Shock Escalation:**
+  * On meaningful hits (`incapPct >= 6` or `painAdd >= 6`), prior trauma escalates the roll: `cumulIncapAdd = clamp(0.36*prePainEff + 0.42*preConc + 70*preLossFrac + min(20, 4*priorWounds), 0, 48)`, `cumulUnconAdd = clamp(0.45*preConc + 55*preLossFrac + 0.25*max(0, prePainEff - 30), 0, 42)`.
+  1. `lethalCns && roll <= max(25, 0.5*effectiveUnconPct)` → **Dead**
+  2. `roll <= effectiveUnconPct` → **Unconscious**
+  3. `roll <= effectiveIncapPct` → **Paralyzed / Downed / Stunned** (`4–24 s`)
   4. Else → **Conscious** (still takes pain, bleed, adrenaline surge, and capability penalties).
 * **Live Capability Impairment (`computeEffectiveCapabilities`):**
   * Skill penalties sum from pain (`1.9 * painFrac * painMask`), concussion (`2.4 * concFrac`), high HR (`>115`), hypoxia (`SpO2 < 93`), hypotension (`MAP < 78`), thermal extremes (`<36.2 °C` or `>38.4 °C`), dehydration, sleep debt, frostbite, missing/broken limbs, and active conditions.
