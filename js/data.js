@@ -176,6 +176,13 @@ function normalizeDatabase(parsed) {
             expiresAtClockSec: Number.isFinite(c.meleePrep.expiresAtClockSec) ? c.meleePrep.expiresAtClockSec : 999999
           }
         : null,
+      aimState: c.aimState && typeof c.aimState === 'object' && Number.isFinite(Number(c.aimState.accumulatedSec)) && Number(c.aimState.accumulatedSec) > 0
+        ? {
+            accumulatedSec: Math.min(30, Math.max(0, Math.round(Number(c.aimState.accumulatedSec) * 1000) / 1000)),
+            lastUpdatedClockSec: Number.isFinite(c.aimState.lastUpdatedClockSec) ? c.aimState.lastUpdatedClockSec : 0,
+            targetId: c.aimState.targetId || null
+          }
+        : null,
       pos: {
         xM: Number.isFinite(p.xM) ? p.xM : defPos.xM,
         yM: Number.isFinite(p.yM) ? p.yM : defPos.yM,

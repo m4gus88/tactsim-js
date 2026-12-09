@@ -360,14 +360,42 @@ export function computeAndStoreFiringSolution(char, opts = {}) {
   return sol;
 }
 
+export function syncStoredAimControls(shooter = null) {
+  const actShooter = shooter || db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
+  const storedAimEl = document.getElementById('wb-aim-stored-badge');
+  const simAimEl = document.getElementById('sim-aim-time');
+  const storedAimSec = Math.max(0, Number(actShooter?.aimState?.accumulatedSec) || 0);
+  const nextAimKey = actShooter
+    ? `${actShooter.id}|${storedAimSec.toFixed(2)}|${actShooter.aimState?.lastUpdatedClockSec || 0}`
+    : 'none|0|0';
+  if (storedAimEl) {
+    if (storedAimSec > 0) {
+      storedAimEl.textContent = `Stored ${storedAimSec.toFixed(2)}s ×`;
+      storedAimEl.classList.remove('hidden');
+    } else {
+      storedAimEl.textContent = '';
+      storedAimEl.classList.add('hidden');
+    }
+  }
+  if (simAimEl && document.activeElement !== simAimEl && appState.lastSyncedAimKey !== nextAimKey) {
+    if (storedAimSec > 0) {
+      simAimEl.value = String(Math.round(storedAimSec * 100) / 100);
+    } else if (appState.lastSyncedAimKey && !appState.lastSyncedAimKey.includes('|0.00|')) {
+      simAimEl.value = '1.2';
+    }
+    appState.lastSyncedAimKey = nextAimKey;
+  }
+}
+
 export function syncFireModeControls() {
   const fireModeEl = document.getElementById('sim-fire-mode');
   const shotsEl = document.getElementById('sim-burst-shots');
   const lblEl = document.getElementById('lbl-burst-shots');
   const simBtn = document.getElementById('btn-simulate');
+  const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
+  syncStoredAimControls(shooter);
   if (!fireModeEl || !shotsEl || !simBtn) return;
 
-  const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
   if (!canCombatantShoot(shooter)) {
     simBtn.disabled = true;
     simBtn.textContent = 'Animal Cannot Shoot Firearms';
@@ -563,14 +591,15 @@ export function syncTargetControls() {
     boreBtn.classList.toggle('active', db.sightMode === 'bore');
   }
 
+  const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
   const shooterOpticEl = document.getElementById('sim-attacker-optic');
   if (shooterOpticEl) {
     populateVisionOpticSelect(shooterOpticEl);
-    const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
     if (shooter && document.activeElement !== shooterOpticEl) {
       shooterOpticEl.value = shooter.visionOptic || 'none';
     }
   }
+  syncStoredAimControls(shooter);
 
   syncAimControls(db.aimPoint);
   syncFireModeControls();
@@ -723,6 +752,12 @@ export async function runBallistics() {
   });
 
   shooter.ammoInMag = Math.max(0, magRem - shotCount);
+  if (shooter.aimState) {
+    shooter.aimState = null;
+    appState.lastSyncedAimKey = `${shooter.id}|0.00|consumed`;
+    const simAimEl = document.getElementById('sim-aim-time');
+    if (simAimEl) simAimEl.value = '1.2';
+  }
   if (weapon.weaponCategory === 'bow') {
     applyCombatantExertion(shooter, { kind: 'bow_draw', drawWeightLbs: weapon.drawWeightLbs }, db);
   }
@@ -1340,6 +1375,17 @@ export function bindWorkbenchEvents() {
     syncAimControls(db.aimPoint);
     appState.lastSimResult = null;
     saveDatabase(db);
+    refreshBallisticsView();
+  });
+
+  document.getElementById('wb-aim-stored-badge')?.addEventListener('click', () => {
+    const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
+    if (!shooter || !shooter.aimState) return;
+    shooter.aimState = null;
+    appState.lastSyncedAimKey = `${shooter.id}|0.00|cleared`;
+    const simAimEl = document.getElementById('sim-aim-time');
+    if (simAimEl) simAimEl.value = '1.2';
+    persistAndRefresh();
     refreshBallisticsView();
   });
 

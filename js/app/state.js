@@ -57,7 +57,8 @@ export const appState = {
   lastStepEvents: null,
   recentEventLog: [],
   timelineEventLogOpen: false,
-  timelineEventStripDismissed: false
+  timelineEventStripDismissed: false,
+  lastSyncedAimKey: null
 };
 
 export const appHooks = {};

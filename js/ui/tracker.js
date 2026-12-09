@@ -414,14 +414,23 @@ export function renderCombatantTracker(db, callbacks) {
       const recObj = currentAct?.meleeRecovery || null;
       const prepObj = char.meleePrep && (char.meleePrep.expiresAtClockSec ?? Infinity) > db.clock ? char.meleePrep : null;
       const prepSpec = prepObj ? MELEE_PREP_PRESETS[prepObj.type] : null;
+      const aimSec = Math.max(0, Number(char.aimState?.accumulatedSec) || 0);
+      const parts = [];
+      let isRecov = false;
       if (recObj) {
-        prepLine.textContent = `Recovering Guard (${remaining.toFixed(2)}s • Exposed to Counter)`;
-        prepLine.classList.remove('hidden');
-        prepLine.classList.add('is-recovering');
+        parts.push(`Recovering Guard (${remaining.toFixed(2)}s • Exposed to Counter)`);
+        isRecov = true;
       } else if (prepSpec) {
         const ttlLeft = Math.max(0, (prepObj.expiresAtClockSec ?? db.clock) - db.clock);
-        prepLine.textContent = `Melee Prep: ${prepSpec.shortLabel} (${ttlLeft.toFixed(1)}s left)`;
-        prepLine.classList.remove('hidden', 'is-recovering');
+        parts.push(`Melee Prep: ${prepSpec.shortLabel} (${ttlLeft.toFixed(1)}s left)`);
+      }
+      if (aimSec > 0) {
+        parts.push(`Aimed: ${aimSec.toFixed(2)}s Ready`);
+      }
+      if (parts.length > 0) {
+        prepLine.textContent = parts.join(' • ');
+        prepLine.classList.remove('hidden');
+        prepLine.classList.toggle('is-recovering', isRecov);
       } else {
         prepLine.classList.add('hidden');
         prepLine.classList.remove('is-recovering');

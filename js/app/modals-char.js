@@ -37,7 +37,7 @@ import {
   stopActiveBurnOnCombatant,
   toggleLimbAmputation
 } from '../medical.js';
-import { classifyActionDomain } from '../inventory.js';
+import { classifyActionDomain, isAimActionItem } from '../inventory.js';
 import {
   DECISION_CONTEXT_PRESETS,
   computeDecisionTimeSpec
@@ -1021,6 +1021,7 @@ export function bindCharModalsEvents() {
     const applied = applyWoundSpecToCombatant(targetChar, spec, customRoll, Math.random, db.clock);
     if (applied && (!spec.stoppedBy || (spec.incapPct || 0) >= 8 || (spec.totalBleedMlSec || 0) > 0)) {
       targetChar.meleePrep = null;
+      targetChar.aimState = null;
     }
     if (rollEl && applied?.rollResult) rollEl.value = '';
 
@@ -1048,6 +1049,7 @@ export function bindCharModalsEvents() {
       const applied = applyWoundSpecToCombatant(char, spec, null, Math.random, db.clock);
       if (applied && (!spec.stoppedBy || (spec.incapPct || 0) >= 8 || (spec.totalBleedMlSec || 0) > 0)) {
         char.meleePrep = null;
+        char.aimState = null;
       }
       count++;
     });
@@ -1194,6 +1196,8 @@ export function bindCharModalsEvents() {
       if (prepType) {
         item.meleePrepType = prepType;
         item.meleePrepTargetId = prepType === 'tame' ? null : (char.id === db.targetId ? db.shooterId : db.targetId);
+      } else if (isAimActionItem(item)) {
+        item.isAimAction = true;
       }
       char.actionQueue.push(item);
       applyDecisionForQueuedOrder(char, prevSnap, ctxKey);

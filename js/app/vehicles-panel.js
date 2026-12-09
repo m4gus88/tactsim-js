@@ -827,7 +827,15 @@ export function bindVehiclesPanelEvents() {
     syncVehicleAmmoDropdown(e.target.value);
   });
   document.getElementById('veh-shooter-source')?.addEventListener('change', () => refreshVehiclesView());
-  document.getElementById('veh-char-shooter-select')?.addEventListener('change', () => refreshVehiclesView());
+  document.getElementById('veh-char-shooter-select')?.addEventListener('change', () => {
+    const cid = document.getElementById('veh-char-shooter-select')?.value;
+    const ch = (db.combatants || []).find((c) => c.id === cid);
+    const vAimEl = document.getElementById('veh-aim-time');
+    if (vAimEl && ch?.aimState?.accumulatedSec > 0) {
+      vAimEl.value = String(Math.round(ch.aimState.accumulatedSec * 100) / 100);
+    }
+    refreshVehiclesView();
+  });
   document.getElementById('veh-fire-mode')?.addEventListener('change', () => refreshVehiclesView());
   document.getElementById('veh-sync-range')?.addEventListener('change', () => refreshVehiclesView());
   const disableRangeSync = () => {
@@ -903,6 +911,7 @@ export function bindVehiclesPanelEvents() {
         return;
       }
       effShooter = buildEffectiveCombatant(shooter, db);
+      if (shooter.aimState) shooter.aimState = null;
       const carrier = (db.vehicles || []).find((vx) => (vx.seats || []).some((s) => s.combatantId === shooter.id)) || null;
       if (carrier) {
         shooterOriginPos = carrier.pos;

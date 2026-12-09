@@ -188,6 +188,7 @@ function parseDataManagerFormEntry(targetKey, id, formData, prev = null, cloneFr
       entry.actionQueue = prev.actionQueue;
       entry.moveQueue = normalizeMoveQueue(prev.moveQueue);
       entry.decision = normalizeDecisionState(prev.decision);
+      entry.aimState = prev.weaponId === entry.weaponId ? (prev.aimState || null) : null;
       entry.inventory = normalizeInventoryList(prev.inventory);
       entry.pos = prev.pos || { xM: 0, yM: -4, facingDeg: 0 };
       entry.medical = normalizeMedicalState(prev.medical, entry);
@@ -196,6 +197,7 @@ function parseDataManagerFormEntry(targetKey, id, formData, prev = null, cloneFr
       entry.moveQueue = [];
       entry.decision = null;
       entry.meleePrep = null;
+      entry.aimState = null;
       entry.inventory = normalizeInventoryList(cloneFrom.inventory || []);
       const basePos = cloneFrom.pos || { xM: 0, yM: -4, facingDeg: 0 };
       entry.pos = {

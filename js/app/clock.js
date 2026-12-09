@@ -39,6 +39,7 @@ import {
   stepCombatantMovement
 } from '../movement.js';
 import { computeShooterTargetGeometry } from '../map.js';
+import { isAimActionItem } from '../inventory.js';
 import {
   appHooks,
   appState,
@@ -499,6 +500,10 @@ export function advanceClock(deltaSeconds, opts = {}) {
       ? Math.min(execDelta, sprintRem)
       : 0;
 
+    if (!caps.canAct || (mvBefore.active && mvBefore.pace === 'sprint')) {
+      char.aimState = null;
+    }
+
     if (execDelta > 0.0001 && caps.canAct && caps.actionSpeedMult > 0) {
       let realTimeLeft = execDelta;
       let sprintOffsetApplied = false;
@@ -511,23 +516,38 @@ export function advanceClock(deltaSeconds, opts = {}) {
         }
         const speedMult = getActionSpeedForItem(caps, current);
         if (speedMult <= 0) break;
-        const remActionSec = current.duration - current.elapsed;
+        const prevElapsed = current.elapsed || 0;
+        const remActionSec = current.duration - prevElapsed;
         const remRealSec = remActionSec / speedMult;
+        const isAimAct = isAimActionItem(current);
         if (realTimeLeft >= remRealSec - 0.0001) {
           realTimeLeft -= remRealSec;
           char.actionQueue.shift();
           const lowLbl = String(current.label || '').trim().toLowerCase();
           let evDetail = 'Completed';
-          if (current.treatmentKey) {
+          if (isAimAct) {
+            const deltaAim = Math.max(0, remActionSec);
+            const prevAim = Number(char.aimState?.accumulatedSec) || 0;
+            const totalAim = Math.round(Math.min(30, prevAim + deltaAim) * 1000) / 1000;
+            char.aimState = {
+              accumulatedSec: totalAim,
+              lastUpdatedClockSec: db.clock,
+              targetId: db.targetId || null
+            };
+            evDetail = `Total aimed: ${totalAim.toFixed(2)}s`;
+          } else if (current.treatmentKey) {
+            char.aimState = null;
             const medTarget = db.combatants.find((t) => t.id === (current.medicalTargetId || char.id));
             if (medTarget) applyMedicalTreatment(medTarget, current.treatmentKey, true);
             const trLbl = TREATMENT_CATALOG?.[current.treatmentKey]?.label || current.label;
             evDetail = medTarget ? `${trLbl} → ${medTarget.name}` : trLbl;
           } else if (current.extinguishTargetId) {
+            char.aimState = null;
             const exTarget = db.combatants.find((t) => t.id === current.extinguishTargetId);
             if (exTarget) stopActiveBurnOnCombatant(exTarget);
             evDetail = exTarget ? `Extinguished burns on ${exTarget.name}` : 'Burns extinguished';
           } else if (current.meleePrepType) {
+            char.aimState = null;
             const preset = MELEE_PREP_PRESETS[current.meleePrepType];
             const ttl = preset?.ttlSec || 5.0;
             char.meleePrep = {
@@ -538,12 +558,14 @@ export function advanceClock(deltaSeconds, opts = {}) {
             meleeCompleted = true;
             evDetail = `Active for ${ttl.toFixed(1)}s`;
           } else if (current.meleeOrder) {
+            char.aimState = null;
             const mOut = appHooks.executeDynamicMeleeOrder
               ? appHooks.executeDynamicMeleeOrder(current.meleeOrder)
               : executeMeleeOrder(current.meleeOrder);
             meleeCompleted = true;
             evDetail = mOut?.exchange?.outcomeLabel || mOut?.exchange?.outcome || 'Melee resolved';
           } else if (current.grappleOrder) {
+            char.aimState = null;
             if (appHooks.executeQueuedGrappleOrder) {
               appHooks.executeQueuedGrappleOrder(current.grappleOrder);
             }
@@ -557,6 +579,7 @@ export function advanceClock(deltaSeconds, opts = {}) {
             }
             evDetail = 'Ballistic solution stored';
           } else if (lowLbl.startsWith('reload')) {
+            char.aimState = null;
             if (lowLbl.includes('gl') || lowLbl.includes('launcher') || lowLbl.includes('underbarrel')) {
               reloadCombatantGl(char);
               evDetail = 'Launcher reloaded';
@@ -568,9 +591,11 @@ export function advanceClock(deltaSeconds, opts = {}) {
               evDetail = `Mag full (${char.ammoInMag ?? '?'} rds)`;
             }
           } else if (lowLbl.includes('fire grenade launcher') || lowLbl.includes('launch grenade')) {
+            char.aimState = null;
             applyCombatantExertion(char, { kind: 'gl_fire', impulseNs: 20 }, db);
             evDetail = 'Grenade launched';
           } else if (eqWeapon?.weaponCategory === 'crossbow' && lowLbl.includes('span')) {
+            char.aimState = null;
             reloadCombatantMag(char);
             applyCombatantExertion(char, { kind: 'crossbow_span', drawWeightLbs: eqWeapon.drawWeightLbs }, db);
             evDetail = 'Crossbow spanned';
@@ -578,6 +603,7 @@ export function advanceClock(deltaSeconds, opts = {}) {
             applyCombatantExertion(char, { kind: 'bow_draw', drawWeightLbs: eqWeapon.drawWeightLbs }, db);
             evDetail = 'Bow draw/loose done';
           } else if (lowLbl.includes('throw')) {
+            char.aimState = null;
             applyCombatantExertion(char, { kind: 'throw', massG: 400 }, db);
             evDetail = 'Released throw';
           }
@@ -590,7 +616,20 @@ export function advanceClock(deltaSeconds, opts = {}) {
             detail: evDetail
           });
         } else {
-          current.elapsed = Math.round((current.elapsed + realTimeLeft * speedMult) * 1000) / 1000;
+          const nextElapsed = Math.round((prevElapsed + realTimeLeft * speedMult) * 1000) / 1000;
+          current.elapsed = nextElapsed;
+          if (isAimAct) {
+            const deltaAim = Math.max(0, nextElapsed - prevElapsed);
+            if (deltaAim > 0) {
+              const prevAim = Number(char.aimState?.accumulatedSec) || 0;
+              const totalAim = Math.round(Math.min(30, prevAim + deltaAim) * 1000) / 1000;
+              char.aimState = {
+                accumulatedSec: totalAim,
+                lastUpdatedClockSec: db.clock,
+                targetId: db.targetId || null
+              };
+            }
+          }
           realTimeLeft = 0;
         }
       }
@@ -647,6 +686,7 @@ export function advanceClock(deltaSeconds, opts = {}) {
         detail: 'Alert & able to act'
       });
     } else if (wasConsciousness !== nowConsciousness && (nowConsciousness === 'unconscious' || nowConsciousness === 'dead')) {
+      char.aimState = null;
       pushStepEvent({
         charId: char.id,
         charName: char.name,

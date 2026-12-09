@@ -252,6 +252,19 @@ export function classifyActionDomain(action) {
 }
 
 /**
+ * Determine whether a queued action builds / holds firearm/archery aim time.
+ */
+export function isAimActionItem(action) {
+  if (!action) return false;
+  if (action.isAimAction) return true;
+  if (action.meleeOrder || action.meleePrepType || action.meleeRecovery || action.calcSolution || action.treatmentKey || action.extinguishTargetId) {
+    return false;
+  }
+  const lbl = String(action.label || '').toLowerCase();
+  return /\b(aim|aiming|sight|track target|hold aim)\b/.test(lbl);
+}
+
+/**
  * Compute continuous action execution speed multiplier from agility, domain-relevant
  * skill (shooting, archery, throwing, or melee), strength-vs-load encumbrance, and physiological impairment.
  */
