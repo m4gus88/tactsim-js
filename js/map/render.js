@@ -108,8 +108,9 @@ function renderTerrainFeatureSvg(parent, tf, preset, isSelected, pxScale, isPrev
   }
 }
 
-export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
-  const container = document.getElementById('tactical-map-container');
+export function renderTacticalMap(db, lastSimResult = null, engagement = null, options = {}) {
+  const playerMode = Boolean(options?.playerMode);
+  const container = options?.container || document.getElementById('tactical-map-container');
   if (!container) return;
 
   const mapState = db.map || { viewCenterX: 0, viewCenterY: 0, viewWidthM: 32, syncGeometry: true };
@@ -126,7 +127,7 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
   svg.setAttribute('viewBox', minX.toFixed(3) + ' ' + minY.toFixed(3) + ' ' + viewW.toFixed(3) + ' ' + viewH.toFixed(3));
   svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
 
-  const terrainLayer = createSvgEl('g', { 'pointer-events': mapState.tool === 'select' ? 'auto' : 'none' }, svg);
+  const terrainLayer = createSvgEl('g', { 'pointer-events': !playerMode && mapState.tool === 'select' ? 'auto' : 'none' }, svg);
   const gridLayer = createSvgEl('g', {}, svg);
   const obsLayer = createSvgEl('g', {}, svg);
   const smokeLayer = createSvgEl('g', {}, svg);
@@ -140,13 +141,13 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
   const pxScale = viewW / Math.max(300, rect.width || 650);
 
   const terrainFeatures = Array.isArray(mapState.terrainFeatures) ? mapState.terrainFeatures : [];
-  const selectedTerrainId = mapState.selectedTerrainId;
+  const selectedTerrainId = playerMode ? null : mapState.selectedTerrainId;
   // Render painted terrain below grid lines so metric scale stays crisp
   terrainFeatures.forEach((tf) => {
     const preset = TERRAIN_PRESETS[tf.type] || TERRAIN_PRESETS.mud;
     renderTerrainFeatureSvg(terrainLayer, tf, preset, tf.id === selectedTerrainId, pxScale, false);
   });
-  if (mapViewState.drag && mapViewState.drag.mode === 'paint_terrain') {
+  if (!playerMode && mapViewState.drag && mapViewState.drag.mode === 'paint_terrain') {
     const dType = mapState.terrainDrawDefaults?.type || 'mud';
     const dPreset = TERRAIN_PRESETS[dType] || TERRAIN_PRESETS.mud;
     renderTerrainFeatureSvg(terrainLayer, {
@@ -155,8 +156,8 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
       pts: mapViewState.drag.pts || []
     }, dPreset, false, pxScale, true);
   }
-  mapViewState.brushEl = null;
-  if (mapState.tool === 'terrain') {
+  if (!playerMode) mapViewState.brushEl = null;
+  if (!playerMode && mapState.tool === 'terrain') {
     const brRad = Math.max(0.5, Math.min(15, Number(mapState.terrainDrawDefaults?.radiusM) || 2.5));
     const brPreset = TERRAIN_PRESETS[mapState.terrainDrawDefaults?.type || 'mud'] || TERRAIN_PRESETS.mud;
     const hp = mapViewState.hoverWorldPt || { xM: 0, yM: 0 };
@@ -301,9 +302,9 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
   const shooter = db.combatants.find((c) => c.id === db.shooterId);
   const target = db.combatants.find((c) => c.id === db.targetId);
   const obstacles = Array.isArray(mapState.obstacles) ? mapState.obstacles : [];
-  const selectedObsId = mapState.selectedObstacleId;
+  const selectedObsId = playerMode ? null : mapState.selectedObstacleId;
   const smokeClouds = Array.isArray(mapState.smokeClouds) ? mapState.smokeClouds : [];
-  const selectedSmokeId = mapState.selectedSmokeId;
+  const selectedSmokeId = playerMode ? null : mapState.selectedSmokeId;
 
   // Render Active & GM Smoke Plumes (drifted by current wind)
   smokeClouds.forEach((cloud) => {
@@ -504,7 +505,7 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
   });
 
   // Live draft preview while drawing a new wall
-  if (mapViewState.drag && mapViewState.drag.mode === 'draw_wall') {
+  if (!playerMode && mapViewState.drag && mapViewState.drag.mode === 'draw_wall') {
     const dw = mapViewState.drag;
     createSvgEl('line', {
       x1: dw.x1M,
@@ -523,7 +524,7 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
     ? evaluateLosCoverSummary(shooter, target, obstacles)
     : { state: 'none', hits: [], blockedHits: [] };
 
-  if (shooter && target && shooter.id !== target.id && shooter.pos && target.pos) {
+  if (!playerMode && shooter && target && shooter.id !== target.id && shooter.pos && target.pos) {
     const sx = shooter.pos.xM;
     const sy = -shooter.pos.yM;
     const tx = target.pos.xM;
@@ -736,7 +737,7 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
     return pts[pts.length - 1];
   };
 
-  if (db.simMode === 'explosive' && db.explosiveShot) {
+  if (!playerMode && db.simMode === 'explosive' && db.explosiveShot) {
     const es = db.explosiveShot;
     const ax = Number(es.targetX) || 0;
     const ay = -(Number(es.targetY) || 0);
@@ -1025,8 +1026,8 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
     }
   });
 
-  // Render Queued Movement Waypoints for all combatants
-  (db.combatants || []).forEach((c) => {
+  // Render Queued Movement Waypoints for all combatants (GM workbench only)
+  if (!playerMode) (db.combatants || []).forEach((c) => {
     const waypoints = Array.isArray(c.moveQueue) ? c.moveQueue.filter((m) => m && m.type === 'waypoint') : [];
     if (waypoints.length === 0) return;
     const isSelComb = c.id === mapState.selectedCombatantId;
@@ -1077,10 +1078,10 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
   });
 
   // Render Combatant Tokens (Posture Footprint + Facing Cone + Rotate Handle)
-  const selectedId = mapState.selectedCombatantId;
+  const selectedId = playerMode ? null : mapState.selectedCombatantId;
   const minTokenScale = Math.max(1, viewW / 55);
   const victimMap = new Map(
-    (engagement && Array.isArray(engagement.victimSummaries) ? engagement.victimSummaries : [])
+    (!playerMode && engagement && Array.isArray(engagement.victimSummaries) ? engagement.victimSummaries : [])
       .map((v) => [v.combatantId, v])
   );
 
@@ -1088,9 +1089,9 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
     const pos = c.pos || { xM: 0, yM: 0, facingDeg: 0 };
     const cx = pos.xM;
     const cy = -pos.yM;
-    const isShooter = c.id === db.shooterId;
-    const isTarget = c.id === db.targetId;
-    const isSelected = c.id === selectedId;
+    const isShooter = !playerMode && c.id === db.shooterId;
+    const isTarget = !playerMode && c.id === db.targetId;
+    const isSelected = !playerMode && c.id === selectedId;
 
     const accentColor = isShooter ? '#d99b38' : isTarget ? '#d9534f' : '#58a6ff';
     const bodyFill = isShooter ? '#46371e' : isTarget ? '#472125' : '#243244';
@@ -1104,7 +1105,7 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
       'data-combatant-id': c.id,
       transform: 'translate(' + cx + ' ' + cy + ')',
       opacity: isDead ? '0.45' : isUncon ? '0.72' : '1',
-      style: 'cursor:pointer;'
+      style: playerMode ? 'pointer-events:none;' : 'cursor:pointer;'
     }, tokenLayer);
 
     // Keep physical footprint realistic in meters, while ensuring minimum visibility when zoomed far out
@@ -1312,17 +1313,19 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
       }, rootG);
     }
 
-    createSvgEl('circle', {
-      cx: 0,
-      cy: -handleDist,
-      r: isSelected ? 0.17 : 0.12,
-      fill: isSelected ? '#38bdf8' : accentColor,
-      stroke: '#0e1217',
-      'stroke-width': 0.045,
-      'data-handle': 'rotate',
-      'data-combatant-id': c.id,
-      style: 'cursor:grab;'
-    }, rotG);
+    if (!playerMode) {
+      createSvgEl('circle', {
+        cx: 0,
+        cy: -handleDist,
+        r: isSelected ? 0.17 : 0.12,
+        fill: isSelected ? '#38bdf8' : accentColor,
+        stroke: '#0e1217',
+        'stroke-width': 0.045,
+        'data-handle': 'rotate',
+        'data-combatant-id': c.id,
+        style: 'cursor:grab;'
+      }, rotG);
+    }
 
     // Crisp unrotated label underneath token
     const lblY = lblBaseY * bodyScale + 6 * pxScale;
@@ -1354,19 +1357,21 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
         'text-anchor': 'middle',
         'pointer-events': 'none'
       }, rootG);
-      burnTxt.textContent = `ON FIRE (${topBurn.elapsedSec.toFixed(1)}s • ${topBurn.lastDegree || 0}°)`;
+      burnTxt.textContent = playerMode
+        ? 'ON FIRE'
+        : `ON FIRE (${topBurn.elapsedSec.toFixed(1)}s • ${topBurn.lastDegree || 0}°)`;
       extraLineIdx++;
     }
     const bleedMl = med?.vitals?.bleedRateMlSec || 0;
-    if (isDead || isUncon || medCond === 'stunned' || med?.paralyzed || med?.legsDisabled || bleedMl >= 0.4) {
+    if (isDead || isUncon || medCond === 'stunned' || med?.paralyzed || med?.legsDisabled || (!playerMode && bleedMl >= 0.4)) {
       const medStatus = isDead
         ? 'KIA / DEAD'
         : isUncon
           ? 'UNCONSCIOUS'
           : medCond === 'stunned'
-            ? 'STUN ' + (med.stunRemainingSec || 0).toFixed(0) + 's'
+            ? (playerMode ? 'STUNNED' : 'STUN ' + (med.stunRemainingSec || 0).toFixed(0) + 's')
             : (med?.paralyzed ? 'PARALYZED' : med?.legsDisabled ? 'DOWNED' : 'IMPAIRED');
-      const medSuffix = !isDead && bleedMl >= 0.4 ? ' • -' + bleedMl.toFixed(1) + ' mL/s' : '';
+      const medSuffix = !playerMode && !isDead && bleedMl >= 0.4 ? ' • -' + bleedMl.toFixed(1) + ' mL/s' : '';
       const medTxt = createSvgEl('text', {
         x: 0,
         y: lblY + 11 * extraLineIdx * pxScale,
@@ -1408,6 +1413,7 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null) {
   });
 
   container.replaceChildren(svg);
+  if (playerMode) return;
   mapViewState.svgEl = svg;
   mapViewState.dbRef = db;
 

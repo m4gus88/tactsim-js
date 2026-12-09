@@ -1,6 +1,7 @@
 import { loadPartials } from './loader.js';
 import { saveDatabase } from './data.js';
-import { db, togglePanel, syncDockVisibility, syncMapGeometryToSimulator, persistAndRefresh } from './app/state.js';
+import { db, appState, togglePanel, syncDockVisibility, syncMapGeometryToSimulator, persistAndRefresh } from './app/state.js';
+import { openPlayerScreenWindow, bindGmPlayerSyncResponder, broadcastPlayerState } from './player-sync.js';
 import { bindClockEvents } from './app/clock.js';
 import { bindMapPanelEvents } from './app/map-events.js';
 import { bindWorkbenchEvents, syncEnvStateToDom, syncTargetControls, refreshBallisticsView } from './app/workbench.js';
@@ -35,6 +36,11 @@ import { bindDataModalsEvents } from './app/modals-data.js';
 function bindTopbarShellEvents() {
   document.getElementById('btn-toggle-tracker')?.addEventListener('click', () => togglePanel('tracker'));
   document.getElementById('btn-toggle-ballistics')?.addEventListener('click', () => togglePanel('ballistics'));
+  document.getElementById('btn-open-player-view')?.addEventListener('click', () => {
+    openPlayerScreenWindow();
+    const activeEng = (db.simMode === 'direct' || db.simMode === 'explosive' || db.simMode === 'melee' || appState.lastSimResult) ? appState.lastMapEngagement : null;
+    broadcastPlayerState(db, activeEng);
+  });
   document.getElementById('btn-workbench-adv')?.addEventListener('click', () => {
     if (!db.uiPanels) db.uiPanels = {};
     db.uiPanels.workbenchAdvanced = !Boolean(db.uiPanels.workbenchAdvanced);
@@ -146,6 +152,10 @@ async function init() {
   ]);
 
   bindTopbarShellEvents();
+  bindGmPlayerSyncResponder(() => ({
+    db,
+    engagement: (db.simMode === 'direct' || db.simMode === 'explosive' || db.simMode === 'melee' || appState.lastSimResult) ? appState.lastMapEngagement : null
+  }));
   bindClockEvents();
   bindMapPanelEvents();
   bindWorkbenchEvents();

@@ -25,6 +25,7 @@ import {
   renderTacticalMap,
   computeShooterTargetGeometry
 } from '../map.js';
+import { broadcastPlayerState } from '../player-sync.js';
 
 export let db = loadDatabase();
 export function setDb(nextDb) {
@@ -72,6 +73,7 @@ export function togglePanel(panelKey) {
 export function drawMap() {
   const activeEng = (db.simMode === 'direct' || db.simMode === 'explosive' || db.simMode === 'melee' || appState.lastSimResult) ? appState.lastMapEngagement : null;
   renderTacticalMap(db, appState.lastSimResult, activeEng);
+  broadcastPlayerState(db, activeEng);
 }
 
 export function clearSimState() {
@@ -157,6 +159,8 @@ export function syncDockVisibility() {
     filtBtn.textContent = activeOnly ? 'Active Only' : 'All';
   }
 
+  const activeEng = (db.simMode === 'direct' || db.simMode === 'explosive' || db.simMode === 'melee' || appState.lastSimResult) ? appState.lastMapEngagement : null;
+  broadcastPlayerState(db, activeEng);
   requestAnimationFrame(() => drawMap());
 }
 

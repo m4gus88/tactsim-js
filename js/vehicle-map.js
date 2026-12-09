@@ -283,8 +283,9 @@ export function resolveVehicleRoadSurface(vehicle, roadKey, baseSurfaceKey, terr
 /**
  * Render scaled Chase Map SVG (grid, procedural road/curbs/lane markings, cross streets, vehicles & turret vectors).
  */
-export function renderVehicleMapSvg(svgEl, db, state, onSelectVehicle) {
+export function renderVehicleMapSvg(svgEl, db, state, onSelectVehicle, options = {}) {
   if (!svgEl) return;
+  const playerMode = Boolean(options?.playerMode);
   svgEl.replaceChildren();
 
   const vm = db.vehicleMap || {};
@@ -371,9 +372,9 @@ export function renderVehicleMapSvg(svgEl, db, state, onSelectVehicle) {
   // Terrain Patches (under vehicles)
   const terGroup = createSvgEl('g', {}, svgEl);
   (vm.terrainZones || []).forEach((t) => {
-    const isSel = t.id === vm.selectedTerrainId;
+    const isSel = !playerMode && t.id === vm.selectedTerrainId;
     const col = CHASE_TERRAIN_COLORS[t.surfaceKey] || '#64748b';
-    const tg = createSvgEl('g', { 'data-veh-ter-id': t.id, style: 'cursor:pointer;' }, terGroup);
+    const tg = createSvgEl('g', { 'data-veh-ter-id': t.id, style: playerMode ? 'pointer-events:none;' : 'cursor:pointer;' }, terGroup);
     createSvgEl('circle', {
       cx: t.xM.toFixed(2),
       cy: (-t.yM).toFixed(2),
@@ -398,9 +399,9 @@ export function renderVehicleMapSvg(svgEl, db, state, onSelectVehicle) {
   const obsGroup = createSvgEl('g', {}, svgEl);
   (vm.obstacles || []).forEach((o) => {
     const preset = CHASE_OBSTACLE_PRESETS[o.preset] || CHASE_OBSTACLE_PRESETS.jersey_barrier;
-    const isSel = o.id === vm.selectedObstacleId;
+    const isSel = !playerMode && o.id === vm.selectedObstacleId;
     const col = o.destroyed ? '#475569' : (preset.color || '#94a3b8');
-    const og = createSvgEl('g', { 'data-veh-obs-id': o.id, style: 'cursor:pointer;' }, obsGroup);
+    const og = createSvgEl('g', { 'data-veh-obs-id': o.id, style: playerMode ? 'pointer-events:none;' : 'cursor:pointer;' }, obsGroup);
     createSvgEl('line', {
       x1: o.x1M.toFixed(2),
       y1: (-o.y1M).toFixed(2),
@@ -424,7 +425,7 @@ export function renderVehicleMapSvg(svgEl, db, state, onSelectVehicle) {
     oLbl.textContent = o.destroyed ? `${o.label} (Smashed)` : `${o.label} (${Math.round(o.integrityPct)}%)`;
   });
 
-  if (state?.vehObsPreview) {
+  if (!playerMode && state?.vehObsPreview) {
     const p = state.vehObsPreview;
     createSvgEl('line', {
       x1: p.x1M.toFixed(2),
@@ -436,7 +437,7 @@ export function renderVehicleMapSvg(svgEl, db, state, onSelectVehicle) {
       'stroke-dasharray': '2.5 1.8'
     }, svgEl);
   }
-  if (state?.vehPlacePreview) {
+  if (!playerMode && state?.vehPlacePreview) {
     const p = state.vehPlacePreview;
     const rad = (p.facingDeg || 0) * DEG_TO_RAD;
     const tipX = p.xM + Math.sin(rad) * 8 * scaleTag;
@@ -467,14 +468,14 @@ export function renderVehicleMapSvg(svgEl, db, state, onSelectVehicle) {
     const arch = getEffectiveVehicleSpec(v);
     const vx = v.pos.xM;
     const vySvg = -v.pos.yM;
-    const isSel = v.id === vm.selectedVehicleId;
-    const isTgt = v.id === vm.targetVehicleId;
+    const isSel = !playerMode && v.id === vm.selectedVehicleId;
+    const isTgt = !playerMode && v.id === vm.targetVehicleId;
     const color = v.faction === 'friendly' ? '#38bdf8' : (v.faction === 'hostile' ? '#ef4444' : '#f59e0b');
 
     const g = createSvgEl('g', {
       'data-vehicle-id': v.id,
       transform: `translate(${vx.toFixed(2)}, ${vySvg.toFixed(2)})`,
-      style: 'cursor:move;'
+      style: playerMode ? 'pointer-events:none;' : 'cursor:move;'
     }, svgEl);
 
     if (isSel || isTgt) {

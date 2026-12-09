@@ -17,6 +17,7 @@ import {
 import { computeEffectiveCapabilities } from '../medical.js';
 import { loadVehicleSilhouetteSvg, mountVehicleSvgSpec } from '../loader.js';
 import { renderVehicleMapSvg, CHASE_OBSTACLE_PRESETS } from '../vehicle-map.js';
+import { broadcastPlayerState } from '../player-sync.js';
 import { resolveVehicleAspectFromAzimuth, evaluateVehicleCrewReadiness } from '../vehicle-terminal.js';
 
 let selectsInitialized = false;
@@ -210,6 +211,7 @@ export async function renderVehiclesWorkspace(db, state, callbacks = {}) {
   // Render Map SVG
   const mapSvg = document.getElementById('vehicle-map-svg');
   renderVehicleMapSvg(mapSvg, db, state, callbacks.onSelectVehicle);
+  broadcastPlayerState(db, null);
 
   // Render HUD overlay for active vehicle
   if (active) {
