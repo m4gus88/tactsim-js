@@ -2,7 +2,7 @@
 
 All physics solvers in `tactsim-js` operate in **SI base units** (`m`, `s`, `kg`, `Pa`, `N·s`, `J`, `rad`) internally and convert user-facing units (`grains`, `mm`, `in`, `hPa`, `°C`, `MOA`, `cm`) at module boundaries.
 
-The full mathematical reference is split into modular topic pages under `docs/technical/`:
+The full mathematical reference is split into modular topic pages under `docs/technical/` (or grab the single-file, game-dev/modder porting sheet at [docs/FORMULAS_AND_PSEUDOCODE.md](docs/FORMULAS_AND_PSEUDOCODE.md)):
 
 | Technical Reference | Modules Covered | Matching GM Guide |
 | :--- | :--- | :--- |

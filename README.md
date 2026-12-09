@@ -37,6 +37,7 @@ Each guide walks through the workflow and links directly to its underlying math 
 ---
 
 ## Architecture & Backlog
+* [docs/FORMULAS_AND_PSEUDOCODE.md](docs/FORMULAS_AND_PSEUDOCODE.md) — Single-file, engine-agnostic formula & pseudocode reference for porting `tactsim-js` physics and solvers to video games or mods.
 * [TECHNICAL.md](TECHNICAL.md) — Complete mathematical & physics reference index (`docs/technical/`).
 * [GEMINI.md](GEMINI.md) — Project structure, zero-HTML-in-JS architecture, and SVG anatomy contracts.
 * [PLANNED.md](PLANNED.md) — Unprioritized backlog of upcoming solvers and simulation features.
