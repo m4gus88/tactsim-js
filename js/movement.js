@@ -220,17 +220,18 @@ export function getCombatantMotionState(combatant, db = null) {
  * Stops cleanly at high-height walls (`heightTier === 'high'`).
  */
 export function stepCombatantMovement(combatant, deltaSeconds, db = null) {
-  if (!combatant || deltaSeconds <= 0) return { moved: false, postureChanged: false };
+  if (!combatant || deltaSeconds <= 0) return { moved: false, postureChanged: false, completedMoves: [] };
   if (!Array.isArray(combatant.moveQueue) || combatant.moveQueue.length === 0) {
-    return { moved: false, postureChanged: false };
+    return { moved: false, postureChanged: false, completedMoves: [] };
   }
   const caps = computeEffectiveCapabilities(combatant, db);
-  if (!caps.canAct) return { moved: false, postureChanged: false };
+  if (!caps.canAct) return { moved: false, postureChanged: false, completedMoves: [] };
 
   const obstacles = Array.isArray(db?.map?.obstacles) ? db.map.obstacles : [];
   const terrainFeatures = Array.isArray(db?.map?.terrainFeatures) ? db.map.terrainFeatures : [];
   let moved = false;
   let postureChanged = false;
+  const completedMoves = [];
   let timeLeft = deltaSeconds;
 
   while (timeLeft > 0.0001 && combatant.moveQueue.length > 0) {
@@ -255,6 +256,11 @@ export function stepCombatantMovement(combatant, deltaSeconds, db = null) {
         combatant.pos.xM = Math.round(item.targetX * 100) / 100;
         combatant.pos.yM = Math.round(item.targetY * 100) / 100;
         combatant.moveQueue.shift();
+        completedMoves.push({
+          type: 'waypoint',
+          label: item.label || `Move → (${combatant.pos.xM.toFixed(1)}, ${combatant.pos.yM.toFixed(1)})`,
+          detail: `Arrived (${combatant.pos.xM.toFixed(1)}, ${combatant.pos.yM.toFixed(1)})`
+        });
         moved = true;
         continue;
       }
@@ -286,6 +292,11 @@ export function stepCombatantMovement(combatant, deltaSeconds, db = null) {
           combatant.pos.facingDeg = Math.round(((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360);
         }
         combatant.moveQueue.shift();
+        completedMoves.push({
+          type: 'waypoint_blocked',
+          label: item.label || 'Move',
+          detail: `Halted at high cover (${combatant.pos.xM.toFixed(1)}, ${combatant.pos.yM.toFixed(1)})`
+        });
         moved = true;
         break;
       }
@@ -303,6 +314,11 @@ export function stepCombatantMovement(combatant, deltaSeconds, db = null) {
         combatant.pos.xM = Math.round(item.targetX * 100) / 100;
         combatant.pos.yM = Math.round(item.targetY * 100) / 100;
         combatant.moveQueue.shift();
+        completedMoves.push({
+          type: 'waypoint',
+          label: item.label || `Move → (${combatant.pos.xM.toFixed(1)}, ${combatant.pos.yM.toFixed(1)})`,
+          detail: `Arrived (${combatant.pos.xM.toFixed(1)}, ${combatant.pos.yM.toFixed(1)})`
+        });
         timeLeft = Math.max(0, timeLeft - timeUsed);
       } else {
         timeLeft = Math.max(0, timeLeft - timeUsed);
@@ -322,6 +338,11 @@ export function stepCombatantMovement(combatant, deltaSeconds, db = null) {
           fromPosture: prevPosture,
           toPosture: combatant.posture
         }, db);
+        completedMoves.push({
+          type: 'posture',
+          label: item.label || `Posture → ${combatant.posture}`,
+          detail: `${prevPosture} → ${combatant.posture}`
+        });
       } else {
         item.elapsed = Math.round((item.elapsed + timeLeft * domSpd) * 1000) / 1000;
         timeLeft = 0;
@@ -334,6 +355,11 @@ export function stepCombatantMovement(combatant, deltaSeconds, db = null) {
         combatant.moveQueue.shift();
         if (!combatant.pos) combatant.pos = { xM: 0, yM: 0, facingDeg: 0 };
         combatant.pos.facingDeg = Math.round(((item.targetFacingDeg % 360) + 360) % 360);
+        completedMoves.push({
+          type: 'turn',
+          label: item.label || `Turn → ${combatant.pos.facingDeg}°`,
+          detail: `Facing ${combatant.pos.facingDeg}°`
+        });
         moved = true;
       } else {
         item.elapsed = Math.round((item.elapsed + timeLeft * domSpd) * 1000) / 1000;
@@ -344,5 +370,5 @@ export function stepCombatantMovement(combatant, deltaSeconds, db = null) {
     }
   }
 
-  return { moved, postureChanged };
+  return { moved, postureChanged, completedMoves };
 }

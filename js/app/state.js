@@ -53,7 +53,11 @@ export const appState = {
   pendingImportInspected: null,
   importSelectionIds: {},
   importCatController: null,
-  selectedMedWoundId: null
+  selectedMedWoundId: null,
+  lastStepEvents: null,
+  recentEventLog: [],
+  timelineEventLogOpen: false,
+  timelineEventStripDismissed: false
 };
 
 export const appHooks = {};
@@ -132,6 +136,25 @@ export function syncDockVisibility() {
   if (drawer) drawer.classList.toggle('collapsed', isTlCollapsed);
   if (chevron) chevron.textContent = isTlCollapsed ? '▲' : '▼';
   document.body.classList.toggle('timeline-collapsed', isTlCollapsed);
+
+  const isTlExpanded = Boolean(db.uiPanels?.timelineExpanded);
+  const isTlCustom = Boolean(db.uiPanels?.timelineCustomSized);
+  const customH = Number.isFinite(Number(db.uiPanels?.timelineHeightPx)) ? Number(db.uiPanels.timelineHeightPx) : 270;
+  const targetH = isTlExpanded && !isTlCustom ? Math.max(customH, Math.min(540, Math.round((window.innerHeight || 900) * 0.56))) : customH;
+  document.documentElement.style.setProperty('--timeline-body-h', Math.max(90, Math.round(targetH)) + 'px');
+  if (drawer) drawer.classList.toggle('is-sized', isTlExpanded || isTlCustom);
+
+  const expBtn = document.getElementById('btn-tl-expand');
+  if (expBtn) {
+    expBtn.classList.toggle('active', isTlExpanded);
+    expBtn.textContent = isTlExpanded ? 'Compact ⤡' : 'Expand ⤢';
+  }
+  const activeOnly = Boolean(db.uiPanels?.timelineActiveOnly);
+  const filtBtn = document.getElementById('btn-tl-filter-active');
+  if (filtBtn) {
+    filtBtn.classList.toggle('active', activeOnly);
+    filtBtn.textContent = activeOnly ? 'Active Only' : 'All';
+  }
 
   requestAnimationFrame(() => drawMap());
 }
@@ -370,7 +393,22 @@ export function persistAndRefresh() {
       if (!db.map) return;
       db.map.selectedCombatantId = charId;
       persistAndRefresh();
+    },
+    onToggleEventLog() {
+      appState.timelineEventLogOpen = !Boolean(appState.timelineEventLogOpen);
+      persistAndRefresh();
+    },
+    onDismissLastEvents() {
+      appState.lastStepEvents = null;
+      appState.timelineEventLogOpen = false;
+      appState.timelineEventStripDismissed = true;
+      persistAndRefresh();
     }
+  }, {
+    lastStepEvents: appState.lastStepEvents,
+    recentEventLog: appState.recentEventLog,
+    eventLogOpen: appState.timelineEventLogOpen,
+    eventStripDismissed: appState.timelineEventStripDismissed
   });
 
   appHooks.populateEnvironmentDropdown();

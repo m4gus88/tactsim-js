@@ -28,7 +28,8 @@ import {
   buildEffectiveCombatant,
   getActionSpeedForItem,
   startActiveBurnOnCombatant,
-  stopActiveBurnOnCombatant
+  stopActiveBurnOnCombatant,
+  TREATMENT_CATALOG
 } from '../medical.js';
 import {
   isActionPausedByMovement,
@@ -435,8 +436,9 @@ function stepIncendiaryPools(dtSec) {
   });
 }
 
-export function advanceClock(deltaSeconds) {
+export function advanceClock(deltaSeconds, opts = {}) {
   if (deltaSeconds <= 0) return;
+  const trigger = opts?.trigger || 'step';
   db.clock = Math.round((db.clock + deltaSeconds) * 1000) / 1000;
 
   stepIncendiaryPools(deltaSeconds);
@@ -449,14 +451,21 @@ export function advanceClock(deltaSeconds) {
   let meleeCompleted = false;
   let calcSolutionCompleted = false;
   let moveProgressed = false;
+  const stepEvents = [];
+  const pushStepEvent = (ev) => {
+    stepEvents.push(Object.assign({ clockSec: db.clock }, ev));
+  };
+
   db.combatants.forEach((char) => {
     const caps = computeEffectiveCapabilities(char, db);
     const mvBefore = getCombatantMotionState(char, db);
     const actBefore = char.actionQueue.at(0) || null;
+    const wasConsciousness = char.medical?.consciousness || 'conscious';
     const terProfile = getCombatantTerrainProfile(char, db);
     const eqWeapon = char.weaponId ? ((db.weapons || []).find((w) => w.id === char.weaponId) || null) : null;
     let execDelta = deltaSeconds;
     if (char.decision) {
+      const decLabel = char.decision.label || 'OODA Decide';
       if (!caps.canAct || caps.actionSpeedMult <= 0) {
         if (char.medical?.consciousness === 'dead') char.decision = null;
         execDelta = 0;
@@ -465,6 +474,16 @@ export function advanceClock(deltaSeconds) {
         if (execDelta >= decRem - 0.0001) {
           execDelta = Math.max(0, execDelta - decRem);
           char.decision = null;
+          const nextAct = char.actionQueue.at(0);
+          const nextMv = Array.isArray(char.moveQueue) ? char.moveQueue.at(0) : null;
+          pushStepEvent({
+            charId: char.id,
+            charName: char.name,
+            track: 'decision',
+            kind: 'decision_complete',
+            label: decLabel,
+            detail: nextAct ? `Starting ${nextAct.label}` : (nextMv ? `Starting ${nextMv.label || 'Move'}` : 'OODA ready')
+          });
         } else {
           char.decision.elapsed = Math.round(((char.decision.elapsed || 0) + execDelta) * 1000) / 1000;
           execDelta = 0;
@@ -498,12 +517,16 @@ export function advanceClock(deltaSeconds) {
           realTimeLeft -= remRealSec;
           char.actionQueue.shift();
           const lowLbl = String(current.label || '').trim().toLowerCase();
+          let evDetail = 'Completed';
           if (current.treatmentKey) {
             const medTarget = db.combatants.find((t) => t.id === (current.medicalTargetId || char.id));
             if (medTarget) applyMedicalTreatment(medTarget, current.treatmentKey, true);
+            const trLbl = TREATMENT_CATALOG?.[current.treatmentKey]?.label || current.label;
+            evDetail = medTarget ? `${trLbl} → ${medTarget.name}` : trLbl;
           } else if (current.extinguishTargetId) {
             const exTarget = db.combatants.find((t) => t.id === current.extinguishTargetId);
             if (exTarget) stopActiveBurnOnCombatant(exTarget);
+            evDetail = exTarget ? `Extinguished burns on ${exTarget.name}` : 'Burns extinguished';
           } else if (current.meleePrepType) {
             const preset = MELEE_PREP_PRESETS[current.meleePrepType];
             const ttl = preset?.ttlSec || 5.0;
@@ -513,43 +536,59 @@ export function advanceClock(deltaSeconds) {
               expiresAtClockSec: Math.round((db.clock + ttl) * 1000) / 1000
             };
             meleeCompleted = true;
+            evDetail = `Active for ${ttl.toFixed(1)}s`;
           } else if (current.meleeOrder) {
-            if (appHooks.executeDynamicMeleeOrder) {
-              appHooks.executeDynamicMeleeOrder(current.meleeOrder);
-            } else {
-              executeMeleeOrder(current.meleeOrder);
-            }
+            const mOut = appHooks.executeDynamicMeleeOrder
+              ? appHooks.executeDynamicMeleeOrder(current.meleeOrder)
+              : executeMeleeOrder(current.meleeOrder);
             meleeCompleted = true;
+            evDetail = mOut?.exchange?.outcomeLabel || mOut?.exchange?.outcome || 'Melee resolved';
           } else if (current.grappleOrder) {
             if (appHooks.executeQueuedGrappleOrder) {
               appHooks.executeQueuedGrappleOrder(current.grappleOrder);
             }
             meleeCompleted = true;
+            evDetail = 'Grapple action resolved';
           } else if (current.calcSolution || lowLbl.includes('firing solution') || lowLbl.includes('calc hold')) {
             appHooks.computeAndStoreFiringSolution(char, current.calcSolution || {});
             calcSolutionCompleted = true;
             if (char.id === db.shooterId && db.uiPanels) {
               db.uiPanels.ballistics = true;
             }
+            evDetail = 'Ballistic solution stored';
           } else if (lowLbl.startsWith('reload')) {
             if (lowLbl.includes('gl') || lowLbl.includes('launcher') || lowLbl.includes('underbarrel')) {
               reloadCombatantGl(char);
+              evDetail = 'Launcher reloaded';
             } else {
               reloadCombatantMag(char);
               if (eqWeapon?.weaponCategory === 'crossbow') {
                 applyCombatantExertion(char, { kind: 'crossbow_span', drawWeightLbs: eqWeapon.drawWeightLbs }, db);
               }
+              evDetail = `Mag full (${char.ammoInMag ?? '?'} rds)`;
             }
           } else if (lowLbl.includes('fire grenade launcher') || lowLbl.includes('launch grenade')) {
             applyCombatantExertion(char, { kind: 'gl_fire', impulseNs: 20 }, db);
+            evDetail = 'Grenade launched';
           } else if (eqWeapon?.weaponCategory === 'crossbow' && lowLbl.includes('span')) {
             reloadCombatantMag(char);
             applyCombatantExertion(char, { kind: 'crossbow_span', drawWeightLbs: eqWeapon.drawWeightLbs }, db);
+            evDetail = 'Crossbow spanned';
           } else if (eqWeapon?.weaponCategory === 'bow' && (lowLbl.includes('draw') || lowLbl.includes('loose'))) {
             applyCombatantExertion(char, { kind: 'bow_draw', drawWeightLbs: eqWeapon.drawWeightLbs }, db);
+            evDetail = 'Bow draw/loose done';
           } else if (lowLbl.includes('throw')) {
             applyCombatantExertion(char, { kind: 'throw', massG: 400 }, db);
+            evDetail = 'Released throw';
           }
+          pushStepEvent({
+            charId: char.id,
+            charName: char.name,
+            track: 'action',
+            kind: 'action_complete',
+            label: current.label || 'Action',
+            detail: evDetail
+          });
         } else {
           current.elapsed = Math.round((current.elapsed + realTimeLeft * speedMult) * 1000) / 1000;
           realTimeLeft = 0;
@@ -561,6 +600,18 @@ export function advanceClock(deltaSeconds) {
       const mvRes = stepCombatantMovement(char, execDelta, db);
       if (mvRes.moved || mvRes.postureChanged) {
         moveProgressed = true;
+      }
+      if (Array.isArray(mvRes.completedMoves) && mvRes.completedMoves.length > 0) {
+        mvRes.completedMoves.forEach((cm) => {
+          pushStepEvent({
+            charId: char.id,
+            charName: char.name,
+            track: 'move',
+            kind: cm.type === 'waypoint_blocked' ? 'move_blocked' : (cm.type + '_complete'),
+            label: cm.label,
+            detail: cm.detail
+          });
+        });
       }
     }
 
@@ -585,10 +636,39 @@ export function advanceClock(deltaSeconds) {
     if (hazEvents.length > 0) {
       stepCombatantPhysiology(char, 0, db.clock, { db, environment: db.environment });
     }
+    const nowConsciousness = char.medical?.consciousness || 'conscious';
+    if (wasConsciousness === 'stunned' && nowConsciousness === 'conscious') {
+      pushStepEvent({
+        charId: char.id,
+        charName: char.name,
+        track: 'action',
+        kind: 'stun_recovered',
+        label: 'Stun Ended',
+        detail: 'Alert & able to act'
+      });
+    } else if (wasConsciousness !== nowConsciousness && (nowConsciousness === 'unconscious' || nowConsciousness === 'dead')) {
+      pushStepEvent({
+        charId: char.id,
+        charName: char.name,
+        track: 'action',
+        kind: 'medical_status',
+        label: nowConsciousness === 'dead' ? 'KIA / Expired' : 'Collapsed',
+        detail: nowConsciousness === 'dead' ? 'Fatal trauma / anoxia' : 'Unconscious'
+      });
+    }
     if (char.meleePrep) {
       if ((char.meleePrep.expiresAtClockSec ?? Infinity) <= db.clock || char.medical?.consciousness !== 'conscious') {
+        const expType = char.meleePrep.type;
         char.meleePrep = null;
         meleeCompleted = true;
+        pushStepEvent({
+          charId: char.id,
+          charName: char.name,
+          track: 'action',
+          kind: 'melee_prep_expired',
+          label: `Prep Ended (${expType})`,
+          detail: 'Melee setup window expired'
+        });
       }
     }
     normalizeCombatantMeleeState(char, db.clock);
@@ -602,9 +682,19 @@ export function advanceClock(deltaSeconds) {
     const triggerSec = (exp.launchDelaySec || 0) + (exp.fuseSec || 0);
     if (exp.elapsedSec >= triggerSec - 1e-4) {
       exp.elapsedSec = triggerSec;
+      const shortName = (exp.name || 'Grenade').split(' (')[0];
+      const dPos = exp.detonationPos || exp.pos || { xM: 0, yM: 0 };
       if (exp.willBeDud) {
         exp.status = 'dud';
         dudImpactId = exp.id;
+        pushStepEvent({
+          charId: '__flight__',
+          charName: 'Ordnance',
+          track: 'projectile',
+          kind: 'explosive_dud',
+          label: `${shortName} [DUD]`,
+          detail: `Failed to detonate (${(dPos.xM || 0).toFixed(1)}, ${(dPos.yM || 0).toFixed(1)})`
+        });
       } else {
         exp.status = 'detonated';
         igniteMolotovEffects(exp);
@@ -612,6 +702,14 @@ export function advanceClock(deltaSeconds) {
         applyBlastCoverEffectsForExplosive(exp);
         applyExplosionAdrenalineStimuli(exp);
         detonatedId = exp.id;
+        pushStepEvent({
+          charId: '__flight__',
+          charName: 'Ordnance',
+          track: 'projectile',
+          kind: 'explosive_detonated',
+          label: `${shortName} [DETONATED]`,
+          detail: `Detonated at (${(dPos.xM || 0).toFixed(1)}, ${(dPos.yM || 0).toFixed(1)})`
+        });
       }
     } else if (exp.elapsedSec >= (exp.launchDelaySec || 0) + (exp.flightTimeToGroundSec || 0)) {
       exp.status = 'armed';
@@ -636,6 +734,15 @@ export function advanceClock(deltaSeconds) {
       b.elapsedSec = b.impactTimeSec || 0;
       b.status = 'impacted';
       impactedBullet = b;
+      const shortName = (b.label || 'Bullet').split(' (')[0];
+      pushStepEvent({
+        charId: '__flight__',
+        charName: 'Projectile',
+        track: 'projectile',
+        kind: 'bullet_impact',
+        label: `${shortName} → ${b.targetName}`,
+        detail: `Impacted ${b.targetName} (TOF ${(b.impactTimeSec || 0).toFixed(2)}s)`
+      });
     } else {
       remainingBullets.push(b);
     }
@@ -657,6 +764,24 @@ export function advanceClock(deltaSeconds) {
   if (moveProgressed) {
     clearSimState();
     syncMapGeometryToSimulator();
+  }
+
+  if (stepEvents.length > 0) {
+    appState.timelineEventStripDismissed = false;
+    appState.lastStepEvents = {
+      clockSec: db.clock,
+      dtSec: Math.round(deltaSeconds * 1000) / 1000,
+      trigger,
+      empty: false,
+      events: stepEvents
+    };
+    if (!Array.isArray(appState.recentEventLog)) appState.recentEventLog = [];
+    stepEvents.forEach((ev) => appState.recentEventLog.push(ev));
+    if (appState.recentEventLog.length > 30) {
+      appState.recentEventLog = appState.recentEventLog.slice(-30);
+    }
+  } else {
+    appState.lastStepEvents = null;
   }
 
   persistAndRefresh();
@@ -724,18 +849,56 @@ export function advanceToNextEvent() {
   });
 
   if (minRemaining !== Infinity) {
-    advanceClock(Math.ceil(Math.max(0, minRemaining - 1e-6) * 1000) / 1000);
+    advanceClock(Math.ceil(Math.max(0, minRemaining - 1e-6) * 1000) / 1000, { trigger: 'next_event' });
+  } else {
+    appState.timelineEventStripDismissed = false;
+    appState.lastStepEvents = {
+      clockSec: db.clock,
+      dtSec: 0,
+      trigger: 'next_event',
+      empty: true,
+      events: [{
+        clockSec: db.clock,
+        charId: null,
+        charName: 'Timeline',
+        track: 'system',
+        kind: 'none',
+        label: 'No Pending Events',
+        detail: 'No active decisions, queued actions, moves, stun timers, or in-flight ordnance.'
+      }]
+    };
+    persistAndRefresh();
   }
 }
 
 
 export function bindClockEvents() {
-  document.getElementById('btn-step-01').addEventListener('click', () => advanceClock(0.1));
-  document.getElementById('btn-step-10').addEventListener('click', () => advanceClock(1.0));
+  document.getElementById('btn-step-01').addEventListener('click', () => advanceClock(0.1, { trigger: 'step' }));
+  document.getElementById('btn-step-10').addEventListener('click', () => advanceClock(1.0, { trigger: 'step' }));
   document.getElementById('btn-next-event').addEventListener('click', advanceToNextEvent);
-  document.getElementById('btn-tl-step-01').addEventListener('click', () => advanceClock(0.1));
-  document.getElementById('btn-tl-step-10').addEventListener('click', () => advanceClock(1.0));
+  document.getElementById('btn-tl-step-01').addEventListener('click', () => advanceClock(0.1, { trigger: 'step' }));
+  document.getElementById('btn-tl-step-10').addEventListener('click', () => advanceClock(1.0, { trigger: 'step' }));
   document.getElementById('btn-tl-next').addEventListener('click', advanceToNextEvent);
+
+  document.getElementById('btn-tl-expand')?.addEventListener('click', () => {
+    if (!db.uiPanels) db.uiPanels = {};
+    if (db.uiPanels.timelineCollapsed) db.uiPanels.timelineCollapsed = false;
+    const nextExp = !Boolean(db.uiPanels.timelineExpanded);
+    db.uiPanels.timelineExpanded = nextExp;
+    db.uiPanels.timelineCustomSized = nextExp;
+    db.uiPanels.timelineHeightPx = nextExp
+      ? Math.max(420, Math.min(540, Math.round((window.innerHeight || 900) * 0.56)))
+      : 270;
+    saveDatabase(db);
+    syncDockVisibility();
+  });
+
+  document.getElementById('btn-tl-filter-active')?.addEventListener('click', () => {
+    if (!db.uiPanels) db.uiPanels = {};
+    if (db.uiPanels.timelineCollapsed) db.uiPanels.timelineCollapsed = false;
+    db.uiPanels.timelineActiveOnly = !Boolean(db.uiPanels.timelineActiveOnly);
+    persistAndRefresh();
+  });
 
   document.getElementById('timeline-toggle-bar').addEventListener('click', () => {
     if (!db.uiPanels) db.uiPanels = {};
@@ -744,6 +907,59 @@ export function bindClockEvents() {
     syncDockVisibility();
   });
 
+  const resizeHandle = document.getElementById('timeline-resize-handle');
+  if (resizeHandle) {
+    let dragging = false;
+    let startY = 0;
+    let startH = 270;
+    const onDragMove = (clientY) => {
+      const maxH = Math.max(260, Math.round((window.innerHeight || 900) * 0.72));
+      const nextH = Math.max(90, Math.min(maxH, Math.round(startH + (startY - clientY))));
+      db.uiPanels.timelineHeightPx = nextH;
+      db.uiPanels.timelineCustomSized = true;
+      db.uiPanels.timelineExpanded = nextH >= 360;
+      document.getElementById('timeline-drawer')?.classList.add('is-sized');
+      document.documentElement.style.setProperty('--timeline-body-h', nextH + 'px');
+      const expBtn = document.getElementById('btn-tl-expand');
+      if (expBtn) {
+        expBtn.classList.toggle('active', db.uiPanels.timelineExpanded);
+        expBtn.textContent = db.uiPanels.timelineExpanded ? 'Compact ⤡' : 'Expand ⤢';
+      }
+    };
+    resizeHandle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      e.preventDefault();
+      if (!db.uiPanels) db.uiPanels = {};
+      if (db.uiPanels.timelineCollapsed) {
+        db.uiPanels.timelineCollapsed = false;
+        syncDockVisibility();
+      }
+      dragging = true;
+      startY = e.clientY;
+      const bodyEl = document.getElementById('timeline-swimlanes');
+      const measuredH = bodyEl ? Math.round(bodyEl.getBoundingClientRect().height) : 0;
+      const curVar = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--timeline-body-h'), 10);
+      startH = measuredH > 40 ? measuredH : (Number.isFinite(curVar) ? curVar : (db.uiPanels.timelineHeightPx || 270));
+      db.uiPanels.timelineHeightPx = startH;
+      db.uiPanels.timelineCustomSized = true;
+      document.getElementById('timeline-drawer')?.classList.add('is-sized');
+      document.documentElement.style.setProperty('--timeline-body-h', startH + 'px');
+      try { resizeHandle.setPointerCapture(e.pointerId); } catch (_) { /* noop */ }
+      document.body.classList.add('is-resizing-timeline');
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      onDragMove(e.clientY);
+    });
+    const finishDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      document.body.classList.remove('is-resizing-timeline');
+      saveDatabase(db);
+    };
+    window.addEventListener('pointerup', finishDrag);
+    window.addEventListener('pointercancel', finishDrag);
+  }
 }
 
 Object.assign(appHooks, {

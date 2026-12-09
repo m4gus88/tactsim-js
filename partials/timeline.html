@@ -1,16 +1,31 @@
 <footer class="timeline-drawer" id="timeline-drawer">
+  <div class="timeline-resize-handle" id="timeline-resize-handle" title="Drag up/down to resize Action Timeline height"></div>
   <div class="timeline-bar" id="timeline-toggle-bar">
     <div class="timeline-title">
       <span id="timeline-chevron">▼</span>
       <strong>Action Timeline</strong>
       <span class="muted-text" id="timeline-summary">(Click to expand swimlanes)</span>
+      <span class="timeline-last-pill hidden" id="timeline-last-pill"></span>
     </div>
     <div class="timeline-quick-actions" onclick="event.stopPropagation()">
-      <button class="btn btn-sm" id="btn-tl-step-01">+0.1s</button>
-      <button class="btn btn-sm" id="btn-tl-step-10">+1.0s</button>
-      <button class="btn btn-sm btn-accent-outline" id="btn-tl-next">Next Event</button>
+      <button type="button" class="btn btn-sm" id="btn-tl-filter-active" title="Toggle between showing all combatants or only combatants with queued/completed events">All</button>
+      <button type="button" class="btn btn-sm" id="btn-tl-expand" title="Expand or compact the Action Timeline height">Expand ⤢</button>
+      <button type="button" class="btn btn-sm" id="btn-tl-step-01">+0.1s</button>
+      <button type="button" class="btn btn-sm" id="btn-tl-step-10">+1.0s</button>
+      <button type="button" class="btn btn-sm btn-accent-outline" id="btn-tl-next">Next Event</button>
     </div>
   </div>
+  <div class="timeline-event-strip hidden" id="timeline-event-strip">
+    <div class="tl-event-main">
+      <span class="tl-event-tag" id="tl-event-tag">Resolved</span>
+      <div class="tl-event-items" id="tl-event-items"></div>
+    </div>
+    <div class="tl-event-controls">
+      <button type="button" class="btn btn-sm" id="btn-tl-event-log" title="Show/hide recent event history">History (0)</button>
+      <button type="button" class="btn btn-sm" id="btn-tl-clear-events" title="Dismiss current step event highlight">×</button>
+    </div>
+  </div>
+  <div class="timeline-event-log hidden" id="timeline-event-log"></div>
   <div class="timeline-body" id="timeline-swimlanes"></div>
 </footer>
 
@@ -19,8 +34,8 @@
     <div class="swimlane-label">
       <span class="lane-name"></span>
       <div class="lane-btn-row">
-        <button class="btn btn-sm btn-lane-add" title="Queue combat/hands action">+ Act</button>
-        <button class="btn btn-sm btn-lane-add-move" title="Queue movement or posture change">+ Move</button>
+        <button type="button" class="btn btn-sm btn-lane-add" title="Queue combat/hands action">+ Act</button>
+        <button type="button" class="btn btn-sm btn-lane-add-move" title="Queue movement or posture change">+ Move</button>
       </div>
     </div>
     <div class="swimlane-tracks-stack">
@@ -28,11 +43,11 @@
         <span class="swimlane-tag is-decision">OODA</span>
         <div class="swimlane-track swimlane-track-decision"></div>
       </div>
-      <div class="swimlane-subrow">
+      <div class="swimlane-subrow swimlane-subrow-actions">
         <span class="swimlane-tag">Actions</span>
         <div class="swimlane-track swimlane-track-actions"></div>
       </div>
-      <div class="swimlane-subrow swimlane-subrow-move">
+      <div class="swimlane-subrow swimlane-subrow-move hidden">
         <span class="swimlane-tag is-move">Move</span>
         <div class="swimlane-track swimlane-track-move"></div>
       </div>
@@ -44,5 +59,21 @@
   <div class="action-chip" title="Click to remove action">
     <span class="chip-label"></span>
     <strong>×</strong>
+  </div>
+</template>
+
+<template id="tpl-tl-event-badge">
+  <button type="button" class="tl-event-badge" title="Click to select combatant">
+    <strong class="tl-ev-actor"></strong>
+    <span class="tl-ev-desc"></span>
+  </button>
+</template>
+
+<template id="tpl-tl-log-row">
+  <div class="tl-log-row">
+    <span class="tl-log-time"></span>
+    <strong class="tl-log-actor"></strong>
+    <span class="tl-log-label"></span>
+    <span class="tl-log-detail"></span>
   </div>
 </template>

@@ -193,7 +193,13 @@ function normalizeDatabase(parsed) {
     cardMode: ui.cardMode === 'all' ? 'all' : 'selected',
     cardDetailsOpen: ui.cardDetailsOpen !== undefined ? Boolean(ui.cardDetailsOpen) : defUi.cardDetailsOpen,
     workbenchAdvanced: ui.workbenchAdvanced !== undefined ? Boolean(ui.workbenchAdvanced) : defUi.workbenchAdvanced,
-    timelineCollapsed: ui.timelineCollapsed !== undefined ? Boolean(ui.timelineCollapsed) : defUi.timelineCollapsed
+    timelineCollapsed: ui.timelineCollapsed !== undefined ? Boolean(ui.timelineCollapsed) : defUi.timelineCollapsed,
+    timelineExpanded: ui.timelineExpanded !== undefined ? Boolean(ui.timelineExpanded) : Boolean(defUi.timelineExpanded),
+    timelineCustomSized: ui.timelineCustomSized !== undefined ? Boolean(ui.timelineCustomSized) : Boolean(defUi.timelineCustomSized),
+    timelineHeightPx: Number.isFinite(Number(ui.timelineHeightPx))
+      ? Math.min(680, Math.max(90, Math.round(Number(ui.timelineHeightPx))))
+      : (defUi.timelineHeightPx || 270),
+    timelineActiveOnly: ui.timelineActiveOnly !== undefined ? Boolean(ui.timelineActiveOnly) : Boolean(defUi.timelineActiveOnly)
   };
   const defVm = DEFAULT_DATABASE.vehicleMap;
   const vm = merged.vehicleMap && typeof merged.vehicleMap === 'object' ? merged.vehicleMap : {};

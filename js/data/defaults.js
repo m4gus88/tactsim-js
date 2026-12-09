@@ -27,7 +27,11 @@ export const DEFAULT_DATABASE = {
     cardMode: 'selected',
     cardDetailsOpen: false,
     workbenchAdvanced: false,
-    timelineCollapsed: false
+    timelineCollapsed: false,
+    timelineExpanded: false,
+    timelineCustomSized: false,
+    timelineHeightPx: 270,
+    timelineActiveOnly: false
   },
   vehicleMap: {
     roadPreset: 'highway_sweep',
