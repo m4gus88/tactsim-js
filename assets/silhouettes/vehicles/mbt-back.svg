@@ -1,14 +1,46 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="-223 -299 446 319">
-  <g fill="#36414f" stroke="#718399" stroke-width="2.2" opacity="0.94">
-    <rect data-armor-zone="Left Track (Rear)" data-material="rha_steel" data-thickness-mm="28" data-slope-deg="10" data-wheel-key="left_track" fill="#1e242c" x="-183.0" y="-75.60000000000001" width="62" height="75.60000000000001" rx="5" />
-    <rect data-armor-zone="Right Track (Rear)" data-material="rha_steel" data-thickness-mm="28" data-slope-deg="10" data-wheel-key="right_track" fill="#1e242c" x="121.0" y="-75.60000000000001" width="62" height="75.60000000000001" rx="5" />
-    <rect data-armor-zone="Rear Hull / Ramp / Bumper" data-material="composite_chobham" data-thickness-mm="45.0" data-slope-deg="10" x="-121.0" y="-136.64000000000001" width="242" height="92.64000000000001" rx="4" />
-    <rect data-armor-zone="Turret Rear / Bustle" data-material="composite_chobham" data-thickness-mm="54.0" data-slope-deg="15" x="-87" y="-244" width="174" height="107.35999999999999" rx="3" />
+  <g fill="#36414f" stroke="#788ba0" stroke-width="2.1" stroke-linejoin="round" opacity="0.96">
+    <rect data-armor-zone="Left Track (Rear)" data-material="rha_steel" data-thickness-mm="28" data-slope-deg="10" data-wheel-key="left_track" fill="#181e26" x="-183" y="-74.1" width="58" height="74.1" rx="6" />
+    <rect data-armor-zone="Right Track (Rear)" data-material="rha_steel" data-thickness-mm="28" data-slope-deg="10" data-wheel-key="right_track" fill="#181e26" x="125" y="-74.1" width="58" height="74.1" rx="6" />
+    <path data-armor-zone="Rear Hull / Ramp / Bumper" data-material="composite_chobham" data-thickness-mm="45.0" data-slope-deg="10" fill="#36414f" d="M -125 -41.8 L 125 -41.8 L 183 -126 L -183 -126 Z" />
+    <path data-armor-zone="Turret Rear / Bustle" data-material="composite_chobham" data-thickness-mm="54.0" data-slope-deg="15" fill="#445264" d="M -106.2 -126 L 106.2 -126 L 89.2 -220 L -89.2 -220 Z" />
+    <g data-layer="detail" pointer-events="none">
+      <line x1="-180" y1="-70" x2="-128" y2="-70" stroke="#333e4c" stroke-width="2"/>
+      <line x1="-180" y1="-61" x2="-128" y2="-61" stroke="#333e4c" stroke-width="2"/>
+      <line x1="-180" y1="-52" x2="-128" y2="-52" stroke="#333e4c" stroke-width="2"/>
+      <line x1="-180" y1="-43" x2="-128" y2="-43" stroke="#333e4c" stroke-width="2"/>
+      <line x1="-180" y1="-34" x2="-128" y2="-34" stroke="#333e4c" stroke-width="2"/>
+      <line x1="-180" y1="-25" x2="-128" y2="-25" stroke="#333e4c" stroke-width="2"/>
+      <line x1="-180" y1="-16" x2="-128" y2="-16" stroke="#333e4c" stroke-width="2"/>
+      <line x1="-180" y1="-7" x2="-128" y2="-7" stroke="#333e4c" stroke-width="2"/>
+      <line x1="128" y1="-70" x2="180" y2="-70" stroke="#333e4c" stroke-width="2"/>
+      <line x1="128" y1="-61" x2="180" y2="-61" stroke="#333e4c" stroke-width="2"/>
+      <line x1="128" y1="-52" x2="180" y2="-52" stroke="#333e4c" stroke-width="2"/>
+      <line x1="128" y1="-43" x2="180" y2="-43" stroke="#333e4c" stroke-width="2"/>
+      <line x1="128" y1="-34" x2="180" y2="-34" stroke="#333e4c" stroke-width="2"/>
+      <line x1="128" y1="-25" x2="180" y2="-25" stroke="#333e4c" stroke-width="2"/>
+      <line x1="128" y1="-16" x2="180" y2="-16" stroke="#333e4c" stroke-width="2"/>
+      <line x1="128" y1="-7" x2="180" y2="-7" stroke="#333e4c" stroke-width="2"/>
+      <rect x="-78" y="-110" width="156" height="44" rx="3" fill="#262f3b" stroke="#64748b" stroke-width="1.4"/>
+      <line x1="-66" y1="-106" x2="-66" y2="-70" stroke="#505f73" stroke-width="1.3"/>
+      <line x1="-54" y1="-106" x2="-54" y2="-70" stroke="#505f73" stroke-width="1.3"/>
+      <line x1="-42" y1="-106" x2="-42" y2="-70" stroke="#505f73" stroke-width="1.3"/>
+      <line x1="-30" y1="-106" x2="-30" y2="-70" stroke="#505f73" stroke-width="1.3"/>
+      <line x1="-18" y1="-106" x2="-18" y2="-70" stroke="#505f73" stroke-width="1.3"/>
+      <line x1="-6" y1="-106" x2="-6" y2="-70" stroke="#505f73" stroke-width="1.3"/>
+      <line x1="6" y1="-106" x2="6" y2="-70" stroke="#505f73" stroke-width="1.3"/>
+      <line x1="18" y1="-106" x2="18" y2="-70" stroke="#505f73" stroke-width="1.3"/>
+      <line x1="30" y1="-106" x2="30" y2="-70" stroke="#505f73" stroke-width="1.3"/>
+      <line x1="42" y1="-106" x2="42" y2="-70" stroke="#505f73" stroke-width="1.3"/>
+      <line x1="54" y1="-106" x2="54" y2="-70" stroke="#505f73" stroke-width="1.3"/>
+      <line x1="66" y1="-106" x2="66" y2="-70" stroke="#505f73" stroke-width="1.3"/>
+      <rect x="-79.7" y="-210" width="159.4" height="32" rx="2" fill="#2c3542" stroke="#64748b" stroke-width="1.2"/>
+    </g>
     <g data-layer="internals" stroke="none">
-      <rect data-module="ammo_rack" data-module-label="Turret Bustle Ammo Rack" data-z-ranges="0.10-0.38" fill="#dc2626" fill-opacity="0.72" x="-68" y="-234" width="136" height="32" />
-      <rect data-module="fuel_tank" data-module-label="Rear Fuel Cell" data-z-ranges="0.15-0.45" fill="#f97316" fill-opacity="0.72" x="-73" y="-120.64000000000001" width="145" height="34" rx="4" />
-      <rect data-module="transmission" data-module-label="Rear Differential / Final Drive" data-z-ranges="0.20-0.50" fill="#eab308" fill-opacity="0.72" x="-53" y="-68" width="106" height="20" />
-      <ellipse data-seat-role="passenger" data-seat-index="3" data-seat-label="Rear Crew / Pass" data-z-ranges="0.25-0.70" fill="#f59e0b" fill-opacity="0.68" cx="-48" cy="-190" rx="18" ry="22" />
+      <path data-module="ammo_rack" data-module-label="Turret Bustle Ammo Rack" data-z-ranges="0.10-0.38" fill="#dc2626" fill-opacity="0.72" stroke="#dc2626" stroke-width="1.2" stroke-opacity="0.95" d="M -68 -227.6 L -54.4 -234 L 54.4 -234 L 68 -227.6 L 68 -202 L -68 -202 Z" />
+      <rect data-module="fuel_tank" data-module-label="Rear Fuel Cell" data-z-ranges="0.15-0.45" fill="#f97316" fill-opacity="0.72" stroke="#f97316" stroke-width="1.2" stroke-opacity="0.95" x="-73" y="-120.6" width="145" height="34" rx="4" />
+      <rect data-module="transmission" data-module-label="Rear Differential / Final Drive" data-z-ranges="0.20-0.50" fill="#eab308" fill-opacity="0.72" stroke="#eab308" stroke-width="1.2" stroke-opacity="0.95" x="-53" y="-68" width="106" height="20" rx="4" />
+      <path data-seat-role="passenger" data-seat-index="3" data-seat-label="Rear Crew / Pass" data-z-ranges="0.25-0.70" fill="#f59e0b" fill-opacity="0.74" stroke="#fde68a" stroke-width="1.1" stroke-opacity="0.9" d="M -48 -208.9 A 6.6 6.6 0 1 1 -48.1 -208.9 Z M -63.5 -169.1 C -64.6 -187.8 -59.5 -194 -48 -194 C -36.5 -194 -31.4 -187.8 -32.5 -169.1 Z" />
     </g>
   </g>
 </svg>

@@ -1,10 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="-79 -151 158 302">
-  <g fill="#36414f" stroke="#718399" stroke-width="2.2" opacity="0.94">
-    <rect data-armor-zone="Motorcycle Frame / Tank (Top)" data-material="auto_steel" data-thickness-mm="0.8" data-slope-deg="20" x="-18" y="-106.0" width="36" height="212" rx="14" />
+  <g fill="#36414f" stroke="#788ba0" stroke-width="2.1" stroke-linejoin="round" opacity="0.96">
+    <path data-armor-zone="Motorcycle Frame / Tank (Top)" data-material="auto_steel" data-thickness-mm="0.8" data-slope-deg="20" fill="#3b4757" d="M 0 -106 C 8 -106 11 -78 11 -58 L 26 -42 C 28 -20 18 -6 16 14 L 20 56 C 14 78 9 94 9 106 L -9 106 C -9 94 -14 78 -20 56 L -16 14 C -18 -6 -28 -20 -26 -42 L -11 -58 C -11 -78 -8 -106 0 -106 Z" />
+    <g data-layer="detail" pointer-events="none">
+      <path d="M -38 -50 L -14 -62 L 14 -62 L 38 -50" fill="none" stroke="#8597ad" stroke-width="4.2" stroke-linecap="round"/>
+      <rect x="-14" y="-82" width="28" height="22" rx="8" fill="#437490" stroke="#7c8fa5" stroke-width="1.2"/>
+      <ellipse cx="0" cy="-22" rx="18" ry="24" fill="#475567" stroke="#64748b" stroke-width="1.3"/>
+      <ellipse cx="0" cy="24" rx="14" ry="28" fill="#1e242c" stroke="#475567" stroke-width="1.2"/>
+      <rect x="14" y="42" width="9" height="44" rx="4" fill="#64748b" stroke="#94a3b8" stroke-width="1"/>
+    </g>
     <g data-layer="internals" stroke="none">
-      <rect data-module="fuel_tank" data-module-label="Fuel Tank" data-z-ranges="0.15-0.65" fill="#f97316" fill-opacity="0.72" x="-14" y="-42" width="28" height="46" rx="6" />
-      <rect data-module="engine" data-module-label="Engine Block" data-z-ranges="0.45-0.90" fill="#ef4444" fill-opacity="0.72" x="-16" y="4" width="32" height="34" rx="4" />
-      <ellipse data-seat-role="driver" data-seat-index="0" data-seat-label="Rider" data-z-ranges="0.05-0.55" fill="#f59e0b" fill-opacity="0.68" cx="0" cy="18" rx="18" ry="24" />
+      <rect data-module="fuel_tank" data-module-label="Fuel Tank" data-z-ranges="0.15-0.65" fill="#f97316" fill-opacity="0.72" stroke="#f97316" stroke-width="1.2" stroke-opacity="0.95" x="-14" y="-42" width="28" height="46" rx="6" />
+      <path data-module="engine" data-module-label="Engine Block" data-z-ranges="0.45-0.90" fill="#ef4444" fill-opacity="0.72" stroke="#ef4444" stroke-width="1.2" stroke-opacity="0.95" d="M -12.8 38 L 12.8 38 L 16 28.5 L 16 12.2 L 9.6 4 L -9.6 4 L -16 12.2 L -16 28.5 Z" />
+      <path data-seat-role="driver" data-seat-index="0" data-seat-label="Rider" data-z-ranges="0.05-0.55" fill="#f59e0b" fill-opacity="0.74" stroke="#fde68a" stroke-width="1.1" stroke-opacity="0.9" d="M 0 -2.6 A 7.2 7.2 0 1 1 -0.1 -2.6 Z M -15.5 40.8 C -16.6 20.4 -11.5 13.7 0 13.7 C 11.5 13.7 16.6 20.4 15.5 40.8 Z" />
     </g>
   </g>
 </svg>

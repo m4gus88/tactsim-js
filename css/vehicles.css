@@ -311,6 +311,18 @@
   height: 100%;
 }
 
+.veh-target-svg [data-layer="detail"] {
+  pointer-events: none;
+}
+
+.veh-target-svg.show-xray [data-armor-zone] {
+  opacity: 0.36;
+}
+
+.veh-target-svg.show-xray [data-layer="detail"] {
+  opacity: 0.25;
+}
+
 .veh-target-svg [data-layer="internals"] {
   display: none;
 }

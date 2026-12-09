@@ -1,17 +1,57 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="-266 -186 532 206">
-  <g fill="#36414f" stroke="#718399" stroke-width="2.2" opacity="0.94">
-    <rect data-armor-zone="Lower Right Hull / Rocker" data-material="auto_steel" data-thickness-mm="1.3" data-slope-deg="15" x="-226.0" y="-55" width="452" height="37" rx="4" />
-    <rect data-armor-zone="Right Fender / Engine Bay" data-material="auto_steel" data-thickness-mm="1.1" data-slope-deg="8" x="68" y="-77" width="158" height="24" rx="3" />
-    <rect data-armor-zone="Right Doors / Side Body" data-material="auto_steel" data-thickness-mm="1.1" data-slope-deg="8" x="-192" y="-77" width="260" height="24" rx="2" />
-    <path data-armor-zone="Right Cabin Windows" data-material="tempered_glass" data-thickness-mm="5" data-slope-deg="15" fill="#437490" d="M -176 -77 L -154 -131 L 42 -131 L 68 -77 Z" />
-    <circle data-armor-zone="Front (fr) Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="5" data-wheel-key="fr" fill="#1a2028" cx="140" cy="-33" r="33" />
-    <circle data-armor-zone="Rear (rr) Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="5" data-wheel-key="rr" fill="#1a2028" cx="-140" cy="-33" r="33" />
+  <g fill="#36414f" stroke="#788ba0" stroke-width="2.1" stroke-linejoin="round" opacity="0.96">
+    <path data-armor-zone="Lower Right Hull / Rocker" data-material="auto_steel" data-thickness-mm="1.3" data-slope-deg="15" fill="#2c3643" d="M -220 -13 L -179 -13 C -175 -61.1 -105 -61.1 -101 -13 L 101 -13 C 105 -61.1 175 -61.1 179 -13 L 222 -13 C 226 -17 226 -50 222 -50 L -222 -50 L -220 -13 Z" />
+    <path data-armor-zone="Right Fender / Engine Bay" data-material="auto_steel" data-thickness-mm="1.1" data-slope-deg="8" fill="#3b4757" d="M 54 -50 L 223 -50 C 228 -56 222 -68.8 208 -70.4 C 168 -77.6 74 -84 54 -84 Z" />
+    <path data-armor-zone="Right Doors / Side Body" data-material="auto_steel" data-thickness-mm="1.1" data-slope-deg="8" fill="#36414f" d="M -223 -50 L 54 -50 L 54 -84 L -192 -84 L -218 -88 C -227 -74.8 -227 -27 -223 -50 Z" />
+    <path data-armor-zone="Right Cabin Windows" data-material="tempered_glass" data-thickness-mm="5" data-slope-deg="15" fill="#3d6c89" d="M 52 -84 C 30 -119 6 -133 18 -133 C -20 -133 -98 -130 -178 -84 Z" />
+    <circle data-armor-zone="Front (fr) Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="5" data-wheel-key="fr" fill="#161b21" cx="140" cy="-33" r="33" />
+    <circle data-armor-zone="Rear (rr) Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="5" data-wheel-key="rr" fill="#161b21" cx="-140" cy="-33" r="33" />
+    <g data-layer="detail" pointer-events="none">
+      <circle cx="140" cy="-34" r="38" fill="#10141a"/>
+      <circle cx="-140" cy="-34" r="38" fill="#10141a"/>
+      <circle cx="140" cy="-33" r="26.4" fill="none" stroke="#2c3542" stroke-width="1.3"/>
+      <circle cx="140" cy="-33" r="20.5" fill="#1e252e" stroke="#6d7f95" stroke-width="1.5"/>
+      <circle cx="140" cy="-33" r="15.1" fill="#2a333f" stroke="#475567" stroke-width="0.9"/>
+      <path d="M 126.5 -38.1 A 13.9 13.9 0 0 1 135.5 -46.5" fill="none" stroke="#8c4238" stroke-width="3" stroke-linecap="round"/>
+      <line x1="140" y1="-38.1" x2="140" y2="-52.2" stroke="#74869b" stroke-width="2.2" stroke-linecap="round"/>
+      <line x1="144.4" y1="-35.6" x2="156.7" y2="-42.6" stroke="#74869b" stroke-width="2.2" stroke-linecap="round"/>
+      <line x1="144.4" y1="-30.4" x2="156.7" y2="-23.4" stroke="#74869b" stroke-width="2.2" stroke-linecap="round"/>
+      <line x1="140" y1="-27.9" x2="140" y2="-13.8" stroke="#74869b" stroke-width="2.2" stroke-linecap="round"/>
+      <line x1="135.6" y1="-30.4" x2="123.3" y2="-23.4" stroke="#74869b" stroke-width="2.2" stroke-linecap="round"/>
+      <line x1="135.6" y1="-35.6" x2="123.3" y2="-42.6" stroke="#74869b" stroke-width="2.2" stroke-linecap="round"/>
+      <circle cx="140" cy="-33" r="5.1" fill="#435061" stroke="#8ea0b5" stroke-width="1.1"/>
+      <circle cx="140" cy="-33" r="2.3" fill="#1e242c"/>
+      <circle cx="-140" cy="-33" r="26.4" fill="none" stroke="#2c3542" stroke-width="1.3"/>
+      <circle cx="-140" cy="-33" r="20.5" fill="#1e252e" stroke="#6d7f95" stroke-width="1.5"/>
+      <circle cx="-140" cy="-33" r="15.1" fill="#2a333f" stroke="#475567" stroke-width="0.9"/>
+      <path d="M -153.5 -38.1 A 13.9 13.9 0 0 1 -144.5 -46.5" fill="none" stroke="#8c4238" stroke-width="3" stroke-linecap="round"/>
+      <line x1="-140" y1="-38.1" x2="-140" y2="-52.2" stroke="#74869b" stroke-width="2.2" stroke-linecap="round"/>
+      <line x1="-135.6" y1="-35.6" x2="-123.3" y2="-42.6" stroke="#74869b" stroke-width="2.2" stroke-linecap="round"/>
+      <line x1="-135.6" y1="-30.4" x2="-123.3" y2="-23.4" stroke="#74869b" stroke-width="2.2" stroke-linecap="round"/>
+      <line x1="-140" y1="-27.9" x2="-140" y2="-13.8" stroke="#74869b" stroke-width="2.2" stroke-linecap="round"/>
+      <line x1="-144.4" y1="-30.4" x2="-156.7" y2="-23.4" stroke="#74869b" stroke-width="2.2" stroke-linecap="round"/>
+      <line x1="-144.4" y1="-35.6" x2="-156.7" y2="-42.6" stroke="#74869b" stroke-width="2.2" stroke-linecap="round"/>
+      <circle cx="-140" cy="-33" r="5.1" fill="#435061" stroke="#8ea0b5" stroke-width="1.1"/>
+      <circle cx="-140" cy="-33" r="2.3" fill="#1e242c"/>
+      <path d="M 52 -84 C 32 -121 14 -133 18 -133 C -20 -133 -98 -130 -178 -84" fill="none" stroke="#475567" stroke-width="5.0"/>
+      <line x1="-42" y1="-129" x2="-46" y2="-84" stroke="#262f3b" stroke-width="4.5"/>
+      <path d="M -216 -88 L -224 -95 L -210 -91 Z" fill="#526275"/>
+      <rect x="208" y="-15" width="20" height="4" rx="1.5" fill="#1e242c"/>
+      <polygon points="6,-127 24,-127 42,-86 28,-86" fill="#7dc0e6" fill-opacity="0.22"/>
+      <line x1="48" y1="-82" x2="95" y2="-19" stroke="#1e252e" stroke-width="1.3"/>
+      <line x1="-46" y1="-84" x2="-46" y2="-17" stroke="#1e252e" stroke-width="1.3"/>
+      <rect x="-64" y="-73" width="14" height="3.2" rx="1.5" fill="#6b7e94"/>
+      <path d="M 44 -85 L 30 -94 L 42 -96 Z" fill="#475567" stroke="#7c8fa5" stroke-width="1"/>
+      <line x1="-120" y1="-74" x2="124" y2="-74" stroke="#5c6c80" stroke-width="1.3"/>
+      <path d="M 202 -62.4 L 224 -57.6 L 221 -48 L 204 -52 Z" fill="#dbeafe" fill-opacity="0.85" stroke="#93c5fd" stroke-width="0.9"/>
+      <path d="M -225 -75.7 L -210 -72.2 L -212 -58.1 L -224 -58.1 Z" fill="#dc2626" fill-opacity="0.88" stroke="#f87171" stroke-width="0.9"/>
+    </g>
     <g data-layer="internals" stroke="none">
-      <rect data-module="engine" data-module-label="Engine Block" data-z-ranges="0.25-0.75" fill="#ef4444" fill-opacity="0.72" x="95" y="-63" width="72" height="42" rx="4" />
-      <rect data-module="radiator" data-module-label="Radiator" data-z-ranges="0.25-0.75" fill="#06b6d4" fill-opacity="0.72" x="154" y="-63" width="22" height="38" rx="2" />
-      <rect data-module="transmission" data-module-label="Transmission" data-z-ranges="0.35-0.65" fill="#eab308" fill-opacity="0.72" x="75" y="-42" width="48" height="22" rx="3" />
-      <rect data-module="fuel_tank" data-module-label="Fuel Cell / Tank" data-z-ranges="0.20-0.80" fill="#f97316" fill-opacity="0.72" x="-131" y="-52" width="64" height="30" rx="4" />
-      <ellipse data-seat-role="driver" data-seat-index="0" data-seat-label="Driver" data-z-ranges="0.48-0.82" fill="#f59e0b" fill-opacity="0.68" cx="36" cy="-106" rx="18" ry="24" />
+      <path data-module="engine" data-module-label="Engine Block" data-z-ranges="0.25-0.75" fill="#ef4444" fill-opacity="0.72" stroke="#ef4444" stroke-width="1.2" stroke-opacity="0.95" d="M 102.2 -21 L 159.8 -21 L 167 -32.8 L 167 -52.9 L 152.6 -63 L 109.4 -63 L 95 -52.9 L 95 -32.8 Z" />
+      <rect data-module="radiator" data-module-label="Radiator" data-z-ranges="0.25-0.75" fill="#06b6d4" fill-opacity="0.72" stroke="#06b6d4" stroke-width="1.2" stroke-opacity="0.95" x="154" y="-63" width="22" height="38" rx="2" />
+      <rect data-module="transmission" data-module-label="Transmission" data-z-ranges="0.35-0.65" fill="#eab308" fill-opacity="0.72" stroke="#eab308" stroke-width="1.2" stroke-opacity="0.95" x="75" y="-42" width="48" height="22" rx="3" />
+      <rect data-module="fuel_tank" data-module-label="Fuel Cell / Tank" data-z-ranges="0.20-0.80" fill="#f97316" fill-opacity="0.72" stroke="#f97316" stroke-width="1.2" stroke-opacity="0.95" x="-131" y="-52" width="64" height="30" rx="4" />
+      <path data-seat-role="driver" data-seat-index="0" data-seat-label="Driver" data-z-ranges="0.48-0.82" fill="#f59e0b" fill-opacity="0.74" stroke="#fde68a" stroke-width="1.1" stroke-opacity="0.9" d="M 36 -126.6 A 7.2 7.2 0 1 1 35.9 -126.6 Z M 20.5 -83.2 C 19.4 -103.6 24.5 -110.3 36 -110.3 C 47.5 -110.3 52.6 -103.6 51.5 -83.2 Z" />
     </g>
   </g>
 </svg>

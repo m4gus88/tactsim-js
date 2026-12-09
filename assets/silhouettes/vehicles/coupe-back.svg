@@ -1,13 +1,33 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="-134 -186 268 206">
-  <g fill="#36414f" stroke="#718399" stroke-width="2.2" opacity="0.94">
-    <rect data-armor-zone="Rear-Left Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="5" data-wheel-key="rl" fill="#1a2028" x="-94.0" y="-62.699999999999996" width="26" height="62.699999999999996" rx="5" />
-    <rect data-armor-zone="Rear-Right Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="5" data-wheel-key="rr" fill="#1a2028" x="68.0" y="-62.699999999999996" width="26" height="62.699999999999996" rx="5" />
-    <rect data-armor-zone="Rear Hull / Ramp / Bumper" data-material="auto_steel" data-thickness-mm="1.0" data-slope-deg="10" x="-88.0" y="-73.36000000000001" width="176" height="55.360000000000014" rx="4" />
-    <rect data-armor-zone="Rear Window / Cab Glass" data-material="tempered_glass" data-thickness-mm="5" data-slope-deg="30" fill="#437490" x="-70" y="-123" width="141" height="47.639999999999986" rx="3" />
+  <g fill="#36414f" stroke="#788ba0" stroke-width="2.1" stroke-linejoin="round" opacity="0.96">
+    <rect data-armor-zone="Rear-Left Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="5" data-wheel-key="rl" fill="#151a20" x="-98" y="-64.3" width="26" height="64.3" rx="6" />
+    <rect data-armor-zone="Rear-Right Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="5" data-wheel-key="rr" fill="#151a20" x="72" y="-64.3" width="26" height="64.3" rx="6" />
+    <path data-armor-zone="Rear Hull / Ramp / Bumper" data-material="auto_steel" data-thickness-mm="1.0" data-slope-deg="10" fill="#36414f" d="M -87.4 -15 L 87.4 -15 L 87.4 -88 L -87.4 -88 Z" />
+    <path data-armor-zone="Rear Window / Cab Glass" data-material="tempered_glass" data-thickness-mm="5" data-slope-deg="30" fill="#3d6c89" d="M -76.9 -88 L 76.9 -88 L 66.4 -133 L -66.4 -133 Z" />
+    <g data-layer="detail" pointer-events="none">
+      <line x1="-95" y1="-56" x2="-75" y2="-56" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="-95" y1="-47" x2="-75" y2="-47" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="-95" y1="-38" x2="-75" y2="-38" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="-95" y1="-29" x2="-75" y2="-29" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="-95" y1="-20" x2="-75" y2="-20" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="-95" y1="-11" x2="-75" y2="-11" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="75" y1="-56" x2="95" y2="-56" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="75" y1="-47" x2="95" y2="-47" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="75" y1="-38" x2="95" y2="-38" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="75" y1="-29" x2="95" y2="-29" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="75" y1="-20" x2="95" y2="-20" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="75" y1="-11" x2="95" y2="-11" stroke="#2b333d" stroke-width="1.6"/>
+      <path d="M -76.9 -88 L -66.4 -133 L 66.4 -133 L 76.9 -88" fill="none" stroke="#475567" stroke-width="5.5"/>
+      <rect x="-82.4" y="-84" width="24" height="12" rx="2" fill="#dc2626" stroke="#f87171" stroke-width="0.9"/>
+      <rect x="58.4" y="-84" width="24" height="12" rx="2" fill="#dc2626" stroke="#f87171" stroke-width="0.9"/>
+      <rect x="-22" y="-70" width="44" height="16" rx="2" fill="#1e242c" stroke="#64748b" stroke-width="1"/>
+      <circle cx="-50.7" cy="-18" r="5.5" fill="#1a2028" stroke="#788ba0" stroke-width="1.2"/>
+      <circle cx="50.7" cy="-18" r="5.5" fill="#1a2028" stroke="#788ba0" stroke-width="1.2"/>
+    </g>
     <g data-layer="internals" stroke="none">
-      <rect data-module="fuel_tank" data-module-label="Rear Fuel Cell" data-z-ranges="0.15-0.45" fill="#f97316" fill-opacity="0.72" x="-53" y="-57.360000000000014" width="106" height="34" rx="4" />
-      <rect data-module="transmission" data-module-label="Rear Differential / Final Drive" data-z-ranges="0.20-0.50" fill="#eab308" fill-opacity="0.72" x="-39" y="-42" width="77" height="20" />
-      <ellipse data-seat-role="passenger" data-seat-index="3" data-seat-label="Rear Crew / Pass" data-z-ranges="0.25-0.70" fill="#f59e0b" fill-opacity="0.68" cx="-35" cy="-102" rx="18" ry="22" />
+      <rect data-module="fuel_tank" data-module-label="Rear Fuel Cell" data-z-ranges="0.15-0.45" fill="#f97316" fill-opacity="0.72" stroke="#f97316" stroke-width="1.2" stroke-opacity="0.95" x="-53" y="-57.4" width="106" height="34" rx="4" />
+      <rect data-module="transmission" data-module-label="Rear Differential / Final Drive" data-z-ranges="0.20-0.50" fill="#eab308" fill-opacity="0.72" stroke="#eab308" stroke-width="1.2" stroke-opacity="0.95" x="-39" y="-42" width="77" height="20" rx="4" />
+      <path data-seat-role="passenger" data-seat-index="3" data-seat-label="Rear Crew / Pass" data-z-ranges="0.25-0.70" fill="#f59e0b" fill-opacity="0.74" stroke="#fde68a" stroke-width="1.1" stroke-opacity="0.9" d="M -35 -120.9 A 6.6 6.6 0 1 1 -35.1 -120.9 Z M -50.5 -81.1 C -51.6 -99.8 -46.5 -106 -35 -106 C -23.5 -106 -18.4 -99.8 -19.5 -81.1 Z" />
     </g>
   </g>
 </svg>

@@ -1,21 +1,61 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="-167 -340 335 360">
-  <g fill="#36414f" stroke="#718399" stroke-width="2.2" opacity="0.94">
-    <rect data-armor-zone="Front-Left Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="5" data-wheel-key="fl" fill="#1a2028" x="-127.5" y="-110.19999999999999" width="36" height="110.19999999999999" rx="5" />
-    <rect data-armor-zone="Front-Right Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="5" data-wheel-key="fr" fill="#1a2028" x="91.5" y="-110.19999999999999" width="36" height="110.19999999999999" rx="5" />
-    <rect data-armor-zone="Lower Glacis / Front Bumper" data-material="rha_steel" data-thickness-mm="21.0" data-slope-deg="35" x="-121.5" y="-100.03500000000001" width="243" height="56.03500000000001" rx="4" />
-    <rect data-armor-zone="Upper Glacis / Hood" data-material="rha_steel" data-thickness-mm="28.0" data-slope-deg="22" x="-121.5" y="-153.9" width="243" height="57.865" rx="3" />
-    <path data-armor-zone="Windshield / Cab Armor" data-material="ballistic_glass" data-thickness-mm="65" data-slope-deg="30" fill="#437490" d="M -102.0 -153.9 L -85.67999999999999 -285 L 85.67999999999999 -285 L 102.0 -153.9 Z" />
-    <rect data-armor-zone="Roof / A-Pillar Header" data-material="rha_steel" data-thickness-mm="16.0" data-slope-deg="25" x="-86" y="-285" width="171" height="10" />
-    <rect data-armor-zone="Roof Turret Shield / RWS" data-material="rha_steel" data-thickness-mm="12.0" data-slope-deg="20" fill="#475569" x="-26" y="-321" width="52" height="36" rx="3" />
+  <g fill="#36414f" stroke="#788ba0" stroke-width="2.1" stroke-linejoin="round" opacity="0.96">
+    <rect data-armor-zone="Front-Left Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="5" data-wheel-key="fl" fill="#151a20" x="-131.5" y="-113.1" width="36" height="113.1" rx="6" />
+    <rect data-armor-zone="Front-Right Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="5" data-wheel-key="fr" fill="#151a20" x="95.5" y="-113.1" width="36" height="113.1" rx="6" />
+    <path data-armor-zone="Lower Glacis / Front Bumper" data-material="rha_steel" data-thickness-mm="21.0" data-slope-deg="35" fill="#2b3542" d="M -118.6 -74 C -118.6 -68 -102 -68 -77.1 -68 L 77.1 -68 C 102 -68 118.6 -68 118.6 -74 L 118.6 -104.2 L -118.6 -104.2 Z" />
+    <path data-armor-zone="Upper Glacis / Hood" data-material="rha_steel" data-thickness-mm="28.0" data-slope-deg="22" fill="#3b4757" d="M -118.6 -104.2 L 118.6 -104.2 L 112.6 -168 L -112.6 -168 Z" />
+    <path data-armor-zone="Windshield / Cab Armor" data-material="ballistic_glass" data-thickness-mm="65" data-slope-deg="30" fill="#3d6c89" d="M -104.3 -168 L 104.3 -168 L 99.6 -282 L -99.6 -282 Z" />
+    <path data-armor-zone="Roof / A-Pillar Header" data-material="rha_steel" data-thickness-mm="16.0" data-slope-deg="25" fill="#475567" d="M -99.6 -282 L 99.6 -282 L 95.6 -293 L -95.6 -293 Z" />
+    <path data-armor-zone="Roof Turret Shield / RWS" data-material="rha_steel" data-thickness-mm="12.0" data-slope-deg="20" fill="#4a586a" d="M -34 -293 L 34 -293 L 26 -326 L -26 -326 Z" />
+    <g data-layer="detail" pointer-events="none">
+      <line x1="-128.5" y1="-105" x2="-98.5" y2="-105" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="-128.5" y1="-96" x2="-98.5" y2="-96" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="-128.5" y1="-87" x2="-98.5" y2="-87" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="-128.5" y1="-78" x2="-98.5" y2="-78" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="-128.5" y1="-69" x2="-98.5" y2="-69" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="-128.5" y1="-60" x2="-98.5" y2="-60" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="-128.5" y1="-51" x2="-98.5" y2="-51" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="-128.5" y1="-42" x2="-98.5" y2="-42" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="-128.5" y1="-33" x2="-98.5" y2="-33" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="-128.5" y1="-24" x2="-98.5" y2="-24" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="-128.5" y1="-15" x2="-98.5" y2="-15" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="-128.5" y1="-6" x2="-98.5" y2="-6" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="98.5" y1="-105" x2="128.5" y2="-105" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="98.5" y1="-96" x2="128.5" y2="-96" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="98.5" y1="-87" x2="128.5" y2="-87" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="98.5" y1="-78" x2="128.5" y2="-78" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="98.5" y1="-69" x2="128.5" y2="-69" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="98.5" y1="-60" x2="128.5" y2="-60" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="98.5" y1="-51" x2="128.5" y2="-51" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="98.5" y1="-42" x2="128.5" y2="-42" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="98.5" y1="-33" x2="128.5" y2="-33" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="98.5" y1="-24" x2="128.5" y2="-24" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="98.5" y1="-15" x2="128.5" y2="-15" stroke="#2b333d" stroke-width="1.6"/>
+      <line x1="98.5" y1="-6" x2="128.5" y2="-6" stroke="#2b333d" stroke-width="1.6"/>
+      <path d="M -56 -64 L 0 -36 L 56 -64 Z" fill="#1e242c" stroke="#5c6c80" stroke-width="1.4"/>
+      <circle cx="0" cy="-310" r="6" fill="#2c3542" stroke="#94a3b8" stroke-width="1.4"/>
+      <rect x="-130.2" y="-182" width="15" height="10" rx="2" fill="#3b4757" stroke="#788ba0" stroke-width="1.1"/>
+      <rect x="115.2" y="-182" width="15" height="10" rx="2" fill="#3b4757" stroke="#788ba0" stroke-width="1.1"/>
+      <rect x="-52.2" y="-157.9" width="104.3" height="56.8" rx="4" fill="#1b222b" stroke="#64748b" stroke-width="1.4"/>
+      <line x1="-48.2" y1="-143.7" x2="48.2" y2="-143.7" stroke="#4f5f73" stroke-width="1.2"/>
+      <line x1="-48.2" y1="-129.5" x2="48.2" y2="-129.5" stroke="#4f5f73" stroke-width="1.2"/>
+      <line x1="-48.2" y1="-115.3" x2="48.2" y2="-115.3" stroke="#4f5f73" stroke-width="1.2"/>
+      <rect x="-113.6" y="-155.9" width="43.2" height="39.7" rx="3" fill="#dbeafe" fill-opacity="0.88" stroke="#93c5fd" stroke-width="1"/>
+      <rect x="70.4" y="-155.9" width="43.2" height="39.7" rx="3" fill="#dbeafe" fill-opacity="0.88" stroke="#93c5fd" stroke-width="1"/>
+      <rect x="-61.7" y="-80" width="123.3" height="12.1" rx="2" fill="#181e26" stroke="#475567" stroke-width="1"/>
+      <path d="M -104.3 -168 L -99.6 -282 L 99.6 -282 L 104.3 -168" fill="none" stroke="#475567" stroke-width="5"/>
+      <line x1="0" y1="-168" x2="0" y2="-282" stroke="#475567" stroke-width="5"/>
+      <polygon points="-54.8,-277 -29.9,-277 -11.9,-172 -41.5,-172" fill="#7dc0e6" fill-opacity="0.22"/>
+    </g>
     <g data-layer="internals" stroke="none">
-      <rect data-module="radiator" data-module-label="Radiator / Intercooler" data-z-ranges="0.06-0.20" fill="#06b6d4" fill-opacity="0.72" x="-73" y="-148" width="146" height="24" rx="3" />
-      <rect data-module="engine" data-module-label="Engine Block" data-z-ranges="0.22-0.55" fill="#ef4444" fill-opacity="0.72" x="-53" y="-135" width="107" height="38" rx="4" />
-      <rect data-module="optics_fcs" data-module-label="FCS / Sighting Optics" data-z-ranges="0.10-0.30" fill="#38bdf8" fill-opacity="0.72" x="12" y="-275" width="22" height="16" />
-      <rect data-module="steering" data-module-label="Front Axle / Steering Rack" data-z-ranges="0.20-0.45" fill="#a855f7" fill-opacity="0.72" x="-87" y="-56" width="175" height="12" />
-      <ellipse data-seat-role="driver" data-seat-index="0" data-seat-label="Driver" data-z-ranges="0.35-0.65" fill="#f59e0b" fill-opacity="0.68" cx="-58" cy="-219" rx="18" ry="24" />
-      <ellipse data-seat-role="passenger" data-seat-index="1" data-seat-label="Co-Driver / Cmdr" data-z-ranges="0.35-0.65" fill="#f59e0b" fill-opacity="0.68" cx="58" cy="-219" rx="18" ry="24" />
-      <ellipse data-seat-role="gunner" data-seat-index="2" data-seat-label="Gunner" data-z-ranges="0.40-0.72" fill="#f59e0b" fill-opacity="0.68" cx="-39" cy="-263" rx="16" ry="20" />
-      <ellipse data-seat-role="commander" data-seat-index="1" data-seat-label="Commander" data-z-ranges="0.40-0.72" fill="#f59e0b" fill-opacity="0.68" cx="39" cy="-265" rx="16" ry="20" />
+      <rect data-module="radiator" data-module-label="Radiator / Intercooler" data-z-ranges="0.06-0.20" fill="#06b6d4" fill-opacity="0.72" stroke="#06b6d4" stroke-width="1.2" stroke-opacity="0.95" x="-73" y="-148" width="146" height="24" rx="3" />
+      <path data-module="engine" data-module-label="Engine Block" data-z-ranges="0.22-0.55" fill="#ef4444" fill-opacity="0.72" stroke="#ef4444" stroke-width="1.2" stroke-opacity="0.95" d="M -42.3 -97 L 43.3 -97 L 54 -107.6 L 54 -125.9 L 32.6 -135 L -31.6 -135 L -53 -125.9 L -53 -107.6 Z" />
+      <rect data-module="optics_fcs" data-module-label="FCS / Sighting Optics" data-z-ranges="0.10-0.30" fill="#38bdf8" fill-opacity="0.72" stroke="#38bdf8" stroke-width="1.2" stroke-opacity="0.95" x="12" y="-275" width="22" height="16" rx="4" />
+      <rect data-module="steering" data-module-label="Front Axle / Steering Rack" data-z-ranges="0.20-0.45" fill="#a855f7" fill-opacity="0.72" stroke="#a855f7" stroke-width="1.2" stroke-opacity="0.95" x="-87" y="-56" width="175" height="12" rx="4" />
+      <path data-seat-role="driver" data-seat-index="0" data-seat-label="Driver" data-z-ranges="0.35-0.65" fill="#f59e0b" fill-opacity="0.74" stroke="#fde68a" stroke-width="1.1" stroke-opacity="0.9" d="M -58 -239.6 A 7.2 7.2 0 1 1 -58.1 -239.6 Z M -73.5 -196.2 C -74.6 -216.6 -69.5 -223.3 -58 -223.3 C -46.5 -223.3 -41.4 -216.6 -42.5 -196.2 Z" />
+      <path data-seat-role="passenger" data-seat-index="1" data-seat-label="Co-Driver / Cmdr" data-z-ranges="0.35-0.65" fill="#f59e0b" fill-opacity="0.74" stroke="#fde68a" stroke-width="1.1" stroke-opacity="0.9" d="M 58 -239.6 A 7.2 7.2 0 1 1 57.9 -239.6 Z M 42.5 -196.2 C 41.4 -216.6 46.5 -223.3 58 -223.3 C 69.5 -223.3 74.6 -216.6 73.5 -196.2 Z" />
+      <path data-seat-role="gunner" data-seat-index="2" data-seat-label="Gunner" data-z-ranges="0.40-0.72" fill="#f59e0b" fill-opacity="0.74" stroke="#fde68a" stroke-width="1.1" stroke-opacity="0.9" d="M -39 -280.2 A 6 6 0 1 1 -39.1 -280.2 Z M -52.8 -244 C -53.7 -261 -49.2 -266.6 -39 -266.6 C -28.8 -266.6 -24.3 -261 -25.2 -244 Z" />
+      <path data-seat-role="commander" data-seat-index="1" data-seat-label="Commander" data-z-ranges="0.40-0.72" fill="#f59e0b" fill-opacity="0.74" stroke="#fde68a" stroke-width="1.1" stroke-opacity="0.9" d="M 39 -282.2 A 6 6 0 1 1 38.9 -282.2 Z M 25.2 -246 C 24.3 -263 28.8 -268.6 39 -268.6 C 49.2 -268.6 53.7 -263 52.8 -246 Z" />
     </g>
   </g>
 </svg>

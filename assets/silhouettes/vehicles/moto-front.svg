@@ -1,12 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="-79 -170 158 190">
-  <g fill="#36414f" stroke="#718399" stroke-width="2.2" opacity="0.94">
-    <rect data-armor-zone="Front Wheel / Fork" data-material="auto_steel" data-thickness-mm="2.0" data-slope-deg="15" data-wheel-key="front" fill="#1f2937" x="-10" y="-62" width="20" height="62" rx="8" />
-    <path data-armor-zone="Front Fairing" data-material="auto_steel" data-thickness-mm="1.0" data-slope-deg="25" d="M -28 -68 L 28 -68 L 22 -100 L -22 -100 Z" />
-    <path data-armor-zone="Windscreen" data-material="tempered_glass" data-thickness-mm="3" data-slope-deg="35" fill="#38bdf8" d="M -18 -100 L 18 -100 L 12 -118 L -12 -118 Z" />
+  <g fill="#36414f" stroke="#788ba0" stroke-width="2.1" stroke-linejoin="round" opacity="0.96">
+    <rect data-armor-zone="Front Wheel / Fork" data-material="auto_steel" data-thickness-mm="2.0" data-slope-deg="15" data-wheel-key="front" fill="#151a20" x="-11" y="-62" width="22" height="62" rx="9" />
+    <path data-armor-zone="Front Fairing" data-material="auto_steel" data-thickness-mm="1.0" data-slope-deg="25" fill="#3b4757" d="M -28 -64 C -30 -84 -24 -100 -18 -102 L 18 -102 C 24 -100 30 -84 28 -64 Z" />
+    <path data-armor-zone="Windscreen" data-material="tempered_glass" data-thickness-mm="3" data-slope-deg="35" fill="#437490" d="M -17 -102 C -14 -116 -9 -122 0 -123 C 9 -122 14 -116 17 -102 Z" />
+    <g data-layer="detail" pointer-events="none">
+      <line x1="-15" y1="-102" x2="-13" y2="-31" stroke="#9fb0c4" stroke-width="3.6"/>
+      <line x1="15" y1="-102" x2="13" y2="-31" stroke="#9fb0c4" stroke-width="3.6"/>
+      <path d="M -42 -106 L -18 -102 M 18 -102 L 42 -106" fill="none" stroke="#8597ad" stroke-width="3" stroke-linecap="round"/>
+      <path d="M -38 -108 L -44 -122 L -28 -122 Z M 38 -108 L 44 -122 L 28 -122 Z" fill="#2c3542" stroke="#7c8fa5" stroke-width="1"/>
+      <path d="M -16 -80 L -6 -76 L 6 -76 L 16 -80 L 12 -90 L -12 -90 Z" fill="#dbeafe" fill-opacity="0.88" stroke="#93c5fd" stroke-width="1"/>
+      <line x1="0" y1="-60" x2="0" y2="-2" stroke="#2c3542" stroke-width="2" stroke-dasharray="4 3"/>
+    </g>
     <g data-layer="internals" stroke="none">
-      <rect data-module="engine" data-module-label="Engine Block" data-z-ranges="0.25-0.75" fill="#ef4444" fill-opacity="0.72" x="-14" y="-62" width="28" height="34" rx="4" />
-      <rect data-module="steering" data-module-label="Fork / Steering Triple" data-z-ranges="0.10-0.35" fill="#38bdf8" fill-opacity="0.72" x="-6" y="-90" width="12" height="40" />
-      <ellipse data-seat-role="driver" data-seat-index="0" data-seat-label="Rider" data-z-ranges="0.35-0.85" fill="#f59e0b" fill-opacity="0.68" cx="0" cy="-106" rx="16" ry="22" />
+      <path data-module="engine" data-module-label="Engine Block" data-z-ranges="0.25-0.75" fill="#ef4444" fill-opacity="0.72" stroke="#ef4444" stroke-width="1.2" stroke-opacity="0.95" d="M -11.2 -28 L 11.2 -28 L 14 -37.5 L 14 -53.8 L 8.4 -62 L -8.4 -62 L -14 -53.8 L -14 -37.5 Z" />
+      <rect data-module="steering" data-module-label="Fork / Steering Triple" data-z-ranges="0.10-0.35" fill="#38bdf8" fill-opacity="0.72" stroke="#38bdf8" stroke-width="1.2" stroke-opacity="0.95" x="-6" y="-90" width="12" height="40" rx="4" />
+      <path data-seat-role="driver" data-seat-index="0" data-seat-label="Rider" data-z-ranges="0.35-0.85" fill="#f59e0b" fill-opacity="0.74" stroke="#fde68a" stroke-width="1.1" stroke-opacity="0.9" d="M 0 -124.9 A 6.6 6.6 0 1 1 -0.1 -124.9 Z M -13.8 -85.1 C -14.7 -103.8 -10.2 -110 0 -110 C 10.2 -110 14.7 -103.8 13.8 -85.1 Z" />
     </g>
   </g>
 </svg>

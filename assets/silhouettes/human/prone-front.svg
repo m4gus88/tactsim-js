@@ -1,20 +1,23 @@
-<svg xmlns="http://w3.org" viewBox="-40 -35 80 60">
-  <g fill="#3b4654" stroke="#68788c" stroke-width="1.2" opacity="0.9">
-    <circle data-zone="Head / Cranium" data-depth-cm="18.0" data-skin-cm="0.4" data-fill-tissue="muscle" cx="0" cy="-14" r="10" />
-    <ellipse data-zone="Upper Thorax / Shoulders" data-depth-cm="38.0" data-skin-cm="0.25" data-fill-tissue="muscle" cx="0" cy="4" rx="26" ry="12" />
-    <path data-zone="Arms / Weapon" data-limb="right_arm" data-stump="-8.0,7.0" data-depth-cm="10.0" data-skin-cm="0.2" data-fill-tissue="muscle" d="M -22 6 L -12 14 L -4 0 Z" />
-    <path data-zone="Arms / Weapon" data-limb="left_arm" data-stump="8.0,7.0" data-depth-cm="10.0" data-skin-cm="0.2" data-fill-tissue="muscle" d="M 22 6 L 12 14 L 4 0 Z" />
-    <rect data-zone="Arms / Weapon" data-depth-cm="10.0" data-skin-cm="0.2" data-fill-tissue="muscle" x="-4" y="-4" width="8" height="12" rx="2" fill="#526071" />
-    <circle data-zone="Arms / Weapon" data-depth-cm="10.0" data-skin-cm="0.2" data-fill-tissue="muscle" cx="0" cy="2" r="3.2" fill="#1b2128" stroke="#8b949e" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-40 -35 80 60">
+  <g fill="#3b4654" stroke="#68788c" stroke-width="0.9" opacity="0.94">
+    <path data-zone="Upper Thorax / Shoulders" data-depth-cm="38.0" data-skin-cm="0.25" data-fill-tissue="muscle" stroke="#3b4654" stroke-width="0.6" d="M -7.50 -7.50 C -4.27 -8.50, -2.50 -8.50, -0.00 -8.50 C 2.50 -8.50, 4.27 -8.50, 7.50 -7.50 C 10.73 -6.50, 17.09 -4.58, 19.36 -2.50 C 21.63 -0.42, 21.85 2.50, 21.12 5.00 C 20.39 7.50, 18.48 11.03, 14.96 12.50 C 11.44 13.97, 4.99 13.80, -0.00 13.80 C -4.99 13.80, -11.44 13.97, -14.96 12.50 C -18.48 11.03, -20.39 7.50, -21.12 5.00 C -21.85 2.50, -21.63 -0.42, -19.36 -2.50 C -17.09 -4.58, -10.73 -6.50, -7.50 -7.50 Z" />
+    <path data-zone="Head / Cranium" data-depth-cm="18.0" data-skin-cm="0.4" data-fill-tissue="muscle" stroke="#3b4654" stroke-width="0.6" d="M 0.00 -23.50 C 2.40 -23.50, 5.77 -22.35, 7.20 -20.80 C 8.63 -19.25, 8.67 -16.37, 8.60 -14.20 C 8.53 -12.03, 7.70 -9.30, 6.80 -7.80 C 5.90 -6.30, 4.87 -5.63, 3.20 -5.20 C 1.53 -4.77, -1.53 -4.77, -3.20 -5.20 C -4.87 -5.63, -5.90 -6.30, -6.80 -7.80 C -7.70 -9.30, -8.53 -12.03, -8.60 -14.20 C -8.67 -16.37, -8.63 -19.25, -7.20 -20.80 C -5.77 -22.35, -2.40 -23.50, 0.00 -23.50 Z" />
+    <path data-zone="Arms / Weapon" data-limb="right_arm" data-stump="-12.0,4.0" data-depth-cm="10.0" data-skin-cm="0.2" data-fill-tissue="muscle" stroke="#5c6c80" stroke-width="0.9" d="M -18.70 -1.00 C -20.44 -0.33, -23.39 5.00, -22.44 7.50 C -21.49 10.00, -16.07 14.33, -13.00 14.00 C -9.93 13.67, -5.63 7.80, -4.00 5.50 C -2.37 3.20, -1.87 0.53, -3.20 0.20 C -4.53 -0.13, -9.42 3.70, -12.00 3.50 C -14.58 3.30, -16.96 -1.67, -18.70 -1.00 Z" />
+    <path data-zone="Arms / Weapon" data-limb="left_arm" data-stump="12.0,4.0" data-depth-cm="10.0" data-skin-cm="0.2" data-fill-tissue="muscle" stroke="#5c6c80" stroke-width="0.9" d="M 18.70 -1.00 C 20.44 -0.33, 23.39 5.00, 22.44 7.50 C 21.49 10.00, 16.07 14.33, 13.00 14.00 C 9.93 13.67, 5.63 7.80, 4.00 5.50 C 2.37 3.20, 1.87 0.53, 3.20 0.20 C 4.53 -0.13, 9.42 3.70, 12.00 3.50 C 14.58 3.30, 16.96 -1.67, 18.70 -1.00 Z" />
+    <path data-zone="Arms / Weapon" data-depth-cm="10.0" data-skin-cm="0.2" data-fill-tissue="muscle" fill="#2b3440" stroke="#7d8fa6" stroke-width="0.9" d="M -3.5 -5.0 L 3.5 -5.0 L 4.2 8.0 L -4.2 8.0 Z" />
+    <circle data-zone="Arms / Weapon" data-depth-cm="10.0" data-skin-cm="0.2" data-fill-tissue="muscle" cx="0.0" cy="1.8" r="2.6" fill="#161b22" stroke="#8b949e" stroke-width="0.9" />
+    <g data-layer="detail" fill="none" stroke="#9fb0c5" stroke-opacity="0.42" stroke-width="0.65" stroke-linecap="round" pointer-events="none">
+      <path d="M -13.6 0.5 Q -0.0 3.2 13.6 0.5" />
+    </g>
     <g data-layer="anatomy" stroke="none">
-      <circle data-organ="Skull" data-tissue="bone" data-z-ranges="0.4-1.1, 16.9-17.6" cx="0" cy="-14" r="9.0" fill="#d8d0be" fill-opacity="0.45" />
-      <ellipse data-organ="Brain" data-tissue="brain" data-z-ranges="1.1-16.9" cx="0" cy="-16" rx="6.8" ry="7.0" fill="#d46a8e" fill-opacity="0.7" />
-      <ellipse data-organ="Lung" data-tissue="lung" data-z-ranges="3.6-25.0" cx="-9" cy="4" rx="8.0" ry="8.5" fill="#a8556a" fill-opacity="0.65" />
-      <ellipse data-organ="Lung" data-tissue="lung" data-z-ranges="3.6-25.0" cx="9" cy="4" rx="8.0" ry="8.5" fill="#a8556a" fill-opacity="0.65" />
-      <ellipse data-organ="Heart" data-tissue="heart" data-z-ranges="6.0-14.5" cx="3" cy="5" rx="5.0" ry="5.5" fill="#c93b4b" fill-opacity="0.85" />
-      <rect data-organ="Thoracic Spine" data-tissue="bone" data-z-ranges="14.0-22.0" x="-2.4" y="-5" width="4.8" height="18" rx="1.5" fill="#d8d0be" fill-opacity="0.6" />
-      <rect data-organ="Rib" data-tissue="rib_bone" data-z-ranges="2.5-3.6" x="-16" y="0" width="32" height="1.6" rx="0.8" fill="#d8d0be" fill-opacity="0.65" />
-      <rect data-organ="Rib" data-tissue="rib_bone" data-z-ranges="2.5-3.6" x="-15" y="6" width="30" height="1.6" rx="0.8" fill="#d8d0be" fill-opacity="0.65" />
+      <ellipse data-organ="Skull" data-tissue="bone" data-z-ranges="0.4-1.1, 16.9-17.6" cx="0.0" cy="-14.0" rx="8.6" ry="9.2" fill="#d8d0be" fill-opacity="0.48" />
+      <ellipse data-organ="Brain" data-tissue="brain" data-z-ranges="1.1-16.9" cx="0.0" cy="-16.0" rx="6.8" ry="6.8" fill="#d46a8e" fill-opacity="0.74" />
+      <ellipse data-organ="Lung" data-tissue="lung" data-z-ranges="3.6-25.0" cx="-9.2" cy="4.0" rx="7.6" ry="8.0" fill="#a8556a" fill-opacity="0.68" />
+      <ellipse data-organ="Lung" data-tissue="lung" data-z-ranges="3.6-25.0" cx="9.2" cy="4.0" rx="7.6" ry="8.0" fill="#a8556a" fill-opacity="0.68" />
+      <ellipse data-organ="Heart" data-tissue="heart" data-z-ranges="6.0-14.5" cx="3.0" cy="5.0" rx="4.8" ry="5.2" fill="#c93b4b" fill-opacity="0.88" />
+      <rect data-organ="Thoracic Spine" data-tissue="bone" data-z-ranges="14.0-22.0" x="-2.2" y="-5" width="4.4" height="18" rx="1.6" fill="#d8d0be" fill-opacity="0.64" />
+      <path data-organ="Rib" data-tissue="rib_bone" data-z-ranges="2.5-3.6" d="M -15.00 -1.00 C -13.50 -1.00, -8.50 -1.00, -6.00 -1.00 C -3.50 -1.00, -2.00 -1.00, 0.00 -1.00 C 2.00 -1.00, 3.50 -1.00, 6.00 -1.00 C 8.50 -1.00, 13.50 -1.00, 15.00 -1.00" fill="none" stroke="#d8d0be" stroke-width="1.6" stroke-opacity="0.68" />
+      <path data-organ="Rib" data-tissue="rib_bone" data-z-ranges="2.5-3.6" d="M -15.00 5.00 C -13.50 5.00, -8.50 5.00, -6.00 5.00 C -3.50 5.00, -2.00 5.00, 0.00 5.00 C 2.00 5.00, 3.50 5.00, 6.00 5.00 C 8.50 5.00, 13.50 5.00, 15.00 5.00" fill="none" stroke="#d8d0be" stroke-width="1.6" stroke-opacity="0.68" />
     </g>
   </g>
 </svg>

@@ -1,15 +1,47 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="-192 -199 384 219">
-  <g fill="#36414f" stroke="#718399" stroke-width="2.2" opacity="0.94">
-    <path data-armor-zone="Frontal Glacis / Grill (3/4)" data-material="auto_steel" data-thickness-mm="1.4" data-slope-deg="38" d="M 157 -18 L 157 -65 L 19 -69 L 19 -18 Z" />
-    <path data-armor-zone="Left Flank / Doors (3/4)" data-material="auto_steel" data-thickness-mm="1.1" data-slope-deg="35" d="M 19 -18 L 19 -69 L -157 -85 L -157 -24 Z" />
-    <path data-armor-zone="Windshield & Left Glass" data-material="tempered_glass" data-thickness-mm="5" data-slope-deg="42" fill="#437490" d="M 79 -71 L 49 -144 L -102.05 -144 L -125.60000000000001 -81 Z" />
-    <ellipse data-armor-zone="Front (fl) Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="15" data-wheel-key="fl" fill="#1a2028" cx="-17" cy="-32" rx="22" ry="32" />
-    <ellipse data-armor-zone="Rear (rl) Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="15" data-wheel-key="rl" fill="#1a2028" cx="-121" cy="-32" rx="22" ry="32" />
+  <g fill="#36414f" stroke="#788ba0" stroke-width="2.1" stroke-linejoin="round" opacity="0.96">
+    <path data-armor-zone="Frontal Glacis / Grill (3/4)" data-material="auto_steel" data-thickness-mm="1.4" data-slope-deg="38" fill="#323d4b" d="M 164.7 -34.9 L 88 -18.8 L 87.1 -72 L 0.2 -89.5 L 78.5 -105.9 L 165.5 -88.4 Z" />
+    <path data-armor-zone="Left Flank / Doors (3/4)" data-material="auto_steel" data-thickness-mm="1.1" data-slope-deg="35" fill="#3b4757" d="M 87.1 -18.7 L -165.5 -36.7 L -165.5 -102.3 L 0.2 -89.5 L 87.1 -72 Z" />
+    <path data-armor-zone="Windshield &amp; Left Glass" data-material="tempered_glass" data-thickness-mm="5" data-slope-deg="42" fill="#3d6c89" d="M 76 -105.4 L 1.8 -89.8 L -136.4 -102.6 L -93.4 -154.3 L -18.9 -149 L 44.4 -162.3 Z" />
+    <ellipse data-armor-zone="Rear (rl) Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="15" data-wheel-key="rl" fill="#151a20" cx="-116.5" cy="-47.7" rx="17.9" ry="28.8" />
+    <ellipse data-armor-zone="Front (fl) Tire" data-material="auto_steel" data-thickness-mm="1.5" data-slope-deg="15" data-wheel-key="fl" fill="#151a20" cx="39.8" cy="-36.5" rx="17.9" ry="28.8" />
+    <g data-layer="detail" pointer-events="none" transform="scale(-1 1)">
+      <line x1="-164.7" y1="-88.2" x2="-88" y2="-72.1" stroke="#64748b" stroke-width="1.4" stroke-linecap="round"/>
+      <path d="M 63.1 -116 L 136.4 -100.7 L 162.8 -102.5 L 89.4 -117.9 Z" fill="#445264" fill-opacity="1.0" stroke="#788ba0" stroke-width="1.2" stroke-linejoin="round"/>
+      <path d="M -44.4 -162.3 L 18.9 -149 L 93.4 -154.3 L 30 -167.6 Z" fill="#475567" fill-opacity="1.0" stroke="#788ba0" stroke-width="1.4" stroke-linejoin="round"/>
+      <line x1="-1.8" y1="-89.8" x2="18.9" y2="-149" stroke="#475567" stroke-width="4.5" stroke-linecap="round"/>
+      <line x1="47.1" y1="-93.3" x2="41.3" y2="-150.6" stroke="#262f3b" stroke-width="4.0" stroke-linecap="round"/>
+      <line x1="136.4" y1="-102.6" x2="93.4" y2="-154.3" stroke="#475567" stroke-width="4.5" stroke-linecap="round"/>
+      <path d="M -144.1 -38.4 L -107.4 -30.7 L -107.4 -70.7 L -144.1 -78.4 Z" fill="#1a2028" fill-opacity="1.0" stroke="#64748b" stroke-width="1.2" stroke-linejoin="round"/>
+      <path d="M -161.6 -66.9 L -148.3 -64.1 L -147.5 -79.2 L -160.8 -82 Z" fill="#dbeafe" fill-opacity="0.88" stroke="#93c5fd" stroke-width="0.9" stroke-linejoin="round"/>
+      <path d="M -103.3 -54.7 L -89.9 -51.9 L -90.8 -67.3 L -104.1 -70.1 Z" fill="#dbeafe" fill-opacity="0.88" stroke="#93c5fd" stroke-width="0.9" stroke-linejoin="round"/>
+      <line x1="2.4" y1="-93.9" x2="13.1" y2="-102.1" stroke="#526275" stroke-width="3.2" stroke-linecap="round"/>
+      <ellipse cx="116.5" cy="-47.7" rx="21.9" ry="36" fill="#10141a"/>
+      <ellipse cx="116.5" cy="-47.7" rx="14.3" ry="23" fill="none" stroke="#2c3542" stroke-width="1.1"/>
+      <ellipse cx="118" cy="-47.7" rx="11.1" ry="17.9" fill="#202833" stroke="#718399" stroke-width="1.4"/>
+      <ellipse cx="118" cy="-47.7" rx="7.3" ry="11.8" fill="#29323f" stroke="#475567" stroke-width="0.9"/>
+      <line x1="120.7" y1="-47.7" x2="128" y2="-47.7" stroke="#74869b" stroke-width="1.6" stroke-linecap="round"/>
+      <line x1="118.9" y1="-43.6" x2="121.1" y2="-32.4" stroke="#74869b" stroke-width="1.6" stroke-linecap="round"/>
+      <line x1="115.9" y1="-45.2" x2="109.9" y2="-38.3" stroke="#74869b" stroke-width="1.6" stroke-linecap="round"/>
+      <line x1="115.9" y1="-50.2" x2="109.9" y2="-57.2" stroke="#74869b" stroke-width="1.6" stroke-linecap="round"/>
+      <line x1="118.9" y1="-51.8" x2="121.1" y2="-63" stroke="#74869b" stroke-width="1.6" stroke-linecap="round"/>
+      <ellipse cx="118" cy="-47.7" rx="2.9" ry="4.6" fill="#4b5a6c" stroke="#94a3b8" stroke-width="1.0"/>
+      <ellipse cx="-39.8" cy="-36.5" rx="21.9" ry="36" fill="#10141a"/>
+      <ellipse cx="-39.8" cy="-36.5" rx="14.3" ry="23" fill="none" stroke="#2c3542" stroke-width="1.1"/>
+      <ellipse cx="-38.3" cy="-36.5" rx="11.1" ry="17.9" fill="#202833" stroke="#718399" stroke-width="1.4"/>
+      <ellipse cx="-38.3" cy="-36.5" rx="7.3" ry="11.8" fill="#29323f" stroke="#475567" stroke-width="0.9"/>
+      <line x1="-35.7" y1="-36.5" x2="-28.3" y2="-36.5" stroke="#74869b" stroke-width="1.6" stroke-linecap="round"/>
+      <line x1="-37.5" y1="-32.5" x2="-35.2" y2="-21.3" stroke="#74869b" stroke-width="1.6" stroke-linecap="round"/>
+      <line x1="-40.5" y1="-34" x2="-46.4" y2="-27.1" stroke="#74869b" stroke-width="1.6" stroke-linecap="round"/>
+      <line x1="-40.5" y1="-39.1" x2="-46.4" y2="-46" stroke="#74869b" stroke-width="1.6" stroke-linecap="round"/>
+      <line x1="-37.5" y1="-40.6" x2="-35.2" y2="-51.8" stroke="#74869b" stroke-width="1.6" stroke-linecap="round"/>
+      <ellipse cx="-38.3" cy="-36.5" rx="2.9" ry="4.6" fill="#4b5a6c" stroke="#94a3b8" stroke-width="1.0"/>
+    </g>
     <g data-layer="internals" stroke="none">
-      <rect data-module="engine" data-module-label="Engine Bay" data-z-ranges="0.20-0.65" fill="#ef4444" fill-opacity="0.72" x="-47" y="-69" width="94" height="38" rx="4" />
-      <rect data-module="fuel_tank" data-module-label="Fuel Tank" data-z-ranges="0.35-0.80" fill="#f97316" fill-opacity="0.72" x="-93" y="-52" width="54" height="30" rx="4" />
-      <ellipse data-seat-role="driver" data-seat-index="0" data-seat-label="Driver" data-z-ranges="0.20-0.55" fill="#f59e0b" fill-opacity="0.68" cx="29" cy="-112" rx="18" ry="24" />
-      <ellipse data-seat-role="commander" data-seat-index="1" data-seat-label="Commander / Co-Driver" data-z-ranges="0.45-0.80" fill="#f59e0b" fill-opacity="0.68" cx="-23" cy="-112" rx="18" ry="24" />
+      <path data-module="engine" data-module-label="Engine Bay" data-z-ranges="0.20-0.65" fill="#ef4444" fill-opacity="0.72" stroke="#ef4444" stroke-width="1.2" stroke-opacity="0.95" d="M -37.6 -31 L 37.6 -31 L 47 -41.6 L 47 -59.9 L 28.2 -69 L -28.2 -69 L -47 -59.9 L -47 -41.6 Z" />
+      <rect data-module="fuel_tank" data-module-label="Fuel Tank" data-z-ranges="0.35-0.80" fill="#f97316" fill-opacity="0.72" stroke="#f97316" stroke-width="1.2" stroke-opacity="0.95" x="-93" y="-52" width="54" height="30" rx="4" />
+      <path data-seat-role="driver" data-seat-index="0" data-seat-label="Driver" data-z-ranges="0.20-0.55" fill="#f59e0b" fill-opacity="0.74" stroke="#fde68a" stroke-width="1.1" stroke-opacity="0.9" d="M 29 -132.6 A 7.2 7.2 0 1 1 28.9 -132.6 Z M 13.5 -89.2 C 12.4 -109.6 17.5 -116.3 29 -116.3 C 40.5 -116.3 45.6 -109.6 44.5 -89.2 Z" />
+      <path data-seat-role="commander" data-seat-index="1" data-seat-label="Commander / Co-Driver" data-z-ranges="0.45-0.80" fill="#f59e0b" fill-opacity="0.74" stroke="#fde68a" stroke-width="1.1" stroke-opacity="0.9" d="M -23 -132.6 A 7.2 7.2 0 1 1 -23.1 -132.6 Z M -38.5 -89.2 C -39.6 -109.6 -34.5 -116.3 -23 -116.3 C -11.5 -116.3 -6.4 -109.6 -7.5 -89.2 Z" />
     </g>
   </g>
 </svg>

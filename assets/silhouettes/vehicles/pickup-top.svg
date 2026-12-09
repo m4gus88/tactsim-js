@@ -1,14 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="-139 -317 278 635">
-  <g fill="#36414f" stroke="#718399" stroke-width="2.2" opacity="0.94">
-    <rect data-armor-zone="Hood / Front Glacis (Top)" data-material="auto_steel" data-thickness-mm="2.0" data-slope-deg="8" x="-99.0" y="-272.5" width="198" height="185" rx="6" />
-    <rect data-armor-zone="Cabin Roof / Turret Deck" data-material="auto_steel" data-thickness-mm="1.1" data-slope-deg="12" x="-99.0" y="-87.5" width="198" height="207" rx="3" />
-    <rect data-armor-zone="Rear Deck / Engine Louvers" data-material="auto_steel" data-thickness-mm="1.4" data-slope-deg="15" x="-99.0" y="119.5" width="198" height="153" rx="5" />
-    <rect data-armor-zone="Windshield (Top)" data-material="tempered_glass" data-thickness-mm="5" data-slope-deg="46" fill="#437490" x="-83" y="-119.5" width="166" height="76" rx="4" />
+  <g fill="#36414f" stroke="#788ba0" stroke-width="2.1" stroke-linejoin="round" opacity="0.96">
+    <path data-armor-zone="Hood / Front Glacis (Top)" data-material="auto_steel" data-thickness-mm="2.0" data-slope-deg="8" fill="#3b4757" d="M -83.6 -254.5 C -52.3 -272.5 52.3 -272.5 83.6 -254.5 L 95 -102 L -95 -102 Z" />
+    <path data-armor-zone="Cabin Roof / Turret Deck" data-material="auto_steel" data-thickness-mm="1.1" data-slope-deg="12" fill="#445264" d="M -95 -102 L 95 -102 L 95 46 L -95 46 Z" />
+    <path data-armor-zone="Rear Deck / Engine Louvers" data-material="auto_steel" data-thickness-mm="1.4" data-slope-deg="15" fill="#323d4b" d="M -95 46 L 95 46 L 87.4 258.5 C 57 272.5 -57 272.5 -87.4 258.5 Z" />
+    <path data-armor-zone="Windshield (Top)" data-material="tempered_glass" data-thickness-mm="5" data-slope-deg="46" fill="#3d6c89" d="M -79.8 -94 L 79.8 -94 L 70.3 -46 L -70.3 -46 Z" />
+    <g data-layer="detail" pointer-events="none">
+      <rect x="-109" y="-98" width="16" height="10" rx="2.5" fill="#475567" stroke="#7c8fa5" stroke-width="1.2"/>
+      <rect x="93" y="-98" width="16" height="10" rx="2.5" fill="#475567" stroke="#7c8fa5" stroke-width="1.2"/>
+      <rect x="-79.8" y="54" width="159.7" height="204.5" rx="4" fill="#1e242c" stroke="#5c6c80" stroke-width="1.4"/>
+      <line x1="-61" y1="60" x2="-61" y2="252.5" stroke="#2c3542" stroke-width="2"/>
+      <line x1="-39" y1="60" x2="-39" y2="252.5" stroke="#2c3542" stroke-width="2"/>
+      <line x1="-17" y1="60" x2="-17" y2="252.5" stroke="#2c3542" stroke-width="2"/>
+      <line x1="5" y1="60" x2="5" y2="252.5" stroke="#2c3542" stroke-width="2"/>
+      <line x1="27" y1="60" x2="27" y2="252.5" stroke="#2c3542" stroke-width="2"/>
+      <line x1="49" y1="60" x2="49" y2="252.5" stroke="#2c3542" stroke-width="2"/>
+      <circle cx="0" cy="115" r="18" fill="#475567" stroke="#7c8fa5" stroke-width="1.4"/>
+      <rect x="-3.5" y="45" width="7" height="72" rx="1.5" fill="#64748b"/>
+    </g>
     <g data-layer="internals" stroke="none">
-      <rect data-module="engine" data-module-label="Engine Block" data-z-ranges="0.25-0.85" fill="#ef4444" fill-opacity="0.72" x="-42" y="-223" width="83" height="98" rx="4" />
-      <rect data-module="fuel_tank" data-module-label="Fuel Tank" data-z-ranges="0.40-0.88" fill="#f97316" fill-opacity="0.72" x="-64" y="98" width="79" height="55" rx="4" />
-      <ellipse data-seat-role="driver" data-seat-index="0" data-seat-label="Driver" data-z-ranges="0.20-0.65" fill="#f59e0b" fill-opacity="0.68" cx="-42" cy="-22" rx="20" ry="24" />
-      <ellipse data-seat-role="passenger" data-seat-index="1" data-seat-label="Front Passenger" data-z-ranges="0.20-0.65" fill="#f59e0b" fill-opacity="0.68" cx="42" cy="-22" rx="20" ry="24" />
+      <path data-module="engine" data-module-label="Engine Block" data-z-ranges="0.25-0.85" fill="#ef4444" fill-opacity="0.72" stroke="#ef4444" stroke-width="1.2" stroke-opacity="0.95" d="M -33.7 -125 L 32.7 -125 L 41 -152.4 L 41 -199.5 L 24.4 -223 L -25.4 -223 L -42 -199.5 L -42 -152.4 Z" />
+      <rect data-module="fuel_tank" data-module-label="Fuel Tank" data-z-ranges="0.40-0.88" fill="#f97316" fill-opacity="0.72" stroke="#f97316" stroke-width="1.2" stroke-opacity="0.95" x="-64" y="98" width="79" height="55" rx="4" />
+      <path data-seat-role="driver" data-seat-index="0" data-seat-label="Driver" data-z-ranges="0.20-0.65" fill="#f59e0b" fill-opacity="0.74" stroke="#fde68a" stroke-width="1.1" stroke-opacity="0.9" d="M -42 -42.6 A 7.2 7.2 0 1 1 -42.1 -42.6 Z M -59.2 0.8 C -60.4 -19.6 -54.8 -26.3 -42 -26.3 C -29.2 -26.3 -23.6 -19.6 -24.8 0.8 Z" />
+      <path data-seat-role="passenger" data-seat-index="1" data-seat-label="Front Passenger" data-z-ranges="0.20-0.65" fill="#f59e0b" fill-opacity="0.74" stroke="#fde68a" stroke-width="1.1" stroke-opacity="0.9" d="M 42 -42.6 A 7.2 7.2 0 1 1 41.9 -42.6 Z M 24.8 0.8 C 23.6 -19.6 29.2 -26.3 42 -26.3 C 54.8 -26.3 60.4 -19.6 59.2 0.8 Z" />
     </g>
   </g>
 </svg>
