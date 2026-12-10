@@ -1,5 +1,6 @@
 import { COVER_MATERIALS, COVER_HEIGHT_TIERS } from '../terminal.js';
 import { isObstacleBlockingAtT, getEffectiveObstacleParams } from '../cover-damage.js';
+import { intersectMapObjectRay } from '../map-objects.js';
 import {
   getSpeciesSpec,
   getCombatantGroundYCm,
@@ -87,9 +88,11 @@ export function intersectObstacleRay(sx, sy, rdx, rdy, rayLen, obs) {
  * lateral offset `impactXCm` and elevation `impactYCm` on the target plane.
  * Returns all intersected obstacles between shooter and target sorted by distance, noting clearance.
  */
-export function traceMapCoversForShot({ shooter, target, obstacles = [], impactXCm = 0, impactYCm = 33 }) {
+export function traceMapCoversForShot({ shooter, target, obstacles = [], mapObjects = [], impactXCm = 0, impactYCm = 33 }) {
   if (!shooter || !target || shooter.id === target.id || !shooter.pos || !target.pos) return [];
-  if (!Array.isArray(obstacles) || obstacles.length === 0) return [];
+  const hasObs = Array.isArray(obstacles) && obstacles.length > 0;
+  const hasObjs = Array.isArray(mapObjects) && mapObjects.length > 0;
+  if (!hasObs && !hasObjs) return [];
 
   const sx = shooter.pos.xM;
   const sy = shooter.pos.yM;
@@ -141,6 +144,30 @@ export function traceMapCoversForShot({ shooter, target, obstacles = [], impactX
     });
   }
 
+  for (const obj of (mapObjects || [])) {
+    const isect = intersectMapObjectRay(sx, sy, rdx, rdy, rayLen, obj);
+    if (!isect || isect.u >= 0.995) continue;
+    const rayHeightM = hShooter + isect.u * (hImpact - hShooter);
+    const blocked = rayHeightM <= isect.coverHeightM;
+    hits.push({
+      obstacleId: obj.id,
+      objectId: obj.id,
+      hitT: 0.5,
+      label: isect.label,
+      material: isect.material,
+      thicknessMm: isect.thicknessMm,
+      heightTier: isect.heightTier,
+      coverHeightM: isect.coverHeightM,
+      rayHeightM,
+      obliquityDeg: isect.obliquityDeg,
+      blocked,
+      u: isect.u,
+      distanceM: isect.distanceM,
+      hitXM: isect.hitXM,
+      hitYM: isect.hitYM
+    });
+  }
+
   hits.sort((a, b) => a.u - b.u);
   return hits;
 }
@@ -153,6 +180,7 @@ export function collectRayMapEvents({
   shooter,
   target,
   obstacles = [],
+  mapObjects = [],
   combatants = [],
   impactXCm = 0,
   impactYCm = 33,
@@ -234,6 +262,33 @@ export function collectRayMapEvents({
     });
   }
 
+  for (const obj of (mapObjects || [])) {
+    const isect = intersectMapObjectRay(sx, sy, rdx, rdy, rayLen, obj);
+    if (!isect || isect.u > maxU) continue;
+    if (isect.distanceM > groundDistM) continue;
+
+    const rayHeightM = hShooter + isect.u * slopeDzDu;
+    const blocked = rayHeightM >= 0 && rayHeightM <= isect.coverHeightM;
+    events.push({
+      kind: 'obstacle',
+      u: isect.u,
+      hitT: 0.5,
+      distanceM: isect.distanceM,
+      xM: isect.hitXM,
+      yM: isect.hitYM,
+      rayHeightM,
+      blocked,
+      obstacleId: obj.id,
+      objectId: obj.id,
+      label: isect.label,
+      material: isect.material,
+      thicknessMm: isect.thicknessMm,
+      heightTier: isect.heightTier,
+      coverHeightM: isect.coverHeightM,
+      obliquityDeg: isect.obliquityDeg
+    });
+  }
+
   for (const c of combatants) {
     if (!c || c.id === shooter.id || !c.pos) continue;
     const cx = c.pos.xM;
@@ -287,16 +342,16 @@ export function collectRayMapEvents({
   };
 }
 
-export function evaluateLosCoverSummary(shooter, target, obstacles = []) {
+export function evaluateLosCoverSummary(shooter, target, obstacles = [], mapObjects = []) {
   if (!shooter || !target || shooter.id === target.id) return { state: 'none', hits: [], blockedHits: [] };
   const posture = target.posture || 'Standing';
   const chestY = posture === 'Prone' ? 4 : posture === 'Crouched' ? 12 : 33;
   const headY = posture === 'Prone' ? 14 : posture === 'Crouched' ? 42 : 68;
 
-  const chestHits = traceMapCoversForShot({ shooter, target, obstacles, impactXCm: 0, impactYCm: chestY });
+  const chestHits = traceMapCoversForShot({ shooter, target, obstacles, mapObjects, impactXCm: 0, impactYCm: chestY });
   if (chestHits.length === 0) return { state: 'none', hits: [], blockedHits: [] };
 
-  const headHits = traceMapCoversForShot({ shooter, target, obstacles, impactXCm: 0, impactYCm: headY });
+  const headHits = traceMapCoversForShot({ shooter, target, obstacles, mapObjects, impactXCm: 0, impactYCm: headY });
   const chestBlocked = chestHits.filter((h) => h.blocked);
   const headBlocked = headHits.filter((h) => h.blocked);
 

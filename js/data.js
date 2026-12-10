@@ -45,6 +45,15 @@ import { normalizeMartialArtsList } from './martial-arts.js';
 import { normalizeObstacleObject } from './cover-damage.js';
 import { normalizeVehicleState } from './vehicles.js';
 import { normalizeChaseObstacle, normalizeChaseTerrain } from './vehicle-map.js';
+import {
+  MAP_OBJECT_PRESETS,
+  CHASE_OBJECT_PRESETS,
+  TRAFFIC_DENSITY_PRESETS,
+  TRAFFIC_FLOW_MODES,
+  normalizeMapObject,
+  normalizeChaseObject,
+  normalizeTrafficVehicle
+} from './map-objects.js';
 
 export { normalizeInventoryList, computeCombatantInventorySummary, normalizeMoveQueue, normalizeDecisionState };
 
@@ -212,6 +221,9 @@ function normalizeDatabase(parsed) {
   const vm = merged.vehicleMap && typeof merged.vehicleMap === 'object' ? merged.vehicleMap : {};
   const rawVmObs = Array.isArray(vm.obstacles) ? vm.obstacles : structuredClone(defVm.obstacles || []);
   const rawVmTer = Array.isArray(vm.terrainZones) ? vm.terrainZones : structuredClone(defVm.terrainZones || []);
+  const rawVmObj = Array.isArray(vm.objects) ? vm.objects : structuredClone(defVm.objects || []);
+  const rawVmTrf = Array.isArray(vm.traffic) ? vm.traffic : [];
+  const rawTrfCfg = vm.trafficConfig && typeof vm.trafficConfig === 'object' ? vm.trafficConfig : {};
   merged.vehicleMap = {
     roadPreset: vm.roadPreset || defVm.roadPreset,
     surfaceKey: vm.surfaceKey || defVm.surfaceKey,
@@ -223,12 +235,22 @@ function normalizeDatabase(parsed) {
     selectedVehicleId: vm.selectedVehicleId || defVm.selectedVehicleId,
     targetVehicleId: vm.targetVehicleId || defVm.targetVehicleId,
     showXray: Boolean(vm.showXray),
-    tool: ['select', 'draw_obstacle', 'draw_terrain'].includes(vm.tool) ? vm.tool : 'select',
+    tool: ['select', 'place_vehicle', 'draw_obstacle', 'draw_terrain', 'place_object'].includes(vm.tool) ? vm.tool : 'select',
     selectedObstacleId: vm.selectedObstacleId || null,
     selectedTerrainId: vm.selectedTerrainId || null,
+    selectedObjectId: vm.selectedObjectId || null,
+    selectedTrafficId: vm.selectedTrafficId || null,
     drawObsPreset: vm.drawObsPreset || 'jersey_barrier',
+    drawObjPreset: CHASE_OBJECT_PRESETS[vm.drawObjPreset] ? vm.drawObjPreset : 'vobj_tree_clump',
     drawTerSurface: vm.drawTerSurface || 'ice_snow',
     drawTerRadiusM: Number.isFinite(vm.drawTerRadiusM) ? Math.min(250, Math.max(3, vm.drawTerRadiusM)) : 18,
+    trafficConfig: {
+      density: TRAFFIC_DENSITY_PRESETS[rawTrfCfg.density] ? rawTrfCfg.density : 'off',
+      flow: TRAFFIC_FLOW_MODES[rawTrfCfg.flow] ? rawTrfCfg.flow : 'two_way',
+      speedKmh: Number.isFinite(Number(rawTrfCfg.speedKmh)) ? Math.min(150, Math.max(10, Number(rawTrfCfg.speedKmh))) : 75
+    },
+    traffic: rawVmTrf.map((t, idx) => normalizeTrafficVehicle(t, idx)),
+    objects: rawVmObj.map((o, idx) => normalizeChaseObject(o, idx)),
     obstacles: rawVmObs.map((o, idx) => normalizeChaseObstacle(o, idx)),
     terrainZones: rawVmTer.map((t, idx) => normalizeChaseTerrain(t, idx))
   };
@@ -269,6 +291,7 @@ function normalizeDatabase(parsed) {
   }));
 
   const drawDef = mp.drawDefaults && typeof mp.drawDefaults === 'object' ? mp.drawDefaults : {};
+  const objDrawDef = mp.objectDrawDefaults && typeof mp.objectDrawDefaults === 'object' ? mp.objectDrawDefaults : {};
   const smokeDrawDef = mp.smokeDrawDefaults && typeof mp.smokeDrawDefaults === 'object' ? mp.smokeDrawDefaults : {};
   const terrainDrawDef = mp.terrainDrawDefaults && typeof mp.terrainDrawDefaults === 'object' ? mp.terrainDrawDefaults : {};
   const rawSmoke = Array.isArray(mp.smokeClouds) ? mp.smokeClouds : [];
@@ -301,7 +324,8 @@ function normalizeDatabase(parsed) {
     selectedObstacleId: mp.selectedObstacleId || null,
     selectedSmokeId: mp.selectedSmokeId || null,
     selectedTerrainId: mp.selectedTerrainId || null,
-    tool: ['wall', 'smoke', 'terrain', 'grenade_aim', 'move'].includes(mp.tool) ? mp.tool : 'select',
+    selectedObjectId: mp.selectedObjectId || null,
+    tool: ['wall', 'smoke', 'terrain', 'object', 'grenade_aim', 'move'].includes(mp.tool) ? mp.tool : 'select',
     movePace: ['walk', 'tactical', 'sprint'].includes(mp.movePace) ? mp.movePace : 'tactical',
     moveAutoFace: mp.moveAutoFace !== undefined ? Boolean(mp.moveAutoFace) : true,
     decisionContext: ['replan', 'continuation', 'surprise', 'none'].includes(mp.decisionContext) ? mp.decisionContext : 'replan',
@@ -311,6 +335,11 @@ function normalizeDatabase(parsed) {
       heightTier: ['low', 'medium', 'high'].includes(drawDef.heightTier) ? drawDef.heightTier : defMap.drawDefaults.heightTier,
       obsKind: drawDef.obsKind === 'door' ? 'door' : 'wall',
       doorSwing: drawDef.doorSwing === 'outswing' ? 'outswing' : 'inswing'
+    },
+    objectDrawDefaults: {
+      preset: MAP_OBJECT_PRESETS[objDrawDef.preset] ? objDrawDef.preset : 'tree_oak',
+      rotationDeg: Number.isFinite(Number(objDrawDef.rotationDeg)) ? ((Number(objDrawDef.rotationDeg) % 360) + 360) % 360 : 0,
+      scale: Number.isFinite(Number(objDrawDef.scale)) ? Math.min(3.0, Math.max(0.4, Number(objDrawDef.scale))) : 1.0
     },
     smokeDrawDefaults: {
       preset: ['light', 'tactical', 'dense'].includes(smokeDrawDef.preset) ? smokeDrawDef.preset : 'tactical',
@@ -329,6 +358,7 @@ function normalizeDatabase(parsed) {
     meleeClinches: normalizeClinchesList(mp.meleeClinches, merged.combatants),
     smokeClouds: normSmoke,
     terrainFeatures: normalizeTerrainFeaturesList(mp.terrainFeatures),
+    objects: (Array.isArray(mp.objects) ? mp.objects : []).map((o, idx) => normalizeMapObject(o, idx)),
     obstacles: normObstacles
   };
   merged.weapons = (merged.weapons || []).map((w) => {

@@ -14,6 +14,15 @@ import {
   resolveVehicleRoadSurface
 } from '../vehicle-map.js';
 import {
+  CHASE_OBJECT_PRESETS,
+  normalizeChaseObject,
+  detectVehicleChaseObjectCollision,
+  populateTrafficPack,
+  stepTrafficVehicles,
+  detectVehicleTrafficCollision,
+  detectUpcomingTrafficEvasion
+} from '../map-objects.js';
+import {
   VEHICLE_ARCHETYPES,
   SURFACE_TYPES,
   normalizeVehicleState,
@@ -36,7 +45,7 @@ import { queryVehicleSvgHit, resolveAndApplyVehicleHit, evaluateVehicleCrewReadi
 import { applyWoundSpecToCombatant, computeEffectiveCapabilities, buildEffectiveCombatant, startActiveBurnOnCombatant } from '../medical.js';
 import { renderVehiclesWorkspace, syncVehicleAmmoDropdown, populateVehicleEditorModal } from '../ui/vehicles-panel.js';
 import { saveDatabase } from '../data.js';
-import { loadAiConfig, queryGeminiForVehicleUnit } from '../ai-fill.js';
+import { loadAiConfig, saveAiConfig, queryGeminiForVehicleUnit, queryGeminiForVehicleMap } from '../ai-fill.js';
 import { appHooks, appState, db, persistAndRefresh, syncDockVisibility } from './state.js';
 
 import { clientToWorldM } from '../map/state.js';
@@ -130,6 +139,13 @@ export function stepVehiclesOnClock(deltaSeconds) {
   const d100El = document.getElementById('veh-drive-d100');
   const rawRollVal = d100El && d100El.value.trim() !== '' ? Number(d100El.value) : null;
   const activeId = vm.selectedVehicleId || db.vehicles[0]?.id;
+  const activeFocusVeh = db.vehicles.find((v) => v.id === activeId) || db.vehicles[0];
+  const focusYM = activeFocusVeh?.pos?.yM || 0;
+
+  const prevTraffic = Array.isArray(vm.traffic) ? vm.traffic.map((t) => ({ id: t.id, xM: t.xM, yM: t.yM })) : null;
+  if (Array.isArray(vm.traffic) && vm.traffic.length > 0) {
+    vm.traffic = stepTrafficVehicles(vm.traffic, { roadKey, focusYM, dtSec: deltaSeconds });
+  }
 
   db.vehicles = db.vehicles.map((rawV) => {
     const drvSeat = (rawV.seats || []).find((s) => s.role === 'driver');
@@ -138,14 +154,19 @@ export function stepVehiclesOnClock(deltaSeconds) {
     const skillPen = drvChar && drvCaps ? Math.max(0, (drvChar.skill || 6) - drvCaps.effectiveSkill) : 0;
 
     const roadCheck = resolveVehicleRoadSurface(rawV, roadKey, baseSurface, vm.terrainZones || []);
-    const evasion = rawV.control?.mode !== 'ram' && rawV.control?.mode !== 'manual'
-      ? detectUpcomingObstacleEvasion(rawV, vm.obstacles || [])
+    const canEvade = rawV.control?.mode !== 'ram' && rawV.control?.mode !== 'manual';
+    const evasionObs = canEvade ? detectUpcomingObstacleEvasion(rawV, vm.obstacles || []) : { evading: false, swerveSteer: null };
+    const evasionTrf = canEvade && !evasionObs.evading
+      ? detectUpcomingTrafficEvasion(rawV, vm.traffic || [], roadKey)
       : { evading: false, swerveSteer: null };
+    const evasion = evasionObs.evading ? evasionObs : evasionTrf;
     const useGuidance = vm.followRoad !== false && (rawV.control?.mode !== 'manual');
     const roadSteerFn = (vehState) => {
       if (vehState.control?.mode !== 'ram' && vehState.control?.mode !== 'manual') {
         const subEv = detectUpcomingObstacleEvasion(vehState, vm.obstacles || []);
         if (subEv.evading && subEv.swerveSteer !== null) return subEv.swerveSteer;
+        const trfEv = detectUpcomingTrafficEvasion(vehState, vm.traffic || [], roadKey);
+        if (trfEv.evading && trfEv.swerveSteer !== null) return trfEv.swerveSteer;
       }
       return useGuidance ? resolveRoadGuidanceSteer(vehState, roadKey) : undefined;
     };
@@ -183,6 +204,67 @@ export function stepVehiclesOnClock(deltaSeconds) {
         const logEl = document.getElementById('veh-crash-log');
         if (logEl) {
           logEl.textContent = `${nextV.name} hit ${obs.label} @ ${crash.closingSpeedKmh} km/h: ${crash.peakG_A}G (${crash.occupantEffectiveG_A}G crew) • Barrier ${obs.integrityPct}%` +
+            (trauma.length ? ` • Crew: ${trauma.map((t) => `${t.name}:${t.outcome}`).join(', ')}` : '');
+        }
+      }
+    }
+
+    // Check solid Chase Map Objects (trees, boulders, buildings, wrecks, barrels)
+    const objHit = detectVehicleChaseObjectCollision(nextV, vm.objects || [], rawV.pos);
+    if (objHit && objHit.obj && (nextV.telemetry?.speedMs || 0) > 1.5) {
+      const cdKey = `${nextV.id}:obj:${objHit.obj.id}`;
+      if ((vehObsCooldowns.get(cdKey) || -1) <= db.clock) {
+        vehObsCooldowns.set(cdKey, db.clock + 0.9);
+        const crash = resolveVehicleImpactPhysics({
+          vehicleA: nextV,
+          vehicleB: null,
+          barrierMassKg: objHit.obj.massKg,
+          barrierStiffnessKNm: objHit.obj.stiffnessKNm,
+          impactAngleDeg: objHit.impactAngleDeg
+        });
+        nextV = crash.vehicleA;
+        const cObj = objHit.obj;
+        const oDmg = Math.min(100, Math.round((crash.crushEnergyKj * 100) / Math.max(25, cObj.massKg * 0.08)));
+        cObj.integrityPct = Math.max(0, Math.round(cObj.integrityPct - oDmg));
+        if (cObj.integrityPct <= 5) cObj.destroyed = true;
+        const trauma = applyCrashTraumaToOccupants(nextV, crash.occupantEffectiveG_A, `${cObj.label} Impact`);
+        const logEl = document.getElementById('veh-crash-log');
+        if (logEl) {
+          logEl.textContent = `${nextV.name} struck ${cObj.label} @ ${crash.closingSpeedKmh} km/h: ${crash.peakG_A}G (${crash.occupantEffectiveG_A}G crew) • Obj ${cObj.integrityPct}%` +
+            (trauma.length ? ` • Crew: ${trauma.map((t) => `${t.name}:${t.outcome}`).join(', ')}` : '');
+        }
+      }
+    }
+
+    // Check collisions against ambient moving Traffic cars
+    const trfHit = detectVehicleTrafficCollision(nextV, vm.traffic || [], rawV.pos, prevTraffic);
+    if (trfHit && trfHit.traffic && (nextV.telemetry?.speedMs || 0) > 1.5) {
+      const cdKey = `${nextV.id}:trf:${trfHit.traffic.id}`;
+      if ((vehObsCooldowns.get(cdKey) || -1) <= db.clock) {
+        vehObsCooldowns.set(cdKey, db.clock + 1.0);
+        const tCar = trfHit.traffic;
+        const tPseudo = normalizeVehicleState({
+          id: tCar.id,
+          name: tCar.label,
+          archetypeKey: tCar.archetypeKey,
+          pos: { xM: tCar.xM, yM: tCar.yM, facingDeg: tCar.facingDeg },
+          vel: { vxFwdMs: tCar.speedMs, vyRightMs: 0, yawRateDegS: 0 }
+        });
+        const crash = resolveVehicleImpactPhysics({
+          vehicleA: nextV,
+          vehicleB: tPseudo,
+          impactAngleDeg: trfHit.impactAngleDeg
+        });
+        nextV = crash.vehicleA;
+        const trfDmg = Math.min(100, Math.max(18, Math.round((crash.crushEnergyKj * 100) / Math.max(30, trfHit.arch.massKg * 0.06))));
+        tCar.integrityPct = Math.max(0, Math.round(tCar.integrityPct - trfDmg));
+        tCar.damaged = true;
+        tCar.speedMs = Math.max(0, crash.vehicleB?.vel?.vxFwdMs || tCar.speedMs * 0.4);
+        tCar.facingDeg = (tCar.facingDeg + (trfHit.impactAngleDeg < 25 ? 24 : 58)) % 360;
+        const trauma = applyCrashTraumaToOccupants(nextV, crash.occupantEffectiveG_A, `${tCar.label} Collision`);
+        const logEl = document.getElementById('veh-crash-log');
+        if (logEl) {
+          logEl.textContent = `${nextV.name} collided with ${tCar.label} @ ${crash.closingSpeedKmh} km/h: ${crash.peakG_A}G (${crash.occupantEffectiveG_A}G crew)` +
             (trauma.length ? ` • Crew: ${trauma.map((t) => `${t.name}:${t.outcome}`).join(', ')}` : '');
         }
       }
@@ -295,6 +377,17 @@ export function bindVehiclesPanelEvents() {
   // Road, Surface, Follow, Zoom & Chase Step
   document.getElementById('veh-road-select')?.addEventListener('change', (e) => {
     db.vehicleMap.roadPreset = e.target.value;
+    if (db.vehicleMap.trafficConfig?.density && db.vehicleMap.trafficConfig.density !== 'off') {
+      const cfg = db.vehicleMap.trafficConfig;
+      const focusY = getActiveVehicle()?.pos?.yM || 0;
+      db.vehicleMap.traffic = populateTrafficPack({
+        roadKey: db.vehicleMap.roadPreset || 'highway_sweep',
+        densityKey: cfg.density,
+        flowMode: cfg.flow || 'two_way',
+        cruiseKmh: cfg.speedKmh ?? 75,
+        centerYM: focusY
+      });
+    }
     saveDatabase(db);
     refreshVehiclesView();
   });
@@ -326,12 +419,14 @@ export function bindVehiclesPanelEvents() {
     appHooks.advanceClock?.(2.0);
   });
 
-  // Chase Map Tool Switch & Obstacle / Terrain Edit Controls
+  // Chase Map Tool Switch & Obstacle / Terrain / Object / Traffic Edit Controls
   const setTool = (tool) => {
     db.vehicleMap.tool = tool;
     if (tool !== 'select') {
       db.vehicleMap.selectedObstacleId = null;
       db.vehicleMap.selectedTerrainId = null;
+      db.vehicleMap.selectedObjectId = null;
+      db.vehicleMap.selectedTrafficId = null;
     }
     saveDatabase(db);
     refreshVehiclesView();
@@ -340,9 +435,56 @@ export function bindVehiclesPanelEvents() {
   document.getElementById('btn-veh-tool-place')?.addEventListener('click', () => setTool('place_vehicle'));
   document.getElementById('btn-veh-tool-obs')?.addEventListener('click', () => setTool('draw_obstacle'));
   document.getElementById('btn-veh-tool-ter')?.addEventListener('click', () => setTool('draw_terrain'));
+  document.getElementById('btn-veh-tool-obj')?.addEventListener('click', () => setTool('place_object'));
+
+  const repopulateTraffic = () => {
+    const cfg = db.vehicleMap.trafficConfig || { density: 'off', flow: 'two_way', speedKmh: 75 };
+    const focusY = getActiveVehicle()?.pos?.yM || 0;
+    db.vehicleMap.traffic = populateTrafficPack({
+      roadKey: db.vehicleMap.roadPreset || 'highway_sweep',
+      densityKey: cfg.density || 'off',
+      flowMode: cfg.flow || 'two_way',
+      cruiseKmh: cfg.speedKmh ?? 75,
+      centerYM: focusY
+    });
+    db.vehicleMap.selectedTrafficId = null;
+    saveDatabase(db);
+    refreshVehiclesView();
+  };
+  document.getElementById('veh-traffic-density')?.addEventListener('change', (e) => {
+    if (!db.vehicleMap.trafficConfig) db.vehicleMap.trafficConfig = { density: 'off', flow: 'two_way', speedKmh: 75 };
+    db.vehicleMap.trafficConfig.density = e.target.value;
+    repopulateTraffic();
+  });
+  document.getElementById('veh-traffic-flow')?.addEventListener('change', (e) => {
+    if (!db.vehicleMap.trafficConfig) db.vehicleMap.trafficConfig = { density: 'off', flow: 'two_way', speedKmh: 75 };
+    db.vehicleMap.trafficConfig.flow = e.target.value;
+    if (db.vehicleMap.trafficConfig.density !== 'off') repopulateTraffic();
+    else { saveDatabase(db); refreshVehiclesView(); }
+  });
+  document.getElementById('veh-traffic-speed')?.addEventListener('change', (e) => {
+    if (!db.vehicleMap.trafficConfig) db.vehicleMap.trafficConfig = { density: 'off', flow: 'two_way', speedKmh: 75 };
+    db.vehicleMap.trafficConfig.speedKmh = Math.min(150, Math.max(10, Number(e.target.value) || 75));
+    if (db.vehicleMap.trafficConfig.density !== 'off') repopulateTraffic();
+    else { saveDatabase(db); refreshVehiclesView(); }
+  });
+  document.getElementById('btn-veh-traffic-populate')?.addEventListener('click', () => {
+    if (!db.vehicleMap.trafficConfig) db.vehicleMap.trafficConfig = { density: 'moderate', flow: 'two_way', speedKmh: 75 };
+    if (db.vehicleMap.trafficConfig.density === 'off') db.vehicleMap.trafficConfig.density = 'moderate';
+    repopulateTraffic();
+  });
+  document.getElementById('btn-veh-traffic-clear')?.addEventListener('click', () => {
+    if (db.vehicleMap.trafficConfig) db.vehicleMap.trafficConfig.density = 'off';
+    db.vehicleMap.traffic = [];
+    db.vehicleMap.selectedTrafficId = null;
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
 
   const getSelObs = () => (db.vehicleMap?.obstacles || []).find((o) => o.id === db.vehicleMap.selectedObstacleId) || null;
   const getSelTer = () => (db.vehicleMap?.terrainZones || []).find((t) => t.id === db.vehicleMap.selectedTerrainId) || null;
+  const getSelObj = () => (db.vehicleMap?.objects || []).find((o) => o.id === db.vehicleMap.selectedObjectId) || null;
+  const getSelTrf = () => (db.vehicleMap?.traffic || []).find((t) => t.id === db.vehicleMap.selectedTrafficId) || null;
 
   document.getElementById('veh-obs-preset')?.addEventListener('change', (e) => {
     const p = CHASE_OBSTACLE_PRESETS[e.target.value];
@@ -428,6 +570,106 @@ export function bindVehiclesPanelEvents() {
     refreshVehiclesView();
   });
 
+  document.getElementById('veh-obj-preset')?.addEventListener('change', (e) => {
+    const p = CHASE_OBJECT_PRESETS[e.target.value];
+    if (!p) return;
+    const obj = getSelObj();
+    if (obj) {
+      const idx = db.vehicleMap.objects.findIndex((o) => o.id === obj.id);
+      if (idx >= 0) {
+        db.vehicleMap.objects[idx] = normalizeChaseObject({ id: obj.id, preset: p.key, xM: obj.xM, yM: obj.yM, rotationDeg: obj.rotationDeg, scale: obj.scale }, idx);
+      }
+    } else {
+      db.vehicleMap.drawObjPreset = p.key;
+    }
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+  const bindChaseObj = (id, fn) => {
+    document.getElementById(id)?.addEventListener('change', (e) => {
+      const obj = getSelObj();
+      if (!obj) return;
+      fn(obj, e);
+      saveDatabase(db);
+      refreshVehiclesView();
+    });
+  };
+  bindChaseObj('veh-obj-label', (o, e) => { o.label = e.target.value.trim() || 'Object'; });
+  bindChaseObj('veh-obj-rot', (o, e) => { o.rotationDeg = ((Number(e.target.value) || 0) % 360 + 360) % 360; });
+  bindChaseObj('veh-obj-scale', (o, e) => {
+    const sc = Math.min(4.0, Math.max(0.4, Number(e.target.value) || 1.0));
+    const p = CHASE_OBJECT_PRESETS[o.preset] || CHASE_OBJECT_PRESETS.vobj_tree_clump;
+    o.scale = sc;
+    o.radiusM = Math.round((p.radiusM || 1.5) * sc * 100) / 100;
+    o.solidRadiusM = p.nonBlocking ? 0 : Math.round((p.solidRadiusM || 1.2) * sc * 100) / 100;
+    o.widthM = Math.round((p.widthM || 4.0) * sc * 100) / 100;
+    o.depthM = Math.round((p.depthM || 4.0) * sc * 100) / 100;
+  });
+  bindChaseObj('veh-obj-int', (o, e) => {
+    o.integrityPct = Math.min(100, Math.max(0, Number(e.target.value) || 0));
+    o.destroyed = o.integrityPct <= 5;
+  });
+  document.getElementById('btn-veh-obj-repair')?.addEventListener('click', () => {
+    const obj = getSelObj();
+    if (!obj) return;
+    obj.integrityPct = 100;
+    obj.destroyed = false;
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+  document.getElementById('btn-veh-obj-delete')?.addEventListener('click', () => {
+    if (!db.vehicleMap.selectedObjectId) return;
+    db.vehicleMap.objects = (db.vehicleMap.objects || []).filter((o) => o.id !== db.vehicleMap.selectedObjectId);
+    db.vehicleMap.selectedObjectId = null;
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+
+  document.getElementById('veh-trf-label')?.addEventListener('change', (e) => {
+    const t = getSelTrf();
+    if (!t) return;
+    t.label = e.target.value.trim() || 'Traffic';
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+  document.getElementById('veh-trf-speed')?.addEventListener('change', (e) => {
+    const t = getSelTrf();
+    if (!t) return;
+    t.cruiseKmh = Math.min(160, Math.max(0, Number(e.target.value) || 0));
+    t.speedMs = t.cruiseKmh / 3.6;
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+  document.getElementById('btn-veh-trf-delete')?.addEventListener('click', () => {
+    if (!db.vehicleMap.selectedTrafficId) return;
+    db.vehicleMap.traffic = (db.vehicleMap.traffic || []).filter((t) => t.id !== db.vehicleMap.selectedTrafficId);
+    db.vehicleMap.selectedTrafficId = null;
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+  document.getElementById('btn-veh-trf-promote')?.addEventListener('click', () => {
+    const t = getSelTrf();
+    if (!t) return;
+    let promoted = normalizeVehicleState({
+      id: `veh_${Date.now().toString(36).slice(-4)}`,
+      name: t.label || 'Captured Traffic',
+      archetypeKey: t.archetypeKey || 'civ_sedan',
+      faction: 'neutral',
+      driverSkill: 5,
+      pos: { xM: t.xM, yM: t.yM, facingDeg: t.facingDeg },
+      vel: { vxFwdMs: t.speedMs, vyRightMs: 0, yawRateDegS: 0 },
+      control: { mode: 'cruise', targetSpeedKmh: Math.round(t.cruiseKmh || 75) }
+    }, (db.vehicles || []).length);
+    promoted = setVehicleInstantSpeed(promoted, Math.round((t.speedMs || 0) * 3.6));
+    promoted.hullIntegrityPct = t.integrityPct;
+    db.vehicles.push(promoted);
+    db.vehicleMap.traffic = (db.vehicleMap.traffic || []).filter((x) => x.id !== t.id);
+    db.vehicleMap.selectedTrafficId = null;
+    db.vehicleMap.selectedVehicleId = promoted.id;
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+
   // Chase Map Zoom Wheel, Pan, Free Vehicle Move, Rotation & Obstacle/Terrain Drawing
   const mapSvg = document.getElementById('vehicle-map-svg');
   if (mapSvg) {
@@ -474,8 +716,73 @@ export function bindVehiclesPanelEvents() {
         if (!Array.isArray(db.vehicleMap.terrainZones)) db.vehicleMap.terrainZones = [];
         db.vehicleMap.terrainZones.push(newTer);
         db.vehicleMap.selectedObstacleId = null;
+        db.vehicleMap.selectedObjectId = null;
+        db.vehicleMap.selectedTrafficId = null;
         db.vehicleMap.selectedTerrainId = newTer.id;
         db.vehicleMap.tool = 'select';
+        saveDatabase(db);
+        refreshVehiclesView();
+        return;
+      }
+      if (tool === 'place_object' && worldPt) {
+        e.stopPropagation();
+        const pKey = db.vehicleMap.drawObjPreset || 'vobj_tree_clump';
+        const newObj = normalizeChaseObject({
+          id: `vcobj_${Date.now().toString(36).slice(-4)}`,
+          preset: pKey,
+          xM: Math.round(worldPt.xM * 10) / 10,
+          yM: Math.round(worldPt.yM * 10) / 10,
+          rotationDeg: 0,
+          scale: 1.0
+        }, (db.vehicleMap.objects || []).length);
+        if (!Array.isArray(db.vehicleMap.objects)) db.vehicleMap.objects = [];
+        db.vehicleMap.objects.push(newObj);
+        db.vehicleMap.selectedObstacleId = null;
+        db.vehicleMap.selectedTerrainId = null;
+        db.vehicleMap.selectedTrafficId = null;
+        db.vehicleMap.selectedObjectId = newObj.id;
+        db.vehicleMap.tool = 'select';
+        saveDatabase(db);
+        refreshVehiclesView();
+        return;
+      }
+
+      const objRotEl = e.target.closest?.('[data-veh-obj-rotate-id]');
+      if (objRotEl) {
+        e.stopPropagation();
+        const objId = objRotEl.getAttribute('data-veh-obj-rotate-id');
+        mapDrag = { mode: 'rotate_obj', objId, startX: e.clientX, startY: e.clientY, moved: false };
+        return;
+      }
+      const objEl = e.target.closest?.('[data-veh-obj-id]');
+      if (objEl && worldPt) {
+        e.stopPropagation();
+        const objId = objEl.getAttribute('data-veh-obj-id');
+        const obj = (db.vehicleMap.objects || []).find((o) => o.id === objId);
+        db.vehicleMap.selectedObjectId = objId;
+        db.vehicleMap.selectedObstacleId = null;
+        db.vehicleMap.selectedTerrainId = null;
+        db.vehicleMap.selectedTrafficId = null;
+        if (obj) {
+          mapDrag = {
+            mode: 'move_obj',
+            objId,
+            startX: e.clientX,
+            startY: e.clientY,
+            moved: false,
+            offsetX: (obj.xM || 0) - worldPt.xM,
+            offsetY: (obj.yM || 0) - worldPt.yM
+          };
+        }
+        return;
+      }
+      const trfEl = e.target.closest?.('[data-veh-trf-id]');
+      if (trfEl) {
+        e.stopPropagation();
+        db.vehicleMap.selectedTrafficId = trfEl.getAttribute('data-veh-trf-id');
+        db.vehicleMap.selectedObstacleId = null;
+        db.vehicleMap.selectedTerrainId = null;
+        db.vehicleMap.selectedObjectId = null;
         saveDatabase(db);
         refreshVehiclesView();
         return;
@@ -540,6 +847,8 @@ export function bindVehiclesPanelEvents() {
       }
       db.vehicleMap.selectedObstacleId = null;
       db.vehicleMap.selectedTerrainId = null;
+      db.vehicleMap.selectedObjectId = null;
+      db.vehicleMap.selectedTrafficId = null;
       mapDrag = {
         mode: 'pan',
         startX: e.clientX,
@@ -589,6 +898,27 @@ export function bindVehiclesPanelEvents() {
           ter.xM = Math.round((worldPt.xM + mapDrag.offsetX) * 10) / 10;
           ter.yM = Math.round((worldPt.yM + mapDrag.offsetY) * 10) / 10;
           refreshVehiclesView();
+        }
+        return;
+      }
+      if (mapDrag.mode === 'move_obj' && mapDrag.moved) {
+        const obj = (db.vehicleMap.objects || []).find((o) => o.id === mapDrag.objId);
+        if (obj) {
+          obj.xM = Math.round((worldPt.xM + mapDrag.offsetX) * 10) / 10;
+          obj.yM = Math.round((worldPt.yM + mapDrag.offsetY) * 10) / 10;
+          refreshVehiclesView();
+        }
+        return;
+      }
+      if (mapDrag.mode === 'rotate_obj') {
+        const obj = (db.vehicleMap.objects || []).find((o) => o.id === mapDrag.objId);
+        if (obj) {
+          const dx = worldPt.xM - (obj.xM || 0);
+          const dy = worldPt.yM - (obj.yM || 0);
+          if (Math.hypot(dx, dy) > 0.2) {
+            obj.rotationDeg = Math.round((((Math.atan2(dx, dy) * 180) / Math.PI) + 360) % 360);
+            refreshVehiclesView();
+          }
         }
         return;
       }
@@ -1226,6 +1556,120 @@ export function bindVehiclesPanelEvents() {
       refreshVehiclesView();
     } catch (err) {
       if (statusEl) statusEl.textContent = `AI error: ${err.message}`;
+    }
+  });
+
+  // Gemini AI Vehicle Chase Map Scene Generator
+  const syncVehMapAiBar = () => {
+    const cfg = loadAiConfig();
+    const open = Boolean(appState.vehAiOpen);
+    document.getElementById('btn-veh-tool-ai')?.classList.toggle('active', open);
+    document.getElementById('veh-map-ai-bar')?.classList.toggle('hidden', !open);
+    const keyBtn = document.getElementById('btn-veh-map-ai-key-toggle');
+    if (keyBtn) keyBtn.textContent = cfg.apiKey ? 'Key ✓' : 'Set Key';
+    const showKeyWrap = Boolean(appState.vehAiKeyEdit || (open && !cfg.apiKey));
+    document.getElementById('veh-map-ai-key-wrap')?.classList.toggle('hidden', !showKeyWrap);
+  };
+  syncVehMapAiBar();
+  document.getElementById('btn-veh-tool-ai')?.addEventListener('click', () => {
+    appState.vehAiOpen = !appState.vehAiOpen;
+    syncVehMapAiBar();
+    if (appState.vehAiOpen) document.getElementById('veh-map-ai-query')?.focus();
+  });
+  document.getElementById('btn-veh-map-ai-key-toggle')?.addEventListener('click', () => {
+    appState.vehAiKeyEdit = !appState.vehAiKeyEdit;
+    const inp = document.getElementById('veh-map-ai-key-input');
+    if (inp && appState.vehAiKeyEdit) inp.value = loadAiConfig().apiKey || '';
+    syncVehMapAiBar();
+  });
+  document.getElementById('btn-veh-map-ai-key-save')?.addEventListener('click', () => {
+    const raw = (document.getElementById('veh-map-ai-key-input')?.value || '').trim();
+    saveAiConfig({ apiKey: raw });
+    appState.vehAiKeyEdit = false;
+    syncVehMapAiBar();
+    const statusEl = document.getElementById('veh-map-ai-status');
+    if (statusEl) statusEl.textContent = raw ? 'API key saved.' : 'API key cleared.';
+  });
+  const runVehMapAiGenerate = async () => {
+    const queryEl = document.getElementById('veh-map-ai-query');
+    const statusEl = document.getElementById('veh-map-ai-status');
+    const genBtn = document.getElementById('btn-veh-map-ai-generate');
+    const query = (queryEl?.value || '').trim();
+    const cfg = loadAiConfig();
+    if (!cfg.apiKey) {
+      appState.vehAiKeyEdit = true;
+      syncVehMapAiBar();
+      if (statusEl) statusEl.textContent = 'Enter & Save a Gemini API key first (shared with Data Manager).';
+      return;
+    }
+    if (!query) {
+      if (statusEl) statusEl.textContent = 'Describe a chase scene first.';
+      return;
+    }
+    if (genBtn) genBtn.disabled = true;
+    if (statusEl) statusEl.textContent = 'Generating chase map via Gemini...';
+    try {
+      const vm = db.vehicleMap || {};
+      const active = getActiveVehicle();
+      const centerYM = active?.pos?.yM ?? vm.viewCenterY ?? 0;
+      const prevRoad = vm.roadPreset || 'highway_sweep';
+      const res = await queryGeminiForVehicleMap({
+        apiKey: cfg.apiKey,
+        model: cfg.model,
+        query,
+        centerYM,
+        roadKey: prevRoad
+      });
+      const replace = document.getElementById('veh-map-ai-replace')?.checked !== false;
+      const applyRoad = document.getElementById('veh-map-ai-apply-road')?.checked !== false;
+      if (applyRoad) {
+        db.vehicleMap.roadPreset = res.roadPreset;
+        db.vehicleMap.surfaceKey = res.surfaceKey;
+        db.vehicleMap.trafficConfig = res.trafficConfig;
+        db.vehicleMap.traffic = res.traffic;
+        if (replace && res.roadPreset !== prevRoad && db.vehicleMap.followRoad !== false) {
+          (db.vehicles || []).forEach((v) => {
+            const oldCenter = placePoseOnRoad(prevRoad, v.pos.yM, 0);
+            const relLat = Math.max(-5.5, Math.min(5.5, (v.pos.xM - oldCenter.xM)));
+            const newPose = placePoseOnRoad(res.roadPreset, v.pos.yM, relLat);
+            const speed = Math.hypot(v.vel?.vxMs || 0, v.vel?.vyMs || 0);
+            v.pos.xM = newPose.xM;
+            v.pos.yM = newPose.yM;
+            v.pos.headingDeg = newPose.headingDeg;
+            setVehicleInstantSpeed(v, speed);
+          });
+        }
+      }
+      if (replace) {
+        db.vehicleMap.obstacles = res.obstacles;
+        db.vehicleMap.terrainZones = res.terrainZones;
+        db.vehicleMap.objects = res.objects;
+        db.vehicleMap.selectedObstacleId = null;
+        db.vehicleMap.selectedTerrainId = null;
+        db.vehicleMap.selectedObjectId = null;
+        db.vehicleMap.selectedTrafficId = null;
+      } else {
+        db.vehicleMap.obstacles = [...(db.vehicleMap.obstacles || []), ...res.obstacles];
+        db.vehicleMap.terrainZones = [...(db.vehicleMap.terrainZones || []), ...res.terrainZones];
+        db.vehicleMap.objects = [...(db.vehicleMap.objects || []), ...res.objects];
+      }
+      saveDatabase(db);
+      refreshVehiclesView();
+      if (statusEl) {
+        const trfCount = applyRoad ? res.traffic.length : (db.vehicleMap.traffic || []).length;
+        statusEl.textContent = `${res.sceneName}: ${res.obstacles.length} barriers, ${res.terrainZones.length} patches, ${res.objects.length} objects, ${trfCount} traffic.`;
+      }
+    } catch (err) {
+      if (statusEl) statusEl.textContent = `AI error: ${err.message}`;
+    } finally {
+      if (genBtn) genBtn.disabled = false;
+    }
+  };
+  document.getElementById('btn-veh-map-ai-generate')?.addEventListener('click', runVehMapAiGenerate);
+  document.getElementById('veh-map-ai-query')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      runVehMapAiGenerate();
     }
   });
 }

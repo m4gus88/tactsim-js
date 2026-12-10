@@ -425,6 +425,119 @@ export function renderVehicleMapSvg(svgEl, db, state, onSelectVehicle, options =
     oLbl.textContent = o.destroyed ? `${o.label} (Smashed)` : `${o.label} (${Math.round(o.integrityPct)}%)`;
   });
 
+  // Roadside & Scene Map Objects (trees, scrub, boulders, buildings, wrecks, barrels, light poles, flares)
+  const objGroup = createSvgEl('g', {}, svgEl);
+  (vm.objects || []).forEach((o) => {
+    const isSel = !playerMode && o.id === vm.selectedObjectId;
+    const og = createSvgEl('g', {
+      'data-veh-obj-id': o.id,
+      transform: `translate(${(o.xM || 0).toFixed(2)}, ${(-(o.yM || 0)).toFixed(2)}) rotate(${(o.rotationDeg || 0).toFixed(1)})`,
+      opacity: o.destroyed ? '0.38' : '0.94',
+      style: playerMode ? 'pointer-events:none;' : 'cursor:move;'
+    }, objGroup);
+    if (o.shape === 'circle') {
+      const r = Math.max(0.45, o.radiusM || 1.6);
+      createSvgEl('circle', { cx: 0, cy: 0, r: Math.max(r, 1.4 * scaleTag), fill: 'transparent' }, og);
+      if (isSel) {
+        createSvgEl('circle', { cx: 0, cy: 0, r: (r + 1.1 * scaleTag).toFixed(2), fill: 'none', stroke: '#38bdf8', 'stroke-width': Math.max(0.25, 0.38 * scaleTag), 'stroke-dasharray': '2.5 1.5' }, og);
+      }
+      if (o.preset === 'vobj_tree_clump') {
+        createSvgEl('circle', { cx: 0, cy: 0, r: r.toFixed(2), fill: '#2d6a36', 'fill-opacity': '0.58', stroke: '#4ade80', 'stroke-opacity': '0.55', 'stroke-width': Math.max(0.22, 0.30 * scaleTag) }, og);
+        createSvgEl('circle', { cx: 0, cy: 0, r: Math.max(0.35, (o.solidRadiusM || r * 0.35)).toFixed(2), fill: '#6b4c30' }, og);
+      } else if (o.preset === 'vobj_bush') {
+        createSvgEl('circle', { cx: 0, cy: 0, r: r.toFixed(2), fill: '#4d7c0f', 'fill-opacity': '0.50', stroke: '#84cc16', 'stroke-width': Math.max(0.2, 0.25 * scaleTag) }, og);
+      } else if (o.preset === 'vobj_boulder') {
+        createSvgEl('circle', { cx: 0, cy: 0, r: r.toFixed(2), fill: '#64748b', stroke: '#cbd5e1', 'stroke-width': Math.max(0.22, 0.30 * scaleTag) }, og);
+      } else if (o.preset === 'vobj_light_pole') {
+        createSvgEl('circle', { cx: 0, cy: 0, r: (r * 2.2).toFixed(2), fill: '#fde047', 'fill-opacity': '0.16' }, og);
+        createSvgEl('circle', { cx: 0, cy: 0, r: Math.max(0.45, 0.7 * scaleTag).toFixed(2), fill: '#94a3b8', stroke: '#fef08a', 'stroke-width': Math.max(0.2, 0.25 * scaleTag) }, og);
+      } else if (o.preset === 'vobj_barrel_cluster') {
+        createSvgEl('circle', { cx: (-r * 0.35).toFixed(2), cy: (-r * 0.25).toFixed(2), r: (r * 0.42).toFixed(2), fill: '#ea580c', stroke: '#fdba74', 'stroke-width': Math.max(0.16, 0.22 * scaleTag) }, og);
+        createSvgEl('circle', { cx: (r * 0.38).toFixed(2), cy: (-r * 0.20).toFixed(2), r: (r * 0.42).toFixed(2), fill: '#f97316', stroke: '#fdba74', 'stroke-width': Math.max(0.16, 0.22 * scaleTag) }, og);
+        createSvgEl('circle', { cx: 0, cy: (r * 0.38).toFixed(2), r: (r * 0.42).toFixed(2), fill: '#ea580c', stroke: '#fdba74', 'stroke-width': Math.max(0.16, 0.22 * scaleTag) }, og);
+      } else if (o.preset === 'vobj_campfire') {
+        createSvgEl('circle', { cx: 0, cy: 0, r: r.toFixed(2), fill: '#ea580c', 'fill-opacity': '0.45', stroke: '#fbbf24', 'stroke-width': Math.max(0.2, 0.28 * scaleTag) }, og);
+        createSvgEl('circle', { cx: 0, cy: 0, r: (r * 0.48).toFixed(2), fill: '#fde047' }, og);
+      } else {
+        createSvgEl('circle', { cx: 0, cy: 0, r: r.toFixed(2), fill: '#475569', stroke: '#94a3b8', 'stroke-width': Math.max(0.2, 0.28 * scaleTag) }, og);
+      }
+    } else {
+      const w = Math.max(1.2, o.widthM || 4.0);
+      const d = Math.max(1.2, o.depthM || 4.0);
+      if (isSel) {
+        createSvgEl('rect', { x: (-w * 0.5 - scaleTag).toFixed(2), y: (-d * 0.5 - scaleTag).toFixed(2), width: (w + 2 * scaleTag).toFixed(2), height: (d + 2 * scaleTag).toFixed(2), rx: '0.6', fill: 'none', stroke: '#38bdf8', 'stroke-width': Math.max(0.25, 0.38 * scaleTag) }, og);
+      }
+      if (o.preset === 'vobj_wreck') {
+        createSvgEl('rect', { x: (-w * 0.5).toFixed(2), y: (-d * 0.5).toFixed(2), width: w.toFixed(2), height: d.toFixed(2), rx: '0.35', fill: '#3f3f46', stroke: '#f59e0b', 'stroke-width': Math.max(0.22, 0.30 * scaleTag) }, og);
+        createSvgEl('line', { x1: (-w * 0.35).toFixed(2), y1: (-d * 0.35).toFixed(2), x2: (w * 0.35).toFixed(2), y2: (d * 0.35).toFixed(2), stroke: '#ef4444', 'stroke-width': Math.max(0.2, 0.28 * scaleTag) }, og);
+      } else {
+        createSvgEl('rect', { x: (-w * 0.5).toFixed(2), y: (-d * 0.5).toFixed(2), width: w.toFixed(2), height: d.toFixed(2), rx: '0.4', fill: '#334155', stroke: '#94a3b8', 'stroke-width': Math.max(0.25, 0.35 * scaleTag) }, og);
+        createSvgEl('rect', { x: (-w * 0.42).toFixed(2), y: (-d * 0.42).toFixed(2), width: (w * 0.84).toFixed(2), height: (d * 0.84).toFixed(2), fill: 'none', stroke: '#475569', 'stroke-width': Math.max(0.18, 0.25 * scaleTag) }, og);
+      }
+      if (isSel) {
+        const hy = -d * 0.5 - 3.0 * scaleTag;
+        createSvgEl('line', { x1: 0, y1: (-d * 0.5).toFixed(2), x2: 0, y2: hy.toFixed(2), stroke: '#38bdf8', 'stroke-width': Math.max(0.2, 0.25 * scaleTag) }, og);
+        createSvgEl('circle', { 'data-veh-obj-rotate-id': o.id, cx: 0, cy: hy.toFixed(2), r: Math.max(1.0, 1.2 * scaleTag), fill: '#38bdf8', stroke: '#0f1419', 'stroke-width': Math.max(0.15, 0.2 * scaleTag), style: 'cursor:grab;' }, og);
+      }
+    }
+    if (widthM <= 480 || isSel) {
+      const oLbl = createSvgEl('text', {
+        x: (o.xM || 0).toFixed(1),
+        y: (-(o.yM || 0) - ((o.shape === 'circle' ? o.radiusM : o.depthM * 0.5) + 1.4 * scaleTag)).toFixed(1),
+        'text-anchor': 'middle',
+        fill: isSel ? '#7dd3fc' : '#cbd5e1',
+        'font-size': (2.2 * scaleTag).toFixed(2),
+        'pointer-events': 'none'
+      }, objGroup);
+      oLbl.textContent = o.destroyed ? `${o.label} (Destroyed)` : o.label;
+    }
+  });
+
+  // Live Ambient Road Traffic Vehicles
+  const trfGroup = createSvgEl('g', {}, svgEl);
+  (vm.traffic || []).forEach((t) => {
+    const tArch = VEHICLE_ARCHETYPES[t.archetypeKey] || VEHICLE_ARCHETYPES.civ_sedan;
+    const isSel = !playerMode && t.id === vm.selectedTrafficId;
+    const tw = Math.max(tArch.widthM || 1.85, 1.0 * scaleTag * 0.45);
+    const tl = Math.max(tArch.lengthM || 4.6, 2.0 * scaleTag * 0.45);
+    const tg = createSvgEl('g', {
+      'data-veh-trf-id': t.id,
+      transform: `translate(${(t.xM || 0).toFixed(2)}, ${(-(t.yM || 0)).toFixed(2)})`,
+      style: playerMode ? 'pointer-events:none;' : 'cursor:pointer;'
+    }, trfGroup);
+    if (isSel) {
+      createSvgEl('circle', { cx: 0, cy: 0, r: Math.max(tl * 0.78, 3.0 * scaleTag), fill: 'none', stroke: '#38bdf8', 'stroke-width': Math.max(0.22, 0.34 * scaleTag) }, tg);
+    }
+    const th = createSvgEl('g', { transform: `rotate(${(t.facingDeg || 0).toFixed(1)})` }, tg);
+    createSvgEl('rect', {
+      x: (-tw * 0.5).toFixed(2), y: (-tl * 0.5).toFixed(2),
+      width: tw.toFixed(2), height: tl.toFixed(2), rx: (tw * 0.18).toFixed(2),
+      fill: t.damaged ? '#7c2d12' : '#475569',
+      stroke: isSel ? '#38bdf8' : (t.damaged ? '#f97316' : '#cbd5e1'),
+      'stroke-width': Math.max(0.16, 0.24 * scaleTag)
+    }, th);
+    // Roof cabin + Headlights (-Y front) + Taillights (+Y rear)
+    createSvgEl('rect', {
+      x: (-tw * 0.38).toFixed(2), y: (-tl * 0.22).toFixed(2),
+      width: (tw * 0.76).toFixed(2), height: (tl * 0.42).toFixed(2), rx: '0.2',
+      fill: '#1e293b'
+    }, th);
+    if (!t.damaged) {
+      createSvgEl('circle', { cx: (-tw * 0.32).toFixed(2), cy: (-tl * 0.48).toFixed(2), r: Math.max(0.22, 0.24 * scaleTag), fill: '#fef08a' }, th);
+      createSvgEl('circle', { cx: (tw * 0.32).toFixed(2), cy: (-tl * 0.48).toFixed(2), r: Math.max(0.22, 0.24 * scaleTag), fill: '#fef08a' }, th);
+      createSvgEl('circle', { cx: (-tw * 0.32).toFixed(2), cy: (tl * 0.48).toFixed(2), r: Math.max(0.20, 0.22 * scaleTag), fill: '#ef4444' }, th);
+      createSvgEl('circle', { cx: (tw * 0.32).toFixed(2), cy: (tl * 0.48).toFixed(2), r: Math.max(0.20, 0.22 * scaleTag), fill: '#ef4444' }, th);
+    }
+    if (widthM <= 360 || isSel) {
+      const tTxt = createSvgEl('text', {
+        x: 0, y: (-tl * 0.68 - 1.5 * scaleTag).toFixed(1),
+        'text-anchor': 'middle', fill: isSel ? '#7dd3fc' : '#94a3b8',
+        'font-size': (2.1 * scaleTag).toFixed(2), 'pointer-events': 'none'
+      }, tg);
+      tTxt.textContent = t.damaged ? `${t.label} (Wreck)` : `${t.label} (${Math.round((t.speedMs || 0) * 3.6)})`;
+    }
+  });
+
   if (!playerMode && state?.vehObsPreview) {
     const p = state.vehObsPreview;
     createSvgEl('line', {

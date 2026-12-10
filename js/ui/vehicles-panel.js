@@ -17,6 +17,7 @@ import {
 import { computeEffectiveCapabilities } from '../medical.js';
 import { loadVehicleSilhouetteSvg, mountVehicleSvgSpec } from '../loader.js';
 import { renderVehicleMapSvg, CHASE_OBSTACLE_PRESETS } from '../vehicle-map.js';
+import { CHASE_OBJECT_PRESETS, TRAFFIC_DENSITY_PRESETS, TRAFFIC_FLOW_MODES } from '../map-objects.js';
 import { broadcastPlayerState } from '../player-sync.js';
 import { resolveVehicleAspectFromAzimuth, evaluateVehicleCrewReadiness } from '../vehicle-terminal.js';
 
@@ -28,6 +29,9 @@ export function ensureVehicleSelectsPopulated() {
   const surfSel = document.getElementById('veh-surface-select');
   const terSurfSel = document.getElementById('veh-ter-surface');
   const obsPresSel = document.getElementById('veh-obs-preset');
+  const objPresSel = document.getElementById('veh-obj-preset');
+  const trfDenSel = document.getElementById('veh-traffic-density');
+  const trfFlowSel = document.getElementById('veh-traffic-flow');
   const archSel = document.getElementById('veh-spawn-arch');
   const modeSel = document.getElementById('veh-ctrl-mode');
   const wpnSel = document.getElementById('veh-wpn-select');
@@ -49,6 +53,30 @@ export function ensureVehicleSelectsPopulated() {
       opt.value = p.key;
       opt.textContent = p.label;
       obsPresSel.appendChild(opt);
+    });
+  }
+  if (objPresSel) {
+    Object.values(CHASE_OBJECT_PRESETS).forEach((p) => {
+      const opt = document.createElement('option');
+      opt.value = p.key;
+      opt.textContent = p.label;
+      objPresSel.appendChild(opt);
+    });
+  }
+  if (trfDenSel) {
+    Object.values(TRAFFIC_DENSITY_PRESETS).forEach((p) => {
+      const opt = document.createElement('option');
+      opt.value = p.key;
+      opt.textContent = p.label;
+      trfDenSel.appendChild(opt);
+    });
+  }
+  if (trfFlowSel) {
+    Object.values(TRAFFIC_FLOW_MODES).forEach((p) => {
+      const opt = document.createElement('option');
+      opt.value = p.key;
+      opt.textContent = p.label;
+      trfFlowSel.appendChild(opt);
     });
   }
 
@@ -165,23 +193,41 @@ export async function renderVehiclesWorkspace(db, state, callbacks = {}) {
   const scaleBadge = document.getElementById('veh-scale-badge');
   if (scaleBadge) scaleBadge.textContent = `${Math.round(vm.viewWidthM || 240)} m`;
 
-  // Sync Chase Map Tool Switch & Obstacle / Terrain Edit Bar
+  // Sync Chase Map Tool Switch, Traffic Controls & Obstacle / Terrain / Object / Traffic Edit Bar
   const tool = vm.tool || 'select';
   document.getElementById('btn-veh-tool-select')?.classList.toggle('active', tool === 'select');
   document.getElementById('btn-veh-tool-place')?.classList.toggle('active', tool === 'place_vehicle');
   document.getElementById('btn-veh-tool-obs')?.classList.toggle('active', tool === 'draw_obstacle');
   document.getElementById('btn-veh-tool-ter')?.classList.toggle('active', tool === 'draw_terrain');
+  document.getElementById('btn-veh-tool-obj')?.classList.toggle('active', tool === 'place_object');
+
+  const trfCfg = vm.trafficConfig || { density: 'off', flow: 'two_way', speedKmh: 75 };
+  const trfDenEl = document.getElementById('veh-traffic-density');
+  const trfFlowEl = document.getElementById('veh-traffic-flow');
+  const trfSpdEl = document.getElementById('veh-traffic-speed');
+  if (trfDenEl && document.activeElement !== trfDenEl) trfDenEl.value = trfCfg.density || 'off';
+  if (trfFlowEl && document.activeElement !== trfFlowEl) trfFlowEl.value = trfCfg.flow || 'two_way';
+  if (trfSpdEl && document.activeElement !== trfSpdEl) trfSpdEl.value = trfCfg.speedKmh ?? 75;
+  document.getElementById('btn-veh-traffic-clear')?.classList.toggle('hidden', !(Array.isArray(vm.traffic) && vm.traffic.length > 0));
 
   const selObs = vm.selectedObstacleId ? (vm.obstacles || []).find((o) => o.id === vm.selectedObstacleId) : null;
   const selTer = !selObs && vm.selectedTerrainId ? (vm.terrainZones || []).find((t) => t.id === vm.selectedTerrainId) : null;
+  const selObj = !selObs && !selTer && vm.selectedObjectId ? (vm.objects || []).find((o) => o.id === vm.selectedObjectId) : null;
+  const selTrf = !selObs && !selTer && !selObj && vm.selectedTrafficId ? (vm.traffic || []).find((t) => t.id === vm.selectedTrafficId) : null;
   const showObsFields = tool === 'draw_obstacle' || Boolean(selObs);
   const showTerFields = !showObsFields && (tool === 'draw_terrain' || Boolean(selTer));
+  const showObjFields = !showObsFields && !showTerFields && (tool === 'place_object' || Boolean(selObj));
+  const showTrfFields = !showObsFields && !showTerFields && !showObjFields && Boolean(selTrf);
   const editBar = document.getElementById('veh-map-edit-bar');
   const obsFields = document.getElementById('veh-obs-edit-fields');
   const terFields = document.getElementById('veh-ter-edit-fields');
-  if (editBar) editBar.classList.toggle('hidden', !showObsFields && !showTerFields);
+  const objFields = document.getElementById('veh-obj-edit-fields');
+  const trfFields = document.getElementById('veh-trf-edit-fields');
+  if (editBar) editBar.classList.toggle('hidden', !showObsFields && !showTerFields && !showObjFields && !showTrfFields);
   if (obsFields) obsFields.classList.toggle('hidden', !showObsFields);
   if (terFields) terFields.classList.toggle('hidden', !showTerFields);
+  if (objFields) objFields.classList.toggle('hidden', !showObjFields);
+  if (trfFields) trfFields.classList.toggle('hidden', !showTrfFields);
 
   if (showObsFields) {
     const srcObs = selObs || CHASE_OBSTACLE_PRESETS[vm.drawObsPreset] || CHASE_OBSTACLE_PRESETS.jersey_barrier;
@@ -206,6 +252,27 @@ export async function renderVehiclesWorkspace(db, state, callbacks = {}) {
     if (lblEl && document.activeElement !== lblEl) lblEl.value = selTer ? selTer.label : (SURFACE_TYPES[sVal]?.label || 'Terrain');
     if (rEl && document.activeElement !== rEl) rEl.value = selTer ? Math.round(selTer.radiusM) : (vm.drawTerRadiusM || 18);
     document.getElementById('btn-veh-ter-delete')?.classList.toggle('hidden', !selTer);
+  } else if (showObjFields) {
+    const srcObj = selObj || CHASE_OBJECT_PRESETS[vm.drawObjPreset] || CHASE_OBJECT_PRESETS.vobj_tree_clump;
+    const preEl = document.getElementById('veh-obj-preset');
+    const lblEl = document.getElementById('veh-obj-label');
+    const rotEl = document.getElementById('veh-obj-rot');
+    const scEl = document.getElementById('veh-obj-scale');
+    const intEl = document.getElementById('veh-obj-int');
+    if (preEl && document.activeElement !== preEl) preEl.value = selObj ? selObj.preset : (vm.drawObjPreset || 'vobj_tree_clump');
+    if (lblEl && document.activeElement !== lblEl) lblEl.value = selObj ? selObj.label : srcObj.label;
+    if (rotEl && document.activeElement !== rotEl) rotEl.value = selObj ? Math.round(selObj.rotationDeg || 0) : 0;
+    if (scEl && document.activeElement !== scEl) scEl.value = selObj ? Number(selObj.scale || 1.0).toFixed(1) : '1.0';
+    if (intEl && document.activeElement !== intEl) intEl.value = selObj ? Math.round(selObj.integrityPct ?? 100) : 100;
+    document.getElementById('btn-veh-obj-repair')?.classList.toggle('hidden', !selObj);
+    document.getElementById('btn-veh-obj-delete')?.classList.toggle('hidden', !selObj);
+  } else if (showTrfFields && selTrf) {
+    const lblEl = document.getElementById('veh-trf-label');
+    const spEl = document.getElementById('veh-trf-speed');
+    const stEl = document.getElementById('veh-trf-status');
+    if (lblEl && document.activeElement !== lblEl) lblEl.value = selTrf.label || '';
+    if (spEl && document.activeElement !== spEl) spEl.value = Math.round(selTrf.cruiseKmh ?? 75);
+    if (stEl) stEl.textContent = selTrf.damaged ? `Wreck (${Math.round(selTrf.integrityPct)}%)` : `${Math.round(selTrf.integrityPct)}% Int`;
   }
 
   // Render Map SVG

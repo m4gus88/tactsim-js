@@ -18,10 +18,20 @@
       </div>
       <div class="veh-tb-group">
         <div class="mode-switch mode-switch-xs">
-          <button type="button" class="toggle-btn active" id="btn-veh-tool-select" title="Select, pan, drag vehicles &amp; edit barriers/terrain">Select</button>
+          <button type="button" class="toggle-btn active" id="btn-veh-tool-select" title="Select, pan, drag vehicles &amp; edit barriers/terrain/objects">Select</button>
           <button type="button" class="toggle-btn" id="btn-veh-tool-place" title="Click &amp; drag on map to place the active vehicle and set its facing">Set Pose</button>
           <button type="button" class="toggle-btn" id="btn-veh-tool-obs" title="Click-drag on map to draw a roadblock or barrier">Draw Barrier</button>
           <button type="button" class="toggle-btn" id="btn-veh-tool-ter" title="Click on map to drop an ice/mud/gravel terrain patch">Paint Terrain</button>
+          <button type="button" class="toggle-btn" id="btn-veh-tool-obj" title="Click or drag on map to drop trees, buildings, wrecks, barrels, or boulders">Add Object</button>
+          <button type="button" class="toggle-btn" id="btn-veh-tool-ai" title="Describe a chase setting and let Gemini AI build the road, barriers, hazards, roadside objects, and traffic">AI Scene</button>
+        </div>
+        <div class="veh-tb-group" style="gap:4px;">
+          <label class="veh-lbl" for="veh-traffic-density" title="Ambient Civilian Road Traffic Density">Traffic</label>
+          <select id="veh-traffic-density" class="input-sm" title="Road Traffic Density"></select>
+          <select id="veh-traffic-flow" class="input-sm" title="Traffic Flow Pattern"></select>
+          <input type="number" id="veh-traffic-speed" class="input-sm" min="10" max="150" step="5" value="75" style="width:52px;" title="Traffic cruise speed (km/h)" />
+          <button type="button" class="btn btn-sm" id="btn-veh-traffic-populate" title="Populate or refresh traffic along the road">Pop</button>
+          <button type="button" class="btn btn-sm hidden" id="btn-veh-traffic-clear" title="Clear all ambient traffic cars">Clr</button>
         </div>
         <button type="button" class="btn btn-sm" id="veh-zoom-out" title="Zoom out (wider tactical km view)">−</button>
         <span class="badge" id="veh-scale-badge">240 m</span>
@@ -36,7 +46,7 @@
       </div>
       <div class="veh-tb-group">
         <select id="veh-spawn-arch" class="input-sm" title="Select Civilian or Military Vehicle Archetype"></select>
-        <select id="veh-spawn-faction" class="input-sm" style="width:86px;">
+        <select id="veh-spawn-faction" class="input-sm" style="width:96px;">
           <option value="friendly">Friendly</option>
           <option value="hostile">Hostile</option>
           <option value="neutral">Neutral</option>
@@ -66,6 +76,50 @@
         <label class="veh-lbl" for="veh-ter-radius">Radius (m)</label>
         <input type="number" id="veh-ter-radius" class="input-sm" min="3" max="250" step="2" style="width:62px;" />
         <button type="button" class="btn btn-sm btn-danger" id="btn-veh-ter-delete">Delete</button>
+      </div>
+      <div class="veh-tb-group hidden" id="veh-obj-edit-fields">
+        <strong class="veh-lbl" style="color:#f8fafc;">Map Object:</strong>
+        <select id="veh-obj-preset" class="input-sm" title="Chase Object Preset"></select>
+        <input type="text" id="veh-obj-label" class="input-sm" placeholder="Label" style="width:120px;" />
+        <label class="veh-lbl" for="veh-obj-rot">Rot (°)</label>
+        <input type="number" id="veh-obj-rot" class="input-sm" min="0" max="359" step="15" value="0" style="width:56px;" />
+        <label class="veh-lbl" for="veh-obj-scale">Scale</label>
+        <input type="number" id="veh-obj-scale" class="input-sm" min="0.4" max="4.0" step="0.2" value="1.0" style="width:54px;" />
+        <label class="veh-lbl" for="veh-obj-int">Int %</label>
+        <input type="number" id="veh-obj-int" class="input-sm" min="0" max="100" step="5" value="100" style="width:54px;" />
+        <button type="button" class="btn btn-sm" id="btn-veh-obj-repair">Repair</button>
+        <button type="button" class="btn btn-sm btn-danger" id="btn-veh-obj-delete">Delete</button>
+      </div>
+      <div class="veh-tb-group hidden" id="veh-trf-edit-fields">
+        <strong class="veh-lbl" style="color:#38bdf8;">Traffic Car:</strong>
+        <input type="text" id="veh-trf-label" class="input-sm" placeholder="Label" style="width:125px;" />
+        <label class="veh-lbl" for="veh-trf-speed">Cruise (km/h)</label>
+        <input type="number" id="veh-trf-speed" class="input-sm" min="0" max="160" step="5" value="75" style="width:58px;" />
+        <span class="badge" id="veh-trf-status">100%</span>
+        <button type="button" class="btn btn-sm btn-accent-outline" id="btn-veh-trf-promote" title="Convert this traffic car into an editable combat vehicle in the Fleet">Promote to Fleet</button>
+        <button type="button" class="btn btn-sm btn-danger" id="btn-veh-trf-delete">Delete</button>
+      </div>
+    </div>
+
+    <div class="veh-map-edit-bar hidden" id="veh-map-ai-bar">
+      <div class="veh-tb-group" style="flex:1; min-width:320px;">
+        <strong class="veh-lbl" style="color:#38bdf8;">AI Chase Scene:</strong>
+        <input type="text" id="veh-map-ai-query" class="input-sm" placeholder="e.g. snowy mountain switchback ambush with jersey roadblock, ice slicks, pine forest, wrecked sedan, moderate traffic" style="flex:1; min-width:240px;" />
+        <label class="map-field-inline" style="display:inline-flex; flex-direction:row; align-items:center; gap:4px; font-size:0.74rem; cursor:pointer;" title="Replace existing barriers, terrain patches, and roadside objects">
+          <input type="checkbox" id="veh-map-ai-replace" checked />
+          <span>Replace</span>
+        </label>
+        <label class="map-field-inline" style="display:inline-flex; flex-direction:row; align-items:center; gap:4px; font-size:0.74rem; cursor:pointer;" title="Apply AI-selected road shape, surface, and civilian traffic">
+          <input type="checkbox" id="veh-map-ai-apply-road" checked />
+          <span>Road &amp; Traffic</span>
+        </label>
+        <button type="button" class="btn btn-sm btn-primary" id="btn-veh-map-ai-generate">Generate</button>
+        <button type="button" class="btn btn-sm" id="btn-veh-map-ai-key-toggle" title="Configure Gemini API key (shared with Data Manager)">Key</button>
+        <span class="veh-tb-group hidden" id="veh-map-ai-key-wrap" style="gap:4px;">
+          <input type="password" id="veh-map-ai-key-input" class="input-sm" placeholder="Gemini API key" style="width:140px;" />
+          <button type="button" class="btn btn-sm" id="btn-veh-map-ai-key-save">Save</button>
+        </span>
+        <span class="veh-lbl" id="veh-map-ai-status"></span>
       </div>
     </div>
 

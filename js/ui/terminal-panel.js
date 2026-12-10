@@ -593,6 +593,7 @@ export async function propagateMapShots({
 }) {
   const shooter = mapContext?.shooter || null;
   const obstacles = Array.isArray(mapContext?.obstacles) ? mapContext.obstacles : [];
+  const mapObjects = Array.isArray(mapContext?.mapObjects) ? mapContext.mapObjects : [];
   const combatants = Array.isArray(mapContext?.combatants) ? mapContext.combatants : [];
   const canMapTrace = Boolean(shooter && targetCombatant && shooter.id !== targetCombatant.id);
   const getOvFor = (combatantId) => {
@@ -610,6 +611,7 @@ export async function propagateMapShots({
           shooter,
           target: targetCombatant,
           obstacles,
+          mapObjects,
           combatants,
           impactXCm: Number.isFinite(s.info?.impactXCm) ? s.info.impactXCm : 0,
           impactYCm: Number.isFinite(s.info?.impactYCm) ? s.info.impactYCm : 33

@@ -1,4 +1,5 @@
 import { evaluateTerrainSightlineOpticalDepth } from './terrain.js';
+import { evaluateMapObjectsSightlineOpticalDepth } from './map-objects.js';
 import { isObstacleBlockingAtT, getEffectiveObstacleParams } from './cover-damage.js';
 
 export const AMBIENT_LIGHT_PRESETS = {
@@ -373,6 +374,7 @@ export function evaluateSightlineVisibility({
   smokeClouds = [],
   obstacles = [],
   terrainFeatures = [],
+  mapObjects = [],
   useMapEndpoints = true,
   opticKey = null
 } = {}) {
@@ -450,7 +452,10 @@ export function evaluateSightlineVisibility({
   const terrainRes = hasPositions && Array.isArray(terrainFeatures) && terrainFeatures.length > 0
     ? evaluateTerrainSightlineOpticalDepth(terrainFeatures, shooter.pos.xM, shooter.pos.yM, target.pos.xM, target.pos.yM, optic)
     : { opticalDepth: 0, hitFoliage: false };
-  const terrainTau = terrainRes.opticalDepth || 0;
+  const objRes = hasPositions && Array.isArray(mapObjects) && mapObjects.length > 0
+    ? evaluateMapObjectsSightlineOpticalDepth(mapObjects, shooter.pos.xM, shooter.pos.yM, target.pos.xM, target.pos.yM, optic)
+    : { opticalDepth: 0, hitFoliage: false };
+  const terrainTau = (terrainRes.opticalDepth || 0) + (objRes.opticalDepth || 0);
   const totalTau = envTau + smokeTau + localTau + terrainTau;
   const contrast = Math.exp(-totalTau);
   const contrastPct = Math.round(contrast * 100);
@@ -513,7 +518,8 @@ export function evaluateMeleeVisibility({
   environment = null,
   smokeClouds = [],
   obstacles = [],
-  terrainFeatures = []
+  terrainFeatures = [],
+  mapObjects = []
 } = {}) {
   const dist = clamp(Number.isFinite(distanceM) ? distanceM : 1.0, 0.4, 5.0);
 
@@ -529,7 +535,7 @@ export function evaluateMeleeVisibility({
     let selfInSmoke = false;
     let otherInSmoke = false;
 
-    if (((Array.isArray(smokeClouds) && smokeClouds.length > 0) || (Array.isArray(terrainFeatures) && terrainFeatures.length > 0)) && combatant?.pos && other?.pos) {
+    if (((Array.isArray(smokeClouds) && smokeClouds.length > 0) || (Array.isArray(terrainFeatures) && terrainFeatures.length > 0) || (Array.isArray(mapObjects) && mapObjects.length > 0)) && combatant?.pos && other?.pos) {
       const sPt = evaluatePointSmokeExtinction(smokeClouds, combatant.pos.xM, combatant.pos.yM, environment, obstacles, optic);
       const oPt = evaluatePointSmokeExtinction(smokeClouds, other.pos.xM, other.pos.yM, environment, obstacles, optic);
       selfInSmoke = sPt.totalKappa >= 0.06;
@@ -544,6 +550,7 @@ export function evaluateMeleeVisibility({
         smokeClouds,
         obstacles,
         terrainFeatures,
+        mapObjects,
         useMapEndpoints: true,
         opticKey: optic.key
       });

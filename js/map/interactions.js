@@ -2,25 +2,30 @@ import { COVER_HEIGHT_TIERS } from '../terminal.js';
 import { getEffectiveObstacleParams } from '../cover-damage.js';
 import { getSpeciesSpec, normalizePostureForSpecies } from '../species.js';
 import { TERRAIN_PRESETS, evaluateTerrainAtPoint } from '../terrain.js';
+import { MAP_OBJECT_PRESETS, getEffectiveMapObjectParams } from '../map-objects.js';
 import { roundTenth } from './geometry.js';
-import { mapViewState, populateTerrainTypeSelect, clientToWorldM } from './state.js';
+import { mapViewState, populateTerrainTypeSelect, populateMapObjectPresetSelect, clientToWorldM } from './state.js';
 import { renderTacticalMap } from './render.js';
 
 export function syncMapSelectionBar(db) {
   const obsId = db.map?.selectedObstacleId;
   const obs = obsId ? (db.map?.obstacles || []).find((o) => o.id === obsId) : null;
+  const objId = db.map?.selectedObjectId;
+  const mapObj = !obs && objId ? (db.map?.objects || []).find((o) => o.id === objId) : null;
   const smkId = db.map?.selectedSmokeId;
-  const smk = !obs && smkId ? (db.map?.smokeClouds || []).find((s) => s.id === smkId) : null;
+  const smk = !obs && !mapObj && smkId ? (db.map?.smokeClouds || []).find((s) => s.id === smkId) : null;
   const terId = db.map?.selectedTerrainId;
-  const ter = !obs && !smk && terId ? (db.map?.terrainFeatures || []).find((t) => t.id === terId) : null;
+  const ter = !obs && !mapObj && !smk && terId ? (db.map?.terrainFeatures || []).find((t) => t.id === terId) : null;
   const combBox = document.getElementById('map-sel-combatant-controls');
   const obsBox = document.getElementById('map-sel-obstacle-controls');
+  const objBox = document.getElementById('map-sel-object-controls');
   const smkBox = document.getElementById('map-sel-smoke-controls');
   const terBox = document.getElementById('map-sel-terrain-controls');
   const nameEl = document.getElementById('map-sel-name');
 
   if (obs) {
     combBox?.classList.add('hidden');
+    objBox?.classList.add('hidden');
     smkBox?.classList.add('hidden');
     terBox?.classList.add('hidden');
     obsBox?.classList.remove('hidden');
@@ -54,9 +59,51 @@ export function syncMapSelectionBar(db) {
     return;
   }
 
+  if (mapObj) {
+    combBox?.classList.add('hidden');
+    obsBox?.classList.add('hidden');
+    smkBox?.classList.add('hidden');
+    terBox?.classList.add('hidden');
+    objBox?.classList.remove('hidden');
+    const eff = getEffectiveMapObjectParams(mapObj);
+    if (nameEl) {
+      nameEl.textContent = `Object: ${mapObj.label || eff.preset.shortLabel} (${eff.effHeightM.toFixed(2)}m • ${Math.round(eff.integrityPct)}% Int)`;
+    }
+    const lblEl = document.getElementById('map-obj-label');
+    const preEl = document.getElementById('map-obj-preset');
+    const xEl = document.getElementById('map-obj-x');
+    const yEl = document.getElementById('map-obj-y');
+    const rotEl = document.getElementById('map-obj-rot');
+    const scEl = document.getElementById('map-obj-scale');
+    const hEl = document.getElementById('map-obj-height');
+    const matEl = document.getElementById('map-obj-material');
+    const thkEl = document.getElementById('map-obj-thickness');
+    const intEl = document.getElementById('map-obj-integrity');
+    const tglBtn = document.getElementById('btn-map-obj-toggle');
+    populateMapObjectPresetSelect(preEl);
+    if (lblEl && document.activeElement !== lblEl) lblEl.value = mapObj.label || '';
+    if (preEl && document.activeElement !== preEl) preEl.value = mapObj.preset || 'crate_metal';
+    if (xEl && document.activeElement !== xEl) xEl.value = roundTenth(mapObj.xM || 0).toFixed(1);
+    if (yEl && document.activeElement !== yEl) yEl.value = roundTenth(mapObj.yM || 0).toFixed(1);
+    if (rotEl && document.activeElement !== rotEl) rotEl.value = Math.round(mapObj.rotationDeg || 0);
+    if (scEl && document.activeElement !== scEl) scEl.value = Number(mapObj.scale || 1.0).toFixed(1);
+    if (hEl && document.activeElement !== hEl) hEl.value = Number(mapObj.heightM || eff.effHeightM).toFixed(2);
+    if (matEl && document.activeElement !== matEl) matEl.value = mapObj.material || 'concrete';
+    if (thkEl && document.activeElement !== thkEl) thkEl.value = mapObj.thicknessMm;
+    if (intEl && document.activeElement !== intEl) intEl.value = Math.round(mapObj.integrityPct ?? 100);
+    if (tglBtn) {
+      const canToggle = Boolean(eff.preset.isHeatSource || eff.preset.flippable);
+      tglBtn.classList.toggle('hidden', !canToggle);
+      if (eff.preset.isHeatSource) tglBtn.textContent = mapObj.lit ? 'Extinguish' : 'Light Fire';
+      else if (eff.preset.flippable) tglBtn.textContent = mapObj.flipped ? 'Set Upright' : 'Flip Over';
+    }
+    return;
+  }
+
   if (smk) {
     combBox?.classList.add('hidden');
     obsBox?.classList.add('hidden');
+    objBox?.classList.add('hidden');
     terBox?.classList.add('hidden');
     smkBox?.classList.remove('hidden');
     if (nameEl) nameEl.textContent = 'Smoke: ' + (smk.label || 'Cloud') + ' (' + (smk.baseRadiusM || 5.5).toFixed(1) + 'm)';
@@ -80,6 +127,7 @@ export function syncMapSelectionBar(db) {
   if (ter) {
     combBox?.classList.add('hidden');
     obsBox?.classList.add('hidden');
+    objBox?.classList.add('hidden');
     smkBox?.classList.add('hidden');
     terBox?.classList.remove('hidden');
     const preset = TERRAIN_PRESETS[ter.type] || TERRAIN_PRESETS.mud;
@@ -107,6 +155,7 @@ export function syncMapSelectionBar(db) {
   }
 
   obsBox?.classList.add('hidden');
+  objBox?.classList.add('hidden');
   smkBox?.classList.add('hidden');
   terBox?.classList.add('hidden');
   combBox?.classList.remove('hidden');
@@ -194,6 +243,26 @@ export function bindMapInteractions(callbacks) {
       return;
     }
 
+    if (mapViewState.dbRef.map?.tool === 'object') {
+      e.preventDefault();
+      const step = e.shiftKey ? 0.5 : 0.1;
+      const snap = (v) => roundTenth(Math.round(v / step) * step);
+      const def = mapViewState.dbRef.map?.objectDrawDefaults || { preset: 'tree_oak', rotationDeg: 0, scale: 1.0 };
+      const sx = snap(worldPt.xM);
+      const sy = snap(worldPt.yM);
+      mapViewState.drag = {
+        mode: 'place_object',
+        xM: sx,
+        yM: sy,
+        preset: def.preset || 'tree_oak',
+        rotationDeg: def.rotationDeg || 0,
+        scale: def.scale || 1.0,
+        draggedRot: false
+      };
+      renderTacticalMap(mapViewState.dbRef);
+      return;
+    }
+
     if (mapViewState.dbRef.map?.tool === 'move') {
       e.preventDefault();
       const hitTok = e.target.closest('.map-token');
@@ -205,6 +274,32 @@ export function bindMapInteractions(callbacks) {
       const step = e.shiftKey ? 0.5 : 0.1;
       const snap = (v) => roundTenth(Math.round(v / step) * step);
       callbacks.onAddMoveWaypoint?.(snap(worldPt.xM), snap(worldPt.yM));
+      return;
+    }
+
+    const objHandle = e.target.closest('[data-obj-handle="rotate"]');
+    if (objHandle) {
+      e.preventDefault();
+      const oid = objHandle.getAttribute('data-object-id');
+      callbacks.onSelectObject?.(oid);
+      mapViewState.drag = { mode: 'rotate_obj', objectId: oid };
+      return;
+    }
+
+    const objEl = e.target.closest('.map-object');
+    if (objEl) {
+      e.preventDefault();
+      const oid = objEl.getAttribute('data-object-id');
+      const obj = (mapViewState.dbRef.map?.objects || []).find((o) => o.id === oid);
+      callbacks.onSelectObject?.(oid);
+      if (obj) {
+        mapViewState.drag = {
+          mode: 'move_obj',
+          objectId: oid,
+          offsetX: (obj.xM || 0) - worldPt.xM,
+          offsetY: (obj.yM || 0) - worldPt.yM
+        };
+      }
       return;
     }
 
@@ -373,6 +468,30 @@ export function bindMapInteractions(callbacks) {
         mapViewState.brushEl.setAttribute('cx', worldPt.xM);
         mapViewState.brushEl.setAttribute('cy', -worldPt.yM);
       }
+    } else if (d.mode === 'place_object') {
+      const dx = worldPt.xM - d.xM;
+      const dy = worldPt.yM - d.yM;
+      if (Math.hypot(dx, dy) >= 0.35) {
+        let deg = ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360;
+        deg = e.shiftKey ? Math.round(deg / 15) * 15 : Math.round(deg);
+        d.rotationDeg = deg % 360;
+        d.draggedRot = true;
+        renderTacticalMap(db);
+      }
+    } else if (d.mode === 'move_obj') {
+      const nx = snap(worldPt.xM + d.offsetX);
+      const ny = snap(worldPt.yM + d.offsetY);
+      callbacks.onMoveObject?.(d.objectId, nx, ny);
+    } else if (d.mode === 'rotate_obj') {
+      const obj = (db.map?.objects || []).find((o) => o.id === d.objectId);
+      if (!obj) return;
+      const dx = worldPt.xM - (obj.xM || 0);
+      const dy = worldPt.yM - (obj.yM || 0);
+      if (Math.hypot(dx, dy) > 0.1) {
+        let deg = ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360;
+        deg = e.shiftKey ? Math.round(deg / 15) * 15 : Math.round(deg);
+        callbacks.onRotateObject?.(d.objectId, deg % 360);
+      }
     } else if (d.mode === 'move_terrain') {
       const dx = snap(worldPt.xM - d.startX);
       const dy = snap(worldPt.yM - d.startY);
@@ -426,6 +545,16 @@ export function bindMapInteractions(callbacks) {
       } else {
         renderTacticalMap(mapViewState.dbRef);
       }
+      return;
+    }
+    if (d.mode === 'place_object') {
+      callbacks.onAddObject?.({
+        preset: d.preset,
+        xM: d.xM,
+        yM: d.yM,
+        rotationDeg: d.rotationDeg,
+        scale: d.scale
+      });
       return;
     }
     if (d.mode === 'paint_terrain') {

@@ -16,6 +16,7 @@ import {
 import { computeCombatantMoveSpeedMs } from '../movement.js';
 import { computeEffectiveCapabilities } from '../medical.js';
 import { TERRAIN_PRESETS, evaluateTerrainAtPoint } from '../terrain.js';
+import { MAP_OBJECT_PRESETS, getEffectiveMapObjectParams } from '../map-objects.js';
 import {
   evaluateLosCoverSummary,
   computeShooterTargetGeometry,
@@ -26,6 +27,7 @@ import {
   createSvgEl,
   mapViewState,
   populateTerrainTypeSelect,
+  populateMapObjectPresetSelect,
   clientToWorldM,
   formatDeg
 } from './state.js';
@@ -108,6 +110,198 @@ function renderTerrainFeatureSvg(parent, tf, preset, isSelected, pxScale, isPrev
   }
 }
 
+function renderMapObjectSvg(objLayer, canopyLayer, obj, isSelected, pxScale, interactive = true, viewW = 32, isPreview = false) {
+  const eff = getEffectiveMapObjectParams(obj);
+  const pr = eff.preset;
+  const cx = obj.xM || 0;
+  const cy = -(obj.yM || 0);
+  const deg = obj.rotationDeg || 0;
+  const sc = obj.scale || 1.0;
+
+  const g = createSvgEl('g', {
+    class: 'map-object',
+    'data-object-id': obj.id || '',
+    transform: `translate(${cx.toFixed(3)}, ${cy.toFixed(3)}) rotate(${deg.toFixed(1)})`,
+    opacity: isPreview ? '0.68' : (eff.destroyed ? '0.38' : '0.96'),
+    style: interactive ? 'cursor:pointer;' : 'pointer-events:none;'
+  }, objLayer);
+
+  if (obj.shape === 'circle') {
+    const r = Math.max(0.15, obj.radiusM || pr.radiusM || 0.5);
+    const hitR = Math.max(r + 0.15, pr.key.startsWith('tree') ? 0.65 * sc : r);
+    createSvgEl('circle', { cx: 0, cy: 0, r: hitR, fill: 'transparent' }, g);
+
+    if (isSelected) {
+      createSvgEl('circle', {
+        cx: 0, cy: 0, r: (obj.canopyRadiusM || r) + 3.5 * pxScale,
+        fill: 'none', stroke: '#38bdf8', 'stroke-width': 1.5 * pxScale,
+        'stroke-dasharray': `${4 * pxScale} ${3 * pxScale}`
+      }, g);
+    }
+
+    if (pr.key === 'tree_oak' || pr.key === 'tree_pine') {
+      // Solid Hardwood/Softwood trunk
+      createSvgEl('circle', { cx: 0, cy: 0, r, fill: pr.color, stroke: '#2c1e12', 'stroke-width': Math.max(0.04, 1.4 * pxScale) }, g);
+      createSvgEl('circle', { cx: 0, cy: 0, r: r * 0.55, fill: 'none', stroke: '#8c6642', 'stroke-width': Math.max(0.02, 0.8 * pxScale), 'pointer-events': 'none' }, g);
+      // Leafy semi-transparent overhead crown on canopyLayer
+      const cr = Math.max(r + 0.4, obj.canopyRadiusM || pr.canopyRadiusM || 2.2);
+      const cg = createSvgEl('g', {
+        transform: `translate(${cx.toFixed(3)}, ${cy.toFixed(3)}) rotate(${deg.toFixed(1)})`,
+        'pointer-events': 'none',
+        opacity: isPreview ? '0.55' : (eff.destroyed ? '0.28' : '1')
+      }, canopyLayer);
+      if (pr.key === 'tree_pine') {
+        const pts = [];
+        for (let i = 0; i < 16; i++) {
+          const a = (2 * Math.PI * i) / 16;
+          const rad = i % 2 === 0 ? cr : cr * 0.66;
+          pts.push(`${(Math.cos(a) * rad).toFixed(2)},${(Math.sin(a) * rad).toFixed(2)}`);
+        }
+        createSvgEl('polygon', {
+          points: pts.join(' '),
+          fill: pr.accentColor, 'fill-opacity': '0.50',
+          stroke: '#4ade80', 'stroke-opacity': '0.45', 'stroke-width': Math.max(0.04, 1.2 * pxScale)
+        }, cg);
+      } else {
+        createSvgEl('circle', {
+          cx: 0, cy: 0, r: cr,
+          fill: pr.accentColor, 'fill-opacity': '0.46',
+          stroke: '#4ade80', 'stroke-opacity': '0.42', 'stroke-width': Math.max(0.04, 1.3 * pxScale)
+        }, cg);
+        [[-0.36, -0.25, 0.52], [0.32, -0.30, 0.48], [0.22, 0.34, 0.46], [-0.28, 0.30, 0.44]].forEach(([ox, oy, rr]) => {
+          createSvgEl('circle', {
+            cx: (ox * cr).toFixed(2), cy: (oy * cr).toFixed(2), r: (rr * cr).toFixed(2),
+            fill: '#3a7d44', 'fill-opacity': '0.32', stroke: '#86efac', 'stroke-opacity': '0.22', 'stroke-width': Math.max(0.02, 0.7 * pxScale)
+          }, cg);
+        });
+      }
+    } else if (pr.key === 'bush_dense') {
+      [[-0.28, -0.18, 0.62], [0.30, -0.22, 0.58], [0.18, 0.28, 0.62], [-0.26, 0.26, 0.54]].forEach(([ox, oy, rr]) => {
+        createSvgEl('circle', {
+          cx: (ox * r).toFixed(2), cy: (oy * r).toFixed(2), r: (rr * r).toFixed(2),
+          fill: pr.color, 'fill-opacity': '0.68', stroke: pr.accentColor, 'stroke-width': Math.max(0.03, 1.0 * pxScale)
+        }, g);
+      });
+    } else if (pr.key === 'boulder') {
+      const pts = [[-0.85, -0.35], [-0.35, -0.92], [0.48, -0.82], [0.95, -0.18], [0.76, 0.68], [-0.12, 0.94], [-0.88, 0.52]]
+        .map(([px, py]) => `${(px * r).toFixed(2)},${(py * r).toFixed(2)}`).join(' ');
+      createSvgEl('polygon', { points: pts, fill: pr.color, stroke: pr.accentColor, 'stroke-width': Math.max(0.04, 1.4 * pxScale) }, g);
+      createSvgEl('polyline', {
+        points: `${(-0.35 * r).toFixed(2)},${(-0.25 * r).toFixed(2)} 0,${(0.15 * r).toFixed(2)} ${(0.45 * r).toFixed(2)},${(-0.18 * r).toFixed(2)}`,
+        fill: 'none', stroke: '#334155', 'stroke-width': Math.max(0.03, 1.1 * pxScale), 'pointer-events': 'none'
+      }, g);
+    } else if (pr.key === 'campfire') {
+      // Stone ring + ash pit + logs + flickering blaze if lit
+      for (let i = 0; i < 8; i++) {
+        const a = (2 * Math.PI * i) / 8;
+        createSvgEl('circle', {
+          cx: (Math.cos(a) * r * 0.84).toFixed(2), cy: (Math.sin(a) * r * 0.84).toFixed(2),
+          r: (r * 0.22).toFixed(2), fill: '#64748b', stroke: '#1e293b', 'stroke-width': Math.max(0.02, 0.7 * pxScale)
+        }, g);
+      }
+      createSvgEl('circle', { cx: 0, cy: 0, r: r * 0.72, fill: obj.lit ? '#431407' : '#1e293b' }, g);
+      createSvgEl('line', { x1: -r * 0.55, y1: -r * 0.25, x2: r * 0.55, y2: r * 0.25, stroke: '#7c5832', 'stroke-width': Math.max(0.06, r * 0.22) }, g);
+      createSvgEl('line', { x1: -r * 0.55, y1: r * 0.25, x2: r * 0.55, y2: -r * 0.25, stroke: '#5c3d22', 'stroke-width': Math.max(0.06, r * 0.22) }, g);
+      if (obj.lit) {
+        createSvgEl('circle', { cx: 0, cy: 0, r: r * 0.46, fill: '#f97316', 'fill-opacity': '0.9' }, g);
+        createSvgEl('circle', { cx: 0, cy: 0, r: r * 0.24, fill: '#fde047' }, g);
+      }
+    } else if (pr.key === 'drum_fuel') {
+      createSvgEl('circle', { cx: 0, cy: 0, r, fill: pr.color, stroke: '#fecaca', 'stroke-width': Math.max(0.04, 1.3 * pxScale) }, g);
+      createSvgEl('circle', { cx: 0, cy: 0, r: r * 0.72, fill: 'none', stroke: '#ef4444', 'stroke-width': Math.max(0.03, 0.9 * pxScale) }, g);
+      createSvgEl('circle', { cx: r * 0.35, cy: 0, r: r * 0.14, fill: '#1e293b' }, g);
+    } else {
+      createSvgEl('circle', { cx: 0, cy: 0, r, fill: pr.color, stroke: pr.accentColor, 'stroke-width': Math.max(0.04, 1.2 * pxScale) }, g);
+    }
+  } else {
+    // Rectangular / Oriented Objects
+    const w = Math.max(0.25, obj.widthM || pr.widthM || 1.2);
+    const d = Math.max(0.25, obj.depthM || pr.depthM || 1.2);
+    const hw = w * 0.5;
+    const hd = d * 0.5;
+
+    if (isSelected) {
+      createSvgEl('rect', {
+        x: -hw - 3.5 * pxScale, y: -hd - 3.5 * pxScale,
+        width: w + 7 * pxScale, height: d + 7 * pxScale, rx: 0.12,
+        fill: 'none', stroke: '#38bdf8', 'stroke-width': 1.5 * pxScale,
+        'stroke-dasharray': `${4 * pxScale} ${3 * pxScale}`
+      }, g);
+    }
+
+    if (pr.category === 'vehicles') {
+      // Realistic top-down parked vehicle blueprint (forward = -Y in SVG space matching facing 0=+Y world)
+      createSvgEl('rect', { x: -hw, y: -hd, width: w, height: d, rx: Math.min(0.28, w * 0.14), fill: pr.color, stroke: '#94a3b8', 'stroke-width': Math.max(0.04, 1.3 * pxScale) }, g);
+      // 4 subtle corner tires
+      [[-hw - 0.04, -hd * 0.62], [hw - 0.10, -hd * 0.62], [-hw - 0.04, hd * 0.42], [hw - 0.10, hd * 0.42]].forEach(([tx, ty]) => {
+        createSvgEl('rect', { x: tx.toFixed(2), y: ty.toFixed(2), width: 0.14, height: (d * 0.15).toFixed(2), rx: 0.03, fill: '#11161d' }, g);
+      });
+      // Windshield + rear glass / bed / turret details
+      createSvgEl('rect', { x: (-hw * 0.80).toFixed(2), y: (-hd * 0.36).toFixed(2), width: (w * 0.80).toFixed(2), height: (d * 0.16).toFixed(2), rx: 0.06, fill: pr.key === 'apc_wreck' ? '#1e242c' : '#3d6c89', 'pointer-events': 'none' }, g);
+      if (pr.key === 'pickup_truck') {
+        createSvgEl('rect', { x: (-hw * 0.82).toFixed(2), y: (hd * 0.14).toFixed(2), width: (w * 0.82).toFixed(2), height: (d * 0.38).toFixed(2), rx: 0.04, fill: '#1e242c', stroke: '#64748b', 'stroke-width': Math.max(0.02, 0.8 * pxScale), 'pointer-events': 'none' }, g);
+      } else if (pr.key === 'apc_wreck') {
+        createSvgEl('circle', { cx: 0, cy: -hd * 0.05, r: w * 0.28, fill: '#4b5a46', stroke: '#94a3b8', 'stroke-width': Math.max(0.03, 1.0 * pxScale), 'pointer-events': 'none' }, g);
+        createSvgEl('rect', { x: -0.05, y: -hd * 0.72, width: 0.10, height: hd * 0.68, fill: '#64748b', 'pointer-events': 'none' }, g);
+      } else if (pr.key === 'car_sedan') {
+        createSvgEl('rect', { x: (-hw * 0.74).toFixed(2), y: (hd * 0.16).toFixed(2), width: (w * 0.74).toFixed(2), height: (d * 0.14).toFixed(2), rx: 0.04, fill: '#3d6c89', 'pointer-events': 'none' }, g);
+      }
+    } else if (pr.key === 'tent_field') {
+      createSvgEl('rect', { x: -hw, y: -hd, width: w, height: d, rx: 0.06, fill: pr.color, stroke: pr.accentColor, 'stroke-width': Math.max(0.04, 1.4 * pxScale) }, g);
+      createSvgEl('line', { x1: -hw, y1: -hd, x2: hw, y2: hd, stroke: pr.accentColor, 'stroke-opacity': '0.55', 'stroke-width': Math.max(0.03, 1.0 * pxScale), 'pointer-events': 'none' }, g);
+      createSvgEl('line', { x1: -hw, y1: hd, x2: hw, y2: -hd, stroke: pr.accentColor, 'stroke-opacity': '0.55', 'stroke-width': Math.max(0.03, 1.0 * pxScale), 'pointer-events': 'none' }, g);
+      createSvgEl('line', { x1: -hw, y1: 0, x2: hw, y2: 0, stroke: '#cbd5e1', 'stroke-width': Math.max(0.04, 1.3 * pxScale), 'pointer-events': 'none' }, g);
+    } else if (pr.key === 'sandbag_nest') {
+      createSvgEl('rect', { x: -hw, y: -hd, width: w, height: d, rx: 0.16, fill: pr.color, stroke: '#5c4b28', 'stroke-width': Math.max(0.03, 1.2 * pxScale) }, g);
+      for (let bx = -hw + 0.35; bx <= hw - 0.35; bx += 0.55) {
+        createSvgEl('line', { x1: bx.toFixed(2), y1: -hd, x2: bx.toFixed(2), y2: hd, stroke: '#6e5c36', 'stroke-width': Math.max(0.02, 0.9 * pxScale), 'pointer-events': 'none' }, g);
+      }
+    } else if (pr.key === 'chest_wood' || pr.key === 'crate_metal') {
+      createSvgEl('rect', { x: -hw, y: -hd, width: w, height: d, rx: 0.04, fill: pr.color, stroke: pr.accentColor, 'stroke-width': Math.max(0.04, 1.3 * pxScale) }, g);
+      createSvgEl('line', { x1: -hw, y1: -hd, x2: hw, y2: hd, stroke: pr.accentColor, 'stroke-opacity': '0.6', 'stroke-width': Math.max(0.03, 0.9 * pxScale), 'pointer-events': 'none' }, g);
+      createSvgEl('line', { x1: -hw, y1: hd, x2: hw, y2: -hd, stroke: pr.accentColor, 'stroke-opacity': '0.6', 'stroke-width': Math.max(0.03, 0.9 * pxScale), 'pointer-events': 'none' }, g);
+    } else if (pr.key === 'bed_frame') {
+      createSvgEl('rect', { x: -hw, y: -hd, width: w, height: d, rx: 0.05, fill: '#334155', stroke: '#94a3b8', 'stroke-width': Math.max(0.03, 1.1 * pxScale) }, g);
+      createSvgEl('rect', { x: -hw + 0.08, y: -hd + 0.08, width: w * 0.25, height: d - 0.16, rx: 0.06, fill: '#e2e8f0', 'pointer-events': 'none' }, g);
+      createSvgEl('rect', { x: (-hw + w * 0.36).toFixed(2), y: (-hd + 0.06).toFixed(2), width: (w * 0.60).toFixed(2), height: (d - 0.12).toFixed(2), rx: 0.04, fill: '#475569', 'pointer-events': 'none' }, g);
+    } else if (pr.key === 'sofa_couch') {
+      createSvgEl('rect', { x: -hw, y: -hd, width: w, height: d, rx: 0.10, fill: pr.color, stroke: pr.accentColor, 'stroke-width': Math.max(0.04, 1.2 * pxScale) }, g);
+      createSvgEl('rect', { x: -hw + 0.10, y: -hd + 0.08, width: w - 0.20, height: d * 0.26, rx: 0.05, fill: '#3f3445', 'pointer-events': 'none' }, g);
+    } else {
+      createSvgEl('rect', { x: -hw, y: -hd, width: w, height: d, rx: 0.05, fill: pr.color, stroke: pr.accentColor, 'stroke-width': Math.max(0.04, 1.3 * pxScale) }, g);
+      if (obj.flipped) {
+        createSvgEl('line', { x1: -hw, y1: 0, x2: hw, y2: 0, stroke: '#fbbf24', 'stroke-width': Math.max(0.04, 1.4 * pxScale), 'pointer-events': 'none' }, g);
+      }
+    }
+  }
+
+  // Draggable Rotation Nose Handle when selected (non-circle or rotatable)
+  if (isSelected && interactive) {
+    const hDist = obj.shape === 'circle' ? ((obj.canopyRadiusM || obj.radiusM || 0.8) + 0.65) : ((obj.depthM || 1.2) * 0.5 + 0.75);
+    createSvgEl('line', {
+      x1: 0, y1: 0, x2: 0, y2: -hDist,
+      stroke: '#38bdf8', 'stroke-width': Math.max(0.04, 1.2 * pxScale), 'pointer-events': 'none'
+    }, g);
+    createSvgEl('circle', {
+      cx: 0, cy: -hDist, r: Math.max(0.16, 4.5 * pxScale),
+      fill: '#38bdf8', stroke: '#0e1217', 'stroke-width': Math.max(0.04, 1.2 * pxScale),
+      'data-obj-handle': 'rotate', 'data-object-id': obj.id, style: 'cursor:grab;'
+    }, g);
+  }
+
+  if (viewW <= 56 || isSelected) {
+    const lblY = obj.shape === 'circle' ? ((obj.canopyRadiusM || obj.radiusM || 0.6) + 0.55) : ((obj.depthM || 1.2) * 0.5 + 0.55);
+    const lbl = createSvgEl('text', {
+      x: cx.toFixed(2), y: (cy + lblY + 1.8 * pxScale).toFixed(2),
+      'text-anchor': 'middle', fill: isSelected ? '#7dd3fc' : '#94a3b8',
+      'font-size': Math.max(0.28, 9.5 * pxScale).toFixed(3), 'pointer-events': 'none'
+    }, canopyLayer);
+    const st = obj.flipped ? ' [Flipped]' : (pr.isHeatSource ? (obj.lit ? ' [Lit]' : ' [Out]') : '');
+    const intTag = eff.integrityPct < 100 ? ` ${Math.round(eff.integrityPct)}%` : '';
+    lbl.textContent = (obj.label || pr.shortLabel) + st + intTag;
+  }
+}
+
 export function renderTacticalMap(db, lastSimResult = null, engagement = null, options = {}) {
   const playerMode = Boolean(options?.playerMode);
   const container = options?.container || document.getElementById('tactical-map-container');
@@ -130,9 +324,11 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null, o
   const terrainLayer = createSvgEl('g', { 'pointer-events': !playerMode && mapState.tool === 'select' ? 'auto' : 'none' }, svg);
   const gridLayer = createSvgEl('g', {}, svg);
   const obsLayer = createSvgEl('g', {}, svg);
+  const objLayer = createSvgEl('g', {}, svg);
   const smokeLayer = createSvgEl('g', {}, svg);
   const rayLayer = createSvgEl('g', {}, svg);
   const tokenLayer = createSvgEl('g', {}, svg);
+  const canopyLayer = createSvgEl('g', { 'pointer-events': 'none' }, svg);
   const hudLayer = createSvgEl('g', { 'pointer-events': 'none' }, svg);
 
   // Metric Grid: 1m default resolution, auto-thinning smoothly when zoomed far out
@@ -519,9 +715,28 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null, o
     }, obsLayer);
   }
 
+  // Render Combat Map Objects (trees, bushes, boulders, tents, campfires, furniture, crates, parked vehicles)
+  const mapObjects = Array.isArray(mapState.objects) ? mapState.objects : [];
+  const selectedObjId = playerMode ? null : mapState.selectedObjectId;
+  mapObjects.forEach((obj) => {
+    renderMapObjectSvg(objLayer, canopyLayer, obj, obj.id === selectedObjId, pxScale, !playerMode && mapState.tool === 'select', viewW, false);
+  });
+  if (!playerMode && mapViewState.drag && mapViewState.drag.mode === 'place_object') {
+    const dp = mapViewState.drag;
+    renderMapObjectSvg(objLayer, canopyLayer, {
+      id: '__preview__',
+      preset: dp.preset,
+      xM: dp.xM,
+      yM: dp.yM,
+      rotationDeg: dp.rotationDeg || 0,
+      scale: dp.scale || 1.0,
+      lit: true
+    }, false, pxScale, false, viewW, true);
+  }
+
   // Shooter -> Target Line of Fire & simulated shot rays
   const losSummary = shooter && target && shooter.id !== target.id
-    ? evaluateLosCoverSummary(shooter, target, obstacles)
+    ? evaluateLosCoverSummary(shooter, target, obstacles, mapObjects)
     : { state: 'none', hits: [], blockedHits: [] };
 
   if (!playerMode && shooter && target && shooter.id !== target.id && shooter.pos && target.pos) {
@@ -1433,6 +1648,7 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null, o
       smokeClouds,
       obstacles,
       terrainFeatures,
+      mapObjects,
       useMapEndpoints: true
     });
     let coverSuffix = '';
@@ -1472,19 +1688,30 @@ export function renderTacticalMap(db, lastSimResult = null, engagement = null, o
   const syncBtn = document.getElementById('btn-map-sync');
   if (syncBtn) syncBtn.classList.toggle('active', Boolean(mapState.syncGeometry));
 
-  container.classList.toggle('is-drawing', mapState.tool === 'wall' || mapState.tool === 'smoke' || mapState.tool === 'terrain' || mapState.tool === 'grenade_aim' || mapState.tool === 'move');
+  container.classList.toggle('is-drawing', mapState.tool === 'wall' || mapState.tool === 'smoke' || mapState.tool === 'terrain' || mapState.tool === 'object' || mapState.tool === 'grenade_aim' || mapState.tool === 'move');
   document.getElementById('btn-map-tool-select')?.classList.toggle('active', mapState.tool === 'select');
   document.getElementById('btn-map-tool-move')?.classList.toggle('active', mapState.tool === 'move');
   document.getElementById('btn-map-tool-wall')?.classList.toggle('active', mapState.tool === 'wall');
   document.getElementById('btn-map-tool-smoke')?.classList.toggle('active', mapState.tool === 'smoke');
   document.getElementById('btn-map-tool-terrain')?.classList.toggle('active', mapState.tool === 'terrain');
+  document.getElementById('btn-map-tool-object')?.classList.toggle('active', mapState.tool === 'object');
   document.getElementById('map-move-opts')?.classList.toggle('hidden', mapState.tool !== 'move');
   document.getElementById('map-wall-draw-opts')?.classList.toggle('hidden', mapState.tool !== 'wall');
   document.getElementById('map-smoke-draw-opts')?.classList.toggle('hidden', mapState.tool !== 'smoke');
   document.getElementById('map-terrain-draw-opts')?.classList.toggle('hidden', mapState.tool !== 'terrain');
+  document.getElementById('map-object-draw-opts')?.classList.toggle('hidden', mapState.tool !== 'object');
   document.getElementById('btn-map-clear-smoke')?.classList.toggle('hidden', smokeClouds.length === 0);
   document.getElementById('btn-map-clear-terrain')?.classList.toggle('hidden', terrainFeatures.length === 0);
+  document.getElementById('btn-map-clear-objects')?.classList.toggle('hidden', mapObjects.length === 0);
   document.getElementById('btn-exp-pick-point')?.classList.toggle('active', mapState.tool === 'grenade_aim');
+
+  const objDrawPresetEl = document.getElementById('map-obj-draw-preset');
+  const objDrawRotEl = document.getElementById('map-obj-draw-rot');
+  const objDrawScaleEl = document.getElementById('map-obj-draw-scale');
+  populateMapObjectPresetSelect(objDrawPresetEl);
+  if (objDrawPresetEl && document.activeElement !== objDrawPresetEl) objDrawPresetEl.value = mapState.objectDrawDefaults?.preset || 'tree_oak';
+  if (objDrawRotEl && document.activeElement !== objDrawRotEl) objDrawRotEl.value = mapState.objectDrawDefaults?.rotationDeg ?? 0;
+  if (objDrawScaleEl && document.activeElement !== objDrawScaleEl) objDrawScaleEl.value = mapState.objectDrawDefaults?.scale ?? 1.0;
 
   const terDrawTypeEl = document.getElementById('map-terrain-type');
   const terDrawRadEl = document.getElementById('map-terrain-radius');

@@ -1,4 +1,24 @@
 import { PROPELLANT_CLASSES } from './internal-ballistics.js';
+import { COVER_MATERIALS } from './terminal.js';
+import { TERRAIN_PRESETS } from './terrain.js';
+import { normalizeObstacleObject } from './cover-damage.js';
+import {
+  MAP_OBJECT_PRESETS,
+  CHASE_OBJECT_PRESETS,
+  TRAFFIC_DENSITY_PRESETS,
+  TRAFFIC_FLOW_MODES,
+  normalizeMapObject,
+  normalizeChaseObject,
+  populateTrafficPack
+} from './map-objects.js';
+import {
+  CHASE_OBSTACLE_PRESETS,
+  ROAD_PRESETS,
+  sampleRoadPoseAtY,
+  normalizeChaseObstacle,
+  normalizeChaseTerrain
+} from './vehicle-map.js';
+import { SURFACE_TYPES, normalizeAngleDeg } from './vehicles.js';
 
 export const AI_CFG_STORAGE_KEY = 'tactsim_gemini_cfg_v1';
 export const DEFAULT_AI_MODEL = 'gemini-2.5-flash';
@@ -2412,4 +2432,442 @@ export async function queryGeminiForVehicleUnit({ apiKey, model, query, fetchImp
     model: chosenModel
   };
 }
+
+/**
+ * Use Gemini API to generate a complete 2D Tactical Combat Map scene (walls, doors, terrain, objects, smoke)
+ * scaled around existing combatant positions.
+ */
+export async function queryGeminiForCombatMap({
+  apiKey,
+  model,
+  query,
+  combatantPositions = [],
+  viewCenter = { xM: 0, yM: 0 },
+  viewWidthM = 32,
+  fetchImpl
+}) {
+  const matKeys = Object.keys(COVER_MATERIALS).filter((k) => k !== 'none');
+  const terKeys = Object.keys(TERRAIN_PRESETS);
+  const objKeys = Object.keys(MAP_OBJECT_PRESETS);
+  const lightKeys = ['daylight', 'twilight', 'starlight', 'pitch_dark'];
+  const agentKeys = ['none', 'riot_cs', 'choking_cl2', 'asphyx_co', 'nerve_sarin', 'nerve_vx'];
+
+  const schema = {
+    type: 'OBJECT',
+    required: ['sceneName', 'summary', 'obstacles', 'terrainFeatures', 'objects'],
+    properties: {
+      sceneName: { type: 'STRING' },
+      summary: { type: 'STRING' },
+      suggestedSpanM: { type: 'NUMBER', description: 'Camera width in meters (18 to 80)' },
+      applyEnvironment: { type: 'BOOLEAN', description: 'Set true ONLY when prompt describes darkness, fog, dusk, rain, or wind' },
+      ambientLight: { type: 'STRING', enum: lightKeys },
+      visibilityM: { type: 'NUMBER' },
+      windSpeedMs: { type: 'NUMBER' },
+      obstacles: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          required: ['label', 'x1M', 'y1M', 'x2M', 'y2M', 'material', 'thicknessMm', 'heightTier', 'obsKind'],
+          properties: {
+            label: { type: 'STRING' },
+            x1M: { type: 'NUMBER' },
+            y1M: { type: 'NUMBER' },
+            x2M: { type: 'NUMBER' },
+            y2M: { type: 'NUMBER' },
+            material: { type: 'STRING', enum: matKeys },
+            thicknessMm: { type: 'NUMBER' },
+            heightTier: { type: 'STRING', enum: ['low', 'medium', 'high'] },
+            obsKind: { type: 'STRING', enum: ['wall', 'door'] },
+            doorSwing: { type: 'STRING', enum: ['inswing', 'outswing'] },
+            lockState: { type: 'STRING', enum: ['none', 'latch', 'deadbolt', 'security_3pt', 'barricaded'] },
+            doorOpen: { type: 'BOOLEAN' }
+          }
+        }
+      },
+      terrainFeatures: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          required: ['type', 'label', 'radiusM', 'pts'],
+          properties: {
+            type: { type: 'STRING', enum: terKeys },
+            label: { type: 'STRING' },
+            radiusM: { type: 'NUMBER' },
+            pts: {
+              type: 'ARRAY',
+              items: {
+                type: 'OBJECT',
+                required: ['xM', 'yM'],
+                properties: {
+                  xM: { type: 'NUMBER' },
+                  yM: { type: 'NUMBER' }
+                }
+              }
+            }
+          }
+        }
+      },
+      objects: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          required: ['preset', 'label', 'xM', 'yM'],
+          properties: {
+            preset: { type: 'STRING', enum: objKeys },
+            label: { type: 'STRING' },
+            xM: { type: 'NUMBER' },
+            yM: { type: 'NUMBER' },
+            rotationDeg: { type: 'NUMBER' },
+            scale: { type: 'NUMBER' },
+            lit: { type: 'BOOLEAN' },
+            flipped: { type: 'BOOLEAN' }
+          }
+        }
+      },
+      smokeClouds: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          required: ['label', 'xM', 'yM', 'preset', 'baseRadiusM'],
+          properties: {
+            label: { type: 'STRING' },
+            xM: { type: 'NUMBER' },
+            yM: { type: 'NUMBER' },
+            preset: { type: 'STRING', enum: ['light', 'tactical', 'dense'] },
+            baseRadiusM: { type: 'NUMBER' },
+            color: { type: 'STRING' },
+            irBlocking: { type: 'BOOLEAN' },
+            toxicAgent: { type: 'STRING', enum: agentKeys }
+          }
+        }
+      }
+    }
+  };
+
+  const posSummary = (combatantPositions || []).length > 0
+    ? combatantPositions.map((c) => `${c.name} (${c.xM.toFixed(1)}, ${c.yM.toFixed(1)})`).join('; ')
+    : 'None';
+
+  const systemText = [
+    'You are an expert tactical tabletop RPG level designer using metric coordinates (+X East, +Y North in meters).',
+    'Build realistic, spatially coherent tactical battlemaps from the GM prompt.',
+    `Available wall materials: ${matKeys.join(', ')}.`,
+    `Available terrain types: ${terKeys.join(', ')} (use 2-5 polyline points for roads/streams/ditches, or 1-3 points for mud/foliage/hazard patches).`,
+    `Available object presets: ${objKeys.join(', ')}.`,
+    'Design guidelines:',
+    '- Anchor the scene centered cleanly around the active combatants/viewCenter so features are immediately useful in combat!',
+    '- For buildings/rooms, enclose rectangular walls with high heightTier (brick/concrete/hardwood) leaving doorway segments marked obsKind="door", and furnish interiors with table_wood, desk_steel, sofa_couch, bookshelf, bed_frame, chest_wood, crate_metal.',
+    '- For outdoor/camp scenes, scatter tree_oak, tree_pine, bush_dense, boulder, log_fallen, campfire (lit=true), tent_field, dirt/gravel roads, and tall_grass patches.',
+    '- Keep individual walls >= 1.2m long and avoid stacking unrelated objects on identical coordinates.',
+    'Return ONLY valid JSON matching the schema.'
+  ].join('\n');
+
+  const enrichedQuery = [
+    `Scene request: ${String(query || '').trim()}`,
+    `Map context: center ~ (${(viewCenter.xM || 0).toFixed(1)}, ${(viewCenter.yM || 0).toFixed(1)})m, span ~${Math.round(viewWidthM || 32)}m.`,
+    `Active combatants: ${posSummary}.`
+  ].join('\n');
+
+  const { parsed, chosenModel } = await requestGeminiJson({
+    apiKey,
+    model,
+    query: enrichedQuery,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  const ts = Date.now().toString(36).slice(-4);
+  const rawObs = Array.isArray(parsed?.obstacles) ? parsed.obstacles.slice(0, 28) : [];
+  const obstacles = rawObs
+    .filter((o) => o && Math.hypot((Number(o.x2M) || 0) - (Number(o.x1M) || 0), (Number(o.y2M) || 0) - (Number(o.y1M) || 0)) >= 0.4)
+    .map((o, idx) => normalizeObstacleObject({
+      id: `obs_ai_${ts}_${idx + 1}`,
+      label: String(o.label || 'Cover').slice(0, 48),
+      x1M: cleanNum(o.x1M, -200, 200, 0, 1),
+      y1M: cleanNum(o.y1M, -200, 200, 0, 1),
+      x2M: cleanNum(o.x2M, -200, 200, 2, 1),
+      y2M: cleanNum(o.y2M, -200, 200, 0, 1),
+      material: cleanEnum(o.material, matKeys, 'concrete'),
+      thicknessMm: cleanNum(o.thicknessMm, 2, 1500, COVER_MATERIALS[o.material]?.defaultMm || 100, 0),
+      heightTier: cleanEnum(o.heightTier, ['low', 'medium', 'high'], 'medium'),
+      obsKind: o.obsKind === 'door' ? 'door' : 'wall',
+      doorSwing: o.doorSwing === 'outswing' ? 'outswing' : 'inswing',
+      lockState: cleanEnum(o.lockState, ['none', 'latch', 'deadbolt', 'security_3pt', 'barricaded'], o.obsKind === 'door' ? 'deadbolt' : 'none'),
+      doorOpen: Boolean(o.doorOpen)
+    }, idx));
+
+  const rawTer = Array.isArray(parsed?.terrainFeatures) ? parsed.terrainFeatures.slice(0, 18) : [];
+  const terrainFeatures = rawTer
+    .filter((t) => t && Array.isArray(t.pts) && t.pts.length > 0)
+    .map((t, idx) => {
+      const tKey = cleanEnum(t.type, terKeys, 'mud');
+      const preset = TERRAIN_PRESETS[tKey];
+      return {
+        id: `ter_ai_${ts}_${idx + 1}`,
+        type: tKey,
+        label: String(t.label || preset.label).slice(0, 48),
+        radiusM: cleanNum(t.radiusM, 0.5, 14, preset.defaultRadiusM || 2.5, 1),
+        pts: t.pts.slice(0, 12).map((p) => ({
+          xM: cleanNum(p?.xM, -200, 200, 0, 1),
+          yM: cleanNum(p?.yM, -200, 200, 0, 1)
+        }))
+      };
+    });
+
+  const rawObjs = Array.isArray(parsed?.objects) ? parsed.objects.slice(0, 40) : [];
+  const objects = rawObjs.map((o, idx) => normalizeMapObject({
+    id: `mobj_ai_${ts}_${idx + 1}`,
+    preset: cleanEnum(o?.preset, objKeys, 'crate_metal'),
+    label: String(o?.label || MAP_OBJECT_PRESETS[o?.preset]?.shortLabel || 'Object').slice(0, 44),
+    xM: cleanNum(o?.xM, -200, 200, 0, 1),
+    yM: cleanNum(o?.yM, -200, 200, 0, 1),
+    rotationDeg: normalizeAngleDeg(cleanNum(o?.rotationDeg, -360, 720, 0, 0)),
+    scale: cleanNum(o?.scale, 0.5, 2.5, 1.0, 1),
+    lit: o?.lit !== undefined ? Boolean(o.lit) : undefined,
+    flipped: Boolean(o?.flipped)
+  }, idx));
+
+  const rawSmk = Array.isArray(parsed?.smokeClouds) ? parsed.smokeClouds.slice(0, 6) : [];
+  const smokeClouds = rawSmk.map((s, idx) => ({
+    id: `smk_ai_${ts}_${idx + 1}`,
+    label: String(s?.label || 'Smoke').slice(0, 40),
+    xM: cleanNum(s?.xM, -200, 200, 0, 1),
+    yM: cleanNum(s?.yM, -200, 200, 0, 1),
+    zM: 0,
+    preset: cleanEnum(s?.preset, ['light', 'tactical', 'dense'], 'tactical'),
+    baseRadiusM: cleanNum(s?.baseRadiusM, 1.5, 20, 5.0, 1),
+    peakDensity: s?.preset === 'dense' ? 1.15 : (s?.preset === 'light' ? 0.36 : 0.72),
+    durationSec: 0,
+    ageSec: 0,
+    fadeOutSec: 12,
+    rampUpSec: 7.0,
+    color: typeof s?.color === 'string' && /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : '#cbd5e1',
+    irBlocking: Boolean(s?.irBlocking),
+    toxicAgent: cleanEnum(s?.toxicAgent, agentKeys, 'none'),
+    isGmManual: true
+  }));
+
+  return {
+    sceneName: String(parsed?.sceneName || 'AI Tactical Scene').trim(),
+    summary: String(parsed?.summary || '').trim(),
+    suggestedSpanM: parsed?.suggestedSpanM ? cleanNum(parsed.suggestedSpanM, 14, 90, viewWidthM, 0) : null,
+    environmentPatch: parsed?.applyEnvironment
+      ? {
+          ambientLight: cleanEnum(parsed.ambientLight, lightKeys, 'daylight'),
+          visibilityM: parsed.visibilityM ? cleanNum(parsed.visibilityM, 5, 10000, 5000, 0) : null,
+          windSpeedMs: parsed.windSpeedMs !== undefined ? cleanNum(parsed.windSpeedMs, 0, 35, 3, 1) : null
+        }
+      : null,
+    obstacles,
+    terrainFeatures,
+    objects,
+    smokeClouds,
+    model: chosenModel
+  };
+}
+
+/**
+ * Use Gemini API to generate a complete Vehicle Chase Map scene (road geometry, surface,
+ * roadblocks/barriers, terrain hazards, roadside props/buildings, and live traffic)
+ * aligned accurately to the road curve via road-relative coordinates.
+ */
+export async function queryGeminiForVehicleMap({
+  apiKey,
+  model,
+  query,
+  centerYM = 0,
+  roadKey = 'highway_sweep',
+  fetchImpl
+}) {
+  const roadKeys = Object.keys(ROAD_PRESETS);
+  const surfKeys = Object.keys(SURFACE_TYPES);
+  const obsKeys = Object.keys(CHASE_OBSTACLE_PRESETS);
+  const objKeys = Object.keys(CHASE_OBJECT_PRESETS);
+  const denKeys = Object.keys(TRAFFIC_DENSITY_PRESETS);
+  const flowKeys = Object.keys(TRAFFIC_FLOW_MODES);
+
+  const schema = {
+    type: 'OBJECT',
+    required: ['sceneName', 'summary', 'roadPreset', 'surfaceKey', 'trafficConfig', 'obstacles', 'terrainZones', 'objects'],
+    properties: {
+      sceneName: { type: 'STRING' },
+      summary: { type: 'STRING' },
+      roadPreset: { type: 'STRING', enum: roadKeys },
+      surfaceKey: { type: 'STRING', enum: surfKeys },
+      trafficConfig: {
+        type: 'OBJECT',
+        required: ['density', 'flow', 'speedKmh'],
+        properties: {
+          density: { type: 'STRING', enum: denKeys },
+          flow: { type: 'STRING', enum: flowKeys },
+          speedKmh: { type: 'NUMBER' }
+        }
+      },
+      obstacles: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          required: ['preset', 'label', 'alongRoadM', 'lateralOffsetM', 'spanM', 'acrossRoad'],
+          properties: {
+            preset: { type: 'STRING', enum: obsKeys },
+            label: { type: 'STRING' },
+            alongRoadM: { type: 'NUMBER', description: 'Distance forward (+) or behind (-) along the road in meters (-80 to +450)' },
+            lateralOffsetM: { type: 'NUMBER', description: 'Lateral offset from road centerline in meters (-25 left to +25 right; 0=center of road)' },
+            spanM: { type: 'NUMBER', description: 'Barrier length in meters (2 to 24)' },
+            acrossRoad: { type: 'BOOLEAN', description: 'true = spans perpendicular across lane/road; false = runs parallel along shoulder' }
+          }
+        }
+      },
+      terrainZones: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          required: ['surfaceKey', 'label', 'alongRoadM', 'lateralOffsetM', 'radiusM'],
+          properties: {
+            surfaceKey: { type: 'STRING', enum: surfKeys },
+            label: { type: 'STRING' },
+            alongRoadM: { type: 'NUMBER' },
+            lateralOffsetM: { type: 'NUMBER' },
+            radiusM: { type: 'NUMBER' }
+          }
+        }
+      },
+      objects: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          required: ['preset', 'label', 'alongRoadM', 'lateralOffsetM'],
+          properties: {
+            preset: { type: 'STRING', enum: objKeys },
+            label: { type: 'STRING' },
+            alongRoadM: { type: 'NUMBER' },
+            lateralOffsetM: { type: 'NUMBER' },
+            rotationDeg: { type: 'NUMBER' },
+            scale: { type: 'NUMBER' }
+          }
+        }
+      }
+    }
+  };
+
+  const systemText = [
+    'You are a high-speed vehicle chase & tactical convoy encounter designer.',
+    `Road presets: ${roadKeys.join(', ')}.`,
+    `Road surfaces: ${surfKeys.join(', ')}.`,
+    `Barriers: ${obsKeys.join(', ')}.`,
+    `Roadside/scene objects: ${objKeys.join(', ')}.`,
+    `Traffic densities: ${denKeys.join(', ')}; flows: ${flowKeys.join(', ')}.`,
+    'All coordinates use ROAD-RELATIVE positions: alongRoadM (meters ahead/behind center, typically -40 to +280) and lateralOffsetM (meters left/right of road centerline; road width is ~12-14m so +-2.5m is on the lanes, +-10..24m is roadside trees/buildings).',
+    'Match traffic, roadblocks, wrecks, buildings, trees, ice/mud patches, and barriers naturally to the requested setting.',
+    'Return ONLY valid JSON matching the schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel } = await requestGeminiJson({
+    apiKey,
+    model,
+    query: `Chase scene request: ${String(query || '').trim()} (current road: ${roadKey}, active focus Y=${Math.round(centerYM)}m).`,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  const ts = Date.now().toString(36).slice(-4);
+  const chosenRoad = cleanEnum(parsed?.roadPreset, roadKeys, roadKey || 'highway_sweep');
+  const chosenSurface = cleanEnum(parsed?.surfaceKey, surfKeys, 'dry_asphalt');
+
+  const roadPointAt = (alongM, latM) => {
+    const yAbs = centerYM + alongM;
+    const pose = sampleRoadPoseAtY(chosenRoad, yAbs);
+    const rad = (pose.tangentDeg || 0) * (Math.PI / 180);
+    return {
+      xM: cleanNum(pose.xM + Math.cos(rad) * latM, -3000, 3000, 0, 1),
+      yM: cleanNum(yAbs - Math.sin(rad) * latM, -3000, 6000, 0, 1),
+      tangentDeg: pose.tangentDeg || 0
+    };
+  };
+
+  const rawObs = Array.isArray(parsed?.obstacles) ? parsed.obstacles.slice(0, 16) : [];
+  const obstacles = rawObs.map((o, idx) => {
+    const along = cleanNum(o?.alongRoadM, -120, 500, 60, 1);
+    const lat = cleanNum(o?.lateralOffsetM, -45, 45, 0, 1);
+    const span = cleanNum(o?.spanM, 2, 26, 7, 1);
+    const pt = roadPointAt(along, lat);
+    const dirDeg = pt.tangentDeg + (o?.acrossRoad !== false ? 90 : 0);
+    const dirRad = dirDeg * (Math.PI / 180);
+    const dx = Math.sin(dirRad) * span * 0.5;
+    const dy = Math.cos(dirRad) * span * 0.5;
+    return normalizeChaseObstacle({
+      id: `vobs_ai_${ts}_${idx + 1}`,
+      preset: cleanEnum(o?.preset, obsKeys, 'jersey_barrier'),
+      label: String(o?.label || 'Road Barrier').slice(0, 44),
+      x1M: Math.round((pt.xM - dx) * 10) / 10,
+      y1M: Math.round((pt.yM - dy) * 10) / 10,
+      x2M: Math.round((pt.xM + dx) * 10) / 10,
+      y2M: Math.round((pt.yM + dy) * 10) / 10
+    }, idx);
+  });
+
+  const rawTer = Array.isArray(parsed?.terrainZones) ? parsed.terrainZones.slice(0, 12) : [];
+  const terrainZones = rawTer.map((t, idx) => {
+    const along = cleanNum(t?.alongRoadM, -120, 500, 80, 1);
+    const lat = cleanNum(t?.lateralOffsetM, -45, 45, 0, 1);
+    const pt = roadPointAt(along, lat);
+    return normalizeChaseTerrain({
+      id: `vter_ai_${ts}_${idx + 1}`,
+      surfaceKey: cleanEnum(t?.surfaceKey, surfKeys, 'ice_snow'),
+      label: String(t?.label || 'Hazard Patch').slice(0, 44),
+      xM: pt.xM,
+      yM: pt.yM,
+      radiusM: cleanNum(t?.radiusM, 4, 80, 14, 0)
+    }, idx);
+  });
+
+  const rawObjs = Array.isArray(parsed?.objects) ? parsed.objects.slice(0, 32) : [];
+  const objects = rawObjs.map((o, idx) => {
+    const along = cleanNum(o?.alongRoadM, -140, 500, 40, 1);
+    const lat = cleanNum(o?.lateralOffsetM, -60, 60, 12, 1);
+    const pt = roadPointAt(along, lat);
+    const pKey = cleanEnum(o?.preset, objKeys, 'vobj_tree_clump');
+    return normalizeChaseObject({
+      id: `vcobj_ai_${ts}_${idx + 1}`,
+      preset: pKey,
+      label: String(o?.label || CHASE_OBJECT_PRESETS[pKey]?.shortLabel || 'Object').slice(0, 44),
+      xM: pt.xM,
+      yM: pt.yM,
+      rotationDeg: normalizeAngleDeg(cleanNum(o?.rotationDeg, -360, 720, pt.tangentDeg, 0)),
+      scale: cleanNum(o?.scale, 0.5, 3.0, 1.0, 1)
+    }, idx);
+  });
+
+  const rawCfg = parsed?.trafficConfig || {};
+  const trafficConfig = {
+    density: cleanEnum(rawCfg.density, denKeys, 'moderate'),
+    flow: cleanEnum(rawCfg.flow, flowKeys, 'two_way'),
+    speedKmh: cleanNum(rawCfg.speedKmh, 10, 140, 75, 0)
+  };
+  const traffic = trafficConfig.density !== 'off'
+    ? populateTrafficPack({
+        roadKey: chosenRoad,
+        densityKey: trafficConfig.density,
+        flowMode: trafficConfig.flow,
+        cruiseKmh: trafficConfig.speedKmh,
+        centerYM
+      })
+    : [];
+
+  return {
+    sceneName: String(parsed?.sceneName || 'AI Chase Scene').trim(),
+    summary: String(parsed?.summary || '').trim(),
+    roadPreset: chosenRoad,
+    surfaceKey: chosenSurface,
+    trafficConfig,
+    traffic,
+    obstacles,
+    terrainZones,
+    objects,
+    model: chosenModel
+  };
+}
+
 

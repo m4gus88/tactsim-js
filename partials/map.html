@@ -12,9 +12,12 @@
         <button type="button" class="toggle-btn" id="btn-map-tool-wall" title="Click and drag on map to place cover or walls">Add Wall / Cover</button>
         <button type="button" class="toggle-btn" id="btn-map-tool-smoke" title="Click on map to drop GM smoke screen">Add Smoke</button>
         <button type="button" class="toggle-btn" id="btn-map-tool-terrain" title="Click or drag on map to paint roads, foliage, mud, or water">Paint Terrain</button>
+        <button type="button" class="toggle-btn" id="btn-map-tool-object" title="Click or drag on map to place trees, furniture, chests, campfires, or vehicles">Add Object</button>
+        <button type="button" class="toggle-btn" id="btn-map-tool-ai" title="Describe a setting and let Gemini AI populate cover, terrain, and map objects">AI Scene</button>
       </div>
       <button type="button" class="btn btn-sm hidden" id="btn-map-clear-smoke" title="Clear all smoke clouds from map">Clear Smoke</button>
       <button type="button" class="btn btn-sm hidden" id="btn-map-clear-terrain" title="Clear all painted terrain features from map">Clear Terrain</button>
+      <button type="button" class="btn btn-sm hidden" id="btn-map-clear-objects" title="Clear all placed objects from map">Clear Objects</button>
       <button type="button" class="toggle-btn active" id="btn-map-sync" title="Automatically sync Range, Azimuth, and Target Aspect from map tokens">Sync Geo</button>
       <div class="map-zoom-controls">
         <button type="button" class="btn btn-sm" id="btn-map-zoom-out" title="Zoom Out">−</button>
@@ -104,6 +107,42 @@
       <label for="map-terrain-radius">Brush Radius (m)</label>
       <input type="number" id="map-terrain-radius" min="0.5" max="15" step="0.5" value="2.5" />
     </div>
+  </div>
+
+  <div class="map-draw-opts hidden" id="map-object-draw-opts">
+    <span class="map-draw-hint">Click map to drop object (or drag to aim rotation):</span>
+    <div class="map-field-inline">
+      <label for="map-obj-draw-preset">Object</label>
+      <select id="map-obj-draw-preset"></select>
+    </div>
+    <div class="map-field-inline">
+      <label for="map-obj-draw-rot">Rot (°)</label>
+      <input type="number" id="map-obj-draw-rot" min="0" max="359" step="15" value="0" style="width:62px;" />
+    </div>
+    <div class="map-field-inline">
+      <label for="map-obj-draw-scale">Scale</label>
+      <input type="number" id="map-obj-draw-scale" min="0.4" max="3.0" step="0.1" value="1.0" style="width:58px;" />
+    </div>
+  </div>
+
+  <div class="map-draw-opts hidden" id="map-ai-draw-opts">
+    <span class="map-draw-hint">AI Map Scene:</span>
+    <input type="text" id="map-ai-query" placeholder="e.g. twilight forest camp with dirt road, tents, campfire, log cover, parked truck" style="flex:1; min-width:230px;" />
+    <label class="map-field-inline" style="cursor:pointer;" title="Replace existing obstacles, terrain, objects, and smoke on the tactical map">
+      <input type="checkbox" id="map-ai-replace" checked />
+      <span>Replace</span>
+    </label>
+    <label class="map-field-inline" style="cursor:pointer;" title="Apply AI-suggested ambient lighting, visibility, and wind speed">
+      <input type="checkbox" id="map-ai-apply-env" checked />
+      <span>Env</span>
+    </label>
+    <button type="button" class="btn btn-sm btn-primary" id="btn-map-ai-generate">Generate</button>
+    <button type="button" class="btn btn-sm" id="btn-map-ai-key-toggle" title="Configure Gemini API key (shared with Data Manager)">Key</button>
+    <span class="map-field-inline hidden" id="map-ai-key-wrap">
+      <input type="password" id="map-ai-key-input" placeholder="Gemini API key" style="width:145px;" />
+      <button type="button" class="btn btn-sm" id="btn-map-ai-key-save">Save</button>
+    </span>
+    <span class="map-draw-hint" id="map-ai-status"></span>
   </div>
 
   <div class="map-draw-opts hidden" id="map-move-opts">
@@ -296,6 +335,53 @@
       </div>
       <div class="map-role-actions">
         <button type="button" class="btn btn-sm btn-danger" id="btn-map-ter-delete">Delete Terrain</button>
+      </div>
+    </div>
+    <div class="map-sel-controls hidden" id="map-sel-object-controls">
+      <div class="map-field-inline">
+        <label for="map-obj-label">Label</label>
+        <input type="text" id="map-obj-label" style="width:120px;" />
+      </div>
+      <div class="map-field-inline">
+        <label for="map-obj-preset">Preset</label>
+        <select id="map-obj-preset"></select>
+      </div>
+      <div class="map-field-inline">
+        <label for="map-obj-x">X (m)</label>
+        <input type="number" id="map-obj-x" step="0.5" value="0" style="width:60px;" />
+      </div>
+      <div class="map-field-inline">
+        <label for="map-obj-y">Y (m)</label>
+        <input type="number" id="map-obj-y" step="0.5" value="0" style="width:60px;" />
+      </div>
+      <div class="map-field-inline">
+        <label for="map-obj-rot">Rot (°)</label>
+        <input type="number" id="map-obj-rot" min="0" max="359" step="15" value="0" style="width:58px;" />
+      </div>
+      <div class="map-field-inline">
+        <label for="map-obj-scale">Scale</label>
+        <input type="number" id="map-obj-scale" min="0.4" max="3.0" step="0.1" value="1.0" style="width:56px;" />
+      </div>
+      <div class="map-field-inline">
+        <label for="map-obj-height">Ht (m)</label>
+        <input type="number" id="map-obj-height" min="0.15" max="10" step="0.1" value="1.1" style="width:58px;" />
+      </div>
+      <div class="map-field-inline">
+        <label for="map-obj-material">Material</label>
+        <select id="map-obj-material"></select>
+      </div>
+      <div class="map-field-inline">
+        <label for="map-obj-thickness">Thick (mm)</label>
+        <input type="number" id="map-obj-thickness" min="1" max="2000" step="1" value="50" style="width:62px;" />
+      </div>
+      <div class="map-field-inline">
+        <label for="map-obj-integrity">Int %</label>
+        <input type="number" id="map-obj-integrity" min="0" max="100" step="5" value="100" style="width:56px;" />
+      </div>
+      <div class="map-role-actions">
+        <button type="button" class="btn btn-sm hidden" id="btn-map-obj-toggle">Flip / Lit</button>
+        <button type="button" class="btn btn-sm" id="btn-map-obj-repair">Repair</button>
+        <button type="button" class="btn btn-sm btn-danger" id="btn-map-obj-delete">Delete Object</button>
       </div>
     </div>
   </div>

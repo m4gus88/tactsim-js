@@ -1,6 +1,7 @@
 import { getSpeciesSpec, normalizePostureForSpecies } from './species.js';
 import { computeEffectiveCapabilities, applyCombatantExertion } from './medical.js';
 import { evaluateTerrainAtPoint } from './terrain.js';
+import { evaluateMapObjectsAtPoint } from './map-objects.js';
 import { isObstacleBlockingAtT, getEffectiveObstacleParams } from './cover-damage.js';
 
 export const MOVE_PACE_PRESETS = {
@@ -88,7 +89,7 @@ export function getCombatantTerrainProfile(combatant, dbOrTerrain = null) {
  * Compute live translational speed (m/s) for a combatant given species, posture,
  * pace, agility, strength-vs-encumbrance, medical mobility capabilities, and terrain.
  */
-export function computeCombatantMoveSpeedMs(combatant, pace = 'tactical', capsOrDb = null, terrainFeatures = null) {
+export function computeCombatantMoveSpeedMs(combatant, pace = 'tactical', capsOrDb = null, terrainFeatures = null, mapObjects = null) {
   if (!combatant) return 0;
   const caps = capsOrDb && capsOrDb.speedByDomain
     ? capsOrDb
@@ -105,7 +106,9 @@ export function computeCombatantMoveSpeedMs(combatant, pace = 'tactical', capsOr
   const moveLimbMult = Number.isFinite(caps.moveLimbSpeedMult) ? caps.moveLimbSpeedMult : 1.0;
   const fatigueMoveMult = caps.fatigue?.moveSpeedMult ?? 1.0;
   const ter = getCombatantTerrainProfile(combatant, terrainFeatures || capsOrDb);
-  const terrainMult = ter && Number.isFinite(ter.moveMult) ? ter.moveMult : 1.0;
+  const objList = Array.isArray(mapObjects) ? mapObjects : (Array.isArray(capsOrDb?.map?.objects) ? capsOrDb.map.objects : null);
+  const objProf = objList && combatant.pos ? evaluateMapObjectsAtPoint(objList, combatant.pos.xM, combatant.pos.yM) : null;
+  const terrainMult = (ter && Number.isFinite(ter.moveMult) ? ter.moveMult : 1.0) * (objProf?.moveMult ?? 1.0);
 
   return Math.round(clamp(basePaceMs * postureMult * moveDomainMult * moveLimbMult * fatigueMoveMult * terrainMult, 0, 22) * 100) / 100;
 }
@@ -229,6 +232,7 @@ export function stepCombatantMovement(combatant, deltaSeconds, db = null) {
 
   const obstacles = Array.isArray(db?.map?.obstacles) ? db.map.obstacles : [];
   const terrainFeatures = Array.isArray(db?.map?.terrainFeatures) ? db.map.terrainFeatures : [];
+  const mapObjects = Array.isArray(db?.map?.objects) ? db.map.objects : [];
   let moved = false;
   let postureChanged = false;
   const completedMoves = [];
@@ -241,7 +245,7 @@ export function stepCombatantMovement(combatant, deltaSeconds, db = null) {
 
     if (item.type === 'waypoint') {
       if (!caps.canMove) break;
-      const speedMs = computeCombatantMoveSpeedMs(combatant, item.pace, caps, terrainFeatures);
+      const speedMs = computeCombatantMoveSpeedMs(combatant, item.pace, caps, terrainFeatures, mapObjects);
       if (speedMs <= 0.01) break;
 
       if (!combatant.pos) combatant.pos = { xM: 0, yM: 0, facingDeg: 0 };
@@ -266,7 +270,7 @@ export function stepCombatantMovement(combatant, deltaSeconds, db = null) {
       }
 
       // Sub-step through terrain zones so speed shifts smoothly when entering/exiting mud, brush, or roads
-      const chunkTime = terrainFeatures.length > 0 ? Math.min(timeLeft, 0.20) : timeLeft;
+      const chunkTime = (terrainFeatures.length > 0 || mapObjects.length > 0) ? Math.min(timeLeft, 0.20) : timeLeft;
       const maxStep = speedMs * chunkTime;
       const stepDist = Math.min(remDist, maxStep);
       const ux = dx / remDist;

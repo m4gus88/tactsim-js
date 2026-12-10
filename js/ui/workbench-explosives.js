@@ -392,6 +392,7 @@ export async function renderExplosiveDetonationResults({
         smokeClouds,
         obstacles,
         terrainFeatures: mapContext?.terrainFeatures || [],
+        mapObjects: mapContext?.mapObjects || [],
         useMapEndpoints: true
       });
       visCell.textContent = losVis.contrastPct + '% LOS Contrast (' + losVis.label + ')';

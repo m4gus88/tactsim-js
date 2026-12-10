@@ -4,6 +4,7 @@ import {
   computeBlastOverpressureKpa
 } from '../explosives.js';
 import { applyBlastDamageToObstacles } from '../cover-damage.js';
+import { applyBlastDamageToMapObjects, evaluateMapObjectsAtPoint, MAP_OBJECT_PRESETS } from '../map-objects.js';
 import {
   computeMeleeProbabilities,
   resolveMeleeExchange,
@@ -305,11 +306,18 @@ export function applyBlastCoverEffectsForExplosive(exp) {
   if (!explosive || explosive.category === 'smoke' || explosive.category === 'incendiary') return [];
   exp.coverDamageApplied = true;
   const detPos = exp.detonationPos || { xM: 0, yM: 0, zM: 0.2 };
+  const overpFn = (ex, pos, d) => computeBlastOverpressureKpa(ex, pos, d, db.environment);
+  applyBlastDamageToMapObjects({
+    objects: db.map?.objects || [],
+    explosive,
+    detonationPos: detPos,
+    computeOverpressureFn: overpFn
+  });
   return applyBlastDamageToObstacles({
     obstacles: db.map?.obstacles || [],
     explosive,
     detonationPos: detPos,
-    computeOverpressureFn: (ex, pos, d) => computeBlastOverpressureKpa(ex, pos, d, db.environment)
+    computeOverpressureFn: overpFn
   });
 }
 
@@ -674,6 +682,22 @@ export function advanceClock(deltaSeconds, opts = {}) {
     });
     if (hazEvents.length > 0) {
       stepCombatantPhysiology(char, 0, db.clock, { db, environment: db.environment });
+    }
+    const objAtChar = char.pos ? evaluateMapObjectsAtPoint(db.map?.objects || [], char.pos.xM, char.pos.yM) : null;
+    if (objAtChar?.activeCampfire) {
+      const fire = objAtChar.activeCampfire;
+      const firePreset = MAP_OBJECT_PRESETS[fire.preset];
+      const hasFireBurn = (char.medical?.activeBurns || []).some((b) => b.sourceId === `mobj_fire_${fire.id}`);
+      if (!hasFireBurn) {
+        startActiveBurnOnCombatant(char, {
+          label: `${fire.label || 'Campfire'} Burn`,
+          sourceId: `mobj_fire_${fire.id}`,
+          sourceKind: 'incendiary',
+          heatFluxKwM2: firePreset?.heatFluxKwM2 || 46,
+          coverageMode: 'spot',
+          zoneName: 'Right Leg'
+        }, db.clock);
+      }
     }
     const nowConsciousness = char.medical?.consciousness || 'conscious';
     if (wasConsciousness === 'stunned' && nowConsciousness === 'conscious') {

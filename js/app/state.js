@@ -59,7 +59,11 @@ export const appState = {
   recentEventLog: [],
   timelineEventLogOpen: false,
   timelineEventStripDismissed: false,
-  lastSyncedAimKey: null
+  lastSyncedAimKey: null,
+  mapAiOpen: false,
+  mapAiKeyEdit: false,
+  vehAiOpen: false,
+  vehAiKeyEdit: false
 };
 
 export const appHooks = {};

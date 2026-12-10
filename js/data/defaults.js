@@ -47,9 +47,15 @@ export const DEFAULT_DATABASE = {
     tool: 'select',
     selectedObstacleId: null,
     selectedTerrainId: null,
+    selectedObjectId: null,
+    selectedTrafficId: null,
     drawObsPreset: 'jersey_barrier',
+    drawObjPreset: 'vobj_tree_clump',
     drawTerSurface: 'ice_snow',
     drawTerRadiusM: 18,
+    trafficConfig: { density: 'off', flow: 'two_way', speedKmh: 75 },
+    traffic: [],
+    objects: [],
     obstacles: [
       { id: 'vobs_demo_1', label: 'Highway Concrete Barrier', preset: 'jersey_barrier', x1M: 47.0, y1M: 145, x2M: 54.0, y2M: 145, massKg: 1850, stiffnessKNm: 3200, thicknessMm: 380, heightM: 1.05, integrityPct: 100, destroyed: false }
     ],
@@ -90,6 +96,7 @@ export const DEFAULT_DATABASE = {
     selectedObstacleId: null,
     selectedSmokeId: null,
     selectedTerrainId: null,
+    selectedObjectId: null,
     tool: 'select',
     movePace: 'tactical',
     moveAutoFace: true,
@@ -98,6 +105,11 @@ export const DEFAULT_DATABASE = {
       material: 'concrete',
       thicknessMm: 100,
       heightTier: 'medium'
+    },
+    objectDrawDefaults: {
+      preset: 'tree_oak',
+      rotationDeg: 0,
+      scale: 1.0
     },
     smokeDrawDefaults: {
       preset: 'tactical',
@@ -114,6 +126,7 @@ export const DEFAULT_DATABASE = {
     activeBullets: [],
     smokeClouds: [],
     terrainFeatures: [],
+    objects: [],
     obstacles: [
       {
         id: 'obs_sandbag_1',

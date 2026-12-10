@@ -44,6 +44,15 @@
   color: var(--text-muted, #8b949e);
 }
 
+.veh-toolbar .checkbox-label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  margin: 0;
+}
+
 .veh-map-edit-bar {
   display: flex;
   flex-wrap: wrap;

@@ -184,6 +184,7 @@ export async function runRefreshBallisticsView() {
   const mapContext = {
     shooter,
     obstacles: db.map?.obstacles || [],
+    mapObjects: db.map?.objects || [],
     smokeClouds: db.map?.smokeClouds || [],
     terrainFeatures: db.map?.terrainFeatures || [],
     combatants: db.combatants,
@@ -310,6 +311,7 @@ export function syncMarksmanshipControls() {
         smokeClouds: db.map?.smokeClouds || [],
         obstacles: db.map?.obstacles || [],
         terrainFeatures: db.map?.terrainFeatures || [],
+        mapObjects: db.map?.objects || [],
         useMapEndpoints: Boolean(db.map?.syncGeometry)
       })
     : null;

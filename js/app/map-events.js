@@ -16,10 +16,13 @@ import {
 import { DECISION_CONTEXT_PRESETS } from '../decision.js';
 import { MOVE_PACE_PRESETS } from '../movement.js';
 import { TERRAIN_PRESETS } from '../terrain.js';
+import { MAP_OBJECT_PRESETS, normalizeMapObject } from '../map-objects.js';
 import { normalizeObstacleObject, repairObstacleToIntact } from '../cover-damage.js';
+import { loadAiConfig, saveAiConfig, queryGeminiForCombatMap } from '../ai-fill.js';
 import { bindMapInteractions } from '../map.js';
 import {
   appHooks,
+  appState,
   clearSimState,
   db,
   drawMap,
@@ -32,11 +35,12 @@ import {
 export function populateMapObstacleDropdowns() {
   const drawMat = document.getElementById('map-draw-material');
   const obsMat = document.getElementById('map-obs-material');
+  const objMat = document.getElementById('map-obj-material');
   const drawH = document.getElementById('map-draw-height');
   const obsH = document.getElementById('map-obs-height');
   const drawThk = document.getElementById('map-draw-thickness');
 
-  [drawMat, obsMat].forEach((sel) => {
+  [drawMat, obsMat, objMat].forEach((sel) => {
     if (!sel || sel.options.length > 0) return;
     Object.entries(COVER_MATERIALS).forEach(([k, m]) => {
       if (k !== 'none') sel.add(new Option(m.label, k));
@@ -85,12 +89,21 @@ export function bindMapPanelEvents() {
     onSelectCombatant(cid) {
       db.map.selectedCombatantId = cid;
       db.map.selectedObstacleId = null;
+      db.map.selectedObjectId = null;
       db.map.selectedSmokeId = null;
       db.map.selectedTerrainId = null;
       persistAndRefresh();
     },
     onSelectObstacle(oid) {
       db.map.selectedObstacleId = oid;
+      db.map.selectedObjectId = null;
+      db.map.selectedSmokeId = null;
+      db.map.selectedTerrainId = null;
+      drawMap();
+    },
+    onSelectObject(oid) {
+      db.map.selectedObjectId = oid;
+      db.map.selectedObstacleId = null;
       db.map.selectedSmokeId = null;
       db.map.selectedTerrainId = null;
       drawMap();
@@ -98,13 +111,49 @@ export function bindMapPanelEvents() {
     onSelectSmoke(sid) {
       db.map.selectedSmokeId = sid;
       db.map.selectedObstacleId = null;
+      db.map.selectedObjectId = null;
       db.map.selectedTerrainId = null;
       drawMap();
     },
     onSelectTerrain(tid) {
       db.map.selectedTerrainId = tid;
       db.map.selectedObstacleId = null;
+      db.map.selectedObjectId = null;
       db.map.selectedSmokeId = null;
+      drawMap();
+    },
+    onAddObject({ preset, xM, yM, rotationDeg, scale }) {
+      const pr = MAP_OBJECT_PRESETS[preset] || MAP_OBJECT_PRESETS.tree_oak;
+      if (!Array.isArray(db.map.objects)) db.map.objects = [];
+      const newObj = normalizeMapObject({
+        id: 'mobj_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+        preset: pr.key,
+        label: pr.shortLabel || pr.label,
+        xM,
+        yM,
+        rotationDeg: Number.isFinite(rotationDeg) ? rotationDeg : 0,
+        scale: Number.isFinite(scale) ? scale : 1.0
+      }, db.map.objects.length);
+      db.map.objects.push(newObj);
+      db.map.selectedObjectId = newObj.id;
+      db.map.selectedObstacleId = null;
+      db.map.selectedSmokeId = null;
+      db.map.selectedTerrainId = null;
+      db.map.tool = 'select';
+      saveDatabase(db);
+      appHooks.refreshBallisticsView();
+    },
+    onMoveObject(oid, xM, yM) {
+      const obj = (db.map?.objects || []).find((o) => o.id === oid);
+      if (!obj) return;
+      obj.xM = xM;
+      obj.yM = yM;
+      drawMap();
+    },
+    onRotateObject(oid, rotationDeg) {
+      const obj = (db.map?.objects || []).find((o) => o.id === oid);
+      if (!obj) return;
+      obj.rotationDeg = rotationDeg;
       drawMap();
     },
     onAddTerrain({ pts }) {
@@ -461,6 +510,239 @@ export function bindMapPanelEvents() {
     db.map.selectedTerrainId = null;
     saveDatabase(db);
     drawMap();
+    appHooks.refreshBallisticsView();
+  });
+  document.getElementById('btn-map-tool-object')?.addEventListener('click', () => {
+    db.map.tool = db.map.tool === 'object' ? 'select' : 'object';
+    saveDatabase(db);
+    drawMap();
+  });
+  document.getElementById('btn-map-clear-objects')?.addEventListener('click', () => {
+    db.map.objects = [];
+    db.map.selectedObjectId = null;
+    saveDatabase(db);
+    drawMap();
+    appHooks.refreshBallisticsView();
+  });
+
+  const syncMapAiBar = () => {
+    const cfg = loadAiConfig();
+    const open = Boolean(appState.mapAiOpen);
+    document.getElementById('btn-map-tool-ai')?.classList.toggle('active', open);
+    document.getElementById('map-ai-draw-opts')?.classList.toggle('hidden', !open);
+    const keyBtn = document.getElementById('btn-map-ai-key-toggle');
+    if (keyBtn) keyBtn.textContent = cfg.apiKey ? 'Key ✓' : 'Set Key';
+    const showKeyWrap = Boolean(appState.mapAiKeyEdit || (open && !cfg.apiKey));
+    document.getElementById('map-ai-key-wrap')?.classList.toggle('hidden', !showKeyWrap);
+  };
+  syncMapAiBar();
+  document.getElementById('btn-map-tool-ai')?.addEventListener('click', () => {
+    appState.mapAiOpen = !appState.mapAiOpen;
+    syncMapAiBar();
+    if (appState.mapAiOpen) document.getElementById('map-ai-query')?.focus();
+  });
+  document.getElementById('btn-map-ai-key-toggle')?.addEventListener('click', () => {
+    appState.mapAiKeyEdit = !appState.mapAiKeyEdit;
+    const inp = document.getElementById('map-ai-key-input');
+    if (inp && appState.mapAiKeyEdit) inp.value = loadAiConfig().apiKey || '';
+    syncMapAiBar();
+  });
+  document.getElementById('btn-map-ai-key-save')?.addEventListener('click', () => {
+    const raw = (document.getElementById('map-ai-key-input')?.value || '').trim();
+    saveAiConfig({ apiKey: raw });
+    appState.mapAiKeyEdit = false;
+    syncMapAiBar();
+    const statusEl = document.getElementById('map-ai-status');
+    if (statusEl) statusEl.textContent = raw ? 'API key saved.' : 'API key cleared.';
+  });
+  const runCombatMapAiGenerate = async () => {
+    const queryEl = document.getElementById('map-ai-query');
+    const statusEl = document.getElementById('map-ai-status');
+    const genBtn = document.getElementById('btn-map-ai-generate');
+    const query = (queryEl?.value || '').trim();
+    const cfg = loadAiConfig();
+    if (!cfg.apiKey) {
+      appState.mapAiKeyEdit = true;
+      syncMapAiBar();
+      if (statusEl) statusEl.textContent = 'Enter & Save a Gemini API key first (shared with Data Manager).';
+      return;
+    }
+    if (!query) {
+      if (statusEl) statusEl.textContent = 'Describe a tactical scene first.';
+      return;
+    }
+    if (genBtn) genBtn.disabled = true;
+    if (statusEl) statusEl.textContent = 'Generating tactical map via Gemini...';
+    try {
+      const combatantPositions = (db.combatants || [])
+        .filter((c) => c.pos && Number.isFinite(c.pos.xM))
+        .map((c) => ({ name: c.name, xM: c.pos.xM, yM: c.pos.yM }));
+      const res = await queryGeminiForCombatMap({
+        apiKey: cfg.apiKey,
+        model: cfg.model,
+        query,
+        combatantPositions,
+        viewCenter: { xM: db.map.viewCenterX || 0, yM: db.map.viewCenterY || 0 },
+        viewWidthM: db.map.viewWidthM || 32
+      });
+      const replace = document.getElementById('map-ai-replace')?.checked !== false;
+      const applyEnv = document.getElementById('map-ai-apply-env')?.checked !== false;
+      if (replace) {
+        db.map.obstacles = res.obstacles;
+        db.map.terrainFeatures = res.terrainFeatures;
+        db.map.objects = res.objects;
+        db.map.smokeClouds = res.smokeClouds;
+        db.map.selectedObstacleId = null;
+        db.map.selectedTerrainId = null;
+        db.map.selectedObjectId = null;
+        db.map.selectedSmokeId = null;
+        if (Number.isFinite(res.suggestedSpanM)) {
+          db.map.viewWidthM = Math.min(300, Math.max(6, res.suggestedSpanM));
+        }
+      } else {
+        db.map.obstacles = [...(db.map.obstacles || []), ...res.obstacles];
+        db.map.terrainFeatures = [...(db.map.terrainFeatures || []), ...res.terrainFeatures];
+        db.map.objects = [...(db.map.objects || []), ...res.objects];
+        db.map.smokeClouds = [...(db.map.smokeClouds || []), ...res.smokeClouds];
+      }
+      if (applyEnv && res.environmentPatch) {
+        if (!db.environment) db.environment = {};
+        if (res.environmentPatch.ambientLight) db.environment.ambientLight = res.environmentPatch.ambientLight;
+        if (Number.isFinite(res.environmentPatch.visibilityM)) db.environment.visibilityM = res.environmentPatch.visibilityM;
+        if (Number.isFinite(res.environmentPatch.windSpeedMs)) db.environment.windSpeedMs = res.environmentPatch.windSpeedMs;
+        appHooks.syncEnvStateToDom?.();
+      }
+      clearSimState();
+      syncMapGeometryToSimulator();
+      saveDatabase(db);
+      persistAndRefresh();
+      appHooks.refreshBallisticsView();
+      if (statusEl) {
+        const smkNote = res.smokeClouds.length ? `, ${res.smokeClouds.length} smoke` : '';
+        statusEl.textContent = `${res.sceneName}: ${res.obstacles.length} cover, ${res.terrainFeatures.length} terrain, ${res.objects.length} objects${smkNote}.`;
+      }
+    } catch (err) {
+      if (statusEl) statusEl.textContent = `AI error: ${err.message}`;
+    } finally {
+      if (genBtn) genBtn.disabled = false;
+    }
+  };
+  document.getElementById('btn-map-ai-generate')?.addEventListener('click', runCombatMapAiGenerate);
+  document.getElementById('map-ai-query')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      runCombatMapAiGenerate();
+    }
+  });
+  document.getElementById('map-obj-draw-preset')?.addEventListener('change', (e) => {
+    if (MAP_OBJECT_PRESETS[e.target.value]) {
+      db.map.objectDrawDefaults.preset = e.target.value;
+      saveDatabase(db);
+    }
+  });
+  document.getElementById('map-obj-draw-rot')?.addEventListener('input', (e) => {
+    const val = parseFloat(e.target.value);
+    if (Number.isFinite(val)) {
+      db.map.objectDrawDefaults.rotationDeg = ((val % 360) + 360) % 360;
+      saveDatabase(db);
+    }
+  });
+  document.getElementById('map-obj-draw-scale')?.addEventListener('input', (e) => {
+    const val = parseFloat(e.target.value);
+    if (Number.isFinite(val) && val >= 0.4) {
+      db.map.objectDrawDefaults.scale = Math.min(3.0, val);
+      saveDatabase(db);
+    }
+  });
+
+  const getSelectedObject = () => (db.map?.objects || []).find((o) => o.id === db.map?.selectedObjectId) || null;
+  document.getElementById('map-obj-label')?.addEventListener('input', (e) => {
+    const obj = getSelectedObject();
+    if (!obj) return;
+    obj.label = e.target.value;
+    saveDatabase(db);
+    drawMap();
+  });
+  document.getElementById('map-obj-preset')?.addEventListener('change', (e) => {
+    const obj = getSelectedObject();
+    const pr = MAP_OBJECT_PRESETS[e.target.value];
+    if (!obj || !pr) return;
+    const rebuilt = normalizeMapObject({
+      id: obj.id,
+      preset: pr.key,
+      label: pr.shortLabel || pr.label,
+      xM: obj.xM,
+      yM: obj.yM,
+      rotationDeg: obj.rotationDeg,
+      scale: obj.scale,
+      integrityPct: obj.integrityPct
+    });
+    const idx = db.map.objects.findIndex((o) => o.id === obj.id);
+    if (idx >= 0) db.map.objects[idx] = rebuilt;
+    saveDatabase(db);
+    appHooks.refreshBallisticsView();
+  });
+  const bindObjField = (id, fn, redrawOnly = false) => {
+    document.getElementById(id)?.addEventListener('change', (e) => {
+      const obj = getSelectedObject();
+      if (!obj) return;
+      fn(obj, e);
+      saveDatabase(db);
+      if (redrawOnly) drawMap();
+      else appHooks.refreshBallisticsView();
+    });
+  };
+  bindObjField('map-obj-x', (o, e) => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) o.xM = v; });
+  bindObjField('map-obj-y', (o, e) => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) o.yM = v; });
+  bindObjField('map-obj-rot', (o, e) => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) o.rotationDeg = ((v % 360) + 360) % 360; });
+  bindObjField('map-obj-scale', (o, e) => {
+    const v = parseFloat(e.target.value);
+    const pr = MAP_OBJECT_PRESETS[o.preset];
+    if (!Number.isFinite(v) || v < 0.4 || !pr) return;
+    o.scale = Math.min(3.0, v);
+    if (pr.radiusM) o.radiusM = Math.round(pr.radiusM * o.scale * 100) / 100;
+    if (pr.canopyRadiusM) o.canopyRadiusM = Math.round(pr.canopyRadiusM * o.scale * 100) / 100;
+    if (pr.widthM) o.widthM = Math.round(pr.widthM * o.scale * 100) / 100;
+    if (pr.depthM) o.depthM = Math.round(pr.depthM * o.scale * 100) / 100;
+    o.heightM = Math.round(((o.flipped && pr.flippedHeightM ? pr.flippedHeightM : pr.heightM) * o.scale) * 100) / 100;
+  });
+  bindObjField('map-obj-height', (o, e) => { const v = parseFloat(e.target.value); if (Number.isFinite(v) && v >= 0.15) o.heightM = Math.min(10, v); });
+  bindObjField('map-obj-material', (o, e) => { if (COVER_MATERIALS[e.target.value]) o.material = e.target.value; });
+  bindObjField('map-obj-thickness', (o, e) => { const v = parseFloat(e.target.value); if (Number.isFinite(v) && v >= 1) o.thicknessMm = Math.min(2000, v); });
+  bindObjField('map-obj-integrity', (o, e) => {
+    const v = parseFloat(e.target.value);
+    if (!Number.isFinite(v)) return;
+    o.integrityPct = Math.min(100, Math.max(0, v));
+    o.destroyed = o.integrityPct <= 0;
+  });
+  document.getElementById('btn-map-obj-toggle')?.addEventListener('click', () => {
+    const obj = getSelectedObject();
+    const pr = obj ? MAP_OBJECT_PRESETS[obj.preset] : null;
+    if (!obj || !pr) return;
+    if (pr.isHeatSource) {
+      obj.lit = !obj.lit;
+    } else if (pr.flippable) {
+      obj.flipped = !obj.flipped;
+      const baseH = obj.flipped && pr.flippedHeightM ? pr.flippedHeightM : pr.heightM;
+      obj.heightM = Math.round(baseH * (obj.scale || 1.0) * 100) / 100;
+    }
+    saveDatabase(db);
+    appHooks.refreshBallisticsView();
+  });
+  document.getElementById('btn-map-obj-repair')?.addEventListener('click', () => {
+    const obj = getSelectedObject();
+    if (!obj) return;
+    obj.integrityPct = 100;
+    obj.destroyed = false;
+    saveDatabase(db);
+    appHooks.refreshBallisticsView();
+  });
+  document.getElementById('btn-map-obj-delete')?.addEventListener('click', () => {
+    const id = db.map?.selectedObjectId;
+    if (!id) return;
+    db.map.objects = (db.map.objects || []).filter((o) => o.id !== id);
+    db.map.selectedObjectId = null;
+    saveDatabase(db);
     appHooks.refreshBallisticsView();
   });
   document.getElementById('map-terrain-type')?.addEventListener('change', (e) => {
