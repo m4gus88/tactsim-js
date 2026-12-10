@@ -24,10 +24,12 @@ import { syncMeleeControls } from '../ui.js';
 import {
   appHooks,
   appState,
+  consumeStagedAndAdvance,
   db,
   drawMap,
   getCombatantMagAmmo,
-  persistAndRefresh
+  persistAndRefresh,
+  syncDockVisibility
 } from './state.js';
 
 export function getMatchingLauncherExplosives(shooter) {
@@ -589,6 +591,7 @@ export function bindCombatWorkbenchEvents() {
       applyCombatantExertion(thrower, { kind: 'throw', massG: explosive.totalMassG }, db);
     }
     db.map.tool = 'select';
+    if (appState.stagedWorkbenchOrder?.kind === 'explosive') consumeStagedAndAdvance('workbench');
     persistAndRefresh();
     if (es.subMode === 'place' || db.simMode === 'explosive') {
       appHooks.refreshBallisticsView();
@@ -597,9 +600,100 @@ export function bindCombatWorkbenchEvents() {
     }
   });
 
+  document.getElementById('btn-exp-staged-dismiss')?.addEventListener('click', () => consumeStagedAndAdvance('workbench'));
+
+  document.getElementById('btn-exp-queue')?.addEventListener('click', () => {
+    const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
+    if (!shooter || !canCombatantShoot(shooter)) return;
+    const es = db.explosiveShot || {};
+    const subMode = es.subMode === 'launch' ? 'launch' : 'throw';
+    const explosive = (db.explosives || []).find((ex) => ex.id === es.explosiveId) || db.explosives?.at(0);
+    const snap = buildExplosiveOrderSnapshot(shooter, subMode);
+    if (!snap) return;
+    const prevSnap = appHooks.getCombatantOrderSnapshot(shooter);
+    shooter.actionQueue.push({
+      id: 'act_exp_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      label: subMode === 'launch'
+        ? `Fire GL (${explosive?.name || '40mm'})`
+        : `Throw ${explosive?.name || 'Grenade'}`,
+      duration: subMode === 'launch' ? 0.4 : 1.0,
+      elapsed: 0.0,
+      domain: subMode === 'launch' ? 'shooting' : 'throwing',
+      explosiveOrder: snap
+    });
+    appHooks.applyDecisionForQueuedOrder(shooter, prevSnap);
+    persistAndRefresh();
+    drawMap();
+  });
+
+}
+
+export function buildExplosiveOrderSnapshot(char = null, subModeOverride = null) {
+  const shooter = char || db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
+  if (!shooter) return null;
+  const es = db.explosiveShot || {};
+  const subMode = subModeOverride || (es.subMode === 'launch' ? 'launch' : 'throw');
+  const rawD100 = parseFloat(document.getElementById('exp-d100')?.value);
+  return {
+    shooterId: shooter.id,
+    subMode,
+    explosiveId: es.explosiveId || db.explosives?.at(0)?.id || null,
+    targetX: Number.isFinite(Number(es.targetX)) ? Number(es.targetX) : 10,
+    targetY: Number.isFinite(Number(es.targetY)) ? Number(es.targetY) : 0,
+    placeZ: Number.isFinite(Number(es.placeZ)) ? Number(es.placeZ) : 0,
+    arcMode: es.arcMode || 'direct',
+    glShots: Number.isFinite(Number(es.glShots)) ? Math.min(6, Math.max(1, Math.round(Number(es.glShots)))) : 1,
+    clockDir: document.getElementById('exp-clock-dir')?.value || 'random',
+    d100Roll: Number.isFinite(rawD100) && rawD100 >= 1 && rawD100 <= 100 ? Math.round(rawD100) : null
+  };
+}
+
+export function stageExplosiveOrder(order = null, labelOverride = null) {
+  const ord = order || {};
+  const shooter = db.combatants.find((c) => c.id === ord.shooterId)
+    || db.combatants.find((c) => c.id === db.shooterId)
+    || db.combatants.at(0);
+  if (!shooter) return;
+
+  db.shooterId = shooter.id;
+  if (!db.explosiveShot) db.explosiveShot = {};
+  if (ord.subMode) db.explosiveShot.subMode = ord.subMode;
+  if (ord.explosiveId) db.explosiveShot.explosiveId = ord.explosiveId;
+  if (Number.isFinite(Number(ord.targetX))) db.explosiveShot.targetX = Number(ord.targetX);
+  if (Number.isFinite(Number(ord.targetY))) db.explosiveShot.targetY = Number(ord.targetY);
+  if (Number.isFinite(Number(ord.placeZ))) db.explosiveShot.placeZ = Number(ord.placeZ);
+  if (ord.arcMode) db.explosiveShot.arcMode = ord.arcMode;
+  if (Number.isFinite(Number(ord.glShots))) db.explosiveShot.glShots = Number(ord.glShots);
+
+  if (!db.uiPanels) db.uiPanels = {};
+  db.uiPanels.ballistics = true;
+  db.uiPanels.vehicles = false;
+  db.simMode = 'explosive';
+
+  syncDockVisibility();
+  appHooks.syncTargetControls?.();
+
+  const d100El = document.getElementById('exp-d100');
+  if (d100El) d100El.value = (ord.d100Roll !== null && ord.d100Roll !== undefined) ? String(ord.d100Roll) : '';
+  const clkEl = document.getElementById('exp-clock-dir');
+  if (clkEl) clkEl.value = ord.clockDir || 'random';
+
+  appState.stagedWorkbenchOrder = {
+    kind: 'explosive',
+    label: labelOverride || (db.explosiveShot.subMode === 'launch' ? 'Launch Grenade' : 'Throw Grenade'),
+    shooterName: shooter.name,
+    targetName: `(${(db.explosiveShot.targetX || 0).toFixed(1)}, ${(db.explosiveShot.targetY || 0).toFixed(1)}) m`,
+    order: ord
+  };
+  saveDatabase(db);
+  appHooks.syncStagedWorkbenchBanner?.();
+  appHooks.refreshBallisticsView?.();
+  document.getElementById('simulator-panel')?.scrollIntoView({ block: 'nearest' });
 }
 
 Object.assign(appHooks, {
   populateExplosiveDropdown,
-  syncExplosiveControls
+  syncExplosiveControls,
+  buildExplosiveOrderSnapshot,
+  stageExplosiveOrder
 });

@@ -34,9 +34,11 @@ import { computeShooterTargetGeometry } from '../map.js';
 import {
   appHooks,
   appState,
+  consumeStagedAndAdvance,
   db,
   drawMap,
   persistAndRefresh,
+  syncDockVisibility,
   togglePanel
 } from './state.js';
 
@@ -386,7 +388,10 @@ export function bindMeleePanelEvents() {
     await executeStandingMeleeAction({ d100Atk, d100Def }, { fromClock: false });
     if (atkIn) atkIn.value = '';
     if (defIn) defIn.value = '';
+    if (appState.stagedMeleeOrder?.kind === 'melee') consumeStagedAndAdvance('melee');
   });
+
+  document.getElementById('btn-ml-staged-dismiss')?.addEventListener('click', () => consumeStagedAndAdvance('melee'));
 
   // Queue ANY Standing Melee Action (Strike, Feint, Press & Close, Beat/Bind, Crash to Clinch) on Encounter Clock
   document.getElementById('btn-ml-queue')?.addEventListener('click', () => {
@@ -411,6 +416,8 @@ export function bindMeleePanelEvents() {
       ? `Melee ${actKey === 'feint_strike' ? 'Feint ' : ''}${techLbl} (${atkWeapon?.name || 'Melee'})`
       : `Melee: ${actSpec.label}`;
     const prevSnap = appHooks.getCombatantOrderSnapshot(actor);
+    const rawAtkD = parseFloat(document.getElementById('ml-atk-d100')?.value);
+    const rawDefD = parseFloat(document.getElementById('ml-def-d100')?.value);
     actor.actionQueue.push({
       id: 'act_melee_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
       label: actLabel,
@@ -433,7 +440,9 @@ export function bindMeleePanelEvents() {
         feint: actKey === 'feint_strike',
         targetRegion: mp.targetRegion || 'torso',
         xCm: reg.xCm,
-        yCm: reg.yCm
+        yCm: reg.yCm,
+        d100Atk: Number.isFinite(rawAtkD) && rawAtkD >= 1 && rawAtkD <= 100 ? Math.round(rawAtkD) : null,
+        d100Def: Number.isFinite(rawDefD) && rawDefD >= 1 && rawDefD <= 100 ? Math.round(rawDefD) : null
       }
     });
     appHooks.applyDecisionForQueuedOrder(actor, prevSnap);
@@ -579,7 +588,10 @@ export function bindMeleePanelEvents() {
     refreshMeleePanelView();
   };
 
-  document.getElementById('btn-ml-grapple-exec')?.addEventListener('click', () => executeGrapple());
+  document.getElementById('btn-ml-grapple-exec')?.addEventListener('click', () => {
+    executeGrapple();
+    if (appState.stagedMeleeOrder?.kind === 'grapple') consumeStagedAndAdvance('melee');
+  });
   document.getElementById('btn-ml-grapple-queue')?.addEventListener('click', () => {
     const mp = ensureMeleePanelState();
     const actor = db.combatants.find((c) => c.id === mp.actorId);
@@ -588,6 +600,7 @@ export function bindMeleePanelEvents() {
     if (!actor || !target || !cl) return;
     const actKey = mp.grappleAction || 'advance_pos';
     const actSpec = GRAPPLE_ACTIONS[actKey] || GRAPPLE_ACTIONS.advance_pos;
+    const rawGD = parseFloat(document.getElementById('ml-grapple-d100')?.value);
     const prevSnap = appHooks.getCombatantOrderSnapshot(actor);
     actor.actionQueue.push({
       id: 'act_grapple_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
@@ -598,7 +611,8 @@ export function bindMeleePanelEvents() {
       grappleOrder: {
         actorId: actor.id,
         targetId: target.id,
-        actionKey: actKey
+        actionKey: actKey,
+        d100Roll: Number.isFinite(rawGD) && rawGD >= 1 && rawGD <= 100 ? Math.round(rawGD) : null
       }
     });
     appHooks.applyDecisionForQueuedOrder(actor, prevSnap);
@@ -627,7 +641,95 @@ export function bindMeleePanelEvents() {
     });
   });
 
+  const syncStagedMeleeBanner = () => {
+    const staged = appState.stagedMeleeOrder || null;
+    const banner = document.getElementById('ml-staged-banner');
+    const txt = document.getElementById('ml-staged-text');
+    if (!banner || !txt) return;
+    banner.classList.toggle('hidden', !staged);
+    if (!staged) return;
+    const waitingCount = (appState.pendingReadyOrders || []).filter((o) => o.kind === 'melee' || o.kind === 'grapple').length;
+    const waitTag = waitingCount > 0 ? ` (+${waitingCount} queued)` : '';
+    const cta = staged.kind === 'grapple' ? 'Execute' : 'Resolve Exchange';
+    txt.textContent = `Queued Ready: ${staged.actorName} (${staged.label}) → ${staged.targetName}. Enter player d100 roll(s) if needed, then click ${cta}.${waitTag}`;
+  };
+
+  const stageMeleeOrder = (order = null, labelOverride = null) => {
+    const ord = order || {};
+    const mp = ensureMeleePanelState();
+    if (ord.attackerId && db.combatants.some((c) => c.id === ord.attackerId)) mp.actorId = ord.attackerId;
+    if (ord.defenderId && db.combatants.some((c) => c.id === ord.defenderId)) mp.targetId = ord.defenderId;
+    mp.viewMode = 'standing';
+    if (ord.leadAction) mp.leadAction = ord.leadAction;
+    if (ord.techniqueKey) mp.techniqueKey = ord.techniqueKey;
+    if (ord.attackMode) mp.attackMode = ord.attackMode;
+    if (ord.swingClock) mp.swingClock = ord.swingClock;
+    if (ord.targetRegion) mp.targetRegion = ord.targetRegion;
+    if (ord.commitment) mp.commitment = ord.commitment;
+    if (ord.responseMode || ord.defenseMode) mp.responseMode = ord.responseMode || ord.defenseMode;
+    if (ord.defTechKey) mp.defTechKey = ord.defTechKey;
+    if (ord.footworkIntent) mp.footworkIntent = ord.footworkIntent;
+
+    if (!db.uiPanels) db.uiPanels = {};
+    db.uiPanels.melee = true;
+    db.uiPanels.vehicles = false;
+    syncDockVisibility();
+    refreshMeleePanelView();
+
+    const atkIn = document.getElementById('ml-atk-d100');
+    const defIn = document.getElementById('ml-def-d100');
+    if (atkIn) atkIn.value = (ord.d100Atk !== null && ord.d100Atk !== undefined) ? String(ord.d100Atk) : '';
+    if (defIn) defIn.value = (ord.d100Def !== null && ord.d100Def !== undefined) ? String(ord.d100Def) : '';
+
+    const actor = db.combatants.find((c) => c.id === mp.actorId);
+    const target = db.combatants.find((c) => c.id === mp.targetId);
+    appState.stagedMeleeOrder = {
+      kind: 'melee',
+      label: labelOverride || (MELEE_LEAD_ACTIONS[mp.leadAction]?.label || 'Melee Strike'),
+      actorName: actor?.name || 'Lead',
+      targetName: target?.name || 'Target',
+      order: ord
+    };
+    saveDatabase(db);
+    syncStagedMeleeBanner();
+    document.getElementById('melee-panel')?.scrollIntoView({ block: 'nearest' });
+  };
+
+  const stageGrappleOrder = (order = null, labelOverride = null) => {
+    const ord = order || {};
+    const mp = ensureMeleePanelState();
+    if (ord.actorId && db.combatants.some((c) => c.id === ord.actorId)) mp.actorId = ord.actorId;
+    if (ord.targetId && db.combatants.some((c) => c.id === ord.targetId)) mp.targetId = ord.targetId;
+    if (ord.actionKey) mp.grappleAction = ord.actionKey;
+    mp.viewMode = 'clinch';
+
+    if (!db.uiPanels) db.uiPanels = {};
+    db.uiPanels.melee = true;
+    db.uiPanels.vehicles = false;
+    syncDockVisibility();
+    refreshMeleePanelView();
+
+    const gIn = document.getElementById('ml-grapple-d100');
+    if (gIn) gIn.value = (ord.d100Roll !== null && ord.d100Roll !== undefined) ? String(ord.d100Roll) : '';
+
+    const actor = db.combatants.find((c) => c.id === mp.actorId);
+    const target = db.combatants.find((c) => c.id === mp.targetId);
+    appState.stagedMeleeOrder = {
+      kind: 'grapple',
+      label: labelOverride || (GRAPPLE_ACTIONS[mp.grappleAction]?.label || 'Grapple'),
+      actorName: actor?.name || 'Actor',
+      targetName: target?.name || 'Target',
+      order: ord
+    };
+    saveDatabase(db);
+    syncStagedMeleeBanner();
+    document.getElementById('melee-panel')?.scrollIntoView({ block: 'nearest' });
+  };
+
   appHooks.refreshMeleePanelView = refreshMeleePanelView;
+  appHooks.syncStagedMeleeBanner = syncStagedMeleeBanner;
+  appHooks.stageMeleeOrder = stageMeleeOrder;
+  appHooks.stageGrappleOrder = stageGrappleOrder;
   appHooks.executeDynamicMeleeOrder = (order) => executeStandingMeleeAction(order, { fromClock: true });
   appHooks.executeQueuedGrappleOrder = (order) => executeGrapple(order?.actionKey, order);
   appHooks.populateQueuedMeleeTrauma = async ({ attacker, defender, atkWeapon, probs, exchange, aspect = 'front', targetRegion = 'torso', panelResultRef = null }) => {

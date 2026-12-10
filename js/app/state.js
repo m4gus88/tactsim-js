@@ -63,7 +63,10 @@ export const appState = {
   mapAiOpen: false,
   mapAiKeyEdit: false,
   vehAiOpen: false,
-  vehAiKeyEdit: false
+  vehAiKeyEdit: false,
+  stagedWorkbenchOrder: null,
+  stagedMeleeOrder: null,
+  pendingReadyOrders: []
 };
 
 export const appHooks = {};
@@ -511,4 +514,43 @@ export function persistAndRefresh() {
   if (appState.medModalCharId) appHooks.refreshMedicalModalView();
   if (appState.invModalCharId) appHooks.refreshInventoryModalView();
   if (appState.physModalCharId) appHooks.refreshPhysiqueModalView();
+}
+
+function getReadyOrderSlot(kind) {
+  return (kind === 'melee' || kind === 'grapple') ? 'melee' : 'workbench';
+}
+
+export function stagePendingOrderEntry(entry) {
+  if (!entry) return;
+  if (entry.kind === 'shot') appHooks.stageShotOrder?.(entry.order, entry.label);
+  else if (entry.kind === 'explosive') appHooks.stageExplosiveOrder?.(entry.order, entry.label);
+  else if (entry.kind === 'melee') appHooks.stageMeleeOrder?.(entry.order, entry.label);
+  else if (entry.kind === 'grapple') appHooks.stageGrappleOrder?.(entry.order, entry.label);
+}
+
+export function enqueueOrStageReadyOrder(entry) {
+  if (!entry) return;
+  const slot = getReadyOrderSlot(entry.kind);
+  const current = slot === 'melee' ? appState.stagedMeleeOrder : appState.stagedWorkbenchOrder;
+  if (!current) {
+    stagePendingOrderEntry(entry);
+    return;
+  }
+  if (!Array.isArray(appState.pendingReadyOrders)) appState.pendingReadyOrders = [];
+  appState.pendingReadyOrders.push(entry);
+  appHooks.syncStagedWorkbenchBanner?.();
+  appHooks.syncStagedMeleeBanner?.();
+}
+
+export function consumeStagedAndAdvance(slotKey) {
+  if (slotKey === 'workbench') appState.stagedWorkbenchOrder = null;
+  else if (slotKey === 'melee') appState.stagedMeleeOrder = null;
+  appHooks.syncStagedWorkbenchBanner?.();
+  appHooks.syncStagedMeleeBanner?.();
+  if (!Array.isArray(appState.pendingReadyOrders) || appState.pendingReadyOrders.length === 0) return;
+  const matchIdx = appState.pendingReadyOrders.findIndex((o) => getReadyOrderSlot(o.kind) === slotKey);
+  if (matchIdx >= 0) {
+    const [next] = appState.pendingReadyOrders.splice(matchIdx, 1);
+    stagePendingOrderEntry(next);
+  }
 }

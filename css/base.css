@@ -312,5 +312,31 @@ input:focus, select:focus {
   font-size: 0.72rem;
 }
 
+.wb-fire-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.staged-queue-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.12);
+  color: #e2e8f0;
+  font-size: 0.78rem;
+  line-height: 1.3;
+}
+
+.staged-queue-text {
+  flex: 1;
+  min-width: 0;
+}
+
 
 

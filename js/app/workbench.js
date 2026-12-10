@@ -42,11 +42,14 @@ import {
 import {
   appHooks,
   appState,
+  consumeStagedAndAdvance,
   db,
   drawMap,
   getCombatantMagAmmo,
   getCombatantOverrides,
-  persistAndRefresh
+  persistAndRefresh,
+  syncDockVisibility,
+  syncMapGeometryToSimulator
 } from './state.js';
 
 export function populateEnvironmentDropdown() {
@@ -419,6 +422,10 @@ export function syncFireModeControls() {
   const magRem = getCombatantMagAmmo(shooter);
   const isArch = isArcheryWeapon(weapon);
   const isLauncher = weapon.weaponCategory === 'launcher';
+  const queueShotBtn = document.getElementById('btn-queue-shot');
+  if (queueShotBtn) {
+    queueShotBtn.disabled = !canCombatantShoot(shooter) || !weapon || !ammo || isLauncher;
+  }
   const shooterCaps = computeEffectiveCapabilities(shooter, db);
   if (!shooterCaps.canAct || !shooterCaps.canUseOneHanded) {
     simBtn.disabled = true;
@@ -800,11 +807,13 @@ export async function runBallistics() {
       simResult
     });
     appState.lastSimResult = null;
+    if (appState.stagedWorkbenchOrder?.kind === 'shot') consumeStagedAndAdvance('workbench');
     persistAndRefresh();
     return refreshBallisticsView();
   }
 
   appState.lastSimResult = simResult;
+  if (appState.stagedWorkbenchOrder?.kind === 'shot') consumeStagedAndAdvance('workbench');
   persistAndRefresh();
   await refreshBallisticsView();
 
@@ -831,8 +840,162 @@ export async function runBallistics() {
 }
 
 
+export function syncStagedWorkbenchBanner() {
+  const staged = appState.stagedWorkbenchOrder || null;
+  const wbBanner = document.getElementById('wb-staged-banner');
+  const wbTxt = document.getElementById('wb-staged-text');
+  const expBanner = document.getElementById('exp-staged-banner');
+  const expTxt = document.getElementById('exp-staged-text');
+  const waitingCount = (appState.pendingReadyOrders || []).filter((o) => o.kind !== 'melee' && o.kind !== 'grapple').length;
+  const waitTag = waitingCount > 0 ? ` (+${waitingCount} queued)` : '';
+
+  if (wbBanner && wbTxt) {
+    const showShot = staged?.kind === 'shot';
+    wbBanner.classList.toggle('hidden', !showShot);
+    if (showShot) {
+      wbTxt.textContent = `Queued Ready: ${staged.shooterName} (${staged.label}) → ${staged.targetName}. Enter d100 / Clock roll if needed, then click Simulate.${waitTag}`;
+    }
+  }
+  if (expBanner && expTxt) {
+    const showExp = staged?.kind === 'explosive';
+    expBanner.classList.toggle('hidden', !showExp);
+    if (showExp) {
+      expTxt.textContent = `Queued Ready: ${staged.shooterName} (${staged.label}). Enter d100 / Clock roll if needed, then click Throw / Launch.${waitTag}`;
+    }
+  }
+}
+
+export function buildShotOrderSnapshot(char = null, opts = {}) {
+  const shooter = char || db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
+  if (!shooter) return null;
+  let targetId = opts.targetId !== undefined ? opts.targetId : db.targetId;
+  if (!targetId || targetId === shooter.id) {
+    targetId = db.combatants.find((c) => c.id !== shooter.id)?.id || null;
+  }
+  const rawAim = parseFloat(document.getElementById('sim-aim-time')?.value);
+  const rawD100 = parseFloat(document.getElementById('sim-d100')?.value);
+  const rawBurst = parseInt(document.getElementById('sim-burst-shots')?.value, 10);
+  const fireMode = document.getElementById('sim-fire-mode')?.value || db.fireMode || 'single';
+  return {
+    shooterId: shooter.id,
+    targetId,
+    weaponId: shooter.weaponId || null,
+    ammoId: shooter.ammoId || null,
+    aimTimeSec: Number.isFinite(rawAim) ? Math.max(0, rawAim) : 1.2,
+    fireMode,
+    burstShots: Number.isFinite(rawBurst) ? Math.min(30, Math.max(1, rawBurst)) : (appState.customBurstShots || 3),
+    clockDir: document.getElementById('sim-clock-dir')?.value || 'random',
+    d100Roll: Number.isFinite(rawD100) && rawD100 >= 1 && rawD100 <= 100 ? Math.round(rawD100) : null,
+    applyHold: Boolean(document.getElementById('sim-apply-hold-chk')?.checked),
+    sightMode: db.sightMode || 'aim',
+    targetAspect: db.targetAspect || 'front',
+    aimPoint: Object.assign({ xCm: 0, yCm: 33 }, db.aimPoint || {})
+  };
+}
+
+export function stageShotOrder(order = null, labelOverride = null) {
+  const ord = order || {};
+  const shooter = db.combatants.find((c) => c.id === ord.shooterId)
+    || db.combatants.find((c) => c.id === db.shooterId)
+    || db.combatants.at(0);
+  if (!shooter) return;
+
+  db.shooterId = shooter.id;
+  if (ord.targetId && ord.targetId !== shooter.id && db.combatants.some((c) => c.id === ord.targetId)) {
+    db.targetId = ord.targetId;
+  }
+  if (ord.fireMode) db.fireMode = ord.fireMode;
+  if (Number.isFinite(Number(ord.burstShots))) {
+    appState.customBurstShots = Math.min(30, Math.max(1, Math.round(Number(ord.burstShots))));
+  }
+  if (ord.sightMode) db.sightMode = ord.sightMode;
+  if (ord.aimPoint && Number.isFinite(Number(ord.aimPoint.xCm)) && Number.isFinite(Number(ord.aimPoint.yCm))) {
+    db.aimPoint = { xCm: Number(ord.aimPoint.xCm), yCm: Number(ord.aimPoint.yCm) };
+  }
+  if (!db.map?.syncGeometry && ord.targetAspect) {
+    db.targetAspect = ord.targetAspect;
+  }
+  if (ord.applyHold !== undefined && shooter.firingSolution) {
+    shooter.firingSolution.applyHold = Boolean(ord.applyHold);
+  }
+  if (!db.uiPanels) db.uiPanels = {};
+  db.uiPanels.ballistics = true;
+  db.uiPanels.vehicles = false;
+  db.simMode = 'full';
+
+  syncDockVisibility();
+  syncMapGeometryToSimulator();
+  syncTargetControls();
+
+  const fireModeEl = document.getElementById('sim-fire-mode');
+  if (fireModeEl && ord.fireMode) fireModeEl.value = ord.fireMode;
+  syncFireModeControls();
+
+  const storedAim = Math.max(0, Number(shooter.aimState?.accumulatedSec) || 0);
+  const simAimEl = document.getElementById('sim-aim-time');
+  if (simAimEl) {
+    simAimEl.value = storedAim > 0
+      ? String(Math.round(storedAim * 100) / 100)
+      : String(Number.isFinite(Number(ord.aimTimeSec)) ? Number(ord.aimTimeSec) : 1.2);
+  }
+  appState.lastSyncedAimKey = `${shooter.id}|${storedAim.toFixed(2)}|${shooter.aimState?.lastUpdatedClockSec || 0}`;
+
+  const d100El = document.getElementById('sim-d100');
+  if (d100El) d100El.value = (ord.d100Roll !== null && ord.d100Roll !== undefined) ? String(ord.d100Roll) : '';
+  const clkEl = document.getElementById('sim-clock-dir');
+  if (clkEl) clkEl.value = ord.clockDir || 'random';
+  const holdChk = document.getElementById('sim-apply-hold-chk');
+  if (holdChk && ord.applyHold !== undefined) holdChk.checked = Boolean(ord.applyHold);
+
+  const target = db.combatants.find((c) => c.id === db.targetId) || null;
+  appState.stagedWorkbenchOrder = {
+    kind: 'shot',
+    label: labelOverride || 'Fire Shot',
+    shooterName: shooter.name,
+    targetName: target?.name || 'Target',
+    order: ord
+  };
+  saveDatabase(db);
+  syncStagedWorkbenchBanner();
+  refreshBallisticsView();
+  document.getElementById('simulator-panel')?.scrollIntoView({ block: 'nearest' });
+}
+
 export function bindWorkbenchEvents() {
   document.getElementById('btn-simulate').addEventListener('click', runBallistics);
+  document.getElementById('btn-wb-staged-dismiss')?.addEventListener('click', () => consumeStagedAndAdvance('workbench'));
+  document.getElementById('btn-queue-shot')?.addEventListener('click', () => {
+    const shooter = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0);
+    if (!shooter || !canCombatantShoot(shooter)) return;
+    const weapon = shooter.weaponId ? (db.weapons || []).find((w) => w.id === shooter.weaponId) : null;
+    if (!weapon || weapon.weaponCategory === 'launcher') return;
+    const snap = buildShotOrderSnapshot(shooter);
+    if (!snap) return;
+    const isBow = weapon.weaponCategory === 'bow';
+    const isXbow = weapon.weaponCategory === 'crossbow';
+    const durSec = snap.fireMode === 'auto_05' ? 0.5 : (isBow ? 1.4 : (isXbow ? 0.3 : 0.2));
+    const lbl = isBow
+      ? 'Draw & Loose Arrow'
+      : isXbow
+        ? 'Fire Crossbow'
+        : snap.fireMode === 'auto_05'
+          ? 'Fire 0.5s Burst'
+          : snap.fireMode === 'custom'
+            ? `Fire ${snap.burstShots}-Rd Burst`
+            : 'Fire Shot';
+    const prevSnap = appHooks.getCombatantOrderSnapshot(shooter);
+    shooter.actionQueue.push({
+      id: 'act_shot_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      label: lbl,
+      duration: durSec,
+      elapsed: 0.0,
+      domain: isBow || isXbow ? 'archery' : 'shooting',
+      shotOrder: snap
+    });
+    appHooks.applyDecisionForQueuedOrder(shooter, prevSnap);
+    persistAndRefresh();
+    refreshBallisticsView();
+  });
   document.getElementById('wb-bipod-deployed')?.addEventListener('change', (e) => {
     const shooter = db.combatants.find((c) => c.id === db.shooterId);
     if (!shooter) return;
@@ -1424,5 +1587,8 @@ Object.assign(appHooks, {
   syncTargetControls,
   runBallistics,
   resetSimulatorInputs,
-  syncEnvDomToState
+  syncEnvDomToState,
+  syncStagedWorkbenchBanner,
+  buildShotOrderSnapshot,
+  stageShotOrder
 });

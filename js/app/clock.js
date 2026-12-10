@@ -47,6 +47,7 @@ import {
   clearSimState,
   db,
   drawMap,
+  enqueueOrStageReadyOrder,
   persistAndRefresh,
   reloadCombatantGl,
   reloadCombatantMag,
@@ -460,6 +461,7 @@ export function advanceClock(deltaSeconds, opts = {}) {
   let meleeCompleted = false;
   let calcSolutionCompleted = false;
   let moveProgressed = false;
+  const readyAttackOrders = [];
   const stepEvents = [];
   const pushStepEvent = (ev) => {
     stepEvents.push(Object.assign({ clockSec: db.clock }, ev));
@@ -567,18 +569,44 @@ export function advanceClock(deltaSeconds, opts = {}) {
             evDetail = `Active for ${ttl.toFixed(1)}s`;
           } else if (current.meleeOrder) {
             char.aimState = null;
-            const mOut = appHooks.executeDynamicMeleeOrder
-              ? appHooks.executeDynamicMeleeOrder(current.meleeOrder)
-              : executeMeleeOrder(current.meleeOrder);
+            readyAttackOrders.push({
+              kind: 'melee',
+              label: current.label || 'Melee Strike',
+              order: current.meleeOrder
+            });
             meleeCompleted = true;
-            evDetail = mOut?.exchange?.outcomeLabel || mOut?.exchange?.outcome || 'Melee resolved';
+            evDetail = 'Ready — enter roll & Resolve Exchange';
           } else if (current.grappleOrder) {
             char.aimState = null;
-            if (appHooks.executeQueuedGrappleOrder) {
-              appHooks.executeQueuedGrappleOrder(current.grappleOrder);
-            }
+            readyAttackOrders.push({
+              kind: 'grapple',
+              label: current.label || 'Grapple',
+              order: current.grappleOrder
+            });
             meleeCompleted = true;
-            evDetail = 'Grapple action resolved';
+            evDetail = 'Ready — enter roll & Execute';
+          } else if (current.shotOrder || lowLbl === 'fire shot' || lowLbl === 'draw & loose arrow' || lowLbl === 'fire crossbow') {
+            const shotOrd = current.shotOrder || (appHooks.buildShotOrderSnapshot
+              ? appHooks.buildShotOrderSnapshot(char, { targetId: char.id === db.targetId ? db.shooterId : db.targetId })
+              : { shooterId: char.id, targetId: char.id === db.targetId ? db.shooterId : db.targetId });
+            readyAttackOrders.push({
+              kind: 'shot',
+              label: current.label || 'Fire Shot',
+              order: shotOrd
+            });
+            evDetail = 'Ready — enter roll & Simulate Shot';
+          } else if (current.explosiveOrder || lowLbl.includes('fire grenade launcher') || lowLbl.includes('launch grenade') || lowLbl.includes('throw grenade')) {
+            char.aimState = null;
+            const isGl = current.explosiveOrder?.subMode === 'launch' || lowLbl.includes('launcher');
+            const expOrd = current.explosiveOrder || (appHooks.buildExplosiveOrderSnapshot
+              ? appHooks.buildExplosiveOrderSnapshot(char, isGl ? 'launch' : 'throw')
+              : { shooterId: char.id, subMode: isGl ? 'launch' : 'throw' });
+            readyAttackOrders.push({
+              kind: 'explosive',
+              label: current.label || (isGl ? 'Fire Grenade Launcher' : 'Throw Grenade'),
+              order: expOrd
+            });
+            evDetail = isGl ? 'Ready — enter roll & Launch' : 'Ready — enter roll & Throw';
           } else if (current.calcSolution || lowLbl.includes('firing solution') || lowLbl.includes('calc hold')) {
             appHooks.computeAndStoreFiringSolution(char, current.calcSolution || {});
             calcSolutionCompleted = true;
@@ -598,10 +626,6 @@ export function advanceClock(deltaSeconds, opts = {}) {
               }
               evDetail = `Mag full (${char.ammoInMag ?? '?'} rds)`;
             }
-          } else if (lowLbl.includes('fire grenade launcher') || lowLbl.includes('launch grenade')) {
-            char.aimState = null;
-            applyCombatantExertion(char, { kind: 'gl_fire', impulseNs: 20 }, db);
-            evDetail = 'Grenade launched';
           } else if (eqWeapon?.weaponCategory === 'crossbow' && lowLbl.includes('span')) {
             char.aimState = null;
             reloadCombatantMag(char);
@@ -849,15 +873,19 @@ export function advanceClock(deltaSeconds, opts = {}) {
   }
 
   persistAndRefresh();
+  if (readyAttackOrders.length > 0) {
+    readyAttackOrders.forEach((entry) => enqueueOrStageReadyOrder(entry));
+  }
+  const hasWorkbenchReady = readyAttackOrders.some((o) => o.kind !== 'melee' && o.kind !== 'grapple');
   if (appState.medModalCharId) appHooks.refreshMedicalModalView();
   if (appState.physModalCharId) appHooks.refreshPhysiqueModalView();
   if (db.uiPanels?.vehicles) appHooks.refreshVehiclesView?.();
   const anyBurning = db.combatants.some((c) => (c.medical?.activeBurns || []).length > 0 || (c.medical?.activeHazards || []).length > 0);
   const anyHazTerrain = (db.map?.terrainFeatures || []).some((t) => ['acid_pool', 'electrified_water', 'rad_hotspot', 'cryo_spill', 'bio_sludge'].includes(t.type));
   const anySmoke = (db.map?.smokeClouds || []).length > 0;
-  if (detonatedId || dudImpactId || impactedBullet || meleeCompleted || calcSolutionCompleted || moveProgressed || db.simMode === 'explosive' || db.simMode === 'melee' || (db.map?.activeBullets || []).length > 0 || anyBurning || anyHazTerrain || anySmoke) {
+  if (!hasWorkbenchReady && (detonatedId || dudImpactId || impactedBullet || meleeCompleted || calcSolutionCompleted || moveProgressed || db.simMode === 'explosive' || db.simMode === 'melee' || (db.map?.activeBullets || []).length > 0 || anyBurning || anyHazTerrain || anySmoke)) {
     appHooks.refreshBallisticsView();
-  } else {
+  } else if (!hasWorkbenchReady) {
     drawMap();
   }
 }

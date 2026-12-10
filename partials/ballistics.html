@@ -186,7 +186,14 @@
     </div>
   </div>
 
-  <button class="btn btn-primary btn-block" id="btn-simulate">Simulate Shot</button>
+  <div class="staged-queue-banner hidden" id="wb-staged-banner">
+    <span class="staged-queue-text" id="wb-staged-text"></span>
+    <button type="button" class="btn btn-tiny" id="btn-wb-staged-dismiss" title="Dismiss queued shot prompt">✕</button>
+  </div>
+  <div class="wb-fire-actions">
+    <button class="btn btn-primary" id="btn-simulate" style="flex:1;">Simulate Shot</button>
+    <button type="button" class="btn btn-accent-outline" id="btn-queue-shot" title="Queue this shot setup onto the Attacker's Action Timeline; settings restore when it comes up">Queue on Clock</button>
+  </div>
 
   <div class="active-explosives-box hidden" id="active-bullets-box">
     <div class="active-explosives-header">
@@ -408,7 +415,14 @@
         <button type="button" class="toggle-btn" id="btn-exp-pick-point" title="Click anywhere on the 2D Map to set target coordinates">Pick Point on Map</button>
       </div>
     </div>
-    <button class="btn btn-primary btn-block" id="btn-exp-execute">Throw Grenade</button>
+    <div class="staged-queue-banner hidden" id="exp-staged-banner">
+      <span class="staged-queue-text" id="exp-staged-text"></span>
+      <button type="button" class="btn btn-tiny" id="btn-exp-staged-dismiss" title="Dismiss queued explosive prompt">✕</button>
+    </div>
+    <div class="wb-fire-actions">
+      <button class="btn btn-primary" id="btn-exp-execute" style="flex:1;">Throw Grenade</button>
+      <button type="button" class="btn btn-accent-outline" id="btn-exp-queue" title="Queue this grenade throw / launch onto the Attacker's Action Timeline">Queue on Clock</button>
+    </div>
 
     <div class="active-explosives-box hidden" id="active-explosives-box">
       <div class="active-explosives-header">

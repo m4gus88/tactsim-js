@@ -1198,6 +1198,15 @@ export function bindCharModalsEvents() {
         item.meleePrepTargetId = prepType === 'tame' ? null : (char.id === db.targetId ? db.shooterId : db.targetId);
       } else if (isAimActionItem(item)) {
         item.isAimAction = true;
+      } else {
+        const lowLbl = label.toLowerCase();
+        if ((lowLbl === 'fire shot' || lowLbl.includes('loose arrow') || lowLbl.includes('fire crossbow')) && appHooks.buildShotOrderSnapshot) {
+          item.shotOrder = appHooks.buildShotOrderSnapshot(char, {
+            targetId: char.id === db.targetId ? db.shooterId : db.targetId
+          });
+        } else if ((lowLbl.includes('throw grenade') || lowLbl.includes('fire grenade launcher')) && appHooks.buildExplosiveOrderSnapshot) {
+          item.explosiveOrder = appHooks.buildExplosiveOrderSnapshot(char, lowLbl.includes('launcher') ? 'launch' : 'throw');
+        }
       }
       char.actionQueue.push(item);
       applyDecisionForQueuedOrder(char, prevSnap, ctxKey);
