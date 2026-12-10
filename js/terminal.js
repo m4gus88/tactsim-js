@@ -518,11 +518,12 @@ export function computeMedicalPrognosis({
 
   const targetMassKg = target && Number.isFinite(target.massKg) ? target.massKg : 78;
   const massNorm = clamp(78 / Math.max(30, targetMassKg), 0.7, 1.3);
-  const systemicShock = clamp(
-    ((totalEnergyDepositedJ * 0.025 + totalCrushCm3 * 0.7 + maxTempCavityCm * 1.1) * massNorm) / 100,
-    0.02,
-    0.75
-  );
+  const rawSystemicDrive = (
+    Math.pow(Math.max(0, totalEnergyDepositedJ), 0.78) * 0.24
+    + totalCrushCm3 * 1.15
+    + Math.pow(Math.max(0, maxTempCavityCm), 1.18) * 1.35
+  ) * massNorm;
+  const systemicShock = clamp(1 - Math.exp(-rawSystemicDrive / 88), 0.03, 0.94);
   addIncap(systemicShock, totalEnergyDepositedJ >= 250 ? 'Hydrostatic / Pain Shock' : 'Soft-Tissue Trauma');
 
   let criticalSec = Infinity;
@@ -599,7 +600,7 @@ export function computeMedicalPrognosis({
       applyHazard([0.12, 0.80, 0.92, 0.97]);
       const sec = clamp(240 - totalEnergyDepositedJ * 0.05, 120, 240);
       noteCritical(sec, 'Tourniquet / hemostatic dressing stabilizes');
-      addIncap(0.45, 'Vascular Hemorrhagic Shock');
+      addIncap(0.65, 'Vascular Hemorrhagic Shock');
     }
     raiseHealing(42, 70);
   }
@@ -616,7 +617,7 @@ export function computeMedicalPrognosis({
     ]);
     noteCritical(clamp(1500 - liverE * 1.8, 360, 1500), 'Non-compressible internal bleed; surgery needed');
     raiseHealing(35 + Math.round(liverE * 0.04), 70 + Math.round(liverE * 0.05));
-    addIncap(0.35 + 0.32 * sev, 'Visceral / Vagal Shock');
+    addIncap(0.46 + 0.34 * sev, 'Visceral / Vagal Shock');
   }
 
   // 5. Lungs (Pneumothorax)
@@ -631,7 +632,7 @@ export function computeMedicalPrognosis({
     ]);
     noteCritical(clamp(2700 - lungE * 2.5, 600, 2700), 'Chest seal / needle decompression extends window');
     raiseHealing(28 + Math.round(lungE * 0.02), 56 + Math.round(lungE * 0.03));
-    addIncap(0.25 + 0.28 * sev, 'Thoracic / Respiratory Shock');
+    addIncap(0.38 + 0.34 * sev, 'Thoracic / Respiratory Shock');
   }
 
   // 6. Abdominal Viscera (GI perforation / sepsis risk)
@@ -646,7 +647,7 @@ export function computeMedicalPrognosis({
     ]);
     noteCritical(clamp(28800 - visceraE * 15, 7200, 28800), 'Antibiotics + laparotomy prevent sepsis');
     raiseHealing(28 + Math.round(visceraE * 0.03), 63);
-    addIncap(0.20 + 0.24 * sev, 'Abdominal Shock');
+    addIncap(0.34 + 0.30 * sev, 'Abdominal Shock');
   }
 
   // 7. Spine & Structural Bone Fractures
@@ -673,10 +674,10 @@ export function computeMedicalPrognosis({
     noteCritical(86400, 'Splint + surgical fixation prevent infection/embolism');
     raiseHealing(70, 140);
     const isWeightBearing = hasLayer((l) => ['Femur', 'Tibia', 'Pelvic Bone'].some((b) => l.label.includes(b)) && l.status.includes('Fractured'));
-    addIncap(isWeightBearing ? 0.76 : 0.42, isWeightBearing ? 'Skeletal Collapse / Pain' : 'Limb Bone Fracture');
+    addIncap(isWeightBearing ? 0.86 : 0.58, isWeightBearing ? 'Skeletal Collapse / Pain' : 'Limb Bone Fracture');
   } else if (chippedDenseBone || brokenRib) {
     raiseHealing(28, 56);
-    if (brokenRib) addIncap(0.20, 'Rib Fracture Pain Spasm');
+    if (brokenRib) addIncap(0.32, 'Rib Fracture Pain Spasm');
   }
 
   if (criticalSec === Infinity && (totalEnergyDepositedJ >= 200 || totalCrushCm3 >= 15)) {
@@ -782,11 +783,14 @@ function penetrateBarrier({
 }
 
 function buildBluntTraumaResult({ btypeKey, hitZone, armorResult, armorPreset, coverResult, coverResults = [], layers }) {
-  const bfdMm = Math.round(clamp(Math.sqrt(armorResult.energyAbsorbedJ) * (armorPreset.bfdScale || 0.2), 1, 55));
+  const absorbedJ = armorResult?.energyAbsorbedJ || 0;
+  const bfdMm = Math.round(clamp(Math.sqrt(absorbedJ) * (armorPreset.bfdScale || 0.2), 1, 55));
   const isHead = hitZone === 'Head / Cranium';
   let status = 'Armor Defeat (No Penetration)';
-  let incapPct = 4;
-  let incapDriver = 'Minor Blunt Impact';
+  let incapPct = isHead
+    ? Math.round(clamp(8 + absorbedJ * 0.012 + bfdMm * 0.65, 8, 35))
+    : Math.round(clamp(4 + absorbedJ * 0.0045 + bfdMm * 0.35, 4, 22));
+  let incapDriver = absorbedJ >= 1200 || bfdMm >= 14 ? 'Kinetic Blunt Transfer' : 'Minor Blunt Impact';
   let healLabel = '1–4 days';
   let surv = [99, 99, 99, 99];
   let critLabel = 'Non-Critical';
@@ -796,7 +800,7 @@ function buildBluntTraumaResult({ btypeKey, hitZone, armorResult, armorPreset, c
 
   if (bfdMm >= 38) {
     status = isHead ? 'Severe Concussion / Skull Trauma (BFD)' : 'Severe Blunt Trauma / Rib Fracture (BFD)';
-    incapPct = isHead ? 55 : 35;
+    incapPct = isHead ? 68 : 48;
     incapDriver = isHead ? 'Behind-Armor Cranial Impulse' : 'Backface Deformation Shock';
     healLabel = isHead ? '3–6 weeks' : '2–4 weeks';
     surv = isHead ? [82, 88, 94, 98] : [92, 95, 98, 99];
@@ -806,7 +810,7 @@ function buildBluntTraumaResult({ btypeKey, hitZone, armorResult, armorPreset, c
     flags.push('Behind-Armor Blunt Trauma');
   } else if (bfdMm >= 22) {
     status = isHead ? 'Mild Concussion (BFD)' : 'Chest Wall Contusion (BFD)';
-    incapPct = isHead ? 28 : 15;
+    incapPct = Math.max(incapPct, isHead ? 40 : 26);
     incapDriver = 'Backface Deformation Impulse';
     healLabel = '5–12 days';
     surv = [97, 98, 99, 99];

@@ -366,20 +366,23 @@ export function buildWoundSpecFromOutcome({
       awakeProb *= 1 - clamp((terminal.burnTbsaPct || 0) * 0.004 + (terminal.burnInhalationSev || 0) * 0.35, 0.01, 0.45);
     } else if (terminal.stoppedBy === 'armor') {
       const bfd = terminal.armorResult?.bfdMm || 0;
+      const absJ = terminal.armorResult?.energyAbsorbedJ || 0;
       const isHead = hitZone.includes('Head');
+      const pIncap = clamp((terminal.prognosis?.incapacitationPct || 0) / 100, 0, 0.99);
+      ableAll *= 1 - pIncap;
       if (bfd >= 38) {
-        painAdd += 35;
-        concussionAdd += isHead ? 55 : 15;
-        ableAll *= isHead ? 0.45 : 0.65;
-        awakeProb *= isHead ? 0.55 : 0.90;
+        painAdd += 38;
+        concussionAdd += isHead ? 62 : 18;
+        awakeProb *= isHead ? 0.45 : 0.85;
         incapCategory = isHead ? 'cns' : 'shock';
       } else if (bfd >= 22) {
-        painAdd += 18;
-        concussionAdd += isHead ? 28 : 5;
-        ableAll *= isHead ? 0.72 : 0.85;
-        awakeProb *= isHead ? 0.82 : 0.97;
+        painAdd += 22;
+        concussionAdd += isHead ? 34 : 8;
+        awakeProb *= isHead ? 0.72 : 0.94;
       } else {
-        painAdd += 4;
+        painAdd += Math.round(clamp(4 + absJ * 0.004, 4, 18));
+        concussionAdd += isHead ? 14 : 0;
+        awakeProb *= isHead ? 0.88 : clamp(1 - absJ * 0.000018, 0.93, 0.99);
       }
     } else {
       const layers = terminal.layerResults || [];
@@ -391,7 +394,7 @@ export function buildWoundSpecFromOutcome({
       const pIncap = clamp((terminal.prognosis?.incapacitationPct || 0) / 100, 0, 0.99);
       ableAll *= 1 - pIncap;
 
-      const energyPain = clamp(eTotal * 0.035 + crushTotal * 0.65, 3, 55);
+      const energyPain = clamp(eTotal * 0.04 + crushTotal * 0.8, 4, 75);
       painAdd += Math.max(energyPain, Number(terminal.meleePainAdd) || 0);
 
       const isLowVelPen = Boolean(terminal.isArrow || (terminal.isMelee && terminal.damageType !== 'blunt'));
@@ -437,36 +440,38 @@ export function buildWoundSpecFromOutcome({
         const isCarotid = sevArteries.some((l) => l.label.includes('Carotid'));
         if (isCarotid) {
           bleedPackableMlSec += 22;
-          awakeProb *= 0.42;
+          awakeProb *= 0.34;
         } else {
           bleedExtremityMlSec += 15;
-          awakeProb *= 0.85;
+          awakeProb *= 0.72;
         }
       }
       if (liverE > orgThresh(20)) {
         const sev = clamp(liverE / (isLowVelPen ? 55 : 300), 0.35, 1.0);
         bleedInternalMlSec += 5.5 + 8.5 * sev;
-        awakeProb *= 1 - (0.18 + 0.25 * sev);
+        awakeProb *= 1 - (0.26 + 0.32 * sev);
       }
       if (lungE > orgThresh(15)) {
         const sev = clamp(lungE / (isLowVelPen ? 45 : 350), 0.3, 1.0);
         pneumoAdd += 0.28 + 0.45 * sev;
         bleedInternalMlSec += 2.0 + 3.0 * sev;
-        awakeProb *= 1 - (0.10 + 0.20 * sev);
+        awakeProb *= 1 - (0.18 + 0.28 * sev);
       }
       if (viscE > orgThresh(20)) {
         bleedInternalMlSec += 1.5 + clamp(viscE / (isLowVelPen ? 60 : 350), 0, 1) * 3.0;
-        awakeProb *= 0.90;
+        awakeProb *= 0.82;
       }
       if (legBoneFrac) {
         legsDisabled = true;
-        painAdd += 28;
+        painAdd += 32;
         bleedExtremityMlSec += 2.2;
+        awakeProb *= 0.88;
         if (incapCategory === 'shock') incapCategory = 'leg_fracture';
       }
       if (armBoneFrac || (hitZone.includes('Arm') && eTotal >= 280)) {
         armsDisabled = true;
-        painAdd += 22;
+        painAdd += 25;
+        awakeProb *= 0.92;
         if (incapCategory === 'shock') incapCategory = 'arm_fracture';
       }
 
@@ -489,8 +494,8 @@ export function buildWoundSpecFromOutcome({
         awakeProb *= 1 - clamp(terminal.meleeUnconProb, 0, 0.94);
       }
 
-      // Soft-tissue systemic shock rarely causes instant unconsciousness by itself (~3-18%)
-      awakeProb *= 1 - clamp(eTotal / 9000 + crushTotal / 320, 0.01, 0.20);
+      // Soft-tissue systemic shock scales with deposited kinetic energy and crush cavitation volume
+      awakeProb *= 1 - clamp(Math.pow(eTotal, 0.85) / 1450 + crushTotal / 140, 0.02, 0.52);
     }
   }
 
@@ -520,7 +525,7 @@ export function buildWoundSpecFromOutcome({
   const incapPct = Math.round(clamp((1 - ableAll) * 100, 1, 99));
   const unconsciousPct = Math.min(incapPct, Math.round(clamp((1 - awakeProb) * 100, 0, 99)));
   const totalBleed = bleedExtremityMlSec + bleedPackableMlSec + bleedInternalMlSec;
-  const stunDurationSec = Math.round(clamp(4 + painAdd * 0.18 + concussionAdd * 0.22, 4, 24));
+  const stunDurationSec = Math.round(clamp(5 + painAdd * 0.22 + concussionAdd * 0.24, 5, 30));
 
   const prog = terminal?.prognosis || null;
   const criticalTimeSec = Number.isFinite(prog?.criticalTimeSec)
