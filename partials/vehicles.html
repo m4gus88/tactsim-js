@@ -4,11 +4,16 @@
       <div class="veh-tb-group">
         <label class="veh-lbl" for="veh-road-select">Road / Track</label>
         <select id="veh-road-select" class="input-sm">
-          <option value="highway_sweep">Sweeping 2-Lane Highway</option>
+          <option value="highway_sweep">Divided 4-Lane Highway</option>
           <option value="mountain_switchback">Mountain Switchbacks</option>
-          <option value="urban_grid">Urban Grid Streets</option>
+          <option value="urban_city">City (Organic Streets)</option>
+          <option value="small_town">Small Town &amp; Country Roads</option>
           <option value="desert_flats">Open Desert / Armor Flats</option>
         </select>
+        <label class="veh-lbl" for="veh-map-seed">Seed</label>
+        <input type="text" id="veh-map-seed" class="input-sm" style="width:92px;" value="sector-01" title="Deterministic procedural seed for road layout &amp; off-road props" />
+        <button id="btn-veh-seed-rand" class="btn btn-sm" type="button" title="Randomize map seed &amp; regenerate layout/props">🎲</button>
+        <button id="btn-veh-gen-props" class="btn btn-sm" type="button" title="Generate off-road trees, boulders, buildings &amp; wrecks outside road lanes">Gen Props</button>
         <label class="veh-lbl" for="veh-surface-select">Surface</label>
         <select id="veh-surface-select" class="input-sm"></select>
         <label class="checkbox-label" style="font-size:0.74rem;">

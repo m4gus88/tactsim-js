@@ -184,6 +184,8 @@ export async function renderVehiclesWorkspace(db, state, callbacks = {}) {
   // Toolbar controls sync
   const roadSel = document.getElementById('veh-road-select');
   if (roadSel && vm.roadPreset) roadSel.value = vm.roadPreset;
+  const seedIn = document.getElementById('veh-map-seed');
+  if (seedIn && document.activeElement !== seedIn) seedIn.value = vm.mapSeed || 'sector-01';
   const surfSel = document.getElementById('veh-surface-select');
   if (surfSel && vm.surfaceKey) surfSel.value = vm.surfaceKey;
   const followRoadChk = document.getElementById('veh-follow-road');

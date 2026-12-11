@@ -5,7 +5,7 @@
  */
 
 import { COVER_MATERIALS } from './terminal.js';
-import { ROAD_PRESETS, sampleRoadPoseAtY } from './vehicle-map.js';
+import { ROAD_PRESETS, getSeededRoadNetwork, sampleRoadPoseAtY } from './vehicle-map.js';
 import { VEHICLE_ARCHETYPES, normalizeAngleDeg, shortestAngleDiffDeg } from './vehicles.js';
 
 const DEG_TO_RAD = Math.PI / 180;
@@ -833,12 +833,13 @@ export function normalizeChaseObject(raw, idx = 0) {
     scale,
     radiusM: round2((preset.radiusM || 1.5) * scale),
     solidRadiusM: preset.nonBlocking ? 0 : round2((preset.solidRadiusM || 1.2) * scale),
-    widthM: round2((preset.widthM || 4.0) * scale),
-    depthM: round2((preset.depthM || 4.0) * scale),
+    widthM: Number.isFinite(Number(o.widthM)) && Number(o.widthM) >= 1.2 ? Math.min(48, round2(Number(o.widthM))) : round2((preset.widthM || 4.0) * scale),
+    depthM: Number.isFinite(Number(o.depthM)) && Number(o.depthM) >= 1.2 ? Math.min(48, round2(Number(o.depthM))) : round2((preset.depthM || 4.0) * scale),
     massKg: Math.max(40, Number(o.massKg) || Math.round(preset.massKg * scale)),
     stiffnessKNm: Math.max(60, Number(o.stiffnessKNm) || preset.stiffnessKNm),
     heightM: preset.heightM,
     nonBlocking: Boolean(preset.nonBlocking),
+    generated: Boolean(o.generated),
     integrityPct,
     destroyed: Boolean(o.destroyed || integrityPct <= 5)
   };
@@ -905,6 +906,11 @@ export function normalizeTrafficVehicle(raw, idx = 0) {
     yM: Number.isFinite(Number(t.yM)) ? Number(t.yM) : 0,
     facingDeg: normalizeAngleDeg(Number.isFinite(Number(t.facingDeg)) ? Number(t.facingDeg) : 0),
     dirSign: t.dirSign === -1 ? -1 : 1,
+    axis: t.axis === 'ew' ? 'ew' : 'ns',
+    carriageway: t.carriageway === 'south' ? 'south' : 'north',
+    segId: t.segId || null,
+    segT: Number.isFinite(Number(t.segT)) ? clamp(Number(t.segT), 0, 1) : 0,
+    roadCoordM: Number.isFinite(Number(t.roadCoordM)) ? Number(t.roadCoordM) : 0,
     laneOffsetM: Number.isFinite(Number(t.laneOffsetM)) ? Number(t.laneOffsetM) : 2.6,
     cruiseKmh: clamp(Number(t.cruiseKmh) || 75, 0, 160),
     speedMs: Number.isFinite(Number(t.speedMs)) ? Number(t.speedMs) : ((Number(t.cruiseKmh) || 75) / 3.6),
@@ -921,7 +927,9 @@ export function populateTrafficPack({
   densityKey = 'moderate',
   flowMode = 'two_way',
   cruiseKmh = 75,
+  centerXM = 0,
   centerYM = 0,
+  mapSeed = 'sector-01',
   spanM = 460
 } = {}) {
   const den = TRAFFIC_DENSITY_PRESETS[densityKey] || TRAFFIC_DENSITY_PRESETS.moderate;
@@ -930,25 +938,87 @@ export function populateTrafficPack({
   const halfW = preset.roadWidthM > 0 ? preset.roadWidthM * 0.5 : 8.0;
   const laneMag = Math.max(2.0, halfW * 0.44);
 
+  let net = null;
+  let candidateSegs = [];
+  if (preset.isNetwork) {
+    net = getSeededRoadNetwork(preset.key, mapSeed);
+    candidateSegs = net.segments
+      .filter((s) => {
+        if (s.lenM < 22) return false;
+        const mx = (s.x1 + s.x2) * 0.5;
+        const my = (s.y1 + s.y2) * 0.5;
+        return Math.hypot(mx - centerXM, my - centerYM) <= 260;
+      })
+      .sort((a, b) => {
+        const wa = a.kind === 'main' || a.kind === 'diagonal' ? 0 : 1;
+        const wb = b.kind === 'main' || b.kind === 'diagonal' ? 0 : 1;
+        if (wa !== wb) return wa - wb;
+        return Math.hypot((a.x1 + a.x2) * 0.5 - centerXM, (a.y1 + a.y2) * 0.5 - centerYM) -
+               Math.hypot((b.x1 + b.x2) * 0.5 - centerXM, (b.y1 + b.y2) * 0.5 - centerYM);
+      });
+    if (candidateSegs.length === 0) candidateSegs = net.segments.slice(0, 12);
+  }
+
   const list = [];
   for (let i = 0; i < den.count; i++) {
     const archKey = TRAFFIC_ARCH_WEIGHTED[(i * 7 + 3) % TRAFFIC_ARCH_WEIGHTED.length];
     const arch = VEHICLE_ARCHETYPES[archKey] || VEHICLE_ARCHETYPES.civ_sedan;
-    const frac = (i + 0.5) / den.count;
-    // Spread smoothly ahead & behind, leaving a tiny safety bubble right at centerYM (vehicles spawn +/- 25m away)
-    let yM = centerYM - spanM * 0.42 + frac * spanM;
-    if (Math.abs(yM - centerYM) < 22) yM += (yM >= centerYM ? 26 : -26);
-
     const isOpposite = flowMode === 'two_way' && (i % 2 === 1);
     const dirSign = isOpposite ? -1 : 1;
-    const laneOffsetM = isOpposite
-      ? -laneMag
-      : (flowMode === 'same_dir' && i % 2 === 1 ? -laneMag : laneMag);
 
-    const pose = sampleRoadPoseAtY(roadKey, yM);
-    const rad = pose.tangentDeg * DEG_TO_RAD;
-    const xM = pose.xM + Math.cos(rad) * laneOffsetM;
-    const facingDeg = normalizeAngleDeg(pose.tangentDeg + (dirSign < 0 ? 180 : 0));
+    let xM = 0;
+    let yM = 0;
+    let facingDeg = 0;
+    let laneOffsetM = laneMag;
+    let carriageway = 'north';
+    let segId = null;
+    let segT = 0;
+
+    if (preset.isNetwork && candidateSegs.length > 0) {
+      const seg = candidateSegs[(i * 3 + 1) % candidateSegs.length];
+      segId = seg.id;
+      segT = clamp(0.22 + ((i * 0.37) % 0.56), 0.15, 0.85);
+      const px = seg.x1 + (seg.x2 - seg.x1) * segT;
+      const py = seg.y1 + (seg.y2 - seg.y1) * segT;
+      const segLane = Math.max(1.4, seg.widthM * 0.24);
+      laneOffsetM = isOpposite
+        ? -segLane
+        : (flowMode === 'same_dir' && i % 2 === 1 ? -segLane : segLane);
+      const effDeg = dirSign < 0 ? normalizeAngleDeg(seg.angleDeg + 180) : seg.angleDeg;
+      const effRad = effDeg * DEG_TO_RAD;
+      // Right-of-travel offset for lane
+      xM = px + Math.cos(effRad) * Math.abs(laneOffsetM);
+      yM = py - Math.sin(effRad) * Math.abs(laneOffsetM);
+      if (Math.hypot(xM - centerXM, yM - centerYM) < 20) {
+        segT = segT < 0.5 ? 0.82 : 0.18;
+        const nx = seg.x1 + (seg.x2 - seg.x1) * segT;
+        const ny = seg.y1 + (seg.y2 - seg.y1) * segT;
+        xM = nx + Math.cos(effRad) * Math.abs(laneOffsetM);
+        yM = ny - Math.sin(effRad) * Math.abs(laneOffsetM);
+      }
+      facingDeg = effDeg;
+    } else {
+      const frac = (i + 0.5) / den.count;
+      yM = centerYM - spanM * 0.42 + frac * spanM;
+      if (Math.abs(yM - centerYM) < 22) yM += (yM >= centerYM ? 26 : -26);
+
+      if (preset.hasOppositeCarriageway && flowMode === 'two_way') {
+        carriageway = isOpposite ? 'south' : 'north';
+        const cwHalf = ((carriageway === 'south' ? preset.parallelOppositeWidthM : preset.roadWidthM) || preset.roadWidthM) * 0.5;
+        const cwLane = Math.max(1.8, cwHalf * 0.45);
+        laneOffsetM = (Math.floor(i / 2) % 2 === 0) ? cwLane : -cwLane;
+      } else {
+        carriageway = 'north';
+        laneOffsetM = isOpposite
+          ? -laneMag
+          : (flowMode === 'same_dir' && i % 2 === 1 ? -laneMag : laneMag);
+      }
+
+      const pose = sampleRoadPoseAtY(roadKey, yM, carriageway, mapSeed);
+      const rad = pose.tangentDeg * DEG_TO_RAD;
+      xM = pose.xM + Math.cos(rad) * laneOffsetM;
+      facingDeg = normalizeAngleDeg(pose.tangentDeg + (dirSign < 0 ? 180 : 0));
+    }
 
     const baseKmh = flowMode === 'gridlock' ? 14 : cruiseKmh;
     const variance = archKey === 'civ_truck' ? 0.84 : (0.90 + ((i % 5) * 0.05));
@@ -962,6 +1032,9 @@ export function populateTrafficPack({
       yM: round2(yM),
       facingDeg: round1(facingDeg),
       dirSign,
+      carriageway,
+      segId,
+      segT: round2(segT),
       laneOffsetM: round2(laneOffsetM),
       cruiseKmh: finalKmh,
       speedMs: round2(finalKmh / 3.6),
@@ -973,17 +1046,21 @@ export function populateTrafficPack({
 }
 
 /**
- * Step all ambient traffic vehicles forward along the roadway, respecting safe longitudinal headway
- * and recycling cars that drift far behind/ahead of the chase focus so traffic flows continuously.
+ * Step all ambient traffic vehicles forward along the roadway, respecting safe longitudinal headway,
+ * turning through intersections on City/Town networks, and recycling cars near the chase bubble.
  */
 export function stepTrafficVehicles(traffic = [], {
   roadKey = 'highway_sweep',
+  focusXM = 0,
   focusYM = 0,
+  mapSeed = 'sector-01',
   dtSec = 1.0,
   spanM = 480
 } = {}) {
   if (!Array.isArray(traffic) || traffic.length === 0 || dtSec <= 0) return [];
   const preset = ROAD_PRESETS[roadKey] || ROAD_PRESETS.highway_sweep;
+  const net = preset.isNetwork ? getSeededRoadNetwork(preset.key, mapSeed) : null;
+  const segById = net ? new Map(net.segments.map((s) => [s.id, s])) : null;
   const subDt = 0.25;
   const steps = Math.max(1, Math.ceil(dtSec / subDt));
   const h = dtSec / steps;
@@ -993,7 +1070,6 @@ export function stepTrafficVehicles(traffic = [], {
     for (let i = 0; i < cur.length; i++) {
       const t = cur[i];
       if (t.damaged || t.integrityPct <= 35) {
-        // Damaged traffic decelerates cleanly with coasting spin/friction
         t.speedMs = Math.max(0, t.speedMs - 5.5 * h);
         const rad = (t.facingDeg || 0) * DEG_TO_RAD;
         t.xM = round2(t.xM + Math.sin(rad) * t.speedMs * h);
@@ -1001,11 +1077,22 @@ export function stepTrafficVehicles(traffic = [], {
         continue;
       }
 
-      // Check headway to nearest traffic car ahead in same lane & direction
+      // Check headway to nearest traffic car ahead in same corridor & direction
       let targetSpeedMs = (t.cruiseKmh || 75) / 3.6;
       for (let j = 0; j < cur.length; j++) {
         if (i === j) continue;
         const other = cur[j];
+        if (net && t.segId) {
+          if (other.segId !== t.segId || other.dirSign !== t.dirSign) continue;
+          const seg = segById.get(t.segId);
+          if (!seg) continue;
+          const fwdDist = ((other.segT || 0) - (t.segT || 0)) * seg.lenM * t.dirSign;
+          if (fwdDist > 0 && fwdDist < 22) {
+            targetSpeedMs = Math.min(targetSpeedMs, Math.max(0, (other.speedMs || 0) * (fwdDist < 10 ? 0.45 : 0.92)));
+          }
+          continue;
+        }
+        if (preset.hasOppositeCarriageway && (other.carriageway || 'north') !== (t.carriageway || 'north')) continue;
         if (other.dirSign !== t.dirSign || Math.abs((other.laneOffsetM || 0) - (t.laneOffsetM || 0)) > 1.8) continue;
         const fwdDist = (other.yM - t.yM) * t.dirSign;
         if (fwdDist > 0 && fwdDist < 22) {
@@ -1014,13 +1101,56 @@ export function stepTrafficVehicles(traffic = [], {
       }
       t.speedMs = t.speedMs + clamp(targetSpeedMs - t.speedMs, -6 * h, 3 * h);
 
-      if (preset.roadWidthM > 0) {
+      if (net && segById) {
+        let seg = segById.get(t.segId) || net.segments[0];
+        if (!seg) continue;
+        t.segId = seg.id;
+        t.segT = (t.segT || 0) + (t.dirSign * t.speedMs * h) / seg.lenM;
+        if (t.segT > 1 || t.segT < 0) {
+          const hitNodeId = t.segT > 1 ? seg.n2 : seg.n1;
+          const options = (net.adjByNodeId.get(hitNodeId) || []).filter((e) => e.seg.id !== seg.id);
+          if (options.length > 0) {
+            // Prefer straightest continuing street at intersection (deterministic pick)
+            const curRad = (t.dirSign > 0 ? seg.angleDeg : seg.angleDeg + 180) * DEG_TO_RAD;
+            const cfx = Math.sin(curRad);
+            const cfy = Math.cos(curRad);
+            let bestOpt = options[0];
+            let bestDot = -2;
+            options.forEach((opt) => {
+              const outDir = opt.atEnd === 1 ? 1 : -1;
+              const oRad = (outDir > 0 ? opt.seg.angleDeg : opt.seg.angleDeg + 180) * DEG_TO_RAD;
+              const dot = cfx * Math.sin(oRad) + cfy * Math.cos(oRad);
+              if (dot > bestDot) {
+                bestDot = dot;
+                bestOpt = opt;
+              }
+            });
+            seg = bestOpt.seg;
+            t.segId = seg.id;
+            t.dirSign = bestOpt.atEnd === 1 ? 1 : -1;
+            t.segT = bestOpt.atEnd === 1 ? 0.04 : 0.96;
+          } else {
+            // Cul-de-sac / map boundary turnaround
+            t.dirSign = -t.dirSign;
+            t.segT = clamp(t.segT, 0.02, 0.98);
+          }
+        }
+        const px = seg.x1 + (seg.x2 - seg.x1) * t.segT;
+        const py = seg.y1 + (seg.y2 - seg.y1) * t.segT;
+        const effDeg = t.dirSign < 0 ? normalizeAngleDeg(seg.angleDeg + 180) : seg.angleDeg;
+        const effRad = effDeg * DEG_TO_RAD;
+        const stLane = Math.max(1.4, seg.widthM * 0.24);
+        t.xM = round2(px + Math.cos(effRad) * stLane);
+        t.yM = round2(py - Math.sin(effRad) * stLane);
+        t.facingDeg = round1(effDeg);
+      } else if (preset.roadWidthM > 0) {
         t.yM += t.dirSign * t.speedMs * h;
         // Continuous highway recycling if car leaves chase bubble
         if (t.yM - focusYM > spanM * 0.58) t.yM = focusYM - spanM * 0.52;
         else if (focusYM - t.yM > spanM * 0.58) t.yM = focusYM + spanM * 0.52;
 
-        const pose = sampleRoadPoseAtY(roadKey, t.yM);
+        const cw = preset.hasOppositeCarriageway && (t.carriageway === 'south' || t.dirSign === -1) ? 'south' : 'north';
+        const pose = sampleRoadPoseAtY(roadKey, t.yM, cw, mapSeed);
         const rad = pose.tangentDeg * DEG_TO_RAD;
         t.xM = round2(pose.xM + Math.cos(rad) * (t.laneOffsetM || 2.5));
         t.yM = round2(t.yM);
@@ -1086,7 +1216,7 @@ export function detectVehicleTrafficCollision(vehicle, traffic = [], prevPos = n
 /**
  * Build a pseudo-obstacle evasion signal when a fleet vehicle approaches traffic in its lane.
  */
-export function detectUpcomingTrafficEvasion(vehicle, traffic = [], roadKey = 'highway_sweep') {
+export function detectUpcomingTrafficEvasion(vehicle, traffic = [], roadKey = 'highway_sweep', mapSeed = 'sector-01') {
   if (!vehicle || !Array.isArray(traffic) || traffic.length === 0) return { evading: false, swerveSteer: null };
   const speed = Math.max(0, vehicle.vel?.vxFwdMs || 0);
   if (speed < 5) return { evading: false, swerveSteer: null };
@@ -1104,9 +1234,15 @@ export function detectUpcomingTrafficEvasion(vehicle, traffic = [], roadKey = 'h
     const fwd = dx * fx + dy * fy;
     const lat = dx * rx + dy * ry;
     if (fwd > 2.5 && fwd < lookAhead && Math.abs(lat) < 2.2) {
+      if (ROAD_PRESETS[roadKey]?.isNetwork) {
+        const sideSign = lat >= 0 ? -1 : 1;
+        const steerAmt = sideSign * clamp(0.42 * (1 - fwd / lookAhead) + 0.14, 0.15, 0.55);
+        return { evading: true, swerveSteer: steerAmt, trafficLabel: t.label };
+      }
       // Nudge safely toward open opposite lane side inside road bounds
       const preset = ROAD_PRESETS[roadKey] || ROAD_PRESETS.highway_sweep;
-      const roadX = preset.roadWidthM > 0 ? sampleRoadPoseAtY(roadKey, t.yM).xM : t.xM;
+      const cw = preset.hasOppositeCarriageway && (t.carriageway === 'south' || t.dirSign === -1) ? 'south' : 'north';
+      const roadX = preset.roadWidthM > 0 ? sampleRoadPoseAtY(roadKey, t.yM, cw, mapSeed).xM : t.xM;
       const sideSign = t.xM > roadX ? -1 : 1;
       const steerAmt = sideSign * clamp(0.42 * (1 - fwd / lookAhead) + 0.14, 0.15, 0.55);
       return { evading: true, swerveSteer: steerAmt, trafficLabel: t.label };

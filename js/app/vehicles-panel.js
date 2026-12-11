@@ -4,14 +4,18 @@
  */
 
 import {
+  ROAD_PRESETS,
   CHASE_OBSTACLE_PRESETS,
   normalizeChaseObstacle,
   normalizeChaseTerrain,
   detectVehicleObstacleCollision,
   detectUpcomingObstacleEvasion,
   placePoseOnRoad,
+  sampleRoadPoseAtY,
   resolveRoadGuidanceSteer,
-  resolveVehicleRoadSurface
+  resolveVehicleRoadSurface,
+  generateSeededOffroadProps,
+  randomSeedTag
 } from '../vehicle-map.js';
 import {
   CHASE_OBJECT_PRESETS,
@@ -140,11 +144,13 @@ export function stepVehiclesOnClock(deltaSeconds) {
   const rawRollVal = d100El && d100El.value.trim() !== '' ? Number(d100El.value) : null;
   const activeId = vm.selectedVehicleId || db.vehicles[0]?.id;
   const activeFocusVeh = db.vehicles.find((v) => v.id === activeId) || db.vehicles[0];
+  const focusXM = activeFocusVeh?.pos?.xM || 0;
   const focusYM = activeFocusVeh?.pos?.yM || 0;
 
   const prevTraffic = Array.isArray(vm.traffic) ? vm.traffic.map((t) => ({ id: t.id, xM: t.xM, yM: t.yM })) : null;
+  const mapSeed = vm.mapSeed || 'sector-01';
   if (Array.isArray(vm.traffic) && vm.traffic.length > 0) {
-    vm.traffic = stepTrafficVehicles(vm.traffic, { roadKey, focusYM, dtSec: deltaSeconds });
+    vm.traffic = stepTrafficVehicles(vm.traffic, { roadKey, focusXM, focusYM, mapSeed, dtSec: deltaSeconds });
   }
 
   db.vehicles = db.vehicles.map((rawV) => {
@@ -153,11 +159,11 @@ export function stepVehiclesOnClock(deltaSeconds) {
     const drvCaps = drvChar ? computeEffectiveCapabilities(drvChar, db) : null;
     const skillPen = drvChar && drvCaps ? Math.max(0, (drvChar.skill || 6) - drvCaps.effectiveSkill) : 0;
 
-    const roadCheck = resolveVehicleRoadSurface(rawV, roadKey, baseSurface, vm.terrainZones || []);
+    const roadCheck = resolveVehicleRoadSurface(rawV, roadKey, baseSurface, vm.terrainZones || [], mapSeed);
     const canEvade = rawV.control?.mode !== 'ram' && rawV.control?.mode !== 'manual';
     const evasionObs = canEvade ? detectUpcomingObstacleEvasion(rawV, vm.obstacles || []) : { evading: false, swerveSteer: null };
     const evasionTrf = canEvade && !evasionObs.evading
-      ? detectUpcomingTrafficEvasion(rawV, vm.traffic || [], roadKey)
+      ? detectUpcomingTrafficEvasion(rawV, vm.traffic || [], roadKey, mapSeed)
       : { evading: false, swerveSteer: null };
     const evasion = evasionObs.evading ? evasionObs : evasionTrf;
     const useGuidance = vm.followRoad !== false && (rawV.control?.mode !== 'manual');
@@ -165,10 +171,10 @@ export function stepVehiclesOnClock(deltaSeconds) {
       if (vehState.control?.mode !== 'ram' && vehState.control?.mode !== 'manual') {
         const subEv = detectUpcomingObstacleEvasion(vehState, vm.obstacles || []);
         if (subEv.evading && subEv.swerveSteer !== null) return subEv.swerveSteer;
-        const trfEv = detectUpcomingTrafficEvasion(vehState, vm.traffic || [], roadKey);
+        const trfEv = detectUpcomingTrafficEvasion(vehState, vm.traffic || [], roadKey, mapSeed);
         if (trfEv.evading && trfEv.swerveSteer !== null) return trfEv.swerveSteer;
       }
-      return useGuidance ? resolveRoadGuidanceSteer(vehState, roadKey) : undefined;
+      return useGuidance ? resolveRoadGuidanceSteer(vehState, roadKey, mapSeed) : undefined;
     };
 
     let nextV = stepVehiclePhysics(rawV, {
@@ -374,20 +380,74 @@ export function bindVehiclesPanelEvents() {
     });
   });
 
-  // Road, Surface, Follow, Zoom & Chase Step
-  document.getElementById('veh-road-select')?.addEventListener('change', (e) => {
-    db.vehicleMap.roadPreset = e.target.value;
+  // Helper: regenerate only `generated: true` off-road props while preserving manual GM objects (`!o.generated`).
+  const regenerateProceduralChaseProps = () => {
+    const roadKey = db.vehicleMap.roadPreset || 'highway_sweep';
+    const seed = (db.vehicleMap.mapSeed || 'sector-01').trim() || 'sector-01';
+    const activeVeh = getActiveVehicle();
+    const centerXM = activeVeh?.pos?.xM ?? db.vehicleMap.viewCenterX ?? 0;
+    const centerYM = activeVeh?.pos?.yM ?? db.vehicleMap.viewCenterY ?? 20;
+    const manualObjs = (db.vehicleMap.objects || []).filter((o) => !o.generated);
+    const rawProps = generateSeededOffroadProps({
+      roadKey,
+      seed,
+      centerXM,
+      centerYM,
+      roadPreset: ROAD_PRESETS[roadKey] || ROAD_PRESETS.highway_sweep,
+      sampleRoadPoseAtYFn: sampleRoadPoseAtY
+    });
+    const normProps = rawProps.map((p, i) => normalizeChaseObject(p, manualObjs.length + i));
+    db.vehicleMap.objects = [...manualObjs, ...normProps];
+    const selId = db.vehicleMap.selectedObjectId;
+    if (selId && !db.vehicleMap.objects.some((o) => o.id === selId)) {
+      db.vehicleMap.selectedObjectId = null;
+    }
+  };
+
+  const refreshTrafficForCurrentRoad = () => {
     if (db.vehicleMap.trafficConfig?.density && db.vehicleMap.trafficConfig.density !== 'off') {
       const cfg = db.vehicleMap.trafficConfig;
-      const focusY = getActiveVehicle()?.pos?.yM || 0;
+      const activeVeh = getActiveVehicle();
+      const focusX = activeVeh?.pos?.xM || 0;
+      const focusY = activeVeh?.pos?.yM || 0;
       db.vehicleMap.traffic = populateTrafficPack({
         roadKey: db.vehicleMap.roadPreset || 'highway_sweep',
         densityKey: cfg.density,
         flowMode: cfg.flow || 'two_way',
         cruiseKmh: cfg.speedKmh ?? 75,
-        centerYM: focusY
+        centerXM: focusX,
+        centerYM: focusY,
+        mapSeed: db.vehicleMap.mapSeed || 'sector-01'
       });
     }
+  };
+
+  // Road, Seed, Props, Surface, Follow, Zoom & Chase Step
+  document.getElementById('veh-road-select')?.addEventListener('change', (e) => {
+    db.vehicleMap.roadPreset = e.target.value;
+    regenerateProceduralChaseProps();
+    refreshTrafficForCurrentRoad();
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+  const applyNewMapSeed = (rawVal) => {
+    const clean = String(rawVal || '').trim() || 'sector-01';
+    db.vehicleMap.mapSeed = clean;
+    const seedInput = document.getElementById('veh-map-seed');
+    if (seedInput) seedInput.value = clean;
+    regenerateProceduralChaseProps();
+    refreshTrafficForCurrentRoad();
+    saveDatabase(db);
+    refreshVehiclesView();
+  };
+  document.getElementById('veh-map-seed')?.addEventListener('change', (e) => {
+    applyNewMapSeed(e.target.value);
+  });
+  document.getElementById('btn-veh-seed-rand')?.addEventListener('click', () => {
+    applyNewMapSeed(randomSeedTag());
+  });
+  document.getElementById('btn-veh-gen-props')?.addEventListener('click', () => {
+    regenerateProceduralChaseProps();
     saveDatabase(db);
     refreshVehiclesView();
   });
@@ -439,13 +499,17 @@ export function bindVehiclesPanelEvents() {
 
   const repopulateTraffic = () => {
     const cfg = db.vehicleMap.trafficConfig || { density: 'off', flow: 'two_way', speedKmh: 75 };
-    const focusY = getActiveVehicle()?.pos?.yM || 0;
+    const activeVeh = getActiveVehicle();
+    const focusX = activeVeh?.pos?.xM || 0;
+    const focusY = activeVeh?.pos?.yM || 0;
     db.vehicleMap.traffic = populateTrafficPack({
       roadKey: db.vehicleMap.roadPreset || 'highway_sweep',
       densityKey: cfg.density || 'off',
       flowMode: cfg.flow || 'two_way',
       cruiseKmh: cfg.speedKmh ?? 75,
-      centerYM: focusY
+      centerXM: focusX,
+      centerYM: focusY,
+      mapSeed: db.vehicleMap.mapSeed || 'sector-01'
     });
     db.vehicleMap.selectedTrafficId = null;
     saveDatabase(db);
@@ -981,7 +1045,7 @@ export function bindVehiclesPanelEvents() {
     const active = getActiveVehicle();
     const spawnY = active ? active.pos.yM - 25 : (db.vehicles.length * -20);
     const lane = (db.vehicles.length % 2 === 0) ? 2.2 : -2.2;
-    const roadPose = placePoseOnRoad(db.vehicleMap?.roadPreset || 'highway_sweep', spawnY, lane);
+    const roadPose = placePoseOnRoad(db.vehicleMap?.roadPreset || 'highway_sweep', spawnY, lane, db.vehicleMap?.mapSeed || 'sector-01');
     const v = normalizeVehicleState({
       id: `veh_${archKey}_${Date.now().toString(36).slice(-4)}`,
       archetypeKey: archKey,
@@ -1026,7 +1090,7 @@ export function bindVehiclesPanelEvents() {
     const v = getActiveVehicle();
     if (!v) return;
     const lane = (String(v.id || '').length % 2 === 0) ? 2.2 : -2.2;
-    v.pos = placePoseOnRoad(db.vehicleMap?.roadPreset || 'highway_sweep', v.pos?.yM || 0, lane);
+    v.pos = placePoseOnRoad(db.vehicleMap?.roadPreset || 'highway_sweep', v.pos?.yM || 0, lane, db.vehicleMap?.mapSeed || 'sector-01');
     saveDatabase(db);
     refreshVehiclesView();
   });
@@ -1245,7 +1309,7 @@ export function bindVehiclesPanelEvents() {
       const carrier = (db.vehicles || []).find((vx) => (vx.seats || []).some((s) => s.combatantId === shooter.id)) || null;
       if (carrier) {
         shooterOriginPos = carrier.pos;
-        const cRoad = resolveVehicleRoadSurface(carrier, db.vehicleMap?.roadPreset, db.vehicleMap?.surfaceKey, db.vehicleMap?.terrainZones);
+        const cRoad = resolveVehicleRoadSurface(carrier, db.vehicleMap?.roadPreset, db.vehicleMap?.surfaceKey, db.vehicleMap?.terrainZones, db.vehicleMap?.mapSeed || 'sector-01');
         const cRad = (carrier.pos?.facingDeg || 0) * Math.PI / 180;
         shooterMotion = {
           active: (carrier.telemetry?.speedMs || 0) > 0.4 || Boolean(carrier.telemetry?.isDrifting) || Math.abs(carrier.telemetry?.latAccelG || 0) > 0.12,
@@ -1285,7 +1349,7 @@ export function bindVehiclesPanelEvents() {
 
       const hasAtkVeh = Boolean(attacker && attacker.id !== tgt.id);
       if (hasAtkVeh) {
-        const atkRoad = resolveVehicleRoadSurface(attacker, db.vehicleMap?.roadPreset, db.vehicleMap?.surfaceKey, db.vehicleMap?.terrainZones);
+        const atkRoad = resolveVehicleRoadSurface(attacker, db.vehicleMap?.roadPreset, db.vehicleMap?.surfaceKey, db.vehicleMap?.terrainZones, db.vehicleMap?.mapSeed || 'sector-01');
         const aRad = (attacker.pos?.facingDeg || 0) * Math.PI / 180;
         shooterMotion = {
           active: (attacker.telemetry?.speedMs || 0) > 0.4 || Boolean(attacker.telemetry?.isDrifting) || Math.abs(attacker.telemetry?.latAccelG || 0) > 0.12,
@@ -1521,7 +1585,7 @@ export function bindVehiclesPanelEvents() {
       const active = getActiveVehicle();
       const spawnY = active ? active.pos.yM - 25 : 0;
       const lane = (db.vehicles.length % 2 === 0) ? 2.2 : -2.2;
-      const roadPose = placePoseOnRoad(db.vehicleMap?.roadPreset || 'highway_sweep', spawnY, lane);
+      const roadPose = placePoseOnRoad(db.vehicleMap?.roadPreset || 'highway_sweep', spawnY, lane, db.vehicleMap?.mapSeed || 'sector-01');
       const v = normalizeVehicleState({
         id: `veh_ai_${Date.now().toString(36).slice(-4)}`,
         name: unit.name,
@@ -1629,13 +1693,14 @@ export function bindVehiclesPanelEvents() {
         db.vehicleMap.traffic = res.traffic;
         if (replace && res.roadPreset !== prevRoad && db.vehicleMap.followRoad !== false) {
           (db.vehicles || []).forEach((v) => {
-            const oldCenter = placePoseOnRoad(prevRoad, v.pos.yM, 0);
+            const curSeed = db.vehicleMap.mapSeed || 'sector-01';
+            const oldCenter = placePoseOnRoad(prevRoad, v.pos.yM, 0, curSeed);
             const relLat = Math.max(-5.5, Math.min(5.5, (v.pos.xM - oldCenter.xM)));
-            const newPose = placePoseOnRoad(res.roadPreset, v.pos.yM, relLat);
+            const newPose = placePoseOnRoad(res.roadPreset, v.pos.yM, relLat, curSeed);
             const speed = Math.hypot(v.vel?.vxMs || 0, v.vel?.vyMs || 0);
             v.pos.xM = newPose.xM;
             v.pos.yM = newPose.yM;
-            v.pos.headingDeg = newPose.headingDeg;
+            v.pos.facingDeg = newPose.facingDeg;
             setVehicleInstantSpeed(v, speed);
           });
         }

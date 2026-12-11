@@ -3,7 +3,15 @@
  */
 
 import { VEHICLE_ARCHETYPES, getEffectiveVehicleSpec, SURFACE_TYPES, normalizeAngleDeg, shortestAngleDiffDeg } from './vehicles.js';
-import { SVG_NS, createSvgEl } from './map/state.js';
+import { createSvgEl } from './map/state.js';
+import {
+  getSeededRoadNetwork,
+  findNearestNetworkSegment,
+  generateSeededOffroadProps,
+  randomSeedTag
+} from './vehicle-map-gen.js';
+
+export { getSeededRoadNetwork, generateSeededOffroadProps, randomSeedTag };
 
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
@@ -104,12 +112,17 @@ export function detectVehicleObstacleCollision(vehicle, obstacles = [], prevPos 
 export const ROAD_PRESETS = {
   highway_sweep: {
     key: 'highway_sweep',
-    label: 'Sweeping 2-Lane Highway',
-    roadWidthM: 12.0,
+    label: 'Divided 4-Lane Highway',
+    roadWidthM: 10.5,
+    parallelOppositeWidthM: 10.5,
+    hasOppositeCarriageway: true,
     centerFn: (yM) => {
       // Smooth S-curves along Northbound +Y axis up to multi-km chase distance
-      const x = 42 * Math.sin(yM / 180) + 18 * Math.sin(yM / 75);
-      return x;
+      return 42 * Math.sin(yM / 180) + 18 * Math.sin(yM / 75);
+    },
+    medianOffsetFn: (yM) => {
+      // Somewhat-parallel opposing carriageway with natural widening/narrowing median (13m–35m C2C)
+      return 24 + 7.5 * Math.sin(yM / 145) + 3.5 * Math.cos(yM / 62);
     }
   },
   mountain_switchback: {
@@ -118,15 +131,19 @@ export const ROAD_PRESETS = {
     roadWidthM: 9.0,
     centerFn: (yM) => 68 * Math.sin(yM / 95) + 26 * Math.cos(yM / 48)
   },
-  urban_grid: {
-    key: 'urban_grid',
-    label: 'Urban Grid / Cross-Streets',
+  urban_city: {
+    key: 'urban_city',
+    label: 'City (Organic Streets & Blocks)',
     roadWidthM: 14.0,
-    centerFn: (yM) => {
-      // Gentle avenue with perpendicular cross streets rendered visually
-      return 12 * Math.sin(yM / 280);
-    },
-    hasCrossStreets: true
+    isNetwork: true,
+    centerFn: () => 0
+  },
+  small_town: {
+    key: 'small_town',
+    label: 'Small Town & Country Roads',
+    roadWidthM: 10.2,
+    isNetwork: true,
+    centerFn: () => 0
   },
   desert_flats: {
     key: 'desert_flats',
@@ -136,24 +153,45 @@ export const ROAD_PRESETS = {
   }
 };
 
-export function sampleRoadPoseAtY(roadKey, yM) {
+function getHighwayCenterAtY(preset, yM, carriageway = 'north') {
+  const xN = preset.centerFn(yM);
+  if (carriageway === 'south' && preset.hasOppositeCarriageway && typeof preset.medianOffsetFn === 'function') {
+    return xN - preset.medianOffsetFn(yM);
+  }
+  return xN;
+}
+
+export function sampleRoadPoseAtY(roadKey, yM, carriageway = 'north', mapSeed = 'sector-01') {
   const preset = ROAD_PRESETS[roadKey] || ROAD_PRESETS.highway_sweep;
   if (!preset.roadWidthM) {
     return { xM: 0, yM, tangentDeg: 0, widthM: 0 };
   }
+  if (preset.isNetwork) {
+    const net = getSeededRoadNetwork(preset.key, mapSeed);
+    const hit = findNearestNetworkSegment(net, 0, yM, 0);
+    if (hit?.guided?.seg) {
+      const seg = hit.guided.seg;
+      const rad = seg.angleDeg * DEG_TO_RAD;
+      const tangentDeg = Math.cos(rad) >= 0 ? seg.angleDeg : normalizeAngleDeg(seg.angleDeg + 180);
+      return { xM: hit.guided.projX, yM: hit.guided.projY, tangentDeg, widthM: seg.widthM };
+    }
+    return { xM: 0, yM, tangentDeg: 0, widthM: preset.roadWidthM };
+  }
+  const useSouth = carriageway === 'south' && preset.hasOppositeCarriageway;
+  const widthM = useSouth ? (preset.parallelOppositeWidthM || preset.roadWidthM) : preset.roadWidthM;
   const dy = 2.0;
-  const x0 = preset.centerFn(yM - dy);
-  const x1 = preset.centerFn(yM + dy);
+  const x0 = getHighwayCenterAtY(preset, yM - dy, carriageway);
+  const x1 = getHighwayCenterAtY(preset, yM + dy, carriageway);
   const dx = x1 - x0;
   const tangentDeg = normalizeAngleDeg(Math.atan2(dx, 2 * dy) * RAD_TO_DEG);
-  return { xM: preset.centerFn(yM), yM, tangentDeg, widthM: preset.roadWidthM };
+  return { xM: getHighwayCenterAtY(preset, yM, carriageway), yM, tangentDeg, widthM };
 }
 
 /**
  * Compute world coordinates `(xM, yM, facingDeg)` squarely inside a road lane at `atYM`.
  */
-export function placePoseOnRoad(roadKey, atYM = 0, laneOffsetM = 2.2) {
-  const pose = sampleRoadPoseAtY(roadKey, atYM);
+export function placePoseOnRoad(roadKey, atYM = 0, laneOffsetM = 2.2, mapSeed = 'sector-01') {
+  const pose = sampleRoadPoseAtY(roadKey, atYM, 'north', mapSeed);
   if (!pose.widthM) {
     return {
       xM: Math.round((Number(laneOffsetM) || 0) * 10) / 10,
@@ -221,20 +259,53 @@ export function detectUpcomingObstacleEvasion(vehicle, obstacles = []) {
  * Compute smooth lane-keeping steering bias so vehicles follow curved highways reliably
  * without wandering off-road, unless manually overridden or avoiding an obstacle.
  */
-export function resolveRoadGuidanceSteer(vehicle, roadKey) {
+export function resolveRoadGuidanceSteer(vehicle, roadKey, mapSeed = 'sector-01') {
   const preset = ROAD_PRESETS[roadKey] || ROAD_PRESETS.highway_sweep;
   if (!preset.roadWidthM) return undefined;
   const headRad = normalizeAngleDeg(vehicle.pos.facingDeg) * DEG_TO_RAD;
-  const dirSign = Math.cos(headRad) >= -0.25 ? 1 : -1;
   const speedMs = Math.abs(vehicle.vel?.vxFwdMs || 0);
   const lookAheadM = Math.max(8, Math.min(18, 7 + speedMs * 0.30));
 
-  const here = sampleRoadPoseAtY(roadKey, vehicle.pos.yM);
-  const ahead = sampleRoadPoseAtY(roadKey, vehicle.pos.yM + dirSign * lookAheadM);
+  if (preset.isNetwork) {
+    const net = getSeededRoadNetwork(preset.key, mapSeed);
+    const hit = findNearestNetworkSegment(net, vehicle.pos.xM || 0, vehicle.pos.yM || 0, vehicle.pos.facingDeg || 0);
+    if (!hit?.guided?.seg) return undefined;
+    const { seg, projX, projY } = hit.guided;
+    const sRad = seg.angleDeg * DEG_TO_RAD;
+    const fx = Math.sin(headRad);
+    const fy = Math.cos(headRad);
+    const dot = fx * Math.sin(sRad) + fy * Math.cos(sRad);
+    const dirSign = dot >= 0 ? 1 : -1;
+    const desiredDeg = dirSign >= 0 ? seg.angleDeg : normalizeAngleDeg(seg.angleDeg + 180);
+    const dRad = desiredDeg * DEG_TO_RAD;
+    // Right unit vector relative to `desiredDeg` is (cos(dRad), -sin(dRad))
+    const rightX = Math.cos(dRad);
+    const rightY = -Math.sin(dRad);
+    const latOffset = ((vehicle.pos.xM || 0) - projX) * rightX + ((vehicle.pos.yM || 0) - projY) * rightY;
+    const maxSafeLane = Math.max(0.5, seg.widthM * 0.5 - 1.35);
+    const clampedLat = Math.max(-maxSafeLane, Math.min(maxSafeLane, latOffset));
+    const latCorrection = clampedLat - latOffset;
+    const headingErrDeg = shortestAngleDiffDeg(vehicle.pos.facingDeg, desiredDeg);
+    const crossTrackAngleDeg = Math.atan2(latCorrection, Math.max(8, lookAheadM * 0.7)) * RAD_TO_DEG;
+    const totalErrDeg = Math.max(-45, Math.min(45, headingErrDeg + crossTrackAngleDeg * 0.65));
+    const steerGainDeg = Math.abs(totalErrDeg) > 16 ? 34 : 58;
+    return Math.max(-0.85, Math.min(0.85, totalErrDeg / steerGainDeg));
+  }
+
+  let carriageway = 'north';
+  if (preset.hasOppositeCarriageway) {
+    const nX = getHighwayCenterAtY(preset, vehicle.pos.yM, 'north');
+    const sX = getHighwayCenterAtY(preset, vehicle.pos.yM, 'south');
+    carriageway = Math.abs(vehicle.pos.xM - sX) < Math.abs(vehicle.pos.xM - nX) ? 'south' : 'north';
+  }
+
+  const dirSign = Math.cos(headRad) >= -0.25 ? 1 : -1;
+  const here = sampleRoadPoseAtY(roadKey, vehicle.pos.yM, carriageway);
+  const ahead = sampleRoadPoseAtY(roadKey, vehicle.pos.yM + dirSign * lookAheadM, carriageway);
   const desiredTangentDeg = dirSign >= 0 ? ahead.tangentDeg : normalizeAngleDeg(ahead.tangentDeg + 180);
 
   // Preserve vehicle's current road lane clamped safely inside pavement width (never cross lanes blindly)
-  const maxSafeLane = Math.max(0.5, preset.roadWidthM * 0.5 - 2.0);
+  const maxSafeLane = Math.max(0.5, (here.widthM || preset.roadWidthM) * 0.5 - 1.7);
   const rawLat = (vehicle.pos.xM - here.xM) * Math.cos(here.tangentDeg * DEG_TO_RAD);
   const laneKeep = Math.max(-maxSafeLane, Math.min(maxSafeLane, rawLat));
   const targetXHere = here.xM + Math.cos(here.tangentDeg * DEG_TO_RAD) * laneKeep;
@@ -251,7 +322,7 @@ export function resolveRoadGuidanceSteer(vehicle, roadKey) {
 /**
  * Resolve surface under vehicle: explicit painted terrain patches take precedence over road/shoulder.
  */
-export function resolveVehicleRoadSurface(vehicle, roadKey, baseSurfaceKey, terrainZones = []) {
+export function resolveVehicleRoadSurface(vehicle, roadKey, baseSurfaceKey, terrainZones = [], mapSeed = 'sector-01') {
   const vx = vehicle.pos?.xM || 0;
   const vy = vehicle.pos?.yM || 0;
   if (Array.isArray(terrainZones)) {
@@ -265,13 +336,45 @@ export function resolveVehicleRoadSurface(vehicle, roadKey, baseSurfaceKey, terr
   }
   const preset = ROAD_PRESETS[roadKey] || ROAD_PRESETS.highway_sweep;
   if (!preset.roadWidthM) return { surfaceKey: baseSurfaceKey, offRoad: true, hitGuardrail: false, terrainZone: null };
-  const roadX = preset.centerFn(vy);
-  const latDist = Math.abs(vx - roadX);
+  if (preset.isNetwork) {
+    const net = getSeededRoadNetwork(preset.key, mapSeed);
+    const hit = findNearestNetworkSegment(net, vx, vy, null);
+    if (hit?.nearest && hit.nearest.edgeGap <= 0) {
+      return { surfaceKey: baseSurfaceKey, offRoad: false, hitGuardrail: false, terrainZone: null };
+    }
+    const gap = hit?.nearest?.edgeGap ?? 99;
+    const hitGuardrail = preset.key === 'urban_city' && gap >= 0.4 && gap <= 1.8;
+    return {
+      surfaceKey: baseSurfaceKey === 'ice_snow' ? 'ice_snow' : (preset.key === 'urban_city' ? 'offroad_rough' : 'dirt_mud'),
+      offRoad: true,
+      hitGuardrail,
+      terrainZone: null
+    };
+  }
+  const roadX = getHighwayCenterAtY(preset, vy, 'north');
+  const latDistN = Math.abs(vx - roadX);
   const halfW = preset.roadWidthM * 0.5;
-  if (latDist <= halfW) {
+  if (latDistN <= halfW) {
     return { surfaceKey: baseSurfaceKey, offRoad: false, hitGuardrail: false, terrainZone: null };
   }
-  const hitGuardrail = latDist >= halfW + 4.5 && latDist <= halfW + 6.2;
+  if (preset.hasOppositeCarriageway) {
+    const southX = getHighwayCenterAtY(preset, vy, 'south');
+    const halfOppW = (preset.parallelOppositeWidthM || preset.roadWidthM) * 0.5;
+    const latDistS = Math.abs(vx - southX);
+    if (latDistS <= halfOppW) {
+      return { surfaceKey: baseSurfaceKey, offRoad: false, hitGuardrail: false, terrainZone: null };
+    }
+    const outerLeftGap = southX - halfOppW - vx;
+    const outerRightGap = vx - (roadX + halfW);
+    const hitGuardrail = (outerLeftGap >= 4.5 && outerLeftGap <= 6.2) || (outerRightGap >= 4.5 && outerRightGap <= 6.2);
+    return {
+      surfaceKey: baseSurfaceKey === 'ice_snow' ? 'ice_snow' : 'dirt_mud',
+      offRoad: true,
+      hitGuardrail,
+      terrainZone: null
+    };
+  }
+  const hitGuardrail = latDistN >= halfW + 4.5 && latDistN <= halfW + 6.2;
   return {
     surfaceKey: baseSurfaceKey === 'ice_snow' ? 'ice_snow' : 'dirt_mud',
     offRoad: true,
@@ -324,9 +427,164 @@ export function renderVehicleMapSvg(svgEl, db, state, onSelectVehicle, options =
     createSvgEl('line', { x1: xStart, y1: -gy, x2: xEnd, y2: -gy }, gGrid);
   }
 
-  // Procedural Road Ribbon
+  // Procedural Road Ribbon (Seeded Organic City / Small Town Network or Divided Highway)
   const roadPreset = ROAD_PRESETS[vm.roadPreset] || ROAD_PRESETS.highway_sweep;
-  if (roadPreset.roadWidthM > 0) {
+  if (roadPreset.isNetwork && roadPreset.roadWidthM > 0) {
+    const net = getSeededRoadNetwork(roadPreset.key, vm.mapSeed);
+    const isCity = roadPreset.key === 'urban_city';
+    const gNet = createSvgEl('g', { 'pointer-events': 'none' }, svgEl);
+    const visSegs = net.segments.filter((s) => !(s.maxX < minX - 40 || s.minX > xEnd + 40 || s.maxY < yWorldMin - 40 || s.minY > yWorldMax + 40));
+
+    // Parks / Town greens
+    (net.parks || []).forEach((pk) => {
+      if (pk.xM + pk.wM < minX - 40 || pk.xM - pk.wM > xEnd + 40 || pk.yM + pk.dM < yWorldMin - 40 || pk.yM - pk.dM > yWorldMax + 40) return;
+      createSvgEl('rect', {
+        x: (-pk.wM * 0.5).toFixed(2),
+        y: (-pk.dM * 0.5).toFixed(2),
+        width: pk.wM.toFixed(2),
+        height: pk.dM.toFixed(2),
+        rx: '2.2',
+        transform: `translate(${pk.xM.toFixed(1)}, ${(-pk.yM).toFixed(1)}) rotate(${(pk.rotDeg || 0).toFixed(1)})`,
+        fill: '#15221b',
+        stroke: '#2d4a38',
+        'stroke-width': Math.max(0.2, widthM * 0.0014).toFixed(2)
+      }, gNet);
+    });
+
+    // Pass 1: Curb / Shoulder Outer Halo (round caps fuse seamlessly at all T/4-way/angled junctions & cul-de-sacs)
+    const curbPad = isCity ? 4.4 : 2.2;
+    visSegs.forEach((s) => {
+      createSvgEl('line', {
+        x1: s.x1.toFixed(2), y1: (-s.y1).toFixed(2),
+        x2: s.x2.toFixed(2), y2: (-s.y2).toFixed(2),
+        stroke: isCity ? '#475569' : '#334155',
+        'stroke-width': (s.widthM + curbPad).toFixed(2),
+        'stroke-linecap': 'round'
+      }, gNet);
+    });
+
+    // Pass 2 (City): Sidewalk concrete band inside outer curb edge
+    if (isCity) {
+      visSegs.forEach((s) => {
+        createSvgEl('line', {
+          x1: s.x1.toFixed(2), y1: (-s.y1).toFixed(2),
+          x2: s.x2.toFixed(2), y2: (-s.y2).toFixed(2),
+          stroke: '#1b2430',
+          'stroke-width': (s.widthM + 3.4).toFixed(2),
+          'stroke-linecap': 'round'
+        }, gNet);
+      });
+    }
+
+    // Pass 3: Paved Asphalt Roadbed (unified round-cap segments)
+    visSegs.forEach((s) => {
+      createSvgEl('line', {
+        x1: s.x1.toFixed(2), y1: (-s.y1).toFixed(2),
+        x2: s.x2.toFixed(2), y2: (-s.y2).toFixed(2),
+        stroke: s.kind === 'main' || s.kind === 'diagonal' ? '#232c38' : '#1f2631',
+        'stroke-width': s.widthM.toFixed(2),
+        'stroke-linecap': 'round'
+      }, gNet);
+    });
+
+    // Pass 4: Trimmed Centerlines & 4-Lane Dividers (held cleanly clear of intersection nodes)
+    const mainCenterW = Math.max(0.20, widthM * 0.0016);
+    const sideCenterW = Math.max(0.14, widthM * 0.0011);
+    const laneW = Math.max(0.12, widthM * 0.0010);
+    const dashCenter = `${Math.max(2.4, gridStep * 0.13).toFixed(1)} ${Math.max(2.0, gridStep * 0.11).toFixed(1)}`;
+    const showLanes = widthM <= 480;
+
+    visSegs.forEach((s) => {
+      const deg1 = net.adjByNodeId.get(s.n1) || [];
+      const deg2 = net.adjByNodeId.get(s.n2) || [];
+      const trim1 = deg1.length > 1 ? Math.max(...deg1.map((e) => e.seg.widthM * 0.5)) + 1.4 : 1.5;
+      const trim2 = deg2.length > 1 ? Math.max(...deg2.map((e) => e.seg.widthM * 0.5)) + 1.4 : 1.5;
+      if (s.lenM <= trim1 + trim2 + 2.0) return;
+
+      const ux = (s.x2 - s.x1) / s.lenM;
+      const uy = (s.y2 - s.y1) / s.lenM;
+      const rx = uy;
+      const ry = -ux;
+      const mx1 = s.x1 + ux * trim1;
+      const my1 = s.y1 + uy * trim1;
+      const mx2 = s.x2 - ux * trim2;
+      const my2 = s.y2 - uy * trim2;
+      const isMain = s.kind === 'main' || s.kind === 'diagonal';
+
+      createSvgEl('line', {
+        x1: mx1.toFixed(2), y1: (-my1).toFixed(2),
+        x2: mx2.toFixed(2), y2: (-my2).toFixed(2),
+        stroke: isMain ? '#eab308' : '#94a3b8',
+        'stroke-width': (isMain ? mainCenterW : sideCenterW).toFixed(2),
+        'stroke-dasharray': isMain ? dashCenter : '2.2 2.8',
+        opacity: isMain ? '0.82' : '0.42'
+      }, gNet);
+
+      if (s.lanes >= 4 && showLanes) {
+        const laneOff = s.widthM * 0.25;
+        [-laneOff, laneOff].forEach((lo) => {
+          createSvgEl('line', {
+            x1: (mx1 + rx * lo).toFixed(2), y1: (-(my1 + ry * lo)).toFixed(2),
+            x2: (mx2 + rx * lo).toFixed(2), y2: (-(my2 + ry * lo)).toFixed(2),
+            stroke: '#94a3b8', 'stroke-width': laneW.toFixed(2),
+            'stroke-dasharray': '2.8 3.6', opacity: '0.42'
+          }, gNet);
+        });
+      }
+    });
+  } else if (roadPreset.hasOppositeCarriageway && roadPreset.roadWidthM > 0) {
+    // Divided 4-Lane Highway with somewhat-parallel opposing carriageway & central median
+    const sampleStep = Math.max(4, heightM / 45);
+    const halfN = roadPreset.roadWidthM * 0.5;
+    const halfS = (roadPreset.parallelOppositeWidthM || roadPreset.roadWidthM) * 0.5;
+
+    const nCenter = [];
+    const nLeft = [];
+    const nRight = [];
+    const sCenter = [];
+    const sLeft = [];
+    const sRight = [];
+
+    for (let yw = yWorldMin - 40; yw <= yWorldMax + 40; yw += sampleStep) {
+      const pN = sampleRoadPoseAtY(roadPreset.key, yw, 'north');
+      const rN = pN.tangentDeg * DEG_TO_RAD;
+      const nxN = Math.cos(rN);
+      const nyN = -Math.sin(rN);
+      nCenter.push(`${pN.xM.toFixed(1)},${(-yw).toFixed(1)}`);
+      nLeft.push(`${(pN.xM - nxN * halfN).toFixed(1)},${(-(yw - nyN * halfN)).toFixed(1)}`);
+      nRight.push(`${(pN.xM + nxN * halfN).toFixed(1)},${(-(yw + nyN * halfN)).toFixed(1)}`);
+
+      const pS = sampleRoadPoseAtY(roadPreset.key, yw, 'south');
+      const rS = pS.tangentDeg * DEG_TO_RAD;
+      const nxS = Math.cos(rS);
+      const nyS = -Math.sin(rS);
+      sCenter.push(`${pS.xM.toFixed(1)},${(-yw).toFixed(1)}`);
+      sLeft.push(`${(pS.xM - nxS * halfS).toFixed(1)},${(-(yw - nyS * halfS)).toFixed(1)}`);
+      sRight.push(`${(pS.xM + nxS * halfS).toFixed(1)},${(-(yw + nyS * halfS)).toFixed(1)}`);
+    }
+
+    const gHwy = createSvgEl('g', { 'pointer-events': 'none' }, svgEl);
+    // Natural grassy/earth median strip between the two carriageways
+    createSvgEl('polygon', {
+      points: [...sRight, ...nLeft.slice().reverse()].join(' '),
+      fill: '#17211c',
+      'fill-opacity': '0.78'
+    }, gHwy);
+
+    const edgeW = Math.max(0.25, widthM * 0.0026);
+    const laneW = Math.max(0.16, widthM * 0.0014);
+    const dashStr = `${Math.max(2.6, gridStep * 0.14).toFixed(1)} ${Math.max(2.4, gridStep * 0.14).toFixed(1)}`;
+
+    // Southbound opposing carriageway
+    createSvgEl('polygon', { points: [...sLeft, ...sRight.slice().reverse()].join(' '), fill: '#222a35', stroke: '#475569', 'stroke-width': edgeW.toFixed(2) }, gHwy);
+    createSvgEl('polyline', { points: sCenter.join(' '), fill: 'none', stroke: '#cbd5e1', 'stroke-width': laneW.toFixed(2), 'stroke-dasharray': dashStr, opacity: '0.62' }, gHwy);
+    createSvgEl('polyline', { points: sRight.join(' '), fill: 'none', stroke: '#eab308', 'stroke-width': Math.max(0.20, widthM * 0.0018).toFixed(2), opacity: '0.82' }, gHwy);
+
+    // Northbound main carriageway
+    createSvgEl('polygon', { points: [...nLeft, ...nRight.slice().reverse()].join(' '), fill: '#222a35', stroke: '#475569', 'stroke-width': edgeW.toFixed(2) }, gHwy);
+    createSvgEl('polyline', { points: nCenter.join(' '), fill: 'none', stroke: '#cbd5e1', 'stroke-width': laneW.toFixed(2), 'stroke-dasharray': dashStr, opacity: '0.62' }, gHwy);
+    createSvgEl('polyline', { points: nLeft.join(' '), fill: 'none', stroke: '#eab308', 'stroke-width': Math.max(0.20, widthM * 0.0018).toFixed(2), opacity: '0.82' }, gHwy);
+  } else if (roadPreset.roadWidthM > 0) {
     const sampleStep = Math.max(4, heightM / 45);
     const ptsCenter = [];
     const ptsLeft = [];
@@ -351,19 +609,6 @@ export function renderVehicleMapSvg(svgEl, db, state, onSelectVehicle, options =
       'stroke-dasharray': `${(gridStep * 0.16).toFixed(1)} ${(gridStep * 0.14).toFixed(1)}`,
       opacity: '0.7'
     }, svgEl);
-
-    if (roadPreset.hasCrossStreets) {
-      for (let cyStreet = Math.floor(yWorldMin / 140) * 140; cyStreet <= yWorldMax; cyStreet += 140) {
-        createSvgEl('rect', {
-          x: xStart,
-          y: -cyStreet - 5,
-          width: xEnd - xStart,
-          height: 10,
-          fill: '#202833',
-          opacity: '0.85'
-        }, svgEl);
-      }
-    }
   }
 
   // Render Vehicles & Custom Obstacles / Terrain Zones

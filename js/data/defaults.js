@@ -35,6 +35,7 @@ export const DEFAULT_DATABASE = {
   },
   vehicleMap: {
     roadPreset: 'highway_sweep',
+    mapSeed: 'sector-01',
     surfaceKey: 'dry_asphalt',
     followRoad: true,
     followSelected: true,

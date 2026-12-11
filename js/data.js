@@ -226,8 +226,11 @@ function normalizeDatabase(parsed) {
   const rawVmObj = Array.isArray(vm.objects) ? vm.objects : structuredClone(defVm.objects || []);
   const rawVmTrf = Array.isArray(vm.traffic) ? vm.traffic : [];
   const rawTrfCfg = vm.trafficConfig && typeof vm.trafficConfig === 'object' ? vm.trafficConfig : {};
+  const rawRoad = vm.roadPreset === 'urban_grid' ? 'urban_city' : vm.roadPreset;
+  const validRoads = ['highway_sweep', 'mountain_switchback', 'urban_city', 'small_town', 'desert_flats'];
   merged.vehicleMap = {
-    roadPreset: vm.roadPreset || defVm.roadPreset,
+    roadPreset: validRoads.includes(rawRoad) ? rawRoad : defVm.roadPreset,
+    mapSeed: String(vm.mapSeed || defVm.mapSeed || 'sector-01').trim() || 'sector-01',
     surfaceKey: vm.surfaceKey || defVm.surfaceKey,
     followRoad: vm.followRoad !== undefined ? Boolean(vm.followRoad) : defVm.followRoad,
     followSelected: vm.followSelected !== undefined ? Boolean(vm.followSelected) : defVm.followSelected,
