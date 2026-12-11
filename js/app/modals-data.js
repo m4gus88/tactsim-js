@@ -804,6 +804,7 @@ export function bindDataModalsEvents() {
     appHooks.syncEnvStateToDom();
     appHooks.syncTargetControls();
     persistAndRefresh();
+    appHooks.refreshNotebookModal?.();
     appHooks.refreshBallisticsView();
   });
 
@@ -822,6 +823,7 @@ export function bindDataModalsEvents() {
     appHooks.syncEnvStateToDom();
     appHooks.syncTargetControls();
     persistAndRefresh();
+    appHooks.refreshNotebookModal?.();
     appHooks.refreshBallisticsView();
   });
   document.getElementById('file-import-input').addEventListener('change', async (e) => {

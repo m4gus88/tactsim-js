@@ -32,6 +32,7 @@ import { bindCoercionModalEvents } from './app/modals-coercion.js';
 import { bindInterrogationModalEvents } from './app/modals-interrogation.js';
 import { bindSurvivalModalEvents } from './app/modals-survival.js';
 import { bindDataModalsEvents } from './app/modals-data.js';
+import { bindNotebookModalEvents } from './app/modals-notebook.js';
 
 function bindTopbarShellEvents() {
   document.getElementById('btn-toggle-tracker')?.addEventListener('click', () => togglePanel('tracker'));
@@ -119,6 +120,7 @@ async function init() {
         'partials/modals/data-manager.html',
         'partials/modals/action-queue.html',
         'partials/modals/medical.html',
+        'partials/modals/notebook.html',
         'partials/modals/transfer.html',
         'partials/modals/vehicle-editor.html',
         'partials/modals/inventory.html',
@@ -186,6 +188,7 @@ async function init() {
   bindInterrogationModalEvents();
   bindSurvivalModalEvents();
   bindDataModalsEvents();
+  bindNotebookModalEvents();
   syncEnvStateToDom();
   syncTargetControls();
   persistAndRefresh();

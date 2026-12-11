@@ -45,6 +45,7 @@ import { normalizeMartialArtsList } from './martial-arts.js';
 import { normalizeObstacleObject } from './cover-damage.js';
 import { normalizeVehicleState } from './vehicles.js';
 import { normalizeChaseObstacle, normalizeChaseTerrain } from './vehicle-map.js';
+import { normalizeNotesList } from './notebook.js';
 import {
   MAP_OBJECT_PRESETS,
   CHASE_OBJECT_PRESETS,
@@ -733,6 +734,7 @@ function normalizeDatabase(parsed) {
     color: a.color || '#5b7083'
   }));
   syncArmorCatalog(merged.armors);
+  merged.notes = normalizeNotesList(merged.notes);
 
   merged.schemaVersion = DEFAULT_DATABASE.schemaVersion;
   return merged;
@@ -796,7 +798,8 @@ export const TRANSFER_CATEGORIES = [
   { key: 'armors', label: 'Body Armor & Helmets', defaultLabel: 'No armors' },
   { key: 'explosives', label: 'Explosives, Molotov & Smoke', defaultLabel: 'No explosives' },
   { key: 'vehicles', label: 'Vehicles & Armor Units', defaultLabel: 'No vehicles' },
-  { key: 'environments', label: 'Environment Presets', defaultLabel: 'No environment presets' }
+  { key: 'environments', label: 'Environment Presets', defaultLabel: 'No environment presets' },
+  { key: 'notes', label: 'GM Notebook Notes', defaultLabel: 'No notes' }
 ];
 
 const SCENE_FIELDS = [

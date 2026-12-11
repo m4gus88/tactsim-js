@@ -1,7 +1,7 @@
 import { buildDefaultArmorArray } from '../terminal.js';
 
 export const DEFAULT_DATABASE = {
-  schemaVersion: 32,
+  schemaVersion: 33,
   clock: 0.0,
   shooterId: 'char_miller',
   targetId: 'char_rashid',
@@ -1853,5 +1853,16 @@ export const DEFAULT_DATABASE = {
       bluntDamping: 0.82
     }
   ],
-  armors: buildDefaultArmorArray()
+  armors: buildDefaultArmorArray(),
+  notes: [
+    {
+      id: 'note_scene_brief',
+      name: 'Scene Brief — Sector 4 Contact',
+      category: 'session',
+      body: 'Objectives:\n- Overwatch team (Sgt. Miller) covers the west approach.\n- Cpl. Davis breaches south doorway if hostiles dig in behind masonry.\n- Track hostile morale & bleed timers after first burst.',
+      pinned: true,
+      updatedAt: '2026-01-01T12:00:00.000Z',
+      clockStampSec: 0
+    }
+  ]
 };

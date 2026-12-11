@@ -29,6 +29,7 @@ export {
   renderTransferCategoryList
 } from './ui/modals-data.js';
 export { renderMedicalModal, renderInventoryModal, renderPhysiqueModal } from './ui/modals-character.js';
+export { renderNotebookModal } from './ui/modals-notebook.js';
 export {
   readDetectionModalInputs,
   renderDetectionModal,

@@ -1,0 +1,68 @@
+<div class="modal-backdrop hidden" id="notebook-modal">
+  <div class="modal-window modal-notebook">
+    <div class="modal-header">
+      <div class="nb-header-title-wrap">
+        <h2>GM Notebook</h2>
+        <span class="badge" id="nb-count-badge">0 notes</span>
+      </div>
+      <div class="nb-header-actions">
+        <button type="button" class="btn btn-sm" id="btn-nb-export" title="Export all GM notes as a portable JSON file (also included in Data / Save → Export JSON)">Export Notes JSON</button>
+        <button type="button" class="btn btn-sm" id="btn-nb-import" title="Import a JSON file containing GM notes (or full TactSim export)">Import JSON</button>
+        <button type="button" class="btn btn-sm" id="btn-close-notebook">✕ Close</button>
+      </div>
+    </div>
+
+    <div class="nb-layout">
+      <aside class="nb-sidebar">
+        <div class="nb-sidebar-tools">
+          <button type="button" class="btn btn-sm btn-primary" id="btn-nb-new">+ New Note</button>
+          <select id="nb-filter-category" class="input-sm" aria-label="Filter notes by category">
+            <option value="all">All Categories</option>
+          </select>
+        </div>
+        <div class="nb-search-wrap">
+          <input type="search" id="nb-search-input" class="input-sm" placeholder="Search notes by title or text..." />
+        </div>
+        <div class="nb-list" id="nb-note-list"></div>
+      </aside>
+
+      <section class="nb-editor-pane">
+        <div class="nb-empty-state hidden" id="nb-empty-state">
+          <p class="muted-text" id="nb-empty-msg">No notes match your filter yet.</p>
+          <button type="button" class="btn btn-sm btn-primary" id="btn-nb-new-empty">+ Create Note</button>
+        </div>
+
+        <form class="nb-editor-form" id="nb-editor-form">
+          <div class="nb-editor-top">
+            <input type="text" id="nb-title" class="input-sm nb-title-input" placeholder="Note title..." maxlength="120" />
+            <select id="nb-category" class="input-sm nb-cat-select" aria-label="Note category"></select>
+            <label class="nb-pin-toggle" title="Pin note to the top of the list">
+              <input type="checkbox" id="nb-pin" />
+              <span>Pin</span>
+            </label>
+            <button type="button" class="btn btn-sm" id="btn-nb-stamp-clock" title="Insert current Encounter Clock time at cursor">[+ Clock]</button>
+            <button type="button" class="btn btn-sm btn-danger" id="btn-nb-delete" title="Delete selected note">Delete</button>
+          </div>
+          <textarea id="nb-body" class="nb-body-textarea" placeholder="Write session notes, clues, NPC motives, house rules, ambush plans, or tactical timestamps..."></textarea>
+          <div class="nb-editor-footer">
+            <span class="muted-text" id="nb-editor-meta">Saved locally in browser</span>
+            <span class="muted-text" id="nb-save-status">Auto-saved</span>
+          </div>
+        </form>
+      </section>
+    </div>
+  </div>
+</div>
+
+<template id="tpl-nb-note-row">
+  <button type="button" class="nb-note-row">
+    <div class="nb-note-row-top">
+      <span class="nb-note-pin hidden" title="Pinned">★</span>
+      <span class="nb-note-title"></span>
+    </div>
+    <div class="nb-note-row-meta">
+      <span class="badge nb-note-cat"></span>
+      <span class="nb-note-preview"></span>
+    </div>
+  </button>
+</template>
