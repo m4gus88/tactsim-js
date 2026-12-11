@@ -125,7 +125,8 @@ export function applyDecisionForQueuedOrder(char, prevSnap, contextKey = null) {
 
 export function reconcileDecisionAfterCancel(char) {
   if (!char) return;
-  const actLen = Array.isArray(char.actionQueue) ? char.actionQueue.length : 0;
+  const plannedActs = Array.isArray(char.actionQueue) ? char.actionQueue.filter((a) => !a?.meleeReaction) : [];
+  const actLen = plannedActs.length;
   const movLen = Array.isArray(char.moveQueue) ? char.moveQueue.length : 0;
   if (actLen === 0 && movLen === 0) {
     char.decision = null;
@@ -134,7 +135,7 @@ export function reconcileDecisionAfterCancel(char) {
   if (char.decision && (char.decision.elapsed || 0) < 0.001) {
     char.decision = computeDecisionTimeSpec({
       combatant: char,
-      actionQueue: char.actionQueue,
+      actionQueue: plannedActs,
       moveQueue: char.moveQueue,
       context: char.decision.context || getDefaultDecisionContext(),
       environment: db.environment,
@@ -1016,23 +1017,30 @@ export function bindCharModalsEvents() {
     if (!spec) return;
 
     const rollEl = document.getElementById('term-incap-roll');
+    const kdRollEl = document.getElementById('term-kd-roll');
     const rawVal = parseFloat(rollEl?.value);
+    const rawKd = parseFloat(kdRollEl?.value);
     const customRoll = Number.isFinite(rawVal) && rawVal >= 1 && rawVal <= 100 ? rawVal : null;
-    const applied = applyWoundSpecToCombatant(targetChar, spec, customRoll, Math.random, db.clock);
+    const customKdRoll = Number.isFinite(rawKd) && rawKd >= 1 && rawKd <= 100 ? rawKd : null;
+    const applied = applyWoundSpecToCombatant(targetChar, spec, customRoll, Math.random, db.clock, customKdRoll);
     if (applied && (!spec.stoppedBy || (spec.incapPct || 0) >= 8 || (spec.totalBleedMlSec || 0) > 0)) {
       targetChar.meleePrep = null;
       targetChar.aimState = null;
     }
     if (rollEl && applied?.rollResult) rollEl.value = '';
+    if (kdRollEl && applied?.rollResult) kdRollEl.value = '';
 
     const resEl = document.getElementById('term-apply-result');
     if (resEl && applied?.rollResult) {
       const rr = applied.rollResult;
-      const cmp = rr.roll <= spec.incapPct ? '<= ' + spec.incapPct + '%' : '> ' + spec.incapPct + '%';
+      const cmp = rr.roll <= rr.effectiveIncapPct ? '<= ' + rr.effectiveIncapPct + '%' : '> ' + rr.effectiveIncapPct + '%';
+      const kdTag = rr.knockedDown
+        ? ' • KNOCKED DOWN Prone (d100=' + rr.kdRoll + ' <= ' + rr.kdTargetPct + '%)'
+        : (rr.kdTargetPct > 0 ? ' • Kept Footing (KD ' + rr.kdRoll + ' > ' + rr.kdTargetPct + '%)' : '');
       const ampParts = (rr.amputationRolls || []).map((ar) =>
         ar.limbLabel + ' ' + (ar.severed ? 'AMPUTATED' : 'Intact') + ' (d100=' + ar.roll + ' vs <= ' + ar.riskPct + '%)'
       );
-      resEl.textContent = 'Rolled d100=' + rr.roll + ' (' + cmp + ') → ' + rr.label + (ampParts.length > 0 ? ' • ' + ampParts.join('; ') : '');
+      resEl.textContent = 'Rolled d100=' + rr.roll + ' (' + cmp + ') → ' + rr.label + kdTag + (ampParts.length > 0 ? ' • ' + ampParts.join('; ') : '');
     }
     persistAndRefresh();
     drawMap();

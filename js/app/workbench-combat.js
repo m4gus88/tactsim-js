@@ -293,18 +293,29 @@ export function bindCombatWorkbenchEvents() {
     const windup = probs?.kinematics?.windupSec || 0.35;
     const ms = db.meleeStrike;
     const atkLbl = ms.attackMode === 'swing' ? 'Swing' : 'Thrust';
+    const atkActId = 'act_melee_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
     mMatch.attacker.actionQueue.push({
-      id: 'act_melee_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      id: atkActId,
       label: `${mMatch.atkWeapon.name.split(' ')[0]} ${atkLbl} → ${mMatch.defender.name}`,
       duration: windup,
       elapsed: 0.0,
       domain: 'melee',
       meleeOrder: Object.assign({}, ms, {
+        actId: atkActId,
         attackerId: mMatch.attacker.id,
         defenderId: mMatch.defender.id
       })
     });
     appHooks.applyDecisionForQueuedOrder(mMatch.attacker, prevSnap);
+    if (ms.defenseMode && ms.defenseMode !== 'none') {
+      appHooks.queueTargetMeleeDefenseInFront?.({
+        actor: mMatch.attacker,
+        target: mMatch.defender,
+        orderActId: atkActId,
+        fallbackDurSec: windup,
+        label: ms.defenseMode === 'dodge' ? 'React: Slip / Evade' : ms.defenseMode === 'shield' ? 'React: Shield Block' : 'React: Weapon Parry'
+      });
+    }
     persistAndRefresh();
   });
 

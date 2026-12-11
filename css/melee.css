@@ -357,3 +357,51 @@
   color: #cbd5e1;
   opacity: 0.9;
 }
+
+.melee-panel:not(.is-advanced) .ml-adv-only {
+  display: none !important;
+}
+
+.ml-adv-overrides-box {
+  background: var(--bg-input);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.ml-overrides-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px 8px;
+}
+
+@media (max-width: 780px) {
+  .ml-overrides-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.ml-trauma-adv-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.25);
+}
+
+.ml-trauma-adv-barrier {
+  font-family: var(--font-mono);
+  font-size: 0.71rem;
+  color: #7dd3fc;
+}
+
+.ml-trauma-adv-prog {
+  font-family: var(--font-mono);
+  font-size: 0.71rem;
+  color: #cbd5e1;
+}
+
+.ml-trauma-layer-table {
+  margin-top: 2px;
+  font-size: 0.70rem;
+}

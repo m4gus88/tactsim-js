@@ -912,6 +912,8 @@ export function evaluateMeleeTerminal({
         prognosis: bluntThrough >= 22 ? {
           incapacitationPct: clamp(Math.round(bluntThrough * 0.7), 5, 35),
           incapacitationDriver: 'Heavy Shield Shock Transfer',
+          knockdownPct: clamp(Math.round(bluntThrough * 0.85), 8, 55),
+          knockdownDriver: 'Shield Push / Stagger',
           criticalTimeSec: null,
           criticalTimeLabel: 'Non-Critical',
           stabilizationNote: 'Brace arm fatigue / mild contusion',
@@ -1315,8 +1317,14 @@ export function evaluateMeleeTerminal({
     target,
     isMelee: true,
     damageType: resolvedType,
-    amputation
+    amputation,
+    hitZone,
+    momentumNs: effImpulseNs,
+    impactVelocityMs: kinematics.impactSpeedMs || 0
   });
+  if ((prognosis?.knockdownPct || 0) >= 35 && !trauma.flags.some((f) => f.includes('Knockdown'))) {
+    trauma.flags.push(`Knockdown Risk (${prognosis.knockdownPct}%)`);
+  }
 
   if (prognosis) {
     if (meleeIncapProb > 0) {

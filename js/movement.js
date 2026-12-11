@@ -130,6 +130,7 @@ export function isActionPausedByMovement(action, moveItem) {
  */
 export function isMovementPausedByAction(moveItem, action) {
   if (!moveItem || !action) return false;
+  if (action.meleeReaction) return true;
   if (moveItem.type !== 'waypoint') return false;
   return Boolean(action.treatmentKey || action.extinguishTargetId);
 }

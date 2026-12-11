@@ -1,3 +1,4 @@
+import { BODY_ARMOR_PRESETS, HELMET_PRESETS } from '../terminal.js';
 import { getSpeciesSpec, getLostLimbStats, getCombatantScale, resolveSilhouetteKey } from '../species.js';
 import {
   MARTIAL_ARTS_CATALOG,
@@ -128,31 +129,39 @@ export async function evaluateMeleeHitToTraumaCard({
   exchange,
   aspect = 'front',
   targetRegion = 'torso',
-  defTechKey = 'standard_def'
+  defTechKey = 'standard_def',
+  overrides = null
 }) {
   if (!defender || !weapon || !probs || !exchange) return null;
   if (exchange.outcome !== 'clean_hit' && exchange.outcome !== 'deflected_hit' && exchange.outcome !== 'shield_blocked') {
     return null;
   }
-  const { shield: defShield } = resolveMeleeWeaponsForCombatant(db, defender);
+  const ov = overrides || db?.terminalOverridesByCombatant?.[defender.id] || {};
+  const { shield: equippedShield } = resolveMeleeWeaponsForCombatant(db, defender);
+  const defShield = (ov.shieldId && ov.shieldId !== 'character')
+    ? ((db?.shields || []).find((s) => s.id === ov.shieldId) || null)
+    : equippedShield;
+  const effAspect = (ov.meleeAspect && ov.meleeAspect !== 'auto') ? ov.meleeAspect : (aspect || 'front');
   const sil = resolveSilhouetteKey({
     combatant: defender,
     simMode: 'melee',
     meleeWeapons: db?.meleeWeapons || [],
     shield: defShield
   });
+  const useXCm = Number.isFinite(ov.customXCm) ? ov.customXCm : exchange.impactXCm;
+  const useYCm = Number.isFinite(ov.customYCm) ? ov.customYCm : exchange.impactYCm;
   let evaluator = null;
-  let hit = { hitZone: 'Miss', hitLimb: null, zoneProfile: null, anatomyHits: [], impactXCm: exchange.impactXCm, impactYCm: exchange.impactYCm };
+  let hit = { hitZone: 'Miss', hitLimb: null, zoneProfile: null, anatomyHits: [], impactXCm: useXCm, impactYCm: useYCm };
   try {
-    evaluator = await getCachedSilhouetteEvaluator(sil.pathPrefix, aspect || 'front');
-    hit = evaluateCachedSilhouetteHit(evaluator, defender, exchange.impactXCm, exchange.impactYCm);
+    evaluator = await getCachedSilhouetteEvaluator(sil.pathPrefix, effAspect);
+    hit = evaluateCachedSilhouetteHit(evaluator, defender, useXCm, useYCm);
   } catch (err) {
     console.warn('Melee silhouette lookup fell back to zone profile:', err);
   }
 
   // If a confirmed Direct/Clean hit landed outside a tight posture silhouette (e.g. Prone/Crouched/Animal),
   // re-sample at the combatant's actual posture-scaled target region center so confirmed hits always resolve real tissue trauma.
-  if (hit.hitZone === 'Miss' && exchange.outcome === 'clean_hit') {
+  if (hit.hitZone === 'Miss' && exchange.outcome === 'clean_hit' && !Number.isFinite(ov.customXCm)) {
     const center = resolveAimCoordsOnEvaluator(evaluator, defender, targetRegion);
     const retry = evaluator ? evaluateCachedSilhouetteHit(evaluator, defender, center.xCm, center.yCm) : null;
     if (retry && retry.hitZone !== 'Miss') {
@@ -180,6 +189,8 @@ export async function evaluateMeleeHitToTraumaCard({
     }
   }
 
+  const effBodyArmorId = (ov.bodyArmor && ov.bodyArmor !== 'character') ? ov.bodyArmor : (defender.bodyArmor || 'none');
+  const effHelmetId = (ov.helmet && ov.helmet !== 'character') ? ov.helmet : (defender.helmet || 'none');
   const terminal = evaluateMeleeTerminal({
     hitZone: hit.hitZone,
     hitLimb: hit.hitLimb || null,
@@ -190,8 +201,8 @@ export async function evaluateMeleeHitToTraumaCard({
     atkWeapon: weapon,
     kinematics: probs.kinematics,
     exchange,
-    bodyArmorId: defender.bodyArmor || 'none',
-    helmetId: defender.helmet || 'none',
+    bodyArmorId: effBodyArmorId,
+    helmetId: effHelmetId,
     defShield,
     techniqueKey: probs.kinematics?.techniqueKey || 'standard',
     defTechKey
@@ -214,16 +225,72 @@ export async function evaluateMeleeHitToTraumaCard({
     hitZone: zoneTitle,
     energyJ: Math.round((probs.kinematics.kineticEnergyJ || 0) * (exchange.energyMultiplier ?? 1)),
     penetrationCm: Number.isFinite(terminal?.penetrationCm) ? Math.round(terminal.penetrationCm * 10) / 10 : 0,
+    totalDepthCm: terminal?.totalDepthCm || 0,
     damageType: probs.kinematics.damageType,
     stoppedBy: terminal?.stoppedBy || null,
     bfdMm: terminal?.armorResult?.bfdMm || 0,
+    armorResult: terminal?.armorResult || null,
+    shieldResult: terminal?.shieldResult || null,
+    layerResults: Array.isArray(terminal?.layerResults) ? terminal.layerResults : [],
+    prognosis: terminal?.prognosis || null,
+    impactXCm: hit.impactXCm ?? useXCm,
+    impactYCm: hit.impactYCm ?? useYCm,
+    aspect: effAspect,
     incapPct: woundSpec?.incapPct ?? terminal?.prognosis?.incapacitationPct ?? 0,
     unconsciousPct: woundSpec?.unconsciousPct ?? 0,
+    knockdownPct: woundSpec?.knockdownPct ?? terminal?.prognosis?.knockdownPct ?? 0,
     bleedMlSec: woundSpec?.totalBleedMlSec ?? 0,
     flags: woundSpec?.flags || terminal?.trauma?.flags || [],
     woundSpec,
     appliedText: ''
   };
+}
+
+export function populateMeleeOverrideOptions(db, targetCombatant, overrides = null) {
+  const lblEl = document.getElementById('ml-override-target-label');
+  const armorSel = document.getElementById('ml-override-body-armor');
+  const helmSel = document.getElementById('ml-override-helmet');
+  const shdSel = document.getElementById('ml-override-shield');
+  const aspSel = document.getElementById('ml-override-aspect');
+  const xEl = document.getElementById('ml-override-x');
+  const yEl = document.getElementById('ml-override-y');
+  if (!armorSel || !helmSel || !shdSel) return;
+
+  if (lblEl) {
+    lblEl.textContent = targetCombatant
+      ? `Armor & Hit Overrides for: ${targetCombatant.name}`
+      : 'Armor & Target Overrides';
+  }
+  const eqBody = targetCombatant && BODY_ARMOR_PRESETS[targetCombatant.bodyArmor]
+    ? BODY_ARMOR_PRESETS[targetCombatant.bodyArmor].label
+    : 'None';
+  const eqHelm = targetCombatant && HELMET_PRESETS[targetCombatant.helmet]
+    ? HELMET_PRESETS[targetCombatant.helmet].label
+    : 'None';
+  const eqShd = targetCombatant
+    ? ((db?.shields || []).find((s) => s.id === targetCombatant.shieldId)?.name || 'None')
+    : 'None';
+
+  armorSel.replaceChildren(new Option(`Equipped (${eqBody})`, 'character'));
+  Object.entries(BODY_ARMOR_PRESETS).forEach(([k, a]) => armorSel.add(new Option(a.label, k)));
+
+  helmSel.replaceChildren(new Option(`Equipped (${eqHelm})`, 'character'));
+  Object.entries(HELMET_PRESETS).forEach(([k, h]) => helmSel.add(new Option(h.label, k)));
+
+  shdSel.replaceChildren(new Option(`Equipped (${eqShd})`, 'character'));
+  (db?.shields || []).forEach((s) => shdSel.add(new Option(s.name, s.id)));
+
+  const ov = overrides || {};
+  if (document.activeElement !== armorSel) armorSel.value = ov.bodyArmor || 'character';
+  if (document.activeElement !== helmSel) helmSel.value = ov.helmet || 'character';
+  if (document.activeElement !== shdSel) shdSel.value = ov.shieldId || 'character';
+  if (aspSel && document.activeElement !== aspSel) aspSel.value = ov.meleeAspect || 'auto';
+  if (xEl && document.activeElement !== xEl) {
+    xEl.value = Number.isFinite(ov.customXCm) ? String(ov.customXCm) : '';
+  }
+  if (yEl && document.activeElement !== yEl) {
+    yEl.value = Number.isFinite(ov.customYCm) ? String(ov.customYCm) : '';
+  }
 }
 
 export function renderMeleePanel({
@@ -260,6 +327,7 @@ export function renderMeleePanel({
   };
   fillCombatantSelect('ml-actor-select', actor?.id);
   fillCombatantSelect('ml-target-select', target?.id);
+  populateMeleeOverrideOptions(db, target, target?.id ? db.terminalOverridesByCombatant?.[target.id] : null);
 
   // Render multi-fighter engagement chips (sorted by proximity to Lead Fighter!)
   const chipsWrap = document.getElementById('ml-roster-chips');
@@ -625,13 +693,18 @@ export function renderMeleePanel({
 
   const respHintEl = document.getElementById('ml-resp-hint');
   if (respHintEl) {
-    const defBusy = target?.actionQueue?.at(0) || null;
-    if (defBusy && !defBusy.meleeReaction) {
-      const rem = getActionRemainingSec(effDef?._medCaps, defBusy);
-      respHintEl.textContent = `${target.name} is busy (${defBusy.label}, ${rem.toFixed(1)}s left) — independent action kept; pick No Defense if they don't abort.`;
+    const defBusy = target?.actionQueue?.find((a) => !a.meleeReaction) || null;
+    if (target?.decision || defBusy) {
+      const bits = [];
+      if (target.decision) bits.push('OODA');
+      if (defBusy) {
+        const rem = getActionRemainingSec(effDef?._medCaps, defBusy);
+        bits.push(`${defBusy.label} (${rem.toFixed(1)}s left)`);
+      }
+      respHintEl.textContent = `${target.name} has queued ${bits.join(' + ')} — an active defense queues in front and delays them until resolved (pick No Defense to ignore).`;
       respHintEl.style.color = '#fde047';
     } else {
-      respHintEl.textContent = 'Queueing an active response also queues a synced reaction on an idle defender (removable via ×). Step In / Circle moves offline on the map.';
+      respHintEl.textContent = 'Queueing an active defense puts React IN FRONT on the target’s timeline, delaying any OODA decision & actions/moves (removable via ×). Step In / Circle moves on exchange resolution.';
       respHintEl.style.color = '';
     }
   }
@@ -771,15 +844,17 @@ export function renderMeleePanel({
       }
       const cardsWrap = document.getElementById('ml-trauma-cards');
       const cardTpl = document.getElementById('tpl-melee-trauma-card');
+      const rowTpl = document.getElementById('tpl-ml-layer-row');
       if (cardsWrap && cardTpl) {
         cardsWrap.replaceChildren();
         (lastResult.traumaCards || []).forEach((tc) => {
           const frag = cardTpl.content.cloneNode(true);
           frag.querySelector('.ml-trauma-victim').textContent = tc.victimName + ' struck by ' + tc.attackerName;
           frag.querySelector('.ml-trauma-zone').textContent = tc.hitZone;
-          frag.querySelector('.ml-trauma-incap').textContent = tc.stoppedBy
-            ? `Stopped (${tc.stoppedBy})`
-            : `Incap ${tc.incapPct}%${tc.unconsciousPct > 0 ? ' • Uncon ' + tc.unconsciousPct + '%' : ''}`;
+          const kdTag = (tc.knockdownPct || 0) > 0 ? ` • KD ${tc.knockdownPct}%` : '';
+          frag.querySelector('.ml-trauma-incap').textContent = tc.stoppedBy && !(tc.incapPct > 0)
+            ? `Stopped (${tc.stoppedBy})${kdTag}`
+            : `Incap ${tc.incapPct}%${tc.unconsciousPct > 0 ? ' • Uncon ' + tc.unconsciousPct + '%' : ''}${kdTag}`;
           const metaParts = [];
           if (tc.energyJ) metaParts.push(`${tc.energyJ} J (${String(tc.damageType || 'trauma').toUpperCase()})`);
           if (tc.penetrationCm > 0) metaParts.push(`Depth ${tc.penetrationCm.toFixed(1)} cm`);
@@ -788,8 +863,56 @@ export function renderMeleePanel({
           if (tc.flags?.length) metaParts.push(tc.flags.slice(0, 3).join(', '));
           frag.querySelector('.ml-trauma-meta').textContent = metaParts.join(' • ') || 'Superficial contact';
 
+          const advBox = frag.querySelector('.ml-trauma-adv-box');
+          if (advBox) {
+            const hasAdvInfo = Boolean(tc.armorResult || tc.shieldResult || tc.prognosis || (tc.layerResults && tc.layerResults.length > 0));
+            advBox.classList.toggle('hidden', !hasAdvInfo);
+            const barEl = advBox.querySelector('.ml-trauma-adv-barrier');
+            if (barEl) {
+              const barParts = [];
+              if (tc.shieldResult) {
+                barParts.push(`Shield (${tc.shieldResult.label}): ${tc.shieldResult.penetrated ? 'BREACHED' : 'BLOCKED'} (${Math.round(tc.shieldResult.energyAbsorbedJ || 0)} J)`);
+              }
+              if (tc.armorResult) {
+                const a = tc.armorResult;
+                barParts.push(`Armor (${a.label}): ${a.note || (a.penetrated ? 'PENETRATED (' + Math.round(a.energyAbsorbedJ || 0) + ' J absorbed)' : 'STOPPED (BFD ' + (a.bfdMm || 0) + ' mm)')}`);
+              }
+              if (Number.isFinite(tc.impactXCm) && Number.isFinite(tc.impactYCm)) {
+                barParts.push(`Impact (${Number(tc.impactXCm).toFixed(1)}, ${Number(tc.impactYCm).toFixed(1)} cm • ${tc.aspect || 'front'})`);
+              }
+              barEl.textContent = barParts.join('  •  ');
+              barEl.classList.toggle('hidden', barParts.length === 0);
+            }
+            const progEl = advBox.querySelector('.ml-trauma-adv-prog');
+            if (progEl) {
+              const p = tc.prognosis;
+              if (p) {
+                const sr = p.survivalRates || {};
+                progEl.textContent = `Crit: ${p.criticalTimeLabel || 'Non-Critical'} • Heal: ${p.healingLabel || '—'} • Surv 0/FA/Aid/Hosp: ${sr.untreatedPct ?? 99}/${sr.firstAidPct ?? 99}/${sr.aidStationPct ?? 99}/${sr.hospitalPct ?? 99}%`;
+              } else {
+                progEl.textContent = '';
+              }
+            }
+            const tbl = advBox.querySelector('.ml-trauma-layer-table');
+            const tbody = advBox.querySelector('.ml-trauma-layer-rows');
+            if (tbl && tbody && rowTpl) {
+              tbody.replaceChildren();
+              const layers = Array.isArray(tc.layerResults) ? tc.layerResults : [];
+              tbl.classList.toggle('hidden', layers.length === 0);
+              layers.forEach((l) => {
+                const rf = rowTpl.content.cloneNode(true);
+                rf.querySelector('.ml-tl-tissue').textContent = l.label;
+                rf.querySelector('.ml-tl-depth').textContent = `${(l.startDepthCm || 0).toFixed(1)}–${(l.endDepthCm || 0).toFixed(1)} cm`;
+                rf.querySelector('.ml-tl-energy').textContent = `${Math.round(l.energyDepositedJ || 0)} J`;
+                rf.querySelector('.ml-tl-status').textContent = l.status;
+                tbody.appendChild(rf);
+              });
+            }
+          }
+
           const statusEl = frag.querySelector('.ml-trauma-status');
           const d100In = frag.querySelector('.ml-trauma-d100');
+          const kdIn = frag.querySelector('.ml-trauma-kd-d100');
           const applyBtn = frag.querySelector('.btn-ml-apply-wound');
           if (tc.appliedText) {
             statusEl.textContent = tc.appliedText;
@@ -799,11 +922,13 @@ export function renderMeleePanel({
             statusEl.textContent = 'No penetrating/harmful trauma to apply';
             applyBtn.disabled = true;
           } else {
-            statusEl.textContent = `Roll <= ${tc.incapPct}% Incap`;
+            statusEl.textContent = `Roll <= ${tc.incapPct}% Incap${(tc.knockdownPct || 0) > 0 ? ' • KD <= ' + tc.knockdownPct + '%' : ''}`;
             applyBtn.addEventListener('click', () => {
               const raw = parseFloat(d100In.value);
               const roll = Number.isFinite(raw) && raw >= 1 && raw <= 100 ? Math.round(raw) : null;
-              if (onApplyTrauma) onApplyTrauma(tc, roll);
+              const rawKd = parseFloat(kdIn?.value);
+              const kdRoll = Number.isFinite(rawKd) && rawKd >= 1 && rawKd <= 100 ? Math.round(rawKd) : null;
+              if (onApplyTrauma) onApplyTrauma(tc, roll, kdRoll);
             });
           }
           cardsWrap.appendChild(frag);

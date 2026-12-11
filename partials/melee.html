@@ -8,6 +8,7 @@
       </div>
     </div>
     <div style="display:flex; gap:6px; align-items:center;">
+      <button type="button" class="btn btn-sm toggle-btn" id="btn-melee-adv" title="Show/Hide Melee Advanced Overrides (Armor, Helmet, Shield, Target Aspect, Hit Coords &amp; Tissue Layer Breakdown)">Advanced ▾</button>
       <button type="button" class="btn btn-sm" id="btn-ml-swap" title="Swap Acting Fighter and Target">⇄ Swap</button>
       <button type="button" class="btn btn-sm" id="btn-hide-melee" title="Hide Melee Combat panel">Hide</button>
     </div>
@@ -155,6 +156,49 @@
 
     <div class="melee-preview-bar" id="ml-preview-bar">Hit —% • Defense —% • Wind-up —s • — J</div>
 
+    <div class="input-group-box ml-adv-overrides-box ml-adv-only" id="ml-adv-overrides-box">
+      <div class="ml-card-head" style="margin-bottom:4px;">
+        <span class="muted-text" id="ml-override-target-label" style="font-family:var(--font-mono); font-size:0.74rem; color:#38bdf8;">Armor &amp; Target Overrides</span>
+        <button type="button" class="btn btn-tiny btn-accent-outline" id="btn-ml-rerun-terminal" title="Recalculate trauma on the last resolved melee hit using these overrides without re-rolling dice">Recalculate Trauma</button>
+      </div>
+      <div class="ml-overrides-grid">
+        <div class="shot-param-field">
+          <label for="ml-override-body-armor">Body Armor Override</label>
+          <select id="ml-override-body-armor" class="input-sm"></select>
+        </div>
+        <div class="shot-param-field">
+          <label for="ml-override-helmet">Helmet Override</label>
+          <select id="ml-override-helmet" class="input-sm"></select>
+        </div>
+        <div class="shot-param-field">
+          <label for="ml-override-shield">Shield Override</label>
+          <select id="ml-override-shield" class="input-sm"></select>
+        </div>
+        <div class="shot-param-field">
+          <label for="ml-override-aspect">Target Aspect</label>
+          <select id="ml-override-aspect" class="input-sm">
+            <option value="auto">Auto (From Map)</option>
+            <option value="front">Front (0°)</option>
+            <option value="front-right">Front-Right (45°)</option>
+            <option value="side-right">Side-Right (90°)</option>
+            <option value="back-right">Back-Right (135°)</option>
+            <option value="back">Back (180°)</option>
+            <option value="back-left">Back-Left (225°)</option>
+            <option value="side-left">Side-Left (270°)</option>
+            <option value="front-left">Front-Left (315°)</option>
+          </select>
+        </div>
+        <div class="shot-param-field">
+          <label for="ml-override-x" title="Optional custom X impact offset in cm (blank = use exchange/region)">Hit X Override (cm)</label>
+          <input type="number" id="ml-override-x" class="input-sm" step="0.5" placeholder="Auto" />
+        </div>
+        <div class="shot-param-field">
+          <label for="ml-override-y" title="Optional custom Y impact offset in cm (blank = use exchange/region)">Hit Y Override (cm)</label>
+          <input type="number" id="ml-override-y" class="input-sm" step="0.5" placeholder="Auto" />
+        </div>
+      </div>
+    </div>
+
     <div class="ml-action-bar">
       <button type="button" class="btn btn-primary" id="btn-ml-resolve">Resolve Exchange</button>
       <button type="button" class="btn btn-accent-outline" id="btn-ml-queue">Queue on Clock</button>
@@ -239,13 +283,38 @@
         <span class="ml-trauma-incap"></span>
       </div>
       <div class="ml-trauma-meta"></div>
+      <div class="ml-trauma-adv-box ml-adv-only hidden">
+        <div class="ml-trauma-adv-barrier hidden"></div>
+        <div class="ml-trauma-adv-prog"></div>
+        <table class="readout-table terminal-table ml-trauma-layer-table hidden">
+          <thead>
+            <tr>
+              <th>Layer</th>
+              <th>Depth</th>
+              <th>Energy</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody class="ml-trauma-layer-rows"></tbody>
+        </table>
+      </div>
       <div class="ml-trauma-apply-row">
         <span class="ml-trauma-status"></span>
         <div style="display:flex; gap:6px; align-items:center;">
-          <input type="number" class="input-sm ml-trauma-d100" min="1" max="100" step="1" placeholder="d100" style="width:58px;" />
+          <input type="number" class="input-sm ml-trauma-d100" min="1" max="100" step="1" placeholder="d100" title="Incapacitation roll (<= Incap % fails; blank = Auto)" style="width:56px;" />
+          <input type="number" class="input-sm ml-trauma-kd-d100" min="1" max="100" step="1" placeholder="KD" title="Optional Knockdown roll (<= Knockdown % drops Prone; blank = Auto)" style="width:52px;" />
           <button type="button" class="btn btn-sm btn-danger btn-ml-apply-wound">Apply Wound</button>
         </div>
       </div>
     </div>
+  </template>
+
+  <template id="tpl-ml-layer-row">
+    <tr>
+      <td class="ml-tl-tissue"></td>
+      <td class="ml-tl-depth"></td>
+      <td class="ml-tl-energy"></td>
+      <td class="ml-tl-status"></td>
+    </tr>
   </template>
 </section>

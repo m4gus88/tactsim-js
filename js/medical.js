@@ -327,6 +327,7 @@ export function buildWoundSpecFromOutcome({
 
   let ableAll = 1.0;
   let awakeProb = 1.0;
+  let stayUpProb = 1.0;
 
   const hasHarmfulTerminal = Boolean(
     terminal &&
@@ -335,7 +336,7 @@ export function buildWoundSpecFromOutcome({
     terminal.stoppedBy !== 'cover' &&
     terminal.stoppedBy !== 'parry' &&
     !(terminal.stoppedBy === 'shield' && !terminal.prognosis) &&
-    (terminal.stoppedBy === 'armor' || (terminal.layerResults && terminal.layerResults.length > 0))
+    (terminal.stoppedBy === 'armor' || terminal.stoppedBy === 'shield' || (terminal.layerResults && terminal.layerResults.length > 0))
   );
   const hasBlast = Boolean(blast && blast.peakOverpressureKpa >= 35);
   if (!hasHarmfulTerminal && !hasBlast) return null;
@@ -497,6 +498,8 @@ export function buildWoundSpecFromOutcome({
       // Soft-tissue systemic shock scales with deposited kinetic energy and crush cavitation volume
       awakeProb *= 1 - clamp(Math.pow(eTotal, 0.85) / 1450 + crushTotal / 140, 0.02, 0.52);
     }
+    const termKdPct = Number(terminal.prognosis?.knockdownPct) || 0;
+    if (termKdPct > 0) stayUpProb *= 1 - clamp(termKdPct / 100, 0, 0.99);
   }
 
   if (blast && blast.peakOverpressureKpa >= 35) {
@@ -505,6 +508,10 @@ export function buildWoundSpecFromOutcome({
     });
     const pBlast = clamp(blast.concussionIncapProb || 0, 0, 0.99);
     ableAll *= 1 - pBlast;
+    if (blast.peakOverpressureKpa >= 45) {
+      const blastKd = clamp(1 - Math.exp(-(blast.peakOverpressureKpa - 35) / 85), 0.10, 0.92);
+      stayUpProb *= 1 - blastKd;
+    }
     if (blast.peakOverpressureKpa >= 110) {
       const lungSev = clamp((blast.peakOverpressureKpa - 110) / 260, 0.2, 1.0);
       pneumoAdd += 0.35 + 0.50 * lungSev;
@@ -524,6 +531,7 @@ export function buildWoundSpecFromOutcome({
 
   const incapPct = Math.round(clamp((1 - ableAll) * 100, 1, 99));
   const unconsciousPct = Math.min(incapPct, Math.round(clamp((1 - awakeProb) * 100, 0, 99)));
+  const knockdownPct = Math.round(clamp((1 - stayUpProb) * 100, 0, 99));
   const totalBleed = bleedExtremityMlSec + bleedPackableMlSec + bleedInternalMlSec;
   const stunDurationSec = Math.round(clamp(5 + painAdd * 0.22 + concussionAdd * 0.24, 5, 30));
 
@@ -580,6 +588,7 @@ export function buildWoundSpecFromOutcome({
     stunDurationSec,
     unconsciousPct,
     incapPct,
+    knockdownPct,
     criticalTimeSec,
     criticalTimeLabel,
     stabilizationNote,
@@ -641,6 +650,7 @@ export function buildCombinedWoundSpec({ victimSummary = null, terminal = null, 
 
     let ableProb = 1.0;
     let awakeProb = 1.0;
+    let stayUpProb = 1.0;
     let bleedExt = 0;
     let bleedPack = 0;
     let bleedInt = 0;
@@ -661,6 +671,7 @@ export function buildCombinedWoundSpec({ victimSummary = null, terminal = null, 
     specs.forEach((sp) => {
       ableProb *= 1 - sp.incapPct / 100;
       awakeProb *= 1 - sp.unconsciousPct / 100;
+      stayUpProb *= 1 - (sp.knockdownPct || 0) / 100;
       bleedExt += sp.bleedExtremityMlSec;
       bleedPack += sp.bleedPackableMlSec;
       bleedInt += sp.bleedInternalMlSec;
@@ -682,6 +693,7 @@ export function buildCombinedWoundSpec({ victimSummary = null, terminal = null, 
 
     const combinedIncap = victimSummary.combined?.incapacitationPct ?? Math.round(clamp((1 - ableProb) * 100, 1, 99));
     const combinedUncon = Math.min(combinedIncap, Math.round(clamp((1 - awakeProb) * 100, 0, 99)));
+    const combinedKd = Math.min(99, Math.max(0, Math.round(Math.max(victimSummary.combined?.knockdownPct ?? 0, (1 - stayUpProb) * 100))));
     const zones = [...new Set(hits.map((h) => h.hitZone.split(' ')[0]))];
     const sumLabel = label || (hits.length > 0 ? hits.length + ' Hit(s): ' + zones.join(', ') : (victimSummary.burn ? 'Incendiary Burn (' + victimSummary.burn.burnTbsaPct.toFixed(1) + '% TBSA)' : 'Blast Concussion'));
     const repHit = hits.reduce(
@@ -724,6 +736,7 @@ export function buildCombinedWoundSpec({ victimSummary = null, terminal = null, 
       stunDurationSec: Math.round(clamp(5 + painAdd * 0.16 + concussionAdd * 0.22, 5, 28)),
       unconsciousPct: combinedUncon,
       incapPct: combinedIncap,
+      knockdownPct: combinedKd,
       criticalTimeSec: Number.isFinite(comb?.criticalTimeSec) ? comb.criticalTimeSec : null,
       criticalTimeLabel: comb?.criticalTimeLabel || 'Non-Critical',
       stabilizationNote: comb?.stabilizationNote || 'Routine wound care',
@@ -972,15 +985,16 @@ export function recomputeVitalsSnapshot(med) {
   return med.vitals;
 }
 
-export function applyWoundSpecToCombatant(combatant, spec, rawRoll = null, rng = Math.random, clockSec = 0) {
+export function applyWoundSpecToCombatant(combatant, spec, rawRoll = null, rng = Math.random, clockSec = 0, rawKdRoll = null) {
   if (!combatant || !spec) return null;
   combatant.medical = normalizeMedicalState(combatant.medical, combatant);
   const med = combatant.medical;
 
   // Cumulative shock escalation: prior wounds, pain, concussion & blood loss reduce shock tolerance on repeated hits
-  const isMeaningfulHit = (spec.incapPct || 0) >= 6 || (spec.painAdd || 0) >= 6 || (spec.concussionAdd || 0) >= 10;
+  const isMeaningfulHit = (spec.incapPct || 0) >= 6 || (spec.painAdd || 0) >= 6 || (spec.concussionAdd || 0) >= 10 || (spec.knockdownPct || 0) >= 15;
   let cumulIncapAdd = 0;
   let cumulUnconAdd = 0;
+  let cumulKdAdd = 0;
   if (isMeaningfulHit && (med.wounds.length > 0 || med.painLoad > 0 || med.concussionLoad > 0 || med.bloodLossMl > 0)) {
     const fCaps = computeFatigueCapabilities(med.fatigue);
     const prePainEff = (med.painLoad || 0) * (fCaps?.painMaskMult ?? 1.0);
@@ -996,19 +1010,34 @@ export function applyWoundSpecToCombatant(combatant, spec, rawRoll = null, rng =
       0,
       42
     ));
+    cumulKdAdd = Math.round(clamp(
+      prePainEff * 0.22 + preConc * 0.28 + preLossFrac * 45 + Math.min(15, med.wounds.length * 3),
+      0,
+      30
+    ));
   }
   const effectiveIncapPct = Math.round(clamp((spec.incapPct || 0) + cumulIncapAdd, 1, 99));
   const effectiveUnconPct = Math.min(effectiveIncapPct, Math.round(clamp((spec.unconsciousPct || 0) + cumulUnconAdd, 0, 99)));
+  const alreadyProne = (combatant.posture || 'Standing') === 'Prone';
+  const effectiveKdPct = alreadyProne ? 0 : Math.round(clamp((spec.knockdownPct || 0) + cumulKdAdd, 0, 99));
   const rollSpec = cumulIncapAdd > 0 || cumulUnconAdd > 0
     ? Object.assign({}, spec, { incapPct: effectiveIncapPct, unconsciousPct: effectiveUnconPct })
     : spec;
 
   const res = resolveIncapacitationRoll(rollSpec, rawRoll, rng);
+  const hasCustomKd = Number.isFinite(rawKdRoll) && rawKdRoll >= 1 && rawKdRoll <= 100;
+  const kdRoll = hasCustomKd ? Math.round(rawKdRoll) : (Math.floor(rng() * 100) + 1);
+  const forcedDrop = Boolean(res && ['unconscious', 'dead', 'impaired_spine', 'impaired_leg'].includes(res.outcome));
+  const knockedDown = !alreadyProne && (forcedDrop || (effectiveKdPct > 0 && kdRoll <= effectiveKdPct));
   if (res) {
     res.baseIncapPct = spec.incapPct || 0;
     res.effectiveIncapPct = effectiveIncapPct;
     res.effectiveUnconPct = effectiveUnconPct;
     res.cumulIncapAdd = cumulIncapAdd;
+    res.kdRoll = kdRoll;
+    res.kdAuto = !hasCustomKd;
+    res.kdTargetPct = effectiveKdPct;
+    res.knockedDown = knockedDown;
   }
   const amputationRolls = [];
   const candidates = Array.isArray(spec.limbAmputations) ? spec.limbAmputations : [];
@@ -1038,6 +1067,9 @@ export function applyWoundSpecToCombatant(combatant, spec, rawRoll = null, rng =
   if (res) res.amputationRolls = amputationRolls;
 
   const woundFlags = [...new Set([...(spec.flags || [])])];
+  if (knockedDown) {
+    woundFlags.push('Knocked Down (Prone)');
+  }
   amputationRolls.forEach((ar) => {
     if (ar.severed) {
       woundFlags.push(`AMPUTATED: ${ar.limbLabel} (Roll ${ar.roll} <= ${ar.riskPct}%)`);
@@ -1144,8 +1176,15 @@ export function applyWoundSpecToCombatant(combatant, spec, rawRoll = null, rng =
     }
   }
 
-  if (med.legsDisabled || med.paralyzed) {
-    combatant.posture = 'Prone';
+  if (med.legsDisabled || med.paralyzed || knockedDown) {
+    if (combatant.posture !== 'Prone') {
+      combatant.posture = 'Prone';
+      if (res) res.postureDropped = true;
+    }
+    if (knockedDown) {
+      combatant.aimState = null;
+      combatant.meleePrep = null;
+    }
   }
 
   recomputeVitalsSnapshot(med);

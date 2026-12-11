@@ -6,7 +6,10 @@ import { getCombatantMotionState, getCombatantTerrainProfile } from '../movement
 import {
   buildEffectiveCombatant,
   applyCombatantExertion,
-  applyWoundSpecToCombatant
+  applyWoundSpecToCombatant,
+  computeEffectiveCapabilities,
+  getActionSpeedForItem,
+  getActionRemainingSec
 } from '../medical.js';
 import {
   MELEE_LEAD_ACTIONS,
@@ -37,6 +40,7 @@ import {
   consumeStagedAndAdvance,
   db,
   drawMap,
+  getCombatantOverrides,
   persistAndRefresh,
   syncDockVisibility,
   togglePanel
@@ -70,6 +74,65 @@ function ensureMeleePanelState() {
   return mp;
 }
 
+/**
+ * Queue a target's reflexive melee defense AT THE FRONT of their actionQueue,
+ * delaying any existing actions, moves, and active OODA decision time until resolved.
+ */
+export function queueTargetMeleeDefenseInFront({
+  actor,
+  target,
+  orderActId = null,
+  fallbackDurSec = 0.35,
+  label = 'React: Weapon Parry'
+} = {}) {
+  if (!target) return null;
+  let totalLeadSec = Math.max(0.05, Number(fallbackDurSec) || 0.35);
+  if (actor) {
+    const atkCaps = computeEffectiveCapabilities(actor, db);
+    const atkDecRem = actor.decision
+      ? Math.max(0, (actor.decision.duration || 0) - (actor.decision.elapsed || 0))
+      : 0;
+    let queueSec = 0;
+    const atkQueue = Array.isArray(actor.actionQueue) ? actor.actionQueue : [];
+    for (const item of atkQueue) {
+      queueSec += getActionRemainingSec(atkCaps, item);
+      if (orderActId && item.id === orderActId) break;
+    }
+    if (atkDecRem + queueSec > 0.01) {
+      totalLeadSec = atkDecRem + queueSec;
+    }
+  }
+  const defCaps = computeEffectiveCapabilities(target, db);
+  const defSpd = Math.max(0.2, getActionSpeedForItem(defCaps, { domain: 'melee' }) || 1.0);
+  const reactDur = Math.max(0.05, Math.round(totalLeadSec * defSpd * 1000) / 1000);
+  target.actionQueue = Array.isArray(target.actionQueue) ? target.actionQueue : [];
+  const reactItem = {
+    id: 'act_mreact_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+    label,
+    duration: reactDur,
+    elapsed: 0.0,
+    domain: 'melee',
+    meleeReaction: true,
+    meleeReactionForOrderId: orderActId || null
+  };
+  target.actionQueue.unshift(reactItem);
+  return reactItem;
+}
+
+function clearTargetLinkedMeleeReaction(target, orderActId = null, fromClock = false) {
+  if (!target || !Array.isArray(target.actionQueue) || target.actionQueue.length === 0) return;
+  if (orderActId) {
+    const idx = target.actionQueue.findIndex((a) => a.meleeReaction && a.meleeReactionForOrderId === orderActId);
+    if (idx >= 0) {
+      target.actionQueue.splice(idx, 1);
+      return;
+    }
+  }
+  if (!fromClock && target.actionQueue.at(0)?.meleeReaction) {
+    target.actionQueue.shift();
+  }
+}
+
 export function refreshMeleePanelView() {
   const mp = ensureMeleePanelState();
   renderMeleePanel({
@@ -92,15 +155,18 @@ export function refreshMeleePanelView() {
       saveDatabase(db);
       refreshMeleePanelView();
     },
-    onApplyTrauma(card, customRoll) {
+    onApplyTrauma(card, customRoll, customKdRoll = null) {
       const vic = db.combatants.find((c) => c.id === card.victimId);
       if (!vic || !card.woundSpec) return;
-      const applied = applyWoundSpecToCombatant(vic, card.woundSpec, customRoll, Math.random, db.clock);
+      const applied = applyWoundSpecToCombatant(vic, card.woundSpec, customRoll, Math.random, db.clock, customKdRoll);
       if (applied) {
         vic.meleePrep = null;
         if (applied.rollResult) {
           const rr = applied.rollResult;
-          card.appliedText = `d100=${rr.roll} (<= ${card.woundSpec.incapPct}%) → ${rr.label}`;
+          const kdTag = rr.knockedDown
+            ? ` • KNOCKED DOWN Prone (d100=${rr.kdRoll} <= ${rr.kdTargetPct}%)`
+            : (rr.kdTargetPct > 0 ? ` • Footing Kept (${rr.kdRoll} > ${rr.kdTargetPct}%)` : '');
+          card.appliedText = `d100=${rr.roll} (<= ${rr.effectiveIncapPct}%) → ${rr.label}${kdTag}`;
         } else {
           card.appliedText = 'Wound applied';
         }
@@ -128,6 +194,13 @@ export function bindMeleePanelEvents() {
     if (db.uiPanels?.melee) refreshMeleePanelView();
   });
   document.getElementById('btn-hide-melee')?.addEventListener('click', () => togglePanel('melee'));
+  document.getElementById('btn-melee-adv')?.addEventListener('click', () => {
+    if (!db.uiPanels) db.uiPanels = {};
+    db.uiPanels.meleeAdvanced = !Boolean(db.uiPanels.meleeAdvanced);
+    saveDatabase(db);
+    syncDockVisibility();
+    refreshMeleePanelView();
+  });
   document.getElementById('btn-ml-swap')?.addEventListener('click', swapMeleeLeadTarget);
   document.getElementById('btn-ml-swap-cta')?.addEventListener('click', swapMeleeLeadTarget);
 
@@ -322,9 +395,7 @@ export function bindMeleePanelEvents() {
       });
     }
     // Clear any synced reactive placeholder chip on the defender once the exchange resolves
-    if (target.actionQueue?.at(0)?.meleeReaction) {
-      target.actionQueue.shift();
-    }
+    clearTargetLinkedMeleeReaction(target, order?.actId || null, fromClock);
 
     const traumaCards = [];
     if (res.primaryHit) {
@@ -365,6 +436,31 @@ export function bindMeleePanelEvents() {
       mp.viewMode = 'clinch';
     }
 
+    appState.lastMeleeExchangeMeta = (res.primaryHit || res.counterHit)
+      ? {
+          primaryHit: res.primaryHit ? {
+            attackerId: res.primaryHit.attacker.id,
+            defenderId: res.primaryHit.defender.id,
+            weapon: res.primaryHit.weapon,
+            probs: res.primaryHit.probs,
+            exchange: res.primaryHit.exchange,
+            aspect: res.situation?.aspect || 'front',
+            targetRegion,
+            defTechKey
+          } : null,
+          counterHit: res.counterHit ? {
+            attackerId: res.counterHit.attacker.id,
+            defenderId: res.counterHit.defender.id,
+            weapon: res.counterHit.weapon,
+            probs: res.counterHit.probs,
+            exchange: res.counterHit.exchange,
+            aspect: 'front',
+            targetRegion: 'torso',
+            defTechKey: 'standard_def'
+          } : null
+        }
+      : null;
+
     appState.lastMeleePanelResult = {
       summary: res.summary,
       moveNotes: res.moveNotes || [],
@@ -376,6 +472,68 @@ export function bindMeleePanelEvents() {
     refreshMeleePanelView();
     return res;
   };
+
+  const recalculateLastMeleeTrauma = async () => {
+    const meta = appState.lastMeleeExchangeMeta;
+    const prev = appState.lastMeleePanelResult;
+    if (!meta || !prev) return;
+    const nextCards = [];
+    for (const spec of [meta.primaryHit, meta.counterHit]) {
+      if (!spec) continue;
+      const atk = db.combatants.find((c) => c.id === spec.attackerId);
+      const def = db.combatants.find((c) => c.id === spec.defenderId);
+      if (!atk || !def) continue;
+      const c = await evaluateMeleeHitToTraumaCard({
+        db,
+        attacker: atk,
+        defender: def,
+        weapon: spec.weapon,
+        probs: spec.probs,
+        exchange: spec.exchange,
+        aspect: spec.aspect,
+        targetRegion: spec.targetRegion,
+        defTechKey: spec.defTechKey
+      });
+      if (c) nextCards.push(c);
+    }
+    if (appState.lastMeleePanelResult === prev) {
+      prev.traumaCards = nextCards;
+      refreshMeleePanelView();
+    }
+  };
+
+  const bindMeleeOverride = (elId, prop, parseFn = (v) => v, onEditRecalc = true) => {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    const ev = el.tagName === 'SELECT' ? 'change' : 'input';
+    el.addEventListener(ev, () => {
+      const mp = ensureMeleePanelState();
+      const targetId = mp.targetId;
+      if (!targetId) return;
+      const ov = getCombatantOverrides(targetId);
+      ov[prop] = parseFn(el.value);
+      if (targetId === db.targetId) {
+        db.terminalOverrides = Object.assign({}, ov);
+      }
+      saveDatabase(db);
+      if (onEditRecalc) recalculateLastMeleeTrauma();
+    });
+  };
+  bindMeleeOverride('ml-override-body-armor', 'bodyArmor', (v) => v || 'character', true);
+  bindMeleeOverride('ml-override-helmet', 'helmet', (v) => v || 'character', true);
+  bindMeleeOverride('ml-override-shield', 'shieldId', (v) => v || 'character', true);
+  bindMeleeOverride('ml-override-aspect', 'meleeAspect', (v) => v || 'auto', true);
+  bindMeleeOverride('ml-override-x', 'customXCm', (v) => {
+    const n = parseFloat(v);
+    return Number.isFinite(n) ? n : null;
+  }, true);
+  bindMeleeOverride('ml-override-y', 'customYCm', (v) => {
+    const n = parseFloat(v);
+    return Number.isFinite(n) ? n : null;
+  }, true);
+  document.getElementById('btn-ml-rerun-terminal')?.addEventListener('click', () => {
+    recalculateLastMeleeTrauma();
+  });
 
   // Resolve Standing Exchange Now!
   document.getElementById('btn-ml-resolve')?.addEventListener('click', async () => {
@@ -418,13 +576,15 @@ export function bindMeleePanelEvents() {
     const prevSnap = appHooks.getCombatantOrderSnapshot(actor);
     const rawAtkD = parseFloat(document.getElementById('ml-atk-d100')?.value);
     const rawDefD = parseFloat(document.getElementById('ml-def-d100')?.value);
+    const atkActId = 'act_melee_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
     actor.actionQueue.push({
-      id: 'act_melee_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      id: atkActId,
       label: actLabel,
       duration: dur,
       elapsed: 0.0,
       domain: 'melee',
       meleeOrder: {
+        actId: atkActId,
         attackerId: actor.id,
         defenderId: target.id,
         leadAction: actKey,
@@ -447,23 +607,20 @@ export function bindMeleePanelEvents() {
     });
     appHooks.applyDecisionForQueuedOrder(actor, prevSnap);
 
-    // If defender is idle and actively responding/stepping, queue a synced reactive chip on their swimlane
-    // (if they already have an independent action like Reload/Aim/Medical, leave their independent queue untouched!)
+    // Queue chosen active defense IN FRONT on target's queue, delaying their OODA & queued actions/moves
     const respKey = mp.responseMode || 'parry';
     const fwKey = mp.footworkIntent || 'hold';
     const hasActiveResponse = respKey !== 'none' || fwKey !== 'hold';
-    if (hasActiveResponse && (!Array.isArray(target.actionQueue) || target.actionQueue.length === 0)) {
+    if (hasActiveResponse) {
       const respLbl = actKey === 'press_close'
         ? (fwKey === 'step_in' ? 'Step In / Circle' : fwKey === 'give_ground' ? 'Give Ground' : 'Hold Measure')
         : (respKey === 'stop_hit' ? 'Stop-Hit / Counter' : respKey === 'crash_clinch' ? 'Crash Inside' : respKey === 'dodge' ? 'Slip / Evade' : respKey === 'shield' ? 'Shield Block' : 'Weapon Parry');
-      target.actionQueue = Array.isArray(target.actionQueue) ? target.actionQueue : [];
-      target.actionQueue.push({
-        id: 'act_mreact_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
-        label: `React: ${respLbl}`,
-        duration: dur,
-        elapsed: 0.0,
-        domain: 'melee',
-        meleeReaction: true
+      queueTargetMeleeDefenseInFront({
+        actor,
+        target,
+        orderActId: atkActId,
+        fallbackDurSec: dur,
+        label: `React: ${respLbl}`
       });
     }
 
@@ -545,9 +702,7 @@ export function bindMeleePanelEvents() {
       d100Roll: roll
     });
     if (!orderOverride && d100In) d100In.value = '';
-    if (target.actionQueue?.at(0)?.meleeReaction) {
-      target.actionQueue.shift();
-    }
+    clearTargetLinkedMeleeReaction(target, orderOverride?.actId || null, Boolean(orderOverride));
     if (orderOverride) {
       mp.actorId = actor.id;
       mp.targetId = target.id;
@@ -570,6 +725,7 @@ export function bindMeleePanelEvents() {
         stoppedBy: null,
         incapPct: gRes.traumaSpec.incapPct,
         unconsciousPct: gRes.traumaSpec.unconsciousPct,
+        knockdownPct: gRes.traumaSpec.knockdownPct || 0,
         bleedMlSec: (gRes.traumaSpec.bleedPackableMlSec || 0) + (gRes.traumaSpec.bleedInternalMlSec || 0),
         flags: gRes.traumaSpec.flags || [],
         woundSpec: gRes.traumaSpec,
@@ -577,6 +733,7 @@ export function bindMeleePanelEvents() {
       });
     }
 
+    appState.lastMeleeExchangeMeta = null;
     appState.lastMeleePanelResult = {
       summary: gRes.summary,
       moveNotes: [],
@@ -602,13 +759,16 @@ export function bindMeleePanelEvents() {
     const actSpec = GRAPPLE_ACTIONS[actKey] || GRAPPLE_ACTIONS.advance_pos;
     const rawGD = parseFloat(document.getElementById('ml-grapple-d100')?.value);
     const prevSnap = appHooks.getCombatantOrderSnapshot(actor);
+    const grappleActId = 'act_grapple_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+    const grpDur = actSpec.durationSec || 1.2;
     actor.actionQueue.push({
-      id: 'act_grapple_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      id: grappleActId,
       label: 'Grapple: ' + actSpec.label,
-      duration: actSpec.durationSec || 1.2,
+      duration: grpDur,
       elapsed: 0.0,
       domain: 'melee',
       grappleOrder: {
+        actId: grappleActId,
         actorId: actor.id,
         targetId: target.id,
         actionKey: actKey,
@@ -616,17 +776,13 @@ export function bindMeleePanelEvents() {
       }
     });
     appHooks.applyDecisionForQueuedOrder(actor, prevSnap);
-    if (!Array.isArray(target.actionQueue) || target.actionQueue.length === 0) {
-      target.actionQueue = [];
-      target.actionQueue.push({
-        id: 'act_greact_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
-        label: 'React: Resist Grapple',
-        duration: actSpec.durationSec || 1.2,
-        elapsed: 0.0,
-        domain: 'melee',
-        meleeReaction: true
-      });
-    }
+    queueTargetMeleeDefenseInFront({
+      actor,
+      target,
+      orderActId: grappleActId,
+      fallbackDurSec: grpDur,
+      label: 'React: Resist Grapple'
+    });
     persistAndRefresh();
     refreshMeleePanelView();
   });
@@ -727,6 +883,7 @@ export function bindMeleePanelEvents() {
   };
 
   appHooks.refreshMeleePanelView = refreshMeleePanelView;
+  appHooks.queueTargetMeleeDefenseInFront = queueTargetMeleeDefenseInFront;
   appHooks.syncStagedMeleeBanner = syncStagedMeleeBanner;
   appHooks.stageMeleeOrder = stageMeleeOrder;
   appHooks.stageGrappleOrder = stageGrappleOrder;

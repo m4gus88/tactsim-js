@@ -63,10 +63,14 @@ export function syncTermApplyBar({ victimSummary = null, terminal = null, combat
   const ampLabel = Array.isArray(spec.limbAmputations) && spec.limbAmputations.length > 0
     ? ' • AMPUTATION RISK: ' + spec.limbAmputations.map((a) => a.limbLabel + ' ' + a.riskPct + '%').join(', ')
     : '';
+  const kdPart = (spec.knockdownPct || 0) > 0
+    ? ' | Knockdown <= ' + spec.knockdownPct + '%'
+    : '';
   thrEl.textContent =
     'Target: ' + combatant.name +
     ' • Unconscious <= ' + spec.unconsciousPct + '%' +
     ' | Incap/Stun <= ' + spec.incapPct + '%' +
+    kdPart +
     (spec.totalBleedMlSec > 0 ? ' • Bleed +' + spec.totalBleedMlSec.toFixed(1) + ' mL/s' : '') +
     ampLabel;
 }
@@ -245,7 +249,9 @@ export function renderTerminalPanel(terminal, hitZone, inspectCombatant = null, 
     const prog = terminal.prognosis;
     incapEl.textContent = prog.incapacitationPct + '%';
     incapEl.style.color = prog.incapacitationPct >= 75 ? '#ff6b6b' : prog.incapacitationPct >= 40 ? '#d99b38' : '#e6edf3';
-    incapNoteEl.textContent = prog.incapacitationDriver;
+    incapNoteEl.textContent = prog.knockdownPct > 0
+      ? prog.incapacitationDriver + ' • Knockdown ' + prog.knockdownPct + '%'
+      : prog.incapacitationDriver;
     critEl.textContent = prog.criticalTimeLabel;
     critEl.style.color = prog.criticalTimeSec && prog.criticalTimeSec <= 300 ? '#ff6b6b' : '';
     stabEl.textContent = prog.stabilizationNote;
@@ -566,7 +572,7 @@ export function renderBurstSummaryBar(burstData, shotInfos, terminalResults, sel
 
   hitsEl.textContent =
     combined.totalHits + ' / ' + shots.length + ' Hits (' + Math.round(combined.totalEnergyDepositedJ) + ' J)';
-  incapEl.textContent = combined.incapacitationPct + '% (' + combined.bleedRate + ')';
+  incapEl.textContent = combined.incapacitationPct + '%' + ((combined.knockdownPct || 0) > 0 ? ' (KD ' + combined.knockdownPct + '%)' : '') + ' (' + combined.bleedRate + ')';
   incapEl.style.color = combined.incapacitationPct >= 75 ? '#ff6b6b' : combined.incapacitationPct >= 40 ? '#d99b38' : '#e6edf3';
   critEl.textContent = combined.criticalTimeLabel;
   critEl.style.color = combined.criticalTimeSec && combined.criticalTimeSec <= 300 ? '#ff6b6b' : '';

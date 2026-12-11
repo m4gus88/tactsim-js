@@ -485,6 +485,100 @@ export function formatHealingRange(minDays, maxDays) {
   return Math.round(minDays / 30) + '–' + Math.round(maxDays / 30) + ' months';
 }
 
+export function computeKnockdownMetrics({
+  target = null,
+  hitZone = '',
+  totalEnergyDepositedJ = 0,
+  totalCrushCm3 = 0,
+  maxTempCavityCm = 0,
+  momentumNs = 0,
+  impactVelocityMs = 0,
+  armorResult = null,
+  isArmorStop = false,
+  layerResults = [],
+  isMelee = false,
+  isArrow = false
+}) {
+  const posture = target?.posture || 'Standing';
+  if (posture === 'Prone') {
+    return { knockdownPct: 0, knockdownDriver: 'Already Prone' };
+  }
+  const postureMult = posture === 'Reared' ? 1.35 : posture === 'Crouched' ? 0.68 : 1.0;
+  const targetMassKg = target && Number.isFinite(target.massKg) ? target.massKg : 78;
+  const massNorm = clamp(78 / Math.max(30, targetMassKg), 0.65, 1.35);
+
+  let stayUpProb = 1.0;
+  let knockdownDriver = 'Kinetic Impulse';
+  let topKdTerm = 0;
+  const addKd = (prob, reason) => {
+    const p = clamp(prob, 0, 0.99);
+    stayUpProb *= 1 - p;
+    if (p > topKdTerm) {
+      topKdTerm = p;
+      knockdownDriver = reason;
+    }
+  };
+
+  const zStr = String(hitZone || '');
+  const isLegOrPelvis = zStr.includes('Leg') || zStr.includes('Pelvis');
+  const isHeadOrNeck = zStr.includes('Head') || zStr.includes('Neck');
+  const isArm = zStr.includes('Arm');
+
+  if (isArmorStop) {
+    const absJ = armorResult?.energyAbsorbedJ || 0;
+    const bfd = armorResult?.bfdMm || 0;
+    const mom = momentumNs > 0 ? momentumNs : Math.sqrt(Math.max(0, absJ)) * 0.14;
+    const velShock = Math.max(0, (impactVelocityMs || 0) - 320) * 0.04;
+    const rawPlate = (mom * 5.8 + absJ * 0.015 + bfd * 0.95 + velShock) * massNorm * (isHeadOrNeck ? 1.25 : 1.0);
+    addKd(
+      clamp(1 - Math.exp(-rawPlate / 105), 0.02, 0.78),
+      impactVelocityMs >= 480 ? 'High-Velocity Armor Slam' : 'Armor Kinetic Impulse'
+    );
+  } else if (!isMelee && !isArrow) {
+    const mom = momentumNs > 0 ? momentumNs : Math.sqrt(Math.max(0, totalEnergyDepositedJ)) * 0.12;
+    const velFactor = impactVelocityMs > 380 ? Math.min(36, (impactVelocityMs - 380) * 0.065) : 0;
+    const zoneMult = isLegOrPelvis ? 1.32 : isHeadOrNeck ? 1.25 : isArm ? 0.68 : 1.0;
+    const rawBullet = (
+      mom * 5.4
+      + Math.pow(Math.max(0, totalEnergyDepositedJ), 0.72) * 0.16
+      + velFactor
+      + maxTempCavityCm * 1.45
+    ) * massNorm * zoneMult;
+    addKd(
+      clamp(1 - Math.exp(-rawBullet / 95), 0.03, 0.88),
+      impactVelocityMs >= 500 ? 'High-Velocity Hydrostatic Knockdown' : 'Ballistic Momentum Impulse'
+    );
+  } else {
+    const mom = momentumNs > 0 ? momentumNs : Math.sqrt(Math.max(0, totalEnergyDepositedJ)) * 1.1;
+    const zoneMult = isLegOrPelvis ? 1.45 : isHeadOrNeck ? 1.25 : isArm ? 0.65 : 0.9;
+    const rawLowVel = (mom * 1.35 + totalEnergyDepositedJ * 0.12) * massNorm * zoneMult;
+    addKd(
+      clamp(1 - Math.exp(-rawLowVel / 120), 0.02, 0.72),
+      isLegOrPelvis ? 'Leg Sweep / Balance Loss' : 'Kinetic Strike Impulse'
+    );
+  }
+
+  const layers = Array.isArray(layerResults) ? layerResults : [];
+  const hasL = (pred) => layers.some(pred);
+  if (hasL((l) => l.type === 'brain' && (l.energyDepositedJ || 0) > 8)) {
+    addKd(0.94, 'CNS Collapse');
+  }
+  if (hasL((l) => l.label?.includes('Spine') && l.status?.includes('Fractured'))) {
+    addKd(0.95, 'Spinal Collapse');
+  }
+  if (hasL((l) => l.type === 'heart' && (l.energyDepositedJ || 0) > 12)) {
+    addKd(0.78, 'Hemodynamic Collapse');
+  }
+  if (hasL((l) => ['Femur', 'Tibia', 'Pelvic Bone'].some((b) => l.label?.includes(b)) && l.status?.includes('Fractured'))) {
+    addKd(0.88, 'Weight-Bearing Skeletal Collapse');
+  } else if (zStr.includes('Leg') && !isArmorStop && (totalEnergyDepositedJ >= 60 || totalCrushCm3 >= 3)) {
+    addKd(0.32, 'Lower-Limb Neuromuscular Buckling');
+  }
+
+  const knockdownPct = Math.round(clamp((1 - stayUpProb) * postureMult * 100, 0, 99));
+  return { knockdownPct, knockdownDriver };
+}
+
 export function computeMedicalPrognosis({
   layerResults,
   totalEnergyDepositedJ,
@@ -495,7 +589,10 @@ export function computeMedicalPrognosis({
   isArrow = false,
   isMelee = false,
   damageType = null,
-  amputation = null
+  amputation = null,
+  hitZone = '',
+  momentumNs = 0,
+  impactVelocityMs = 0
 }) {
   // Survival probability multipliers across [Untreated, First Aid, Aid Station, Hospital/Surgery]
   const surv = [0.99, 0.995, 0.998, 0.999];
@@ -704,10 +801,24 @@ export function computeMedicalPrognosis({
 
   const toPct = (p) => Math.max(1, Math.min(99, Math.round(p * 100)));
   const isCritical = Number.isFinite(criticalSec);
+  const kd = computeKnockdownMetrics({
+    target,
+    hitZone,
+    totalEnergyDepositedJ,
+    totalCrushCm3,
+    maxTempCavityCm,
+    momentumNs,
+    impactVelocityMs,
+    layerResults,
+    isMelee,
+    isArrow
+  });
 
   return {
     incapacitationPct: toPct(1 - ableProb),
     incapacitationDriver: incapDriver,
+    knockdownPct: kd.knockdownPct,
+    knockdownDriver: kd.knockdownDriver,
     criticalTimeSec: isCritical ? criticalSec : null,
     criticalTimeLabel: isCritical ? formatMedicalDuration(criticalSec) : 'Non-Critical',
     stabilizationNote,
@@ -782,7 +893,7 @@ function penetrateBarrier({
   };
 }
 
-function buildBluntTraumaResult({ btypeKey, hitZone, armorResult, armorPreset, coverResult, coverResults = [], layers }) {
+function buildBluntTraumaResult({ btypeKey, hitZone, armorResult, armorPreset, coverResult, coverResults = [], layers, target = null, impactVelocityMs = 0, momentumNs = 0 }) {
   const absorbedJ = armorResult?.energyAbsorbedJ || 0;
   const bfdMm = Math.round(clamp(Math.sqrt(absorbedJ) * (armorPreset.bfdScale || 0.2), 1, 55));
   const isHead = hitZone === 'Head / Cranium';
@@ -817,6 +928,21 @@ function buildBluntTraumaResult({ btypeKey, hitZone, armorResult, armorPreset, c
     flags.push('Behind-Armor Blunt Trauma');
   }
 
+  const kd = computeKnockdownMetrics({
+    target,
+    hitZone,
+    totalEnergyDepositedJ: 0,
+    totalCrushCm3: 0,
+    maxTempCavityCm: 0,
+    momentumNs,
+    impactVelocityMs: impactVelocityMs || armorResult?.entryVelMs || 0,
+    armorResult,
+    isArmorStop: true
+  });
+  if (kd.knockdownPct >= 30 && !flags.includes('Knockdown Risk')) {
+    flags.push(`Knockdown Risk (${kd.knockdownPct}%)`);
+  }
+
   return {
     bulletType: btypeKey,
     hitZone,
@@ -844,6 +970,8 @@ function buildBluntTraumaResult({ btypeKey, hitZone, armorResult, armorPreset, c
     prognosis: {
       incapacitationPct: incapPct,
       incapacitationDriver: incapDriver,
+      knockdownPct: kd.knockdownPct,
+      knockdownDriver: kd.knockdownDriver,
       criticalTimeSec: critSec,
       criticalTimeLabel: critLabel,
       stabilizationNote: stabNote,
@@ -1014,7 +1142,10 @@ function evaluateArrowTerminal({
         armorPreset: activeArmor,
         coverResult,
         coverResults,
-        layers
+        layers,
+        target,
+        impactVelocityMs: armorResult.entryVelMs,
+        momentumNs: mKg * armorResult.entryVelMs
       });
     }
 
@@ -1288,7 +1419,10 @@ export function simulateTerminalBallistics({
         armorPreset: activeArmor,
         coverResult,
         coverResults,
-        layers
+        layers,
+        target,
+        impactVelocityMs: armorResult.entryVelMs,
+        momentumNs: mKg * armorResult.entryVelMs
       });
     }
   }
@@ -1436,6 +1570,7 @@ export function simulateTerminalBallistics({
       trauma.incapacitation = amputation.riskPct >= 80 ? 'Traumatic Limb Avulsion / Shock' : 'Severe Limb Avulsion Risk';
     }
   }
+  const momentumDepositedNs = mKg * Math.max(0, vImpact - v);
   const prognosis = computeMedicalPrognosis({
     layerResults,
     totalEnergyDepositedJ,
@@ -1443,8 +1578,14 @@ export function simulateTerminalBallistics({
     maxTempCavityCm,
     trauma,
     target,
-    amputation
+    amputation,
+    hitZone,
+    momentumNs: momentumDepositedNs,
+    impactVelocityMs: vImpact
   });
+  if ((prognosis?.knockdownPct || 0) >= 35 && !trauma.flags.some((f) => f.includes('Knockdown'))) {
+    trauma.flags.push(`Knockdown Risk (${prognosis.knockdownPct}%)`);
+  }
 
   return {
     bulletType: btypeKey,
@@ -1526,6 +1667,7 @@ export function combineBurstTerminalResults(shotTerminals, blastOutcome = null, 
   }
 
   let ableProb = 1.0;
+  let stayUpProb = 1.0;
   let survUntreated = 1.0;
   let survFirstAid = 1.0;
   let survAid = 1.0;
@@ -1568,6 +1710,7 @@ export function combineBurstTerminalResults(shotTerminals, blastOutcome = null, 
       majorCount++;
       const p = t.prognosis;
       ableProb *= 1 - clamp((p.incapacitationPct || 0) / 100, 0, 0.99);
+      stayUpProb *= 1 - clamp((p.knockdownPct || 0) / 100, 0, 0.99);
       survUntreated *= clamp((p.survivalRates?.untreatedPct ?? 99) / 100, 0.01, 0.995);
       survFirstAid *= clamp((p.survivalRates?.firstAidPct ?? 99) / 100, 0.01, 0.995);
       survAid *= clamp((p.survivalRates?.aidStationPct ?? 99) / 100, 0.01, 0.998);
@@ -1587,6 +1730,8 @@ export function combineBurstTerminalResults(shotTerminals, blastOutcome = null, 
     const load = clamp((minorEnergyJ / 2000) * 0.6 + (minorCrushCm3 / 42) * 0.4, 0, 1.2);
     const minorShock = clamp((minorEnergyJ * 0.04 + minorCrushCm3 * 0.9 + minorCount * 0.18) / 100, 0.02, 0.68);
     ableProb *= 1 - minorShock;
+    const minorKd = clamp((minorEnergyJ * 0.032 + minorCount * 0.35) / 100, 0.01, 0.55);
+    stayUpProb *= 1 - minorKd;
     survUntreated *= clamp(0.99 - 0.25 * load, 0.35, 0.99);
     survFirstAid *= clamp(0.995 - 0.12 * load, 0.60, 0.995);
     survAid *= clamp(0.998 - 0.04 * load, 0.85, 0.998);
@@ -1605,6 +1750,10 @@ export function combineBurstTerminalResults(shotTerminals, blastOutcome = null, 
 
   if (hasBlastInjury) {
     ableProb *= 1 - clamp(blastOutcome.concussionIncapProb || 0, 0, 0.99);
+    const blastKd = blastOutcome.peakOverpressureKpa >= 45
+      ? clamp(1 - Math.exp(-(blastOutcome.peakOverpressureKpa - 35) / 85), 0.10, 0.92)
+      : 0;
+    stayUpProb *= 1 - blastKd;
     const haz = blastOutcome.survivalMultipliers || [1, 1, 1, 1];
     survUntreated *= haz[0];
     survFirstAid *= haz[1];
@@ -1750,6 +1899,7 @@ export function combineBurstTerminalResults(shotTerminals, blastOutcome = null, 
     flags: [...flagsSet],
     bleedRate: BLEED_SEVERITY_ORDER[bestBleedIdx] || 'Minimal',
     incapacitationPct: toPct(1 - ableProb),
+    knockdownPct: Math.min(99, Math.max(0, Math.round((1 - stayUpProb) * 100))),
     criticalTimeSec: isCritical ? minCriticalSec : null,
     criticalTimeLabel: isCritical ? formatMedicalDuration(minCriticalSec) : 'Non-Critical',
     stabilizationNote,

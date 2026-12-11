@@ -37,6 +37,7 @@ export const appState = {
   lastMapEngagement: null,
   lastMeleeOutcome: null,
   lastMeleePanelResult: null,
+  lastMeleeExchangeMeta: null,
   inspectedVictimId: null,
   selectedDetonationId: null,
   selectedBurstShotIdx: 0,
@@ -116,6 +117,7 @@ export function syncDockVisibility() {
   const showMelee = Boolean(db.uiPanels?.melee);
   const showVehicles = Boolean(db.uiPanels?.vehicles);
   const isAdv = Boolean(db.uiPanels?.workbenchAdvanced);
+  const isMeleeAdv = Boolean(db.uiPanels?.meleeAdvanced);
   const isTlCollapsed = Boolean(db.uiPanels?.timelineCollapsed);
 
   document.getElementById('mount-tracker')?.classList.toggle('hidden', !showTracker);
@@ -139,6 +141,14 @@ export function syncDockVisibility() {
   if (advBtn) {
     advBtn.classList.toggle('active', isAdv);
     advBtn.textContent = isAdv ? 'Basic ▴' : 'Advanced ▾';
+  }
+
+  const meleePanel = document.getElementById('melee-panel');
+  if (meleePanel) meleePanel.classList.toggle('is-advanced', isMeleeAdv);
+  const mlAdvBtn = document.getElementById('btn-melee-adv');
+  if (mlAdvBtn) {
+    mlAdvBtn.classList.toggle('active', isMeleeAdv);
+    mlAdvBtn.textContent = isMeleeAdv ? 'Basic ▴' : 'Advanced ▾';
   }
 
   const drawer = document.getElementById('timeline-drawer');
@@ -378,6 +388,17 @@ export function persistAndRefresh() {
       if (char) {
         char.actionQueue = char.actionQueue.filter((a) => a.id !== actionId);
         appHooks.reconcileDecisionAfterCancel(char);
+        // Clean up any linked target reflexive defense queued for this cancelled attack order
+        if (actionId) {
+          db.combatants.forEach((other) => {
+            if (!Array.isArray(other.actionQueue)) return;
+            const prevLen = other.actionQueue.length;
+            other.actionQueue = other.actionQueue.filter((a) => a.meleeReactionForOrderId !== actionId);
+            if (other.actionQueue.length !== prevLen) {
+              appHooks.reconcileDecisionAfterCancel(other);
+            }
+          });
+        }
         persistAndRefresh();
         if (db.simMode === 'full' || db.simMode === 'melee') appHooks.refreshBallisticsView();
       }

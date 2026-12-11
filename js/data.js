@@ -209,6 +209,7 @@ function normalizeDatabase(parsed) {
     cardMode: ui.cardMode === 'all' ? 'all' : 'selected',
     cardDetailsOpen: ui.cardDetailsOpen !== undefined ? Boolean(ui.cardDetailsOpen) : defUi.cardDetailsOpen,
     workbenchAdvanced: ui.workbenchAdvanced !== undefined ? Boolean(ui.workbenchAdvanced) : defUi.workbenchAdvanced,
+    meleeAdvanced: Boolean(ui.meleeAdvanced),
     timelineCollapsed: ui.timelineCollapsed !== undefined ? Boolean(ui.timelineCollapsed) : defUi.timelineCollapsed,
     timelineExpanded: ui.timelineExpanded !== undefined ? Boolean(ui.timelineExpanded) : Boolean(defUi.timelineExpanded),
     timelineCustomSized: ui.timelineCustomSized !== undefined ? Boolean(ui.timelineCustomSized) : Boolean(defUi.timelineCustomSized),

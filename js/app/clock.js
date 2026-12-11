@@ -475,30 +475,61 @@ export function advanceClock(deltaSeconds, opts = {}) {
     const terProfile = getCombatantTerrainProfile(char, db);
     const eqWeapon = char.weaponId ? ((db.weapons || []).find((w) => w.id === char.weaponId) || null) : null;
     let execDelta = deltaSeconds;
-    if (char.decision) {
-      const decLabel = char.decision.label || 'OODA Decide';
-      if (!caps.canAct || caps.actionSpeedMult <= 0) {
-        if (char.medical?.consciousness === 'dead') char.decision = null;
-        execDelta = 0;
-      } else {
-        const decRem = Math.max(0, (char.decision.duration || 0) - (char.decision.elapsed || 0));
-        if (execDelta >= decRem - 0.0001) {
-          execDelta = Math.max(0, execDelta - decRem);
-          char.decision = null;
-          const nextAct = char.actionQueue.at(0);
-          const nextMv = Array.isArray(char.moveQueue) ? char.moveQueue.at(0) : null;
+    // Reflexive melee defenses sit in front of OODA decisions and queued actions/moves,
+    // running first while delaying OODA and all subsequent items until the defense completes.
+    if (!caps.canAct || caps.actionSpeedMult <= 0) {
+      if (char.medical?.consciousness === 'dead') char.decision = null;
+      execDelta = 0;
+    } else {
+      while (execDelta > 0.0001 && char.actionQueue.at(0)?.meleeReaction) {
+        const reactAct = char.actionQueue.at(0);
+        const spd = getActionSpeedForItem(caps, reactAct);
+        if (spd <= 0) {
+          execDelta = 0;
+          break;
+        }
+        const prevEl = reactAct.elapsed || 0;
+        const durAct = reactAct.duration || 0;
+        const remActSec = Math.max(0, durAct - prevEl);
+        const remRealSec = remActSec / spd;
+        const nextEl = Math.round((prevEl + execDelta * spd) * 1000) / 1000;
+        if (execDelta >= remRealSec - 0.001 || nextEl >= durAct - 0.0005) {
+          const usedReal = Math.min(execDelta, remRealSec);
+          execDelta = Math.max(0, execDelta - usedReal);
+          char.actionQueue.shift();
           pushStepEvent({
             charId: char.id,
             charName: char.name,
-            track: 'decision',
-            kind: 'decision_complete',
-            label: decLabel,
-            detail: nextAct ? `Starting ${nextAct.label}` : (nextMv ? `Starting ${nextMv.label || 'Move'}` : 'OODA ready')
+            track: 'action',
+            kind: 'action_complete',
+            label: reactAct.label || 'React',
+            detail: 'Defense completed'
           });
         } else {
-          char.decision.elapsed = Math.round(((char.decision.elapsed || 0) + execDelta) * 1000) / 1000;
+          reactAct.elapsed = nextEl;
           execDelta = 0;
         }
+      }
+    }
+    if (execDelta > 0.0001 && char.decision) {
+      const decLabel = char.decision.label || 'OODA Decide';
+      const decRem = Math.max(0, (char.decision.duration || 0) - (char.decision.elapsed || 0));
+      if (execDelta >= decRem - 0.0001) {
+        execDelta = Math.max(0, execDelta - decRem);
+        char.decision = null;
+        const nextAct = char.actionQueue.at(0);
+        const nextMv = Array.isArray(char.moveQueue) ? char.moveQueue.at(0) : null;
+        pushStepEvent({
+          charId: char.id,
+          charName: char.name,
+          track: 'decision',
+          kind: 'decision_complete',
+          label: decLabel,
+          detail: nextAct ? `Starting ${nextAct.label}` : (nextMv ? `Starting ${nextMv.label || 'Move'}` : 'OODA ready')
+        });
+      } else {
+        char.decision.elapsed = Math.round(((char.decision.elapsed || 0) + execDelta) * 1000) / 1000;
+        execDelta = 0;
       }
     }
 
@@ -894,7 +925,18 @@ export function advanceToNextEvent() {
   let minRemaining = Infinity;
   db.combatants.forEach((char) => {
     const caps = computeEffectiveCapabilities(char, db);
-    if (char.decision) {
+    const firstAct = char.actionQueue.at(0) || null;
+    if (firstAct?.meleeReaction) {
+      if (caps.canAct && caps.actionSpeedMult > 0) {
+        const spd = getActionSpeedForItem(caps, firstAct);
+        if (spd > 0) {
+          const rem = (firstAct.duration - firstAct.elapsed) / spd;
+          if (rem > 0 && rem < minRemaining) {
+            minRemaining = rem;
+          }
+        }
+      }
+    } else if (char.decision) {
       if (caps.canAct && caps.actionSpeedMult > 0) {
         const decRem = (char.decision.duration || 0) - (char.decision.elapsed || 0);
         if (decRem > 0 && decRem < minRemaining) {
@@ -904,7 +946,6 @@ export function advanceToNextEvent() {
     } else {
       const firstMove = Array.isArray(char.moveQueue) ? (char.moveQueue.at(0) || null) : null;
       if (caps.canAct && char.actionQueue.length > 0) {
-        const firstAct = char.actionQueue.at(0);
         if (!isActionPausedByMovement(firstAct, firstMove)) {
           const spd = getActionSpeedForItem(caps, firstAct);
           if (spd > 0) {

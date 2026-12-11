@@ -189,6 +189,7 @@ export function renderTimeline(db, callbacks, tlState = {}) {
     const decSubrow = rowFrag.querySelector('.swimlane-subrow-decision');
     const decTrackDiv = rowFrag.querySelector('.swimlane-track-decision');
     const dec = char.decision || null;
+    const reactBlocking = Boolean(firstAct?.meleeReaction);
     if (decSubrow && decTrackDiv) {
       if ((dec && (dec.duration || 0) > 0) || decEvents.length > 0) {
         decSubrow.classList.remove('hidden');
@@ -199,10 +200,18 @@ export function renderTimeline(db, callbacks, tlState = {}) {
           const decRem = Math.max(0, (dec.duration || 0) - (dec.elapsed || 0));
           const chipFrag = chipTpl.content.cloneNode(true);
           const chip = chipFrag.querySelector('.action-chip');
-          chip.classList.add('is-decision', 'active-first');
+          chip.classList.add('is-decision');
+          if (reactBlocking) {
+            chip.classList.add('is-paused');
+          } else {
+            chip.classList.add('active-first');
+          }
           const dualTag = dec.isDualTrack ? ' • Dual-Track' : '';
-          chip.querySelector('.chip-label').textContent = `${dec.label || 'Decide'} (${decRem.toFixed(2)}s • ${dec.domainLabel || 'General'} S${Number(dec.skillUsed || 0).toFixed(1)}${dualTag})`;
-          chip.title = 'OODA Decision Gate — click to cancel / skip decision delay';
+          const delayTag = reactBlocking ? ' [Delayed]' : '';
+          chip.querySelector('.chip-label').textContent = `${dec.label || 'Decide'} (${decRem.toFixed(2)}s • ${dec.domainLabel || 'General'} S${Number(dec.skillUsed || 0).toFixed(1)}${dualTag})${delayTag}`;
+          chip.title = reactBlocking
+            ? 'OODA Decision Gate — delayed while defending in front; resumes after defense'
+            : 'OODA Decision Gate — click to cancel / skip decision delay';
           chip.addEventListener('click', () => callbacks.onCancelDecision?.(char.id));
           decTrackDiv.appendChild(chipFrag);
         }
@@ -226,13 +235,14 @@ export function renderTimeline(db, callbacks, tlState = {}) {
         const spd = getActionSpeedForItem(caps, act);
         const effSec = getActionRemainingSec(caps, act);
         const paused = idx === 0 && isActionPausedByMovement(act, firstMove);
-        const waitingDec = idx === 0 && Boolean(dec);
+        const waitingDec = idx === 0 && Boolean(dec) && !act.meleeReaction;
+        const delayedBehindReact = idx > 0 && reactBlocking;
         const chipFrag = chipTpl.content.cloneNode(true);
         const chip = chipFrag.querySelector('.action-chip');
-        if (idx === 0 && !dec) chip.classList.add('active-first');
-        if (paused || waitingDec) chip.classList.add('is-paused');
+        if (idx === 0 && (!dec || act.meleeReaction)) chip.classList.add('active-first');
+        if (paused || waitingDec || delayedBehindReact) chip.classList.add('is-paused');
         chip.querySelector('.chip-label').textContent =
-          act.label + ' (' + effSec.toFixed(1) + 's)' + (spd <= 0 ? ' [Blocked]' : '') + (paused ? ' [Paused]' : '') + (waitingDec ? ' [Waiting]' : '');
+          act.label + ' (' + effSec.toFixed(1) + 's)' + (spd <= 0 ? ' [Blocked]' : '') + (paused ? ' [Paused]' : '') + (waitingDec ? ' [Waiting]' : '') + (delayedBehindReact ? ' [Delayed]' : '');
         chip.title = spd > 0
           ? `Click to remove • Actual clock ${effSec.toFixed(2)}s (base ${baseRem.toFixed(1)}s @ ${Math.round(spd * 100)}% speed)`
           : `Click to remove • Blocked (0% rate, base ${baseRem.toFixed(1)}s)`;
@@ -254,8 +264,8 @@ export function renderTimeline(db, callbacks, tlState = {}) {
         let prevX = char.pos?.xM || 0;
         let prevY = char.pos?.yM || 0;
         moveQueue.forEach((mv, idx) => {
-          const paused = idx === 0 && (isMovementPausedByAction(mv, firstAct) || (mv.type === 'waypoint' && !caps.canMove));
-          const waitingDec = idx === 0 && Boolean(dec);
+          const paused = idx === 0 && (reactBlocking || isMovementPausedByAction(mv, firstAct) || (mv.type === 'waypoint' && !caps.canMove));
+          const waitingDec = idx === 0 && Boolean(dec) && !reactBlocking;
           const chipFrag = chipTpl.content.cloneNode(true);
           const chip = chipFrag.querySelector('.action-chip');
           chip.classList.add('is-move-chip');

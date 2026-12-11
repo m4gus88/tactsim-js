@@ -157,7 +157,8 @@ export function computeDecisionTimeSpec({
   const preset = DECISION_CONTEXT_PRESETS[ctxKey];
   if (!combatant || ctxKey === 'none' || preset.baseSec <= 0) return null;
 
-  const acts = Array.isArray(actionQueue) ? actionQueue : (combatant.actionQueue || []);
+  const rawActs = Array.isArray(actionQueue) ? actionQueue : (combatant.actionQueue || []);
+  const acts = rawActs.filter((a) => !a?.meleeReaction);
   const moves = Array.isArray(moveQueue) ? moveQueue : (combatant.moveQueue || []);
   if (acts.length === 0 && moves.length === 0) return null;
 
