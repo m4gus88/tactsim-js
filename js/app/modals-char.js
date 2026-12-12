@@ -15,6 +15,7 @@ import {
   queryGeminiForAtmosphere
 } from '../ai-fill.js';
 import { getSpeciesSpec } from '../species.js';
+import { applySanityShock } from '../stress.js';
 import {
   CONDITION_CATALOG,
   normalizeMedicalState,
@@ -978,6 +979,59 @@ export function bindCharModalsEvents() {
       refreshAfterFatigueEdit();
     });
   });
+  document.getElementById('med-supp-input')?.addEventListener('input', (e) => {
+    const char = db.combatants.find((c) => c.id === appState.medModalCharId);
+    const val = parseFloat(e.target.value);
+    if (!char || !Number.isFinite(val)) return;
+    char.medical = normalizeMedicalState(char.medical, char);
+    char.medical.suppressionPct = Math.min(100, Math.max(0, Math.round(val)));
+    refreshAfterFatigueEdit();
+  });
+  document.getElementById('btn-med-clear-suppression')?.addEventListener('click', () => {
+    const char = db.combatants.find((c) => c.id === appState.medModalCharId);
+    if (!char?.medical) return;
+    char.medical.suppressionPct = 0;
+    refreshAfterFatigueEdit();
+  });
+
+  const triggerSanityShockUi = (failLoss, passLoss, label) => {
+    const char = db.combatants.find((c) => c.id === appState.medModalCharId);
+    if (!char) return;
+    const dEl = document.getElementById('med-san-d100');
+    const raw = parseFloat(dEl?.value);
+    const customRoll = Number.isFinite(raw) && raw >= 1 && raw <= 100 ? raw : null;
+    const res = applySanityShock({
+      combatant: char,
+      shockLossOnFail: failLoss,
+      shockLossOnPass: passLoss,
+      d100Roll: customRoll,
+      sourceLabel: label
+    });
+    if (dEl) dEl.value = '';
+    const out = document.getElementById('med-san-readout');
+    if (out && res) {
+      const boutTxt = res.boutTriggered ? ` → BOUT: ${res.boutTriggered === 'cosmic_catatonia' ? 'Dissociative Catatonia' : 'Acute Panic'}!` : '';
+      out.textContent = `${label}: d100=${res.roll} vs <=${res.checkTarget}% (${res.passed ? 'Resisted' : 'FAILED'}) • Sanity -${res.lossPct}% → ${res.sanityPct}%${boutTxt}`;
+      out.style.color = res.boutTriggered ? '#fca5a5' : res.passed ? '#9be9a8' : '#fde047';
+    }
+    refreshAfterFatigueEdit();
+  };
+  document.getElementById('btn-med-san-mild')?.addEventListener('click', () => triggerSanityShockUi(5, 1, 'Mild Horror'));
+  document.getElementById('btn-med-san-eldritch')?.addEventListener('click', () => triggerSanityShockUi(18, 4, 'Eldritch Shock'));
+  document.getElementById('btn-med-san-recover')?.addEventListener('click', () => {
+    const char = db.combatants.find((c) => c.id === appState.medModalCharId);
+    if (!char) return;
+    char.medical = normalizeMedicalState(char.medical, char);
+    char.medical.sanityPct = Math.min(100, Math.round((char.medical.sanityPct ?? 100) + 10));
+    char.medical.conditions = (char.medical.conditions || []).filter((c) => c.type !== 'acute_panic' && c.type !== 'cosmic_catatonia');
+    const out = document.getElementById('med-san-readout');
+    if (out) {
+      out.textContent = `Calm & grounding restored Sanity to ${char.medical.sanityPct}% and cleared acute panic.`;
+      out.style.color = '#9be9a8';
+    }
+    refreshAfterFatigueEdit();
+  });
+
   document.getElementById('med-core-temp-input')?.addEventListener('input', (e) => {
     const char = db.combatants.find((c) => c.id === appState.medModalCharId);
     const val = parseFloat(e.target.value);
@@ -1006,7 +1060,7 @@ export function bindCharModalsEvents() {
     drawMap();
   });
 
-  document.getElementById('btn-apply-victim-wound')?.addEventListener('click', () => {
+  const applyVictimWoundWithOpts = (useLuck = false) => {
     const eng = appState.lastMapEngagement;
     const activeId = appState.inspectedVictimId || eng?.activeVictimId || db.targetId;
     const vSum = (eng?.victimSummaries || []).find((v) => v.combatantId === activeId) || null;
@@ -1022,7 +1076,7 @@ export function bindCharModalsEvents() {
     const rawKd = parseFloat(kdRollEl?.value);
     const customRoll = Number.isFinite(rawVal) && rawVal >= 1 && rawVal <= 100 ? rawVal : null;
     const customKdRoll = Number.isFinite(rawKd) && rawKd >= 1 && rawKd <= 100 ? rawKd : null;
-    const applied = applyWoundSpecToCombatant(targetChar, spec, customRoll, Math.random, db.clock, customKdRoll);
+    const applied = applyWoundSpecToCombatant(targetChar, spec, customRoll, Math.random, db.clock, customKdRoll, { useLuck });
     if (applied && (!spec.stoppedBy || (spec.incapPct || 0) >= 8 || (spec.totalBleedMlSec || 0) > 0)) {
       targetChar.meleePrep = null;
       targetChar.aimState = null;
@@ -1040,11 +1094,16 @@ export function bindCharModalsEvents() {
       const ampParts = (rr.amputationRolls || []).map((ar) =>
         ar.limbLabel + ' ' + (ar.severed ? 'AMPUTATED' : 'Intact') + ' (d100=' + ar.roll + ' vs <= ' + ar.riskPct + '%)'
       );
-      resEl.textContent = 'Rolled d100=' + rr.roll + ' (' + cmp + ') → ' + rr.label + kdTag + (ampParts.length > 0 ? ' • ' + ampParts.join('; ') : '');
+      const luckTag = rr.usedLuck ? ' [★ LUCK SPENT]' : '';
+      resEl.textContent = 'Rolled d100=' + rr.roll + ' (' + cmp + ') → ' + rr.label + luckTag + kdTag + (ampParts.length > 0 ? ' • ' + ampParts.join('; ') : '');
     }
     persistAndRefresh();
     drawMap();
-  });
+    appHooks.refreshBallisticsView();
+  };
+
+  document.getElementById('btn-apply-victim-wound')?.addEventListener('click', () => applyVictimWoundWithOpts(false));
+  document.getElementById('btn-term-use-luck')?.addEventListener('click', () => applyVictimWoundWithOpts(true));
 
   document.getElementById('btn-apply-all-wounds')?.addEventListener('click', () => {
     const victims = appState.lastMapEngagement?.victimSummaries || [];

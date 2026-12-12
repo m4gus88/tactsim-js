@@ -93,6 +93,58 @@
   color: #f6c467;
 }
 
+.card-genre-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 6px 0;
+}
+
+.card-genre-pill {
+  font-size: 0.66rem;
+  font-family: var(--font-mono);
+  padding: 1px 6px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(148, 163, 184, 0.12);
+  color: #cbd5e1;
+}
+
+.card-genre-pill.is-mook {
+  border-color: rgba(148, 163, 184, 0.45);
+  color: #94a3b8;
+}
+
+.card-genre-pill.is-luck {
+  border-color: rgba(250, 204, 21, 0.48);
+  background: rgba(250, 204, 21, 0.14);
+  color: #fde047;
+}
+
+.card-genre-pill.is-supp {
+  border-color: rgba(251, 146, 60, 0.5);
+  background: rgba(251, 146, 60, 0.15);
+  color: #fdba74;
+}
+
+.card-genre-pill.is-pinned {
+  border-color: rgba(239, 68, 68, 0.6);
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+}
+
+.card-genre-pill.is-san {
+  border-color: rgba(192, 132, 252, 0.55);
+  background: rgba(192, 132, 252, 0.14);
+  color: #d8b4fe;
+}
+
+.card-genre-pill.is-eva {
+  border-color: rgba(56, 189, 248, 0.5);
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+}
+
 .card-top {
   display: flex;
   justify-content: space-between;

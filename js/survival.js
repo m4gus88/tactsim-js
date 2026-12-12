@@ -5,13 +5,14 @@
  */
 
 import { getSpeciesSpec } from './species.js';
+import { getGameSettings, getMedicalEraSpec } from './settings.js';
 import {
   normalizeMedicalState,
   normalizeSurvivalState,
   recomputeVitalsSnapshot,
   stepThermalBalanceSec
 } from './medical.js';
-import { computeConditionsAggregate, stepConditionsOverHours } from './conditions.js';
+import { addOrUpdateCondition, computeConditionsAggregate, stepConditionsOverHours } from './conditions.js';
 
 function clamp(val, min, max) {
   return Math.min(max, Math.max(min, val));
@@ -300,6 +301,50 @@ export function stepCombatantSurvivalHours(combatant, {
       med.legsDisabled = false;
       med.armsDisabled = false;
       med.pneumoSeverity = 0;
+    }
+  }
+
+  // Delayed Wound Infection / Sepsis progression across multi-hour campaign ticks
+  const gs = getGameSettings();
+  const eraSpec = getMedicalEraSpec(gs);
+  if (gs.enabledFeatures?.woundInfection !== false && Array.isArray(med.wounds) && med.wounds.length > 0 && !med.treatments?.naniteGel) {
+    let peakProg = 0;
+    const cleanMult = med.treatments?.deconWash ? 0.40 : (med.treatments?.hemostaticPacking ? 0.72 : 1.0);
+    const hazMult = gs.hazardSeverityScale ?? 1.0;
+    const dampMult = (med.wetnessPct || 0) >= 40 ? 1.25 : 1.0;
+
+    med.wounds.forEach((w) => {
+      if (w.healed) return;
+      const lbl = String(w.label || '').toLowerCase();
+      const zone = String(w.hitZone || '').toLowerCase();
+      const flagsStr = Array.isArray(w.flags) ? w.flags.join(' ').toLowerCase() : '';
+      let contam = 0.65;
+      if (flagsStr.includes('viscer') || flagsStr.includes('gi') || zone.includes('abdom')) contam = 2.6;
+      else if ((w.burnTbsaPct || 0) >= 10 || lbl.includes('burn')) contam = 1.85;
+      else if (flagsStr.includes('retained') || flagsStr.includes('broadhead') || flagsStr.includes('amputat') || lbl.includes('frag')) contam = 1.5;
+      else if ((w.totalEnergyDepositedJ || 0) < 40 && (w.totalBleedMlSec || 0) < 0.25) contam = 0.35;
+      if (w.cleansed) contam *= 0.45;
+
+      const addProg = hours * 3.8 * contam * cleanMult * dampMult * eraSpec.sepsisRiskMult * hazMult;
+      w.infectionProgress = round1(clamp((w.infectionProgress || 0) + addProg, 0, 260));
+      if (w.infectionProgress > peakProg) peakProg = w.infectionProgress;
+    });
+
+    if (peakProg >= 100) {
+      const sev = peakProg >= 195 ? 'severe' : (peakProg >= 140 ? 'moderate' : 'mild');
+      med.conditions = addOrUpdateCondition(med.conditions || [], {
+        type: 'wound_sepsis',
+        severity: sev,
+        isChronic: true
+      });
+    }
+  }
+
+  // Safe sleep / sheltered rest restores Sanity / Composure gradually
+  if (actSpec.isSleep && shSpec.comfort >= 0.7 && surv.kcalReserve >= 600 && surv.dehydrationPct < 5) {
+    const curSan = Number.isFinite(Number(med.sanityPct)) ? med.sanityPct : 100;
+    if (curSan < 100) {
+      med.sanityPct = round1(clamp(curSan + hours * 1.5, 0, 100));
     }
   }
 

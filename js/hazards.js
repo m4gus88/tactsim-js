@@ -101,11 +101,27 @@ export const PPE_PROTECTION_PRESETS = {
     gasPen: 1.0,
     particulatePen: 0.85,
     eyeSeal: false,
+    vacuumSealed: false,
     elecInsulOhm: 18000,
     flashMult: 0.18,
     alphaBlock: 0.45,
     betaBlock: 0.65,
     frostAtten: 0.65
+  },
+  eva_suit: {
+    key: 'eva_suit',
+    label: 'Sealed EVA / Vacuum Vacc-Suit',
+    shortLabel: 'EVA Suit',
+    chemAtten: 0.02,
+    gasPen: 0.0,
+    particulatePen: 0.0,
+    eyeSeal: true,
+    vacuumSealed: true,
+    elecInsulOhm: 6500,
+    flashMult: 0.40,
+    alphaBlock: 1.0,
+    betaBlock: 0.92,
+    frostAtten: 0.12
   }
 };
 
@@ -821,6 +837,38 @@ export function stepCombatantEnvironmentalHazards({
     }
     events.push({ kind: 'toxic_gas', label: gas.label });
   });
+
+  // D) Check Vacuum / Thin Atmosphere Hypoxia & Rapid Decompression (Armstrong limit < 65 hPa)
+  const pHpa = Number.isFinite(Number(environment?.pressureHpa)) ? Math.max(0, Number(environment.pressureHpa)) : 1013.25;
+  if (pHpa < 250 && med.consciousness !== 'dead') {
+    const suitBreached = Boolean(ppe.vacuumSealed) && (med.wounds || []).some(
+      (w) => !w.stoppedBy && /(Thorax|Chest|Abdomen|Head)/i.test(w.hitZone || '')
+    );
+    const hasSealedAir = Boolean(ppe.vacuumSealed) && !suitBreached;
+    if (!hasSealedAir) {
+      const vacSeverity = clamp((250 - pHpa) / 250, 0.15, 1.0);
+      const isArmstrong = pHpa < 65; // Water boils at 37 C body temp below ~62.5 hPa -> rapid ebullism!
+      const hypAdd = (isArmstrong ? 0.34 : 0.14) * vacSeverity * dtSec;
+      med.hypoxiaPoisonLoad = clamp((med.hypoxiaPoisonLoad || 0) + hypAdd, 0, 1.0);
+      if (isArmstrong) {
+        med.pneumoSeverity = clamp((med.pneumoSeverity || 0) + 0.18 * vacSeverity * dtSec, 0, 0.95);
+        med.painLoad = clamp((med.painLoad || 0) + 14 * vacSeverity * clamp(dtSec, 0.1, 1.0), 0, 100);
+        med.coreTempC = clamp((med.coreTempC ?? 37.0) - 0.14 * dtSec, 22.0, 43.0);
+      }
+      addHazardCondition(combatant, {
+        type: 'vacuum_ebullism',
+        severity: isArmstrong ? 'severe' : 'moderate',
+        isChronic: false,
+        hours: 0.5
+      });
+      events.push({
+        kind: 'vacuum_decompression',
+        label: suitBreached
+          ? `EVA Suit Breached (${Math.round(pHpa)} hPa)`
+          : (isArmstrong ? `Vacuum Ebullism (${Math.round(pHpa)} hPa)` : `Severe Hypoxia (${Math.round(pHpa)} hPa)`)
+      });
+    }
+  }
 
   return events;
 }

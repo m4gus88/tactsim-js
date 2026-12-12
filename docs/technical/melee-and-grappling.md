@@ -66,4 +66,12 @@
 * **Virtual Technique Weapon Resolution & Special Effects (`resolveWeaponForTechnique`)**: Unarmed punches/kicks/elbows and Shield Bashes build temporary virtual striking profiles even while holding another weapon; `hema_halfsword` scales armor pierce barrier thresholds (`1.75x`), `hema_mordhau` converts cuts to helmet/plate-crushing blunt strikes (`1.95x`), `mt_teep`/`shd_bash` push defenders back on the map, and bare-knuckle high-energy blows to skulls/armor flag hand fracture risks.
 
 ---
+
+## 6. Mounted Cavalry Pairing, Charge Kinetics & Special Material Tags (`js/movement.js`, `js/melee.js`)
+
+* **Rider/Mount Pairing & Synchronization (`combatant.mountId`, `syncMountedRiders`)**: Linking a humanoid `rider` to an alive standing quadruped `mount` causes `computeCombatantMoveSpeedMs()` and `stepCombatantMovement()` to move the mount/rider pair at mount speed regardless of which combatant receives movement waypoints, while `getCombatantMotionState()` propagates `{ ...mState, isMounted: true }` into ranged and melee solvers.
+* **Unhorsing**: Whenever either mount or rider falls `Prone`, `unconscious`, `dead`, or `legsDisabled`, `syncMountedRiders()` clears `rider.mountId`, drops the rider `Prone`, clears active `aimState`, and records an `unhorsed` event in the Resolved Event Strip.
+* **Mounted Charge Momentum & `materialTag`**: When `atkMotion.isMounted` is true in `computeMeleeKinematics()`, closing charge velocity bonus scales up to `min(14.0, closingSpeedMs) * 0.45` (`+10.5 kg` effective mass for couched thrust / lances, `+4.5 kg` for mounted swings). `evaluateMeleeTerminal()` also forwards `atkWeapon.materialTag` (`silver`, `cold_iron`, `radiant`, `salt`) to trigger `TRAIT_WEAKNESS_CATALOG` trauma multipliers.
+
+---
 [← Explosives & Burns](explosives-and-burns.md) · [Next: Medical & Visibility →](medical-and-visibility.md)

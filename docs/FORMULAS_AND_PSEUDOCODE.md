@@ -16,6 +16,7 @@
 9. [Visibility, Optics & Advected Smoke Plumes](#9-visibility-optics--advected-smoke-plumes)
 10. [Vehicle Dynamics, Crashes & Heavy Anti-Armor Ballistics](#10-vehicle-dynamics-crashes--heavy-anti-armor-ballistics)
 11. [Standalone Skill Solvers (All 22 Solvers)](#11-standalone-skill-solvers-all-22-solvers)
+12. [Multi-Genre Rules, Low-G/Vacuum, Sci-Fi Shields, Magic & Mounts](#12-multi-genre-rules-low-gvacuum-sci-fi-shields-magic--mounts)
 
 ---
 
@@ -788,3 +789,29 @@ P_success = clamp(basePct + k * (effSkill - diffScore) + envMods, lo, hi)
       * `breakTalkPct = clamp(32 + 4.6*sk + approach + evidence + 0.35*(100 - resistancePct) + woundShift - subjectRes - langPen - rushPen, 5, 96)`.
       * `trueIntelPct = clamp(56 + 2.4*sk + appAcc + eviAcc - round(uninformedFabRisk * falseConfMult * woundCoerciveMult) - 10_lang, 8, min(97, maxTrueKnowledge + 10))`.
     * Dual `d100` (`breakRoll` + `truthRoll`): failed break erodes `resistancePct` by `resDropPerRound` (`1.2x` with SUE dossier); successful break + passed truth yields **Verified True Intel**, whereas failed truth yields a **False Confession / Fabricated Intel**.
+
+---
+
+## 12. Multi-Genre Rules, Low-G/Vacuum, Sci-Fi Shields, Magic & Mounts
+
+1. **Realism Multipliers & Medical Era Ceilings (`js/settings.js`):**
+   * `scaleSkillValue`: $\text{clamp}(\text{skill}\cdot m_{\text{skill}},\, 1,\, 10)$.
+   * `scaleSurvivalProb`: $p' = \text{clamp}(p^{m_{\text{dead}}},\, 0.005,\, 0.999)$; `criticalTimeSec' = criticalTimeSec / m_dead`.
+   * `scaleEventProb`: $p' = 1 - (1 - p)^{m_{\text{eff}}}$ (`incapPct`, `unconsciousPct`, `knockdownPct`).
+   * `applyMedicalEraSurvivalCap`: caps `aid` / `hospital` recovery to era ceilings (`medieval` `60 / 69%`, `19th_century` `70 / 80%`, `ww2_noir` `84 / 93%`, `modern` `96 / 99%`, `scifi` `99 / 99.8%`); `wound_sepsis` accumulates when wound/soil contamination exceeds `(era.sepsisRiskMult)`.
+2. **Planetary Gravity (`gravityG` `0.05–5.0`) & Hard Vacuum (`pressureHpa < 0.5–1.5 hPa`):**
+   * Ballistic gravity drop, grenade/throw range, vehicle tire normal load, and muscle lift/jump scale inversely/linearly with $g_{\text{eff}} = 9.80665 \cdot \text{gravityG}$.
+   * Near-vacuum ($\rho \to 0$ below `0.5 hPa`) disables aerodynamic drag, wind drift, spin drift, airborne acoustic propagation, and Kinney–Graham airblast (`0 kPa` below `1.5 hPa`); unsealed or chest/head-breached `eva_suit` combatants below `250 / 65 hPa` accrue rapid hypoxia, pneumothorax, and `vacuum_ebullism`.
+3. **Suppression, Sanity, Mooks & Luck (`js/stress.js`, `js/medical.js`):**
+   * `evaluateBallisticSuppression` / `applyBlastSuppressionToCombatant`: adds stress into `suppressionPct` (`Suppressed >= 24%`, `Pinned >= 58%`, `Broken >= 88%`), decaying on Encounter Clock ticks.
+   * `applySanityShock`: rolls `d100 <= sanityPct`; failure deducts Sanity and rolls `acute_panic` / `cosmic_catatonia` when single shock $\ge 15\%$ or `sanityPct <= 35%`.
+   * `isMook` converts stunned/meaningful hits (`incap +45%`, `uncon +35%`) into Fast-KO; `luckPoints` gives `-25 d100` offensive shot boost or halves incoming incapacitation/bleed (`Flesh Wound`).
+4. **Supernatural Physiology Traits & Weaknesses (`js/species.js`, `js/medical.js`):**
+   * `bloodless` (`bleed = 0`), `painless` (`pain = 0`), `nonBreathing` (`SpO2 = 100%`), `stunImmune`, and `regenPerHour` (`0–3600 %/hr`) modify vitals/wounds directly. Matched weaknesses (`fire`, `silver`, `cold_iron`, `emp`, `radiant`, `salt`) multiply incap (`1.45× + 22`), unconsciousness (`1.40× + 18`), bleed (`1.5×`), pain (`1.35× + 10`), and suppress regeneration for `120 s`.
+5. **Sci-Fi Directed Energy, Energy Shields, Cyberware & Hover/Walker Drives (`js/scifi.js`, `js/burns.js`, `js/vehicles.js`):**
+   * `interceptEnergyShield`: drains `incomingKj * (3.5 if emp | 1.55 if plasma | 1.0)` against `currentKj`, leaking `clamp(1 - currentKj / drain, 0, 1)` past collapse (`12 s` overload on EMP collapse).
+   * `evaluateDirectedEnergyPropagation`: optical laser $T = e^{-0.55(\tau_{\text{env}} + 0.72\tau_{\text{smoke}})}$, zero gravity drop, spot heating → `evaluateBurnTerminal()`; `emp` drains shields `3.5×` and sets `empDisruptedSec` (`8–60 s`) disabling active cyberware (`reflex_booster`, `pain_editor`, `cybereye_optics`, `stabilizer_servos`, `bio_monitor`) and vehicle FCS (`scifi_hover_tank`, `scifi_walker_mech`).
+6. **Coupled Magic/Alchemy, Black-Powder & Mounted Cavalry (`js/magic.js`, `js/movement.js`, `js/melee.js`):**
+   * `resolveMagicCast`: rolls `d100 <= baseDiff + 6.5*(castSkill - 5) + modeBonus - 18*(scale - 1) - distPen`, draining anaerobic fatigue (`fatigue`), mL blood (`blood`), or Sanity (`sanity`) and invoking `evaluateBurnTerminal()`, `evaluateElectricShock()`, hypothermia shift, sepsis purge, bleed stabilization, or `arcane_ward`.
+   * `isBlackPowder`: adds high-humidity (`>= 74%`) / fog damp-powder misfire roll and spawns `22 s` white muzzle smoke into `db.map.smokeClouds`.
+   * `mountId`: `syncMountedRiders()` couples rider/mount speed & movement (`unhorsed` if down), while mounted melee raises closing velocity boost up to `0.45 * min(14, v_close)` and `+10.5 kg` lance coupling mass.

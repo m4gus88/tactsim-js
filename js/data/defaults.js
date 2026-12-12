@@ -19,7 +19,8 @@ export const DEFAULT_DATABASE = {
     windDirDeg: 270,
     latitudeDeg: 32,
     visibilityM: 5000,
-    ambientLight: 'daylight'
+    ambientLight: 'daylight',
+    gravityG: 1.0
   },
   uiPanels: {
     tracker: true,
@@ -1373,7 +1374,36 @@ export const DEFAULT_DATABASE = {
       windDirDeg: 180,
       latitudeDeg: 45,
       visibilityM: 2500,
-      ambientLight: 'pitch_dark'
+      ambientLight: 'pitch_dark',
+      gravityG: 1.0
+    },
+    {
+      id: 'env_mars',
+      name: 'Mars Colony / Thin CO2 (0.38g • 6.5 hPa)',
+      tempC: -42,
+      pressureHpa: 6.5,
+      humidityPct: 2,
+      windSpeedMs: 8.0,
+      windDirDeg: 250,
+      latitudeDeg: 18,
+      visibilityM: 900,
+      ambientLight: 'twilight',
+      gravityG: 0.38,
+      scifiOnly: true
+    },
+    {
+      id: 'env_luna',
+      name: 'Lunar Surface / Hard Vacuum (0.165g • 0 hPa)',
+      tempC: -60,
+      pressureHpa: 0,
+      humidityPct: 0,
+      windSpeedMs: 0,
+      windDirDeg: 0,
+      latitudeDeg: 0,
+      visibilityM: 10000,
+      ambientLight: 'starlight',
+      gravityG: 0.165,
+      scifiOnly: true
     }
   ],
   explosives: [

@@ -5,10 +5,13 @@ import {
   HUMAN_STANCE_PRESETS,
   getSpeciesSpec,
   normalizePostureForSpecies,
-  getLimbLabel
+  getLimbLabel,
+  resolveCombatantPhysiologyTraits
 } from '../species.js';
 import { VISION_OPTIC_PRESETS } from '../visibility.js';
 import { PPE_PROTECTION_PRESETS } from '../hazards.js';
+import { getGameSettings } from '../settings.js';
+import { getSuppressionTier, getInsanityTier } from '../stress.js';
 import { normalizeMedicalState, computeEffectiveCapabilities, getActionSpeedForItem, getActionRemainingSec } from '../medical.js';
 import {
   MOVE_PACE_PRESETS,
@@ -279,13 +282,72 @@ export function renderCombatantTracker(db, callbacks) {
     card.querySelector('.btn-open-med')?.addEventListener('click', () => callbacks.onOpenMedicalModal?.(char.id));
 
     const condChipsBox = card.querySelector('.card-cond-chips');
-    const condPillTpl = document.getElementById('tpl-card-cond-pill');
+    const condPillTpl = document.getElementById('tpl-card-genre-pill') || document.getElementById('tpl-card-cond-pill');
+    const genreBox = card.querySelector('.card-genre-pills');
+    const gsCard = getGameSettings();
+    if (genreBox && condPillTpl) {
+      genreBox.replaceChildren();
+      const addGPill = (text, cls) => {
+        const frag = condPillTpl.content.cloneNode(true);
+        const pill = frag.querySelector('.card-genre-pill') || frag.querySelector('.card-cond-pill');
+        if (pill) {
+          pill.className = 'badge card-genre-pill ' + cls;
+          pill.textContent = text;
+        }
+        genreBox.appendChild(frag);
+      };
+      if (char.isMook) addGPill('Mook / Fast KO', 'is-mook');
+      if ((char.luckMax || 0) > 0 || (char.luckPoints || 0) > 0) {
+        addGPill(`★ Luck ${char.luckPoints || 0}/${char.luckMax || 0}`, 'is-luck');
+      }
+      const suppPct = Math.round(med.suppressionPct || 0);
+      if (suppPct >= 15) {
+        const sTier = getSuppressionTier(suppPct);
+        addGPill(`${sTier.label} ${suppPct}%`, suppPct >= 58 ? 'is-pinned' : 'is-supp');
+      }
+      if (gsCard.enabledFeatures?.horrorRules) {
+        const sanVal = Math.round(med.sanityPct ?? 100);
+        const sanTier = getInsanityTier(sanVal, med.conditions);
+        addGPill(`San ${sanVal}% (${sanTier.label.split(' ')[0]})`, 'is-san');
+      }
+      if (char.ppeGear === 'eva_suit') {
+        const evaBreached = (med.wounds || []).some((w) => !w.stoppedBy && /(Thorax|Chest|Abdomen|Head)/i.test(w.hitZone || ''));
+        addGPill(evaBreached ? 'EVA BREACHED' : 'EVA Sealed', evaBreached ? 'is-pinned' : 'is-eva');
+      }
+      if (char.energyShield?.enabled && char.energyShield.capacityKj > 0) {
+        const sh = char.energyShield;
+        addGPill(
+          sh.overloadedSec > 0
+            ? `Shield OVERLOAD ${Math.ceil(sh.overloadedSec)}s`
+            : `Shield ${Number(sh.currentKj || 0).toFixed(1)}/${Number(sh.capacityKj || 0).toFixed(1)} kJ`,
+          sh.overloadedSec > 0 ? 'is-pinned' : 'is-eva'
+        );
+      }
+      if ((med.empDisruptedSec || 0) > 0 && (char.cyberware?.length || 0) > 0) {
+        addGPill(`EMP Short ${Math.ceil(med.empDisruptedSec)}s`, 'is-pinned');
+      }
+      if (char.mountId) {
+        const mnt = (db.combatants || []).find((c) => c.id === char.mountId);
+        if (mnt) addGPill(`Mounted: ${mnt.name}`, 'is-luck');
+      }
+      const pTraits = resolveCombatantPhysiologyTraits(char);
+      const traitBadges = [];
+      if (pTraits.bloodless) traitBadges.push('Bloodless');
+      if (pTraits.painless) traitBadges.push('Painless');
+      if (pTraits.nonBreathing) traitBadges.push('Non-Breath');
+      if (pTraits.regenPerHour > 0) traitBadges.push(`Regen ${pTraits.regenPerHour}%/h`);
+      if ((pTraits.weaknesses || []).length > 0) traitBadges.push(`Weak: ${pTraits.weaknesses.join('/')}`);
+      if (traitBadges.length > 0) addGPill(traitBadges.join(' • '), 'is-san');
+      genreBox.classList.toggle('hidden', genreBox.children.length === 0);
+    }
+
+    const condPillTplLegacy = document.getElementById('tpl-card-cond-pill');
     const condBadges = caps.conditions?.badges || [];
-    if (condChipsBox && condPillTpl) {
+    if (condChipsBox && condPillTplLegacy) {
       condChipsBox.replaceChildren();
       condChipsBox.classList.toggle('hidden', condBadges.length === 0);
       condBadges.forEach((b) => {
-        const frag = condPillTpl.content.cloneNode(true);
+        const frag = condPillTplLegacy.content.cloneNode(true);
         const pill = frag.querySelector('.card-cond-pill');
         if (pill) pill.textContent = b.text;
         condChipsBox.appendChild(frag);

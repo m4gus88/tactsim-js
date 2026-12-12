@@ -7,8 +7,14 @@ import {
   HUMAN_STANCE_PRESETS,
   normalizeSpeciesDef,
   syncCustomSpeciesCatalog,
-  getCustomSpeciesFallbackMap
+  getCustomSpeciesFallbackMap,
+  normalizePhysiologyTraits
 } from './species.js';
+import {
+  normalizeEnergyShield,
+  normalizeCyberwareList,
+  ENERGY_WEAPON_TYPES
+} from './scifi.js';
 import {
   normalizeCustomSilhouettesMap,
   syncCustomSilhouettesRegistry
@@ -208,13 +214,24 @@ function normalizeDatabase(parsed) {
       bodyArmor: spSpec.isAnimal ? (c.bodyArmor || 'none') : (c.bodyArmor || 'none'),
       helmet: spSpec.isAnimal ? 'none' : (c.helmet || 'none'),
       visionOptic: spSpec.isAnimal ? 'none' : (c.visionOptic || 'none'),
-      ppeGear: spSpec.isAnimal ? 'none' : (['none', 'half_respirator', 'gasmask', 'hazmat_scba', 'arc_insulated'].includes(c.ppeGear) ? c.ppeGear : 'none'),
+      ppeGear: spSpec.isAnimal ? 'none' : (['none', 'half_respirator', 'gasmask', 'hazmat_scba', 'arc_insulated', 'eva_suit'].includes(c.ppeGear) ? c.ppeGear : 'none'),
+      isMook: Boolean(c.isMook),
+      luckMax: Number.isFinite(Number(c.luckMax)) ? Math.min(10, Math.max(0, Math.round(Number(c.luckMax)))) : 0,
+      luckPoints: (() => {
+        const lm = Number.isFinite(Number(c.luckMax)) ? Math.min(10, Math.max(0, Math.round(Number(c.luckMax)))) : 0;
+        if (Number.isFinite(Number(c.luckPoints))) return Math.min(Math.max(lm, 10), Math.max(0, Math.round(Number(c.luckPoints))));
+        return lm;
+      })(),
+      mountId: typeof c.mountId === 'string' && c.mountId.trim() && c.mountId !== c.id ? c.mountId.trim() : null,
+      traits: normalizePhysiologyTraits(c.traits, spSpec.traits),
+      cyberware: normalizeCyberwareList(c.cyberware),
+      energyShield: normalizeEnergyShield(c.energyShield, 'none'),
       inventory: normalizeInventoryList(c.inventory),
       actionQueue: Array.isArray(c.actionQueue) ? c.actionQueue : [],
       moveQueue: normalizeMoveQueue(c.moveQueue),
       decision: normalizeDecisionState(c.decision),
       firingSolution: canShoot ? normalizeFiringSolution(c.firingSolution) : null,
-      medical: normalizeMedicalState(c.medical, c),
+      medical: normalizeMedicalState(c.medical, Object.assign({}, c, { species: spSpec.key, traits: normalizePhysiologyTraits(c.traits, spSpec.traits) })),
       meleePrep: c.meleePrep && typeof c.meleePrep === 'object' && ['seme', 'tame', 'bind', 'step'].includes(c.meleePrep.type)
         ? {
             type: c.meleePrep.type,
@@ -315,18 +332,21 @@ function normalizeDatabase(parsed) {
   const validLights = ['daylight', 'twilight', 'starlight', 'pitch_dark'];
   merged.environment = {
     tempC: Number.isFinite(rawEnv.tempC) ? rawEnv.tempC : defEnv.tempC,
-    pressureHpa: Number.isFinite(rawEnv.pressureHpa) ? rawEnv.pressureHpa : defEnv.pressureHpa,
+    pressureHpa: Number.isFinite(rawEnv.pressureHpa) ? Math.min(1200, Math.max(0, rawEnv.pressureHpa)) : defEnv.pressureHpa,
     humidityPct: Number.isFinite(rawEnv.humidityPct) ? rawEnv.humidityPct : defEnv.humidityPct,
     windSpeedMs: Number.isFinite(rawEnv.windSpeedMs) ? Math.max(0, rawEnv.windSpeedMs) : defEnv.windSpeedMs,
     windDirDeg: Number.isFinite(rawEnv.windDirDeg) ? rawEnv.windDirDeg : defEnv.windDirDeg,
     latitudeDeg: Number.isFinite(rawEnv.latitudeDeg) ? rawEnv.latitudeDeg : defEnv.latitudeDeg,
     visibilityM: Number.isFinite(rawEnv.visibilityM) ? Math.min(10000, Math.max(1, rawEnv.visibilityM)) : defEnv.visibilityM,
-    ambientLight: validLights.includes(rawEnv.ambientLight) ? rawEnv.ambientLight : defEnv.ambientLight
+    ambientLight: validLights.includes(rawEnv.ambientLight) ? rawEnv.ambientLight : defEnv.ambientLight,
+    gravityG: Number.isFinite(Number(rawEnv.gravityG)) ? Math.min(5.0, Math.max(0.05, Number(rawEnv.gravityG))) : (defEnv.gravityG ?? 1.0)
   };
   merged.environments = (Array.isArray(merged.environments) && merged.environments.length > 0
     ? merged.environments
     : structuredClone(DEFAULT_DATABASE.environments)
   ).map((en) => Object.assign({}, en, {
+    pressureHpa: Number.isFinite(Number(en.pressureHpa)) ? Math.min(1200, Math.max(0, Number(en.pressureHpa))) : 1013,
+    gravityG: Number.isFinite(Number(en.gravityG)) ? Math.min(5.0, Math.max(0.05, Number(en.gravityG))) : 1.0,
     visibilityM: Number.isFinite(en.visibilityM) ? Math.min(10000, Math.max(1, en.visibilityM)) : 5000,
     ambientLight: validLights.includes(en.ambientLight) ? en.ambientLight : 'daylight'
   }));
@@ -408,6 +428,11 @@ function normalizeDatabase(parsed) {
     const isLauncher = cat === 'launcher';
     const clean = Object.assign({}, w, {
       weaponCategory: cat,
+      energyWeaponType: ENERGY_WEAPON_TYPES[w.energyWeaponType] ? w.energyWeaponType : 'none',
+      isBlackPowder: Boolean(w.isBlackPowder),
+      beamPowerKw: Number.isFinite(Number(w.beamPowerKw)) ? Math.max(1, Number(w.beamPowerKw)) : undefined,
+      pulseDurationSec: Number.isFinite(Number(w.pulseDurationSec)) ? Math.max(0.01, Number(w.pulseDurationSec)) : undefined,
+      empYieldKj: Number.isFinite(Number(w.empYieldKj)) ? Math.max(0, Number(w.empYieldKj)) : undefined,
       hands: (w.hands === 1 || w.hands === 2) ? w.hands : undefined,
       accuracyMoa: Number.isFinite(w.accuracyMoa) ? w.accuracyMoa : (isLauncher ? 9.5 : isArch ? 4.5 : 2.0),
       barrelLengthMm: Number.isFinite(w.barrelLengthMm) ? w.barrelLengthMm : (isLauncher ? 356 : isArch ? 800 : 508),
@@ -435,6 +460,12 @@ function normalizeDatabase(parsed) {
   merged.ammo = (merged.ammo || []).map((a) =>
     Object.assign({}, a, {
       bulletType: a.bulletType || 'FMJ',
+      energyWeaponType: ENERGY_WEAPON_TYPES[a.energyWeaponType] ? a.energyWeaponType : 'none',
+      isBlackPowder: Boolean(a.isBlackPowder || String(a.propellantClass || '').startsWith('black_powder')),
+      materialTag: typeof a.materialTag === 'string' && a.materialTag.trim() ? a.materialTag.trim().toLowerCase() : 'none',
+      beamPowerKw: Number.isFinite(Number(a.beamPowerKw)) ? Math.max(1, Number(a.beamPowerKw)) : undefined,
+      pulseDurationSec: Number.isFinite(Number(a.pulseDurationSec)) ? Math.max(0.01, Number(a.pulseDurationSec)) : undefined,
+      empYieldKj: Number.isFinite(Number(a.empYieldKj)) ? Math.max(0, Number(a.empYieldKj)) : undefined,
       caseCapacityGrH2O: Number.isFinite(a.caseCapacityGrH2O) ? a.caseCapacityGrH2O : 54.0,
       propellantMassGrains: Number.isFinite(a.propellantMassGrains) ? a.propellantMassGrains : 44.0,
       propellantClass: a.propellantClass || 'medium_rifle',
@@ -487,6 +518,7 @@ function normalizeDatabase(parsed) {
   ).map((mw) => Object.assign({}, mw, {
     era: mw.era || 'modern',
     category: mw.category || 'blade_short',
+    materialTag: typeof mw.materialTag === 'string' && mw.materialTag.trim() ? mw.materialTag.trim().toLowerCase() : 'none',
     grip: ['1h', '2h', '1h_2h'].includes(mw.grip) ? mw.grip : '1h',
     massKg: Number.isFinite(mw.massKg) ? Math.max(0.05, mw.massKg) : 0.6,
     lengthM: Number.isFinite(mw.lengthM) ? Math.max(0.05, mw.lengthM) : 0.4,

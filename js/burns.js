@@ -7,7 +7,8 @@ import {
   formatMedicalDuration,
   formatHealingRange
 } from './terminal.js';
-import { getGameSettings, scaleSurvivalProb, scaleEventProb } from './settings.js';
+import { getGameSettings, applyMedicalEraSurvivalCap, scaleSurvivalProb, scaleEventProb } from './settings.js';
+import { interceptEnergyShield, computeCombatantCyberwareBonuses } from './scifi.js';
 
 export const BURN_PRESETS = {
   flash_fire: { label: 'Flash Fire / Deflagration (1.0s)', heatFluxKwM2: 110, exposureSec: 1.0, coverage: 'aspect' },
@@ -386,13 +387,171 @@ export function evaluateBurnTerminal({
       healingDaysMin: healMin,
       healingDaysMax: healMax,
       healingLabel: formatHealingRange(healMin, healMax),
-      survivalRates: {
-        untreatedPct: toPct(scaleSurvivalProb(pUntreatedSurv, gs.woundDeadliness)),
-        firstAidPct: toPct(scaleSurvivalProb(pFirstAidSurv, gs.woundDeadliness)),
-        aidStationPct: toPct(scaleSurvivalProb(pAidSurv, gs.woundDeadliness)),
-        hospitalPct: toPct(scaleSurvivalProb(pHospSurv, gs.woundDeadliness))
-      },
+      survivalRates: (() => {
+        const sUn = scaleSurvivalProb(pUntreatedSurv, gs.woundDeadliness);
+        const sFa = scaleSurvivalProb(pFirstAidSurv, gs.woundDeadliness);
+        return {
+          untreatedPct: toPct(sUn),
+          firstAidPct: toPct(sFa),
+          aidStationPct: toPct(applyMedicalEraSurvivalCap(sUn, scaleSurvivalProb(pAidSurv, gs.woundDeadliness), 'aid', gs)),
+          hospitalPct: toPct(applyMedicalEraSurvivalCap(sUn, scaleSurvivalProb(pHospSurv, gs.woundDeadliness), 'hospital', gs))
+        };
+      })(),
       flags
     }
   };
+}
+
+/**
+ * Evaluate Directed-Energy terminal outcome (Laser, Plasma, EMP/Ion) including personal Energy Shields,
+ * mirrored/ablative armor thermal resistance, EMP shorting of cyberware/constructs, and thermal burn trauma.
+ */
+export function evaluateDirectedEnergyTerminal({
+  energyShot,
+  hitZone,
+  zoneProfile = null,
+  anatomyHits = [],
+  target = null,
+  bodyArmorId = 'none',
+  helmetId = 'none',
+  coverResults = []
+} = {}) {
+  if (!energyShot || !hitZone || hitZone === 'Miss') return null;
+  const mode = energyShot.mode || 'laser';
+  const shieldResult = (target?.energyShield?.enabled && target.energyShield.capacityKj > 0 && target.energyShield.currentKj > 0 && !(target.energyShield.overloadedSec > 0))
+    ? interceptEnergyShield({
+        shield: target.energyShield,
+        incomingKj: energyShot.pulseEnergyKj || 1.2,
+        empYieldKj: energyShot.empYieldKj || 0,
+        damageKind: mode,
+        applyToState: false
+      })
+    : null;
+
+  if (shieldResult?.intercepted && shieldResult.blocked && mode !== 'emp') {
+    const layers = zoneProfile ? buildTissueStack({ hitZone, zoneProfile, anatomyHits, angleOfFallDeg: 0, target }) : [{ type: 'skin', label: 'Skin', thicknessCm: 0.25 }];
+    const totalDepthCm = Math.round(layers.reduce((acc, l) => acc + l.thicknessCm, 0) * 10) / 10;
+    return {
+      isEnergyShot: true,
+      energyMode: mode,
+      hitZone,
+      target,
+      organs: anatomyHits.map((h) => h.organ),
+      stoppedBy: 'Energy Shield',
+      shieldResult,
+      shieldDrainKj: shieldResult.absorbedKj,
+      damageTags: mode === 'emp' ? ['emp'] : ['fire'],
+      coverResults,
+      armorResult: { label: shieldResult.note || 'Energy Shield', penetrated: false, note: shieldResult.note },
+      totalDepthCm,
+      penetrationCm: 0,
+      exited: false,
+      exitVelocityMs: 0,
+      exitEnergyJ: 0,
+      totalEnergyDepositedJ: 0,
+      totalCrushCm3: 0,
+      maxTempCavityCm: 0,
+      layers,
+      layerResults: layers.map((l) => ({ type: l.type, label: l.label, thicknessCm: l.thicknessCm, penetrationCm: 0, energyDepositedJ: 0, crushVolCm3: 0, tempCavityPeakCm: 0, status: 'Shielded' })),
+      profile: [{ depthCm: 0, permRadiusCm: 0, tempRadiusCm: 0 }],
+      trauma: { severity: 'None', bleedRate: 'None', incapacitation: 'Deflected by Energy Shield', flags: [shieldResult.note || 'Blocked by Shield'] },
+      prognosis: {
+        incapacitationPct: 1,
+        incapPct: 1,
+        unconsciousPct: 0,
+        knockdownPct: mode === 'plasma' ? 6 : 1,
+        criticalTimeSec: null,
+        criticalTimeLabel: 'Non-Critical',
+        healingLabel: '0 days (Uninjured)',
+        stabilizationNote: 'Shield capacitor absorbed directed energy',
+        survivalRates: { untreatedPct: 100, firstAidPct: 100, aidStationPct: 100, hospitalPct: 100 },
+        flags: [shieldResult.note || 'Blocked by Shield']
+      }
+    };
+  }
+
+  const leak = shieldResult?.intercepted ? shieldResult.leakedFraction : 1.0;
+
+  if (mode === 'emp') {
+    const layers = zoneProfile ? buildTissueStack({ hitZone, zoneProfile, anatomyHits, angleOfFallDeg: 0, target }) : [{ type: 'skin', label: 'Skin', thicknessCm: 0.25 }];
+    const totalDepthCm = Math.round(layers.reduce((acc, l) => acc + l.thicknessCm, 0) * 10) / 10;
+    const cw = computeCombatantCyberwareBonuses(target);
+    const hasPoweredCyber = (cw.installed || []).length > 0;
+    const empStunSec = Math.round(clamp(12 + (energyShot.empYieldKj || 4) * 3.0 * leak, 8, 60));
+    const incapPct = hasPoweredCyber ? Math.min(85, Math.round(28 + (energyShot.empYieldKj || 4) * 5 * leak)) : 8;
+    const flags = [`EMP / Ion Pulse (${(energyShot.empYieldKj * leak).toFixed(1)} kJ)`];
+    if (shieldResult?.overloaded) flags.push('Energy Shield OVERLOADED');
+    if (hasPoweredCyber) flags.push(`Cyberware Shorted (${empStunSec}s)`);
+    return {
+      isEnergyShot: true,
+      isEmpShot: true,
+      energyMode: 'emp',
+      hitZone,
+      target,
+      organs: anatomyHits.map((h) => h.organ),
+      stoppedBy: null,
+      shieldResult,
+      shieldDrainKj: shieldResult?.absorbedKj || 0,
+      empDisruptSec: empStunSec,
+      damageTags: ['emp'],
+      coverResults,
+      armorResult: null,
+      totalDepthCm,
+      penetrationCm: Math.round(totalDepthCm * 10) / 10,
+      exited: true,
+      exitVelocityMs: 0,
+      exitEnergyJ: 0,
+      totalEnergyDepositedJ: Math.round((energyShot.empYieldKj || 4) * leak * 180),
+      totalCrushCm3: 0,
+      maxTempCavityCm: 0,
+      layers,
+      layerResults: layers.map((l) => ({ type: l.type, label: l.label, thicknessCm: l.thicknessCm, penetrationCm: l.thicknessCm, energyDepositedJ: 120, crushVolCm3: 0, tempCavityPeakCm: 0, status: hasPoweredCyber ? 'EMP Induced Current' : 'Minimally Conductive' })),
+      profile: [{ depthCm: 0, permRadiusCm: 0.2, tempRadiusCm: 0 }],
+      trauma: { severity: hasPoweredCyber ? 'Severe Electronic Shock' : 'Mild Tingling / Arc', bleedRate: 'None', incapacitation: hasPoweredCyber ? 'Cyberware / Implant Disruption' : 'Minimal Human Nerve Impact', flags },
+      prognosis: {
+        incapacitationPct: incapPct,
+        incapPct,
+        unconsciousPct: hasPoweredCyber ? Math.round(incapPct * 0.4) : 2,
+        knockdownPct: hasPoweredCyber ? 32 : 4,
+        criticalTimeSec: null,
+        criticalTimeLabel: 'Non-Critical',
+        healingLabel: empStunSec + 's circuit recovery',
+        stabilizationNote: hasPoweredCyber ? 'Reboot cybernetic bus / wait EMP dissipation' : 'Negligible organic effect unless EMP-vulnerable',
+        survivalRates: { untreatedPct: 99, firstAidPct: 99, aidStationPct: 99, hospitalPct: 99 },
+        flags
+      }
+    };
+  }
+
+  // Laser or Plasma -> evaluate intense localized thermal spot burn + plasma kinetic splash
+  const burn = evaluateBurnTerminal({
+    hitZone,
+    zoneProfile,
+    anatomyHits,
+    target,
+    heatFluxKwM2: Math.max(12, (energyShot.heatFluxKwM2 || 220) * leak),
+    exposureSec: energyShot.pulseSec || 0.35,
+    coverageMode: 'spot',
+    customTbsaPct: mode === 'plasma' ? 4.5 : 2.0,
+    bodyArmorId,
+    helmetId,
+    airwayExposed: hitZone === 'Head / Cranium' || hitZone === 'Neck'
+  });
+  if (!burn) return null;
+  burn.isEnergyShot = true;
+  burn.energyMode = mode;
+  burn.shieldResult = shieldResult;
+  burn.shieldDrainKj = shieldResult?.absorbedKj || 0;
+  burn.damageTags = ['fire'];
+  burn.coverResults = coverResults;
+  if (mode === 'plasma') {
+    burn.trauma.flags = [...(burn.trauma?.flags || []), `Plasma Magneto-Splash (${Math.round(energyShot.pulseEnergyKj * leak * 10) / 10} kJ)`];
+    if (burn.prognosis) {
+      burn.prognosis.knockdownPct = Math.min(95, (burn.prognosis.knockdownPct || 15) + 28);
+    }
+  } else {
+    burn.trauma.flags = [...(burn.trauma?.flags || []), `Laser Irradiance (${energyShot.transmissionPct}% atm/smoke trans)`];
+  }
+  if (shieldResult?.note) burn.trauma.flags.unshift(shieldResult.note);
+  return burn;
 }

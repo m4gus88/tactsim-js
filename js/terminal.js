@@ -1,5 +1,6 @@
 import { getLimbLabel, isArmLimbKey, isLegLimbKey } from './species.js';
-import { getGameSettings, scaleSurvivalProb, scaleEventProb } from './settings.js';
+import { getGameSettings, applyMedicalEraSurvivalCap, scaleSurvivalProb, scaleEventProb } from './settings.js';
+import { interceptEnergyShield, computeCombatantCyberwareBonuses } from './scifi.js';
 
 const GRAINS_TO_KG = 0.00006479891;
 const DEG_TO_RAD = Math.PI / 180;
@@ -823,6 +824,11 @@ export function computeMedicalPrognosis({
     isArrow
   });
 
+  const sUn = scaleSurvivalProb(surv[0], gs.woundDeadliness);
+  const sFa = scaleSurvivalProb(surv[1], gs.woundDeadliness);
+  const sAid = applyMedicalEraSurvivalCap(sUn, scaleSurvivalProb(surv[2], gs.woundDeadliness), 'aid', gs);
+  const sHosp = applyMedicalEraSurvivalCap(sUn, scaleSurvivalProb(surv[3], gs.woundDeadliness), 'hospital', gs);
+
   return {
     incapacitationPct: toIncapPct(scaledIncapProb),
     incapacitationDriver: incapDriver,
@@ -835,10 +841,10 @@ export function computeMedicalPrognosis({
     healingDaysMax: maxHealDays,
     healingLabel: formatHealingRange(minHealDays, maxHealDays),
     survivalRates: {
-      untreatedPct: toPct(scaleSurvivalProb(surv[0], gs.woundDeadliness)),
-      firstAidPct: toPct(scaleSurvivalProb(surv[1], gs.woundDeadliness)),
-      aidStationPct: toPct(scaleSurvivalProb(surv[2], gs.woundDeadliness)),
-      hospitalPct: toPct(scaleSurvivalProb(surv[3], gs.woundDeadliness))
+      untreatedPct: toPct(sUn),
+      firstAidPct: toPct(sFa),
+      aidStationPct: toPct(sAid),
+      hospitalPct: toPct(sHosp)
     },
     flags: trauma.flags
   };
@@ -1285,6 +1291,9 @@ function evaluateArrowTerminal({
     hitZone,
     organs: anatomyHits.map((h) => h.organ),
     stoppedBy: null,
+    shieldResult,
+    shieldDrainKj: shieldResult?.absorbedKj || 0,
+    materialTag: ammo?.materialTag || null,
     coverResult,
     coverResults,
     armorResult,
@@ -1361,6 +1370,89 @@ export function simulateTerminalBallistics({
   }
   const coverResult = coverResults.at(0) || null;
 
+  // Step 1.5: Personal Energy Shield Interception (when Sci-Fi deflector/forcefield is active)
+  let shieldResult = null;
+  if (target?.energyShield?.enabled && target.energyShield.capacityKj > 0 && target.energyShield.currentKj > 0 && !(target.energyShield.overloadedSec > 0)) {
+    const incomingKj = (0.5 * mKg * currentVel * currentVel) / 1000;
+    shieldResult = interceptEnergyShield({
+      shield: target.energyShield,
+      incomingKj,
+      empYieldKj: Number(ammo?.empYieldKj) || 0,
+      damageKind: ammo?.energyWeaponType === 'emp' ? 'emp' : (ammo?.energyWeaponType === 'plasma' ? 'plasma' : 'kinetic'),
+      applyToState: false
+    });
+    if (shieldResult.intercepted) {
+      if (shieldResult.blocked) {
+        const totalDepthCmShield = Math.round(layers.reduce((acc, l) => acc + l.thicknessCm, 0) * 10) / 10;
+        const gsShield = getGameSettings();
+        return {
+          bulletType: btypeKey,
+          hitZone,
+          hitLimb: resolvedHitLimb,
+          zoneProfile,
+          target,
+          stoppedBy: 'Energy Shield',
+          shieldResult,
+          shieldDrainKj: shieldResult.absorbedKj,
+          materialTag: ammo?.materialTag || null,
+          coverResult,
+          coverResults,
+          armorResult: {
+            label: shieldResult.note || 'Personal Energy Shield',
+            penetrated: false,
+            entryVelMs: currentVel,
+            exitVelMs: 0,
+            energyAbsorbedJ: Math.round(incomingKj * 1000),
+            note: shieldResult.note
+          },
+          totalDepthCm: totalDepthCmShield,
+          penetrationCm: 0,
+          exited: false,
+          exitVelocityMs: 0,
+          exitEnergyJ: 0,
+          totalEnergyDepositedJ: 0,
+          totalCrushCm3: 0,
+          maxTempCavityCm: 0,
+          layers,
+          layerResults: layers.map((l) => ({
+            type: l.type,
+            label: l.label,
+            thicknessCm: l.thicknessCm,
+            penetrationCm: 0,
+            energyDepositedJ: 0,
+            crushVolCm3: 0,
+            tempCavityPeakCm: 0,
+            status: 'Shielded (Deflected)'
+          })),
+          profile: [{ depthCm: 0, permRadiusCm: 0, tempRadiusCm: 0 }],
+          trauma: {
+            severity: 'Minimal / None',
+            bleedRate: 'None',
+            incapacitation: 'Deflected by Energy Shield',
+            flags: [shieldResult.note || 'Blocked by Energy Shield']
+          },
+          prognosis: {
+            incapPct: 1,
+            unconsciousPct: 0,
+            knockdownPct: 3,
+            criticalTimeSec: null,
+            criticalTimeLabel: 'Non-Critical',
+            healingLabel: '0 days (Uninjured)',
+            stabilizationNote: 'Shield capacitor took impact load',
+            survivalRates: {
+              untreatedPct: scaleSurvivalProb(100, gsShield),
+              firstAidPct: 100,
+              aidStationPct: 100,
+              hospitalPct: 100
+            }
+          }
+        };
+      }
+      currentVel = currentVel * Math.sqrt(Math.max(0, shieldResult.leakedFraction));
+      preDestabilized = true;
+    }
+  }
+
   if (isArrowProjectile(btypeKey)) {
     let activeArrowArmor = null;
     if (hitZone === 'Head / Cranium') {
@@ -1421,7 +1513,7 @@ export function simulateTerminalBallistics({
     if (armorResult.destabilized) preDestabilized = true;
 
     if (!armorResult.penetrated) {
-      return buildBluntTraumaResult({
+      const armorStopRes = buildBluntTraumaResult({
         btypeKey,
         hitZone,
         armorResult,
@@ -1433,6 +1525,51 @@ export function simulateTerminalBallistics({
         impactVelocityMs: armorResult.entryVelMs,
         momentumNs: mKg * armorResult.entryVelMs
       });
+      if (armorStopRes && shieldResult) {
+        armorStopRes.shieldResult = shieldResult;
+        armorStopRes.shieldDrainKj = shieldResult.absorbedKj;
+      }
+      return armorStopRes;
+    }
+  }
+
+  // Step 2.5: Subdermal Weave Cyberware dermal plate check (for torso/limb impacts when not already defeated)
+  const cwBonuses = computeCombatantCyberwareBonuses(target);
+  if (cwBonuses.subdermalArmorMm > 0 && currentVel > 0 && hitZone !== 'Head / Cranium') {
+    const subdermalArmorSpec = { label: 'Subdermal Ceramic/Aramid Weave', material: 'aramid_ceramic', thicknessMm: cwBonuses.subdermalArmorMm };
+    const subRes = penetrateBarrier({
+      mKg,
+      areaM2: aFront,
+      isSpitzer,
+      bulletType: btypeKey,
+      velocityMs: currentVel,
+      material: subdermalArmorSpec,
+      nominalThicknessMm: cwBonuses.subdermalArmorMm,
+      angleOfFallDeg,
+      isArmor: true
+    });
+    currentVel = subRes.exitVelMs;
+    if (!subRes.penetrated) {
+      const subStop = buildBluntTraumaResult({
+        btypeKey,
+        hitZone,
+        armorResult: subRes,
+        armorPreset: subdermalArmorSpec,
+        coverResult,
+        coverResults,
+        layers,
+        target,
+        impactVelocityMs: subRes.entryVelMs,
+        momentumNs: mKg * subRes.entryVelMs
+      });
+      if (subStop) {
+        subStop.stoppedBy = 'Subdermal Cyberware';
+        if (shieldResult) {
+          subStop.shieldResult = shieldResult;
+          subStop.shieldDrainKj = shieldResult.absorbedKj;
+        }
+      }
+      return subStop;
     }
   }
 
@@ -1606,6 +1743,9 @@ export function simulateTerminalBallistics({
     amputation,
     organs: anatomyHits.map((h) => h.organ),
     stoppedBy: null,
+    shieldResult,
+    shieldDrainKj: shieldResult?.absorbedKj || 0,
+    materialTag: ammo?.materialTag || null,
     coverResult,
     coverResults,
     armorResult,

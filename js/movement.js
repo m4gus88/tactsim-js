@@ -85,12 +85,69 @@ export function getCombatantTerrainProfile(combatant, dbOrTerrain = null) {
   return evaluateTerrainAtPoint(terrainList, combatant.pos.xM, combatant.pos.yM);
 }
 
+export function getCombatantActiveMount(combatant, db = null) {
+  if (!combatant?.mountId || !Array.isArray(db?.combatants)) return null;
+  const m = db.combatants.find((c) => c.id === combatant.mountId);
+  if (!m || m.id === combatant.id) return null;
+  if (m.medical?.consciousness && m.medical.consciousness !== 'conscious') return null;
+  if (m.medical?.legsDisabled || m.medical?.paralyzed || m.posture === 'Prone') return null;
+  return m;
+}
+
+/**
+ * Synchronize mounted riders to their active mount position/facing and handle unhorsing if rider or mount falls.
+ */
+export function syncMountedRiders(db) {
+  const events = [];
+  if (!Array.isArray(db?.combatants)) return events;
+  db.combatants.forEach((rider) => {
+    if (!rider.mountId) return;
+    const mount = db.combatants.find((c) => c.id === rider.mountId);
+    if (!mount || mount.id === rider.id) {
+      rider.mountId = null;
+      return;
+    }
+    const mountDown = (mount.medical?.consciousness && mount.medical.consciousness !== 'conscious') ||
+      mount.medical?.legsDisabled || mount.medical?.paralyzed || mount.posture === 'Prone';
+    const riderDown = (rider.medical?.consciousness && rider.medical.consciousness !== 'conscious') ||
+      rider.medical?.legsDisabled || rider.medical?.paralyzed || rider.posture === 'Prone';
+
+    if (mountDown || riderDown) {
+      rider.mountId = null;
+      if (rider.medical?.consciousness !== 'dead') {
+        rider.posture = 'Prone';
+        rider.aimState = null;
+      }
+      events.push({
+        charId: rider.id,
+        charName: rider.name,
+        track: 'move',
+        kind: 'unhorsed',
+        label: `Unhorsed from ${mount.name}`,
+        detail: mountDown ? `${mount.name} went down — dropped Prone` : `${rider.name} fell from saddle`
+      });
+      return;
+    }
+
+    if (mount.pos && rider.pos) {
+      rider.pos.xM = mount.pos.xM;
+      rider.pos.yM = mount.pos.yM;
+      rider.pos.facingDeg = mount.pos.facingDeg;
+    }
+  });
+  return events;
+}
+
 /**
  * Compute live translational speed (m/s) for a combatant given species, posture,
  * pace, agility, strength-vs-encumbrance, medical mobility capabilities, and terrain.
  */
 export function computeCombatantMoveSpeedMs(combatant, pace = 'tactical', capsOrDb = null, terrainFeatures = null, mapObjects = null) {
   if (!combatant) return 0;
+  const activeMount = capsOrDb?.combatants ? getCombatantActiveMount(combatant, capsOrDb) : null;
+  if (activeMount) {
+    return computeCombatantMoveSpeedMs(activeMount, pace, null, terrainFeatures || capsOrDb?.map?.terrainFeatures, mapObjects || capsOrDb?.map?.objects);
+  }
   const caps = capsOrDb && capsOrDb.speedByDomain
     ? capsOrDb
     : computeEffectiveCapabilities(combatant, capsOrDb);
@@ -161,6 +218,11 @@ export function getCombatantMoveRemainingSec(combatant, caps, moveItem = null, t
  * Resolve active world-space motion vector & pace for firearms dispersion, lead uncertainty, and melee.
  */
 export function getCombatantMotionState(combatant, db = null) {
+  const activeMount = db?.combatants ? getCombatantActiveMount(combatant, db) : null;
+  if (activeMount) {
+    const mState = getCombatantMotionState(activeMount, db);
+    return Object.assign({}, mState, { isMounted: true, mountName: activeMount.name });
+  }
   const caps = computeEffectiveCapabilities(combatant, db);
   const posture = combatant?.posture || 'Standing';
   const moveItem = combatant?.moveQueue?.at(0) || null;
@@ -246,25 +308,32 @@ export function stepCombatantMovement(combatant, deltaSeconds, db = null) {
 
     if (item.type === 'waypoint') {
       if (!caps.canMove) break;
-      const speedMs = computeCombatantMoveSpeedMs(combatant, item.pace, caps, terrainFeatures, mapObjects);
+      const activeMount = getCombatantActiveMount(combatant, db);
+      const speedMs = activeMount
+        ? computeCombatantMoveSpeedMs(activeMount, item.pace, null, terrainFeatures, mapObjects)
+        : computeCombatantMoveSpeedMs(combatant, item.pace, caps, terrainFeatures, mapObjects);
       if (speedMs <= 0.01) break;
 
       if (!combatant.pos) combatant.pos = { xM: 0, yM: 0, facingDeg: 0 };
-      const dx = item.targetX - combatant.pos.xM;
-      const dy = item.targetY - combatant.pos.yM;
+      const mover = activeMount || combatant;
+      if (!mover.pos) mover.pos = Object.assign({}, combatant.pos);
+      const dx = item.targetX - mover.pos.xM;
+      const dy = item.targetY - mover.pos.yM;
       const remDist = Math.hypot(dx, dy);
       if (!Number.isFinite(item.totalDistM) || item.totalDistM <= 0) {
         item.totalDistM = Math.max(0.01, remDist);
       }
 
       if (remDist <= 0.025) {
-        combatant.pos.xM = Math.round(item.targetX * 100) / 100;
-        combatant.pos.yM = Math.round(item.targetY * 100) / 100;
+        mover.pos.xM = Math.round(item.targetX * 100) / 100;
+        mover.pos.yM = Math.round(item.targetY * 100) / 100;
+        combatant.pos.xM = mover.pos.xM;
+        combatant.pos.yM = mover.pos.yM;
         combatant.moveQueue.shift();
         completedMoves.push({
           type: 'waypoint',
           label: item.label || `Move → (${combatant.pos.xM.toFixed(1)}, ${combatant.pos.yM.toFixed(1)})`,
-          detail: `Arrived (${combatant.pos.xM.toFixed(1)}, ${combatant.pos.yM.toFixed(1)})`
+          detail: (activeMount ? `Mounted (${activeMount.name}) → ` : 'Arrived ') + `(${combatant.pos.xM.toFixed(1)}, ${combatant.pos.yM.toFixed(1)})`
         });
         moved = true;
         continue;
@@ -276,14 +345,14 @@ export function stepCombatantMovement(combatant, deltaSeconds, db = null) {
       const stepDist = Math.min(remDist, maxStep);
       const ux = dx / remDist;
       const uy = dy / remDist;
-      let nx = combatant.pos.xM + ux * stepDist;
-      let ny = combatant.pos.yM + uy * stepDist;
+      let nx = mover.pos.xM + ux * stepDist;
+      let ny = mover.pos.yM + uy * stepDist;
 
       // High walls block translational movement unless breached open / passed through a breach gap
       let earliestU = null;
       obstacles.forEach((obs) => {
         if (getEffectiveObstacleParams(obs).effHeightTier !== 'high') return;
-        const u = segmentCrossesObstacle(combatant.pos.xM, combatant.pos.yM, nx, ny, obs);
+        const u = segmentCrossesObstacle(mover.pos.xM, mover.pos.yM, nx, ny, obs);
         if (u !== null && (earliestU === null || u < earliestU)) {
           earliestU = u;
         }
@@ -291,11 +360,14 @@ export function stepCombatantMovement(combatant, deltaSeconds, db = null) {
 
       if (earliestU !== null) {
         const safeU = Math.max(0, earliestU - 0.05);
-        combatant.pos.xM = Math.round((combatant.pos.xM + (nx - combatant.pos.xM) * safeU) * 100) / 100;
-        combatant.pos.yM = Math.round((combatant.pos.yM + (ny - combatant.pos.yM) * safeU) * 100) / 100;
+        mover.pos.xM = Math.round((mover.pos.xM + (nx - mover.pos.xM) * safeU) * 100) / 100;
+        mover.pos.yM = Math.round((mover.pos.yM + (ny - mover.pos.yM) * safeU) * 100) / 100;
         if (item.autoFace !== false) {
-          combatant.pos.facingDeg = Math.round(((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360);
+          mover.pos.facingDeg = Math.round(((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360);
         }
+        combatant.pos.xM = mover.pos.xM;
+        combatant.pos.yM = mover.pos.yM;
+        combatant.pos.facingDeg = mover.pos.facingDeg;
         combatant.moveQueue.shift();
         completedMoves.push({
           type: 'waypoint_blocked',
@@ -306,23 +378,28 @@ export function stepCombatantMovement(combatant, deltaSeconds, db = null) {
         break;
       }
 
-      combatant.pos.xM = Math.round(nx * 1000) / 1000;
-      combatant.pos.yM = Math.round(ny * 1000) / 1000;
+      mover.pos.xM = Math.round(nx * 1000) / 1000;
+      mover.pos.yM = Math.round(ny * 1000) / 1000;
       item.coveredM = Math.round(((item.coveredM || 0) + stepDist) * 100) / 100;
       if (item.autoFace !== false) {
-        combatant.pos.facingDeg = Math.round(((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360);
+        mover.pos.facingDeg = Math.round(((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360);
       }
+      combatant.pos.xM = mover.pos.xM;
+      combatant.pos.yM = mover.pos.yM;
+      combatant.pos.facingDeg = mover.pos.facingDeg;
       moved = true;
 
       const timeUsed = stepDist / speedMs;
       if (stepDist >= remDist - 0.005) {
-        combatant.pos.xM = Math.round(item.targetX * 100) / 100;
-        combatant.pos.yM = Math.round(item.targetY * 100) / 100;
+        mover.pos.xM = Math.round(item.targetX * 100) / 100;
+        mover.pos.yM = Math.round(item.targetY * 100) / 100;
+        combatant.pos.xM = mover.pos.xM;
+        combatant.pos.yM = mover.pos.yM;
         combatant.moveQueue.shift();
         completedMoves.push({
           type: 'waypoint',
           label: item.label || `Move → (${combatant.pos.xM.toFixed(1)}, ${combatant.pos.yM.toFixed(1)})`,
-          detail: `Arrived (${combatant.pos.xM.toFixed(1)}, ${combatant.pos.yM.toFixed(1)})`
+          detail: (activeMount ? `Mounted (${activeMount.name}) → ` : 'Arrived ') + `(${combatant.pos.xM.toFixed(1)}, ${combatant.pos.yM.toFixed(1)})`
         });
         timeLeft = Math.max(0, timeLeft - timeUsed);
       } else {

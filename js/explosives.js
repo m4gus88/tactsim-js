@@ -35,8 +35,16 @@ export function computeMaxThrowSpeedMs(thrower, explosive) {
 export function computeThrowAirDensity(environment = null) {
   if (!environment) return AIR_DENSITY_SEA;
   const tempK = (Number.isFinite(environment.tempC) ? environment.tempC : 15) + 273.15;
-  const pressurePa = (Number.isFinite(environment.pressureHpa) ? environment.pressureHpa : 1013.25) * 100;
-  return Math.max(0.4, Math.min(1.8, pressurePa / (287.058 * Math.max(180, tempK))));
+  const pressurePa = Math.max(0, Number.isFinite(environment.pressureHpa) ? environment.pressureHpa : 1013.25) * 100;
+  if (pressurePa <= 50) return 0;
+  return Math.max(0.0, Math.min(1.8, pressurePa / (287.058 * Math.max(180, tempK))));
+}
+
+function resolveEnvGravityMs2(environment = null) {
+  const gScale = Number.isFinite(Number(environment?.gravityG))
+    ? Math.min(5.0, Math.max(0.05, Number(environment.gravityG)))
+    : 1.0;
+  return GRAVITY * gScale;
 }
 
 function stepThrowFlight({
@@ -50,6 +58,7 @@ function stepThrowFlight({
   obstacles = [],
   restitution = 0.35,
   dragK = 0.0022,
+  gravityMs2 = GRAVITY,
   breakOnFirstImpact = false
 }) {
   const dt = 0.01;
@@ -78,7 +87,7 @@ function stepThrowFlight({
       const speed = Math.hypot(vx, vy, vz);
       const ax = -dragK * speed * vx;
       const ay = -dragK * speed * vy;
-      const az = -GRAVITY - dragK * speed * vz;
+      const az = -gravityMs2 - dragK * speed * vz;
       vx += ax * dt;
       vy += ay * dt;
       vz += az * dt;
@@ -242,14 +251,15 @@ export function simulateGrenadeThrow({
   const ry = -ux;
 
   const vMax = computeMaxThrowSpeedMs(thrower, explosive);
+  const effG = resolveEnvGravityMs2(environment);
   const rho = computeThrowAirDensity(environment);
   const massKg = Math.max(0.12, (explosive?.totalMassG || 400) * 0.001);
   const diamM = Math.max(0.03, (explosive?.diameterMm || 64) * 0.001);
   const area = Math.PI * Math.pow(diamM * 0.5, 2);
   const dragK = (0.5 * rho * 0.48 * area) / massKg;
 
-  // Approximate vacuum range max from height z0 + optimal ~42 deg arc, reduced slightly for drag
-  const maxLobRangeM = Math.round(((vMax * vMax) / GRAVITY + z0 * 0.8) * 0.88 * 10) / 10;
+  // Approximate max throw range under active gravity and atmospheric drag
+  const maxLobRangeM = Math.round(((vMax * vMax) / effG + z0 * 0.8) * (rho < 0.05 ? 0.98 : 0.88) * 10) / 10;
 
   // Account for modest forward roll/skip on ground impact so dead-center throws stop near the target point
   const aimFlightDist = Math.max(0.4, distM - Math.min(1.6, distM * 0.14));
@@ -257,7 +267,7 @@ export function simulateGrenadeThrow({
   const cosT = Math.cos(theta);
   const sinT = Math.sin(theta);
   const denom = 2 * cosT * cosT * (aimFlightDist * Math.tan(theta) + z0);
-  const reqSpeedIdeal = denom > 0.01 ? Math.sqrt((GRAVITY * aimFlightDist * aimFlightDist) / denom) : vMax;
+  const reqSpeedIdeal = denom > 0.01 ? Math.sqrt((effG * aimFlightDist * aimFlightDist) / denom) : vMax;
   const reqSpeedDrag = reqSpeedIdeal * (1 + 0.5 * dragK * aimFlightDist);
   const launchSpeedNominal = Math.min(vMax, Math.max(1.5, reqSpeedDrag));
   const outOfRange = reqSpeedDrag > vMax;
@@ -309,6 +319,7 @@ export function simulateGrenadeThrow({
     obstacles,
     restitution,
     dragK,
+    gravityMs2: effG,
     breakOnFirstImpact: isIncendiary
   });
 
@@ -355,7 +366,7 @@ export function computeLauncherDragK(explosive, environment = null) {
   return (0.5 * rho * 0.36 * area) / projMassKg;
 }
 
-function integrateNominalLauncherRange(originZ, speedMs, angleRad, dragK, windAlongMs, targetDistM) {
+function integrateNominalLauncherRange(originZ, speedMs, angleRad, dragK, windAlongMs, targetDistM, gravityMs2 = GRAVITY) {
   const dt = 0.015;
   let r = 0;
   let z = originZ;
@@ -371,7 +382,7 @@ function integrateNominalLauncherRange(originZ, speedMs, angleRad, dragK, windAl
     const vRelR = vr - windAlongMs;
     const spd = Math.hypot(vRelR, vz);
     vr -= dragK * spd * vRelR * dt;
-    vz += (-GRAVITY - dragK * spd * vz) * dt;
+    vz += (-gravityMs2 - dragK * spd * vz) * dt;
     r += vr * dt;
     z += vz * dt;
 
@@ -389,10 +400,11 @@ function integrateNominalLauncherRange(originZ, speedMs, angleRad, dragK, windAl
   return { zAtTarget, landedR, crossedTarget };
 }
 
-export function computeLauncherMaxRangeM({ originZ = 1.5, speedMs = 76, dragK = 0.0015, windAlongMs = 0 } = {}) {
+export function computeLauncherMaxRangeM({ originZ = 1.5, speedMs = 76, dragK = 0.0015, windAlongMs = 0, environment = null } = {}) {
+  const effG = resolveEnvGravityMs2(environment);
   let bestR = 0;
   for (let deg = 28; deg <= 52; deg += 2) {
-    const res = integrateNominalLauncherRange(originZ, speedMs, deg * DEG_TO_RAD, dragK, windAlongMs, 10000);
+    const res = integrateNominalLauncherRange(originZ, speedMs, deg * DEG_TO_RAD, dragK, windAlongMs, 10000, effG);
     if (res.landedR > bestR) bestR = res.landedR;
   }
   return Math.round(bestR * 10) / 10;
@@ -405,9 +417,11 @@ export function solveLauncherElevationAngle({
   speedMs = 76,
   dragK = 0.0015,
   windAlongMs = 0,
-  arcMode = 'direct'
+  arcMode = 'direct',
+  environment = null
 } = {}) {
-  const maxRangeM = computeLauncherMaxRangeM({ originZ, speedMs, dragK, windAlongMs });
+  const effG = resolveEnvGravityMs2(environment);
+  const maxRangeM = computeLauncherMaxRangeM({ originZ, speedMs, dragK, windAlongMs, environment });
   if (targetDistM > maxRangeM) {
     return { angleRad: 43 * DEG_TO_RAD, outOfRange: true, maxRangeM };
   }
@@ -417,7 +431,7 @@ export function solveLauncherElevationAngle({
     let hi = 84 * DEG_TO_RAD;
     for (let i = 0; i < 18; i++) {
       const mid = (lo + hi) * 0.5;
-      const sim = integrateNominalLauncherRange(originZ, speedMs, mid, dragK, windAlongMs, targetDistM);
+      const sim = integrateNominalLauncherRange(originZ, speedMs, mid, dragK, windAlongMs, targetDistM, effG);
       // Higher angle decreases horizontal reach
       if (sim.crossedTarget && sim.zAtTarget > targetZ) {
         lo = mid;
@@ -432,7 +446,7 @@ export function solveLauncherElevationAngle({
   let hi = 43.5 * DEG_TO_RAD;
   for (let i = 0; i < 18; i++) {
     const mid = (lo + hi) * 0.5;
-    const sim = integrateNominalLauncherRange(originZ, speedMs, mid, dragK, windAlongMs, targetDistM);
+    const sim = integrateNominalLauncherRange(originZ, speedMs, mid, dragK, windAlongMs, targetDistM, effG);
     if (sim.crossedTarget && sim.zAtTarget >= targetZ) {
       hi = mid;
     } else {
@@ -485,7 +499,8 @@ function stepGrenadeLaunchFlight({
   obstacles = [],
   combatants = [],
   restitution = 0.28,
-  dragK = 0.0015
+  dragK = 0.0015,
+  gravityMs2 = GRAVITY
 }) {
   const dt = 0.01;
   let x = x0;
@@ -524,7 +539,7 @@ function stepGrenadeLaunchFlight({
       const vRelSpd = Math.hypot(vRelX, vRelY, vz);
       const ax = -dragK * vRelSpd * vRelX;
       const ay = -dragK * vRelSpd * vRelY;
-      const az = -GRAVITY - dragK * vRelSpd * vz;
+      const az = -gravityMs2 - dragK * vRelSpd * vz;
       vx += ax * dt;
       vy += ay * dt;
       vz += az * dt;
@@ -709,7 +724,7 @@ function stepGrenadeLaunchFlight({
         airburstBounced = true;
         vx *= 0.35;
         vy *= 0.35;
-        vz = Math.sqrt(2 * GRAVITY * Math.max(0.5, bounceAirburstHeightM));
+        vz = Math.sqrt(2 * gravityMs2 * Math.max(0.5, bounceAirburstHeightM));
         bounces.push({ kind: 'ground', xM: nextX, yM: nextY, zM: 0, t });
         points.push({ xM: nextX, yM: nextY, zM: 0, t, airborne: true });
       } else if (isArmed && detonateOnImpact) {
@@ -815,7 +830,8 @@ export function simulateGrenadeLaunch({
     speedMs: muzzleVelMs,
     dragK,
     windAlongMs: 0,
-    arcMode
+    arcMode,
+    environment
   });
 
   // Shooter dispersion in MOA (shooting skill + marksmanship long-range hold + launcher MOA)
@@ -884,7 +900,8 @@ export function simulateGrenadeLaunch({
       obstacles,
       combatants,
       restitution,
-      dragK
+      dragK,
+      gravityMs2: resolveEnvGravityMs2(environment)
     });
 
     rounds.push({
@@ -970,7 +987,8 @@ export function computeBlastOverpressureKpa(explosive, detonationPos, distM, env
 
   const r = Math.max(0.15, distM);
   const z = r / Math.cbrt(effYieldKg);
-  const pAtmKpa = Number.isFinite(environment?.pressureHpa) ? environment.pressureHpa * 0.1 : 101.325;
+  const pAtmKpa = Number.isFinite(environment?.pressureHpa) ? Math.max(0, environment.pressureHpa) * 0.1 : 101.325;
+  if (pAtmKpa <= 0.15) return 0; // Hard vacuum cannot sustain a shockwave in air
 
   const pRatio =
     (808 * (1 + Math.pow(z / 4.5, 2))) /

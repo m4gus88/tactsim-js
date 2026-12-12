@@ -138,6 +138,7 @@ export function createDefaultDetectionState() {
     windRel: 'crosswind',
     tempC: 18,
     humidityPct: 55,
+    pressureHpa: 1013,
     targetProfile: 'standing',
     customAreaM2: 0.5,
     stealthSkill: 5,
@@ -173,7 +174,8 @@ export function normalizeDetectionState(raw) {
     visibilityM: Number.isFinite(Number(raw.visibilityM)) ? clamp(Number(raw.visibilityM), 1, 10000) : def.visibilityM,
     windRel: DET_WIND_REL_PRESETS[raw.windRel] ? raw.windRel : def.windRel,
     tempC: Number.isFinite(Number(raw.tempC)) ? clamp(Number(raw.tempC), -50, 55) : def.tempC,
-    humidityPct: Number.isFinite(Number(raw.humidityPct)) ? clamp(Number(raw.humidityPct), 5, 100) : def.humidityPct,
+    humidityPct: Number.isFinite(Number(raw.humidityPct)) ? clamp(Number(raw.humidityPct), 0, 100) : def.humidityPct,
+    pressureHpa: Number.isFinite(Number(raw.pressureHpa)) ? clamp(Number(raw.pressureHpa), 0, 1100) : def.pressureHpa,
     targetProfile: DET_TARGET_PROFILE_PRESETS[raw.targetProfile] ? raw.targetProfile : def.targetProfile,
     customAreaM2: Number.isFinite(Number(raw.customAreaM2)) ? clamp(Number(raw.customAreaM2), 0.01, 25) : def.customAreaM2,
     stealthSkill: Number.isFinite(Number(raw.stealthSkill)) ? clamp(Number(raw.stealthSkill), 1, 10) : def.stealthSkill,
@@ -317,6 +319,18 @@ function computeAudioAtRange(s, rangeM) {
   const windSpec = DET_WIND_REL_PRESETS[s.windRel] || DET_WIND_REL_PRESETS.crosswind;
 
   const floorDb = s.noiseFloorPreset === 'custom' ? s.customFloorDb : floorSpec.db;
+  if ((Number(s.pressureHpa) ?? 1013) < 15) {
+    return {
+      hearPct: 0,
+      sourceDb1m: 0,
+      receivedDb: 0,
+      floorDb: 0,
+      snrDb: -99,
+      bearingErrDeg: null,
+      dominantSource: 'Vacuum (No Airborne Sound)',
+      machAmbiguity: false
+    };
+  }
 
   let sourceDb = 0;
   let freqBand = noiseSpec.freqBand || 'mid';

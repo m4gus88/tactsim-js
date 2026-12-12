@@ -41,6 +41,7 @@ tactsim-js/
 │       ├── physique.html         # Combatant Physical Profile modal (Baseline vs Live Strength/Agility/Endurance)
 │       ├── survival.html         # Survival Metabolism, Hydration, Sleep & Extreme Climate modal (with Gemini Nutrition Lookup)
 │       ├── atmosphere.html       # Environment & Atmosphere modal
+│       ├── magic.html            # Fantasy / Alchemy Spellcasting modal (gated by `enabledFeatures.fantasyRules`)
 │       └── skills/               # Standalone skill-solver modals (detection.html, lockpicking.html, hotwiring.html, comms.html, climbing.html, swimming.html, eod.html, breaching.html, tracking.html, forensics.html, firestarting.html, hunting.html, fishing.html, gathering.html, water-sourcing.html, shelter.html, navigation.html, crafting.html, negotiation.html, deception.html, coercion.html, interrogation.html)
 ├── assets/
 │   └── silhouettes/              # Subdirectories by species (human/, canine/, feline/, boar/, bear/, deer/, horse/) with 8 directional SVGs per pose (shooter, melee-1h/2h/shield, crouched-melee, standing, prone, reared)
@@ -105,14 +106,17 @@ tactsim-js/
     ├── vehicle-terminal.js       # Multi-aspect SVG armor/module/crew `isPointInFill` solver & crew station readiness
     ├── vehicle-map.js            # Procedural & seeded organic chase map renderer + barrier/traffic/terrain layers
     ├── vehicle-map-gen.js        # Seeded PRNG organic road/street/twin-highway/small-town/offroad layout generator
-    ├── hazards.js                # Environmental Hazards engine (chemical burns, electrocution, radiation/ARS, gas plumes & PPE)
-    ├── conditions.js             # Preexisting medical conditions, alcohol/BAC, pharmacology, stimulant crash & chronic afflictions engine (zero DOM)
+    ├── hazards.js                # Environmental Hazards engine (chemical burns, electrocution, radiation/ARS, vacuum/EVA decompression, gas plumes & PPE)
+    ├── scifi.js                  # Sci-Fi Directed-Energy beam/EMP propagation, personal/vehicle Energy Shields & Cyberware implants (zero DOM)
+    ├── magic.js                  # Fantasy & Alchemy spells coupled to Fatigue, Blood Sacrifice & Sanity (zero DOM)
+    ├── stress.js                 # Combat stress (near-miss suppression/pinning), Horror Sanity/Panic checks & Pulp Luck/Mook helpers (zero DOM)
+    ├── conditions.js             # Preexisting medical conditions, alcohol/BAC, pharmacology, sepsis, vacuum ebullism & acute panic catalog (zero DOM)
     ├── survival.js               # Campaign hourly/daily metabolism, hydration, sleep debt, extreme heat/cold & custom intake solver
     ├── medical.js                # Persistent wounds, ATLS/Parkland hemorrhage/HR/BP/SpO2, single-source coreTempC & care
     ├── ui.js                     # Barrel re-exporting modular UI renderers & template cloners (js/ui/*.js)
     ├── ui/                       # Split UI modules (tracker, timeline, target-svg, terminal-panel, workbench-*, melee-panel, modals-*)
     ├── app.js                    # Slim startup shell, top-bar chrome & partial bootstrapper orchestrating js/app/*.js
-    └── app/                      # Split controller modules (state, clock, workbench, workbench-combat, melee-panel, vehicles-panel, map-events, modals-char, modals-data, modals-notebook, modals-settings, silhouette-studio, modals-lockpicking, modals-hotwiring, modals-comms, modals-climbing, modals-swimming, modals-eod, modals-breaching, modals-tracking, modals-forensics, modals-firestarting, modals-hunting, modals-fishing, modals-gathering, modals-water-sourcing, modals-shelter, modals-navigation, modals-crafting, modals-negotiation, modals-deception, modals-coercion, modals-interrogation, modals-survival)
+    └── app/                      # Split controller modules (state, clock, workbench, workbench-combat, melee-panel, vehicles-panel, map-events, modals-char, modals-data, modals-magic, modals-notebook, modals-settings, silhouette-studio, modals-lockpicking, modals-hotwiring, modals-comms, modals-climbing, modals-swimming, modals-eod, modals-breaching, modals-tracking, modals-forensics, modals-firestarting, modals-hunting, modals-fishing, modals-gathering, modals-water-sourcing, modals-shelter, modals-navigation, modals-crafting, modals-negotiation, modals-deception, modals-coercion, modals-interrogation, modals-survival)
 ```
 
 ## SVG Hit-Zone & Anatomy Contract (`assets/silhouettes/*.svg`)

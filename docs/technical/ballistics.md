@@ -109,4 +109,17 @@ Integrates through the ordered tissue stack (`Skin`, `Skeletal Muscle`, `Lung`, 
 * **Multi-Hit & Blast Combination (`combineBurstTerminalResults`)**: Multiplies `(1 - incap)`, `(1 - knockdown)`, and survival probabilities across major hits, aggregates superficial `< 35 J` non-vital hits (`minorShock`), multiplies by `(1 - concussionIncapProb)` and blast survival multipliers, tightens critical window via $t_{\text{crit}} / (1 + 0.25(\text{bleedCount} - 1))$, and unions all trauma flags.
 
 ---
+
+## 5. Directed Energy, Personal Energy Shields, Subdermal Armor & Black-Powder (`js/scifi.js`, `js/burns.js`)
+
+* **Directed-Energy Propagation (`evaluateDirectedEnergyPropagation`, `simulateBurstBallistics`)**:
+  * **Laser (`laser`)**: Travels at $c$ (`dropM = 0`, `windageDriftCm = 0`) with Beer–Lambert optical extinction $T = \text{clamp}(e^{-0.55(\tau_{\text{env}} + 0.72\tau_{\text{smoke}})}, 0.04, 1.0)$ from `evaluateSightlineVisibility()`, spot diffraction widening (`spotRadiusCm`), and incident thermal irradiance feeding `evaluateDirectedEnergyTerminal()` → `evaluateBurnTerminal()`. Solid opaque cover stops optical lasers, while `glass` transmits at `0.92×`.
+  * **Magneto-Plasma (`plasma`)**: High-temperature plasmoid (`420 m/s` ballistics) decaying in atmospheric density (`airRatio * range`) and smoke, dealing localized spot burn trauma (`evaluateBurnTerminal`) plus `+28%` knockdown splash and `1.55×` energy-shield drain.
+  * **EMP / Ion Pulse (`emp`)**: Microwave/ion emitter propagating through non-shielded cover (attenuated by `steel >= 8 mm` Faraday walls), inflicting `3.5×` drain + `12.0 s` overload collapse on Energy Shields and `empDisruptedSec` (`8–60 s`) on Cyberware implants and `emp`-weak targets.
+* **Personal Energy Shields & Subdermal Cyberware (`interceptEnergyShield`, `simulateTerminalBallistics`)**:
+  * Active `combatant.energyShield` intercepts incoming projectile/energy loads (`incomingKj`) **before** Body Armor or Tissue. Shields drain capacitor energy (`currentKj`), trigger recharge cooldown (`regenDelaySec`) on hit, deflect shots cleanly when capacity covers the load, and allow leaked/saturated energy fractions through on collapse.
+  * `subdermal_weave` cyberware applies an internal `3.5 mm eq` ceramic/aramid stop layer (`Step 2.5`) after outer body armor before tissue trauma.
+* **Black-Powder Ignition & Muzzle Smoke (`isBlackPowder`)**: High ambient humidity (`>= 74% RH`) or wet fog (`visibilityM <= 450 m`) triggers a damp-powder misfire check (`10–26%`, bypassed by Luck); successful shots emit a wind-drifted `22 s` sulfurous white muzzle smoke puff into `db.map.smokeClouds`.
+
+---
 [← Core & Stats](core-and-stats.md) · [Next: Explosives & Burns →](explosives-and-burns.md)

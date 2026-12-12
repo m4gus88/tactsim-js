@@ -377,6 +377,7 @@ export async function renderSimulationResults(
       impactVelocity: shotRes.impactVelocity,
       muzzleVelMs: shotRes.internal?.muzzleVelocityMs || shotRes.impactVelocity,
       angleOfFallDeg: shotRes.angleOfFallDeg,
+      energyShot: shotRes.energyShot || null,
       info: renderInfo.shotInfos[idx]
     })),
     targetCombatant,
@@ -444,8 +445,11 @@ export async function renderSimulationResults(
 
   const organNames = [...new Set((selInfo.anatomyHits || []).map((h) => h.organ))];
   const organsLabel = organNames.length > 0 ? ' (' + organNames.join(', ') + ')' : '';
-  zoneEl.textContent = selInfo.hitZone + organsLabel;
-  zoneEl.style.color = selInfo.hitZone === 'Miss' ? '#8b949e' : '#ff6b6b';
+  const suppTag = burstData?.suppressionOutcome
+    ? ` • ${burstData.suppressionOutcome.tierLabel} (${burstData.suppressionOutcome.suppressionPct}%)`
+    : '';
+  zoneEl.textContent = selInfo.hitZone + organsLabel + suppTag;
+  zoneEl.style.color = selInfo.hitZone === 'Miss' ? (burstData?.suppressionOutcome ? '#fdba74' : '#8b949e') : '#ff6b6b';
 
   if (result.dispersion) {
     const d = result.dispersion;
@@ -465,7 +469,7 @@ export async function renderSimulationResults(
     const extraSuffix = extraTags.length > 0 ? ' • ' + extraTags.join(' • ') : '';
     document.getElementById('res-dispersion-detail').textContent =
       d.weapon.radialMoa.toFixed(2) + ' / ' + s.radialMoa.toFixed(2) + ' MOA' + extraSuffix;
-    const rollTag = (s.isAutoRoll ? 'Auto ' : '') + s.d100Roll;
+    const rollTag = (s.isAutoRoll ? 'Auto ' : '') + s.d100Roll + (burstData?.luckSpent ? ' [★ Luck]' : '');
     const clkTag = (s.isAutoClock ? 'Auto ' : '') + s.clockLabel;
     document.getElementById('res-shooter-roll').textContent =
       'd100: ' + rollTag + ' @ ' + clkTag + ' (1σ ' + s.totalSigmaMoa.toFixed(2) + ' MOA)';
@@ -491,16 +495,31 @@ export async function renderSimulationResults(
 
   renderInternalLaunchStats(result.internal || null);
 
-  document.getElementById('res-tof').textContent = result.timeOfFlight.toFixed(3) + ' s';
-  document.getElementById('res-vel').textContent = result.impactVelocity.toFixed(1) + ' m/s';
-  document.getElementById('res-energy').textContent = Math.round(result.impactEnergyJ) + ' J';
-  document.getElementById('res-drop').textContent = fmtSigned(result.verticalDropCm) + ' cm';
-  document.getElementById('res-wind').textContent = fmtSigned(result.windageDriftCm) + ' cm';
-  document.getElementById('res-coriolis').textContent =
-    fmtSigned(result.coriolisHorizCm) + ' / ' + fmtSigned(result.coriolisVertCm) + ' cm';
-  document.getElementById('res-spin').textContent = fmtSigned(result.spinDriftCm) + ' cm';
-  document.getElementById('res-mach').textContent = 'Mach ' + result.terminalMach.toFixed(2);
-  document.getElementById('res-angle').textContent = result.angleOfFallDeg.toFixed(2) + '°';
+  if (result.energyShot) {
+    const es = result.energyShot;
+    document.getElementById('res-tof').textContent = es.mode === 'plasma' ? `${es.flightTimeSec.toFixed(3)} s` : 'Speed of Light (0 ms)';
+    document.getElementById('res-vel').textContent = `${es.modeLabel.split(' ')[0]} (${es.transmissionPct}% Trans)`;
+    document.getElementById('res-energy').textContent = es.mode === 'emp'
+      ? `${es.empYieldKj.toFixed(2)} kJ EMP`
+      : `${es.heatFluxKwM2.toFixed(0)} kW/m² × ${es.pulseSec.toFixed(2)}s`;
+    document.getElementById('res-drop').textContent = fmtSigned(result.verticalDropCm) + ' cm';
+    document.getElementById('res-wind').textContent = '0.0 cm';
+    document.getElementById('res-coriolis').textContent = '0.0 / 0.0 cm';
+    document.getElementById('res-spin').textContent = '0.0 cm';
+    document.getElementById('res-mach').textContent = es.mode === 'emp' ? 'EM Wave' : (es.mode === 'plasma' ? 'Plasmoid' : 'Coherent IR');
+    document.getElementById('res-angle').textContent = result.angleOfFallDeg.toFixed(2) + '°';
+  } else {
+    document.getElementById('res-tof').textContent = result.timeOfFlight.toFixed(3) + ' s';
+    document.getElementById('res-vel').textContent = result.impactVelocity.toFixed(1) + ' m/s';
+    document.getElementById('res-energy').textContent = Math.round(result.impactEnergyJ) + ' J';
+    document.getElementById('res-drop').textContent = fmtSigned(result.verticalDropCm) + ' cm';
+    document.getElementById('res-wind').textContent = fmtSigned(result.windageDriftCm) + ' cm';
+    document.getElementById('res-coriolis').textContent =
+      fmtSigned(result.coriolisHorizCm) + ' / ' + fmtSigned(result.coriolisVertCm) + ' cm';
+    document.getElementById('res-spin').textContent = fmtSigned(result.spinDriftCm) + ' cm';
+    document.getElementById('res-mach').textContent = 'Mach ' + result.terminalMach.toFixed(2);
+    document.getElementById('res-angle').textContent = result.angleOfFallDeg.toFixed(2) + '°';
+  }
   renderWorkbenchImpairmentCallout([{ role: 'Attacker', combatant: mapContext?.shooter }]);
 
   await applySecondaryTargetPlaneView({

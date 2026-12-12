@@ -2,11 +2,11 @@
   <div class="modal-window modal-settings">
     <div class="modal-header">
       <div class="set-header-title">
-        <h2>Realism &amp; Difficulty Settings</h2>
-        <span class="badge" id="set-mode-badge">Realistic Baseline (1.00×)</span>
+        <h2>Campaign Genre, Realism &amp; Difficulty Settings</h2>
+        <span class="badge" id="set-mode-badge">Modern Realistic • 1.00×</span>
       </div>
       <div class="set-header-actions">
-        <button type="button" class="btn btn-sm" id="btn-set-reset" title="Reset all realism and difficulty sliders to 1.00× Realistic Baseline">Reset to Realistic</button>
+        <button type="button" class="btn btn-sm" id="btn-set-reset" title="Reset genre, medical era, features &amp; sliders to Modern Realistic Baseline">Reset to Realistic</button>
         <button type="button" class="btn btn-sm" id="btn-set-export" title="Export only Game Settings as a portable JSON preset">Export Settings JSON</button>
         <button type="button" class="btn btn-sm" id="btn-set-import" title="Import Settings from a JSON file">Import JSON</button>
         <button type="button" class="btn btn-sm" id="btn-close-settings">✕ Close</button>
@@ -14,8 +14,24 @@
     </div>
 
     <div class="set-modal-body">
+      <section class="set-genre-panel">
+        <div class="set-genre-head">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="set-presets-lbl">Campaign Genre &amp; Era Profile:</span>
+            <span class="muted-text" id="set-genre-summary" style="font-size:0.75rem;"></span>
+          </div>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <label for="set-medical-era-select" class="set-presets-lbl" style="font-size:0.72rem;">Medical Era:</label>
+            <select id="set-medical-era-select" class="input-sm" title="Caps available medical interventions, Aid Station / Hospital survival &amp; sepsis rates"></select>
+            <button type="button" class="btn btn-sm btn-accent-outline" id="btn-set-load-pack" title="Open Import JSON dialog pre-loaded with this genre's bundled gear pack">Load Era Gear Pack…</button>
+          </div>
+        </div>
+        <div class="set-presets-btns" id="set-genre-btns"></div>
+        <div class="set-features-grid" id="set-features-grid"></div>
+      </section>
+
       <div class="set-presets-bar">
-        <span class="set-presets-lbl">Difficulty Presets:</span>
+        <span class="set-presets-lbl">Difficulty Sliders Preset:</span>
         <div class="set-presets-btns" id="set-presets-btns"></div>
       </div>
 
@@ -44,7 +60,7 @@
       </div>
 
       <div class="set-footer-note muted-text">
-        Default (1.00×) uses the unscaled realistic physics &amp; medical simulation. Lower deadliness/bleeding/penalties to make survival &amp; combat more forgiving, or raise them for brutal lethality.
+        Default (`Modern Realistic`, `1.00×`) keeps all modern tools active and uses unscaled physics &amp; medical simulation. Switch Genre Profile to hide non-matching tools, adjust Medical Era &amp; delayed wound sepsis, or tune difficulty sliders anytime.
       </div>
     </div>
   </div>
@@ -62,4 +78,11 @@
     <input type="range" class="set-slider" />
     <div class="set-row-hint muted-text"></div>
   </div>
+</template>
+
+<template id="tpl-settings-feature-chk">
+  <label class="set-feature-chip">
+    <input type="checkbox" class="set-feature-check" />
+    <span class="set-feature-lbl"></span>
+  </label>
 </template>

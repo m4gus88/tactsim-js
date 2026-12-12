@@ -1,0 +1,58 @@
+<div class="modal-backdrop hidden" id="magic-modal">
+  <div class="modal-window modal-sm">
+    <div class="modal-header">
+      <h3>Magic, Arcana &amp; Alchemy</h3>
+      <button type="button" class="btn btn-sm" id="btn-close-magic">✕</button>
+    </div>
+    <div class="modal-form-single">
+      <div class="muted-text" style="font-size:0.78rem; margin-bottom:8px;">
+        Casts spells and alchemical brews coupled directly to <strong>Anaerobic Fatigue</strong>, <strong>Blood Sacrifice</strong>, or <strong>Sanity</strong>, feeding Stoll-Chianta burns, IEC electric shock, thermal drops, and ATLS medical states.
+      </div>
+      <div class="form-row">
+        <label for="magic-caster-select">Caster / Brewer</label>
+        <select id="magic-caster-select"></select>
+      </div>
+      <div class="form-row">
+        <label for="magic-target-select">Target / Recipient</label>
+        <select id="magic-target-select"></select>
+      </div>
+      <div class="form-row">
+        <label for="magic-spell-select">Spell / Formula</label>
+        <select id="magic-spell-select"></select>
+      </div>
+      <div class="muted-text" id="magic-spell-summary" style="font-size:0.76rem; padding:4px 0 8px;"></div>
+      <div class="form-row" id="magic-cost-mode-row">
+        <label for="magic-cost-mode">Fuel / Cost Channel</label>
+        <select id="magic-cost-mode"></select>
+      </div>
+      <div class="form-row">
+        <label for="magic-overcharge">Overcharge / Scale</label>
+        <div class="split-input">
+          <input type="range" id="magic-overcharge" min="0.5" max="2.0" step="0.1" value="1.0" />
+          <span id="magic-overcharge-val" style="min-width:44px; text-align:right;">1.0×</span>
+        </div>
+      </div>
+      <div class="form-row">
+        <label for="magic-range-m">Range (m)</label>
+        <input type="number" id="magic-range-m" min="0" max="250" step="1" value="15" />
+      </div>
+      <div class="form-row">
+        <label for="magic-d100-roll">Custom d100 Roll (Optional)</label>
+        <input type="number" id="magic-d100-roll" min="1" max="100" step="1" placeholder="Auto roll" />
+      </div>
+      <div class="info-callout" id="magic-preview-box" style="margin-top:6px;">
+        <div class="info-callout-title" id="magic-preview-title">—</div>
+        <div class="muted-text" id="magic-preview-detail" style="font-size:0.78rem;"></div>
+      </div>
+      <div class="info-callout hidden" id="magic-result-box" style="margin-top:8px;">
+        <div class="info-callout-title" id="magic-result-title">—</div>
+        <div id="magic-result-caster" style="font-size:0.78rem;"></div>
+        <div id="magic-result-effect" style="font-size:0.80rem; margin-top:2px;"></div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-cast-magic">Cast / Apply Effect</button>
+        <button type="button" class="btn btn-sm" id="btn-done-magic">Close</button>
+      </div>
+    </div>
+  </div>
+</div>

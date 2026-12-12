@@ -18,6 +18,7 @@ import {
   VEHICLE_AMMO
 } from '../vehicle-weapons.js';
 import { computeEffectiveCapabilities } from '../medical.js';
+import { getGameSettings } from '../settings.js';
 import { loadVehicleSilhouetteSvg, mountVehicleSvgSpec } from '../loader.js';
 import { renderVehicleMapSvg, CHASE_OBSTACLE_PRESETS } from '../vehicle-map.js';
 import { CHASE_OBJECT_PRESETS, TRAFFIC_DENSITY_PRESETS, TRAFFIC_FLOW_MODES } from '../map-objects.js';
@@ -34,7 +35,9 @@ export function refreshVehicleArchetypeSelects() {
     if (!sel) return;
     const prev = sel.value;
     sel.replaceChildren();
+    const showScifi = Boolean(getGameSettings()?.enabledFeatures?.scifiRules);
     Object.values(getAllVehicleArchetypes()).forEach((a) => {
+      if (a.scifiOnly && !showScifi) return;
       const opt = document.createElement('option');
       opt.value = a.key;
       opt.textContent = `${a.category === 'military' ? '[MIL] ' : '[CIV] '}${a.label}${a.isCustom ? ' [Custom]' : ''}`;

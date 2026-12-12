@@ -7,6 +7,8 @@ import {
   UNDERBARREL_PRESETS
 } from '../attachments.js';
 import { getSpeciesLimbs, getLimbLabel } from '../species.js';
+import { getGameSettings, getMedicalEraSpec, isTreatmentAvailableInEra } from '../settings.js';
+import { getSuppressionTier, getInsanityTier } from '../stress.js';
 import { VISION_OPTIC_PRESETS } from '../visibility.js';
 import {
   TREATMENT_CATALOG,
@@ -242,7 +244,54 @@ export function renderMedicalModal(db, combatantId, callbacks) {
   }
   if (hazReadoutEl) delete hazReadoutEl.dataset.hasCustomMsg;
 
+  // Combat Stress (Suppression & Sanity)
+  const gsMed = getGameSettings();
+  const suppPct = Math.round(med.suppressionPct || 0);
+  const suppTier = getSuppressionTier(suppPct);
+  const suppBadge = document.getElementById('med-supp-badge');
+  const suppIn = document.getElementById('med-supp-input');
+  const clearSuppBtn = document.getElementById('btn-med-clear-suppression');
+  if (suppBadge) {
+    suppBadge.textContent = `${suppTier.label} (${suppPct}%)`;
+    suppBadge.style.color = suppPct >= 58 ? '#fca5a5' : suppPct >= 24 ? '#fdba74' : '#9be9a8';
+  }
+  if (suppIn) {
+    suppIn.disabled = isDead;
+    if (document.activeElement !== suppIn) suppIn.value = suppPct;
+  }
+  if (clearSuppBtn) clearSuppBtn.disabled = isDead || suppPct <= 0;
+
+  const sanWrap = document.getElementById('med-horror-sanity-wrap');
+  const showHorror = Boolean(gsMed.enabledFeatures?.horrorRules);
+  if (sanWrap) {
+    sanWrap.classList.toggle('hidden', !showHorror);
+    if (showHorror) {
+      const sanVal = Math.round(med.sanityPct ?? 100);
+      const sanTier = getInsanityTier(sanVal, med.conditions);
+      const sanBadge = document.getElementById('med-san-badge');
+      if (sanBadge) {
+        sanBadge.textContent = `${sanVal}% (${sanTier.label})`;
+        sanBadge.style.color = sanVal <= 35 ? '#fca5a5' : sanVal <= 60 ? '#d8b4fe' : '#9be9a8';
+      }
+      ['btn-med-san-mild', 'btn-med-san-eldritch', 'btn-med-san-recover'].forEach((id) => {
+        const b = document.getElementById(id);
+        if (b) b.disabled = isDead;
+      });
+    }
+  }
+
   const agg = computeAggregateWoundPrognosis(med);
+  const eraSpec = agg.eraSpec || getMedicalEraSpec(getGameSettings());
+  const survTierSel = document.getElementById('med-survival-tier');
+  if (survTierSel) {
+    if (survTierSel.options[1]) survTierSel.options[1].textContent = eraSpec.aidStationLabel;
+    if (survTierSel.options[2]) survTierSel.options[2].textContent = eraSpec.hospitalLabel;
+  }
+  const aidLblEl = document.querySelector('#med-combined-prognosis-box .surv-card:nth-child(2) .surv-tier');
+  const hospLblEl = document.querySelector('#med-combined-prognosis-box .surv-card:nth-child(3) .surv-tier');
+  if (aidLblEl) aidLblEl.textContent = eraSpec.aidStationLabel;
+  if (hospLblEl) hospLblEl.textContent = eraSpec.hospitalLabel;
+
   const critEl = document.getElementById('med-comb-crit');
   const stabEl = document.getElementById('med-comb-stab');
   const rollOutEl = document.getElementById('med-comb-roll-outcome');
@@ -252,7 +301,8 @@ export function renderMedicalModal(db, combatantId, callbacks) {
     critEl.style.color = agg.criticalExpired ? '#ff4d4d' : (Number.isFinite(agg.criticalRemainingSec) && agg.criticalRemainingSec <= 300 ? '#ff6b6b' : '');
   }
   if (stabEl) {
-    stabEl.textContent = agg.criticalRateNote ? agg.criticalRateNote + ' • ' + agg.stabilizationNote : agg.stabilizationNote;
+    const noteText = agg.criticalRateNote ? agg.criticalRateNote + ' • ' + agg.stabilizationNote : agg.stabilizationNote;
+    stabEl.textContent = `${noteText} • Care Era: ${eraSpec.label.split(' (')[0]}`;
   }
   if (rollOutEl && rollNoteEl) {
     if (med.lastSurvivalRoll) {
@@ -421,7 +471,8 @@ export function renderMedicalModal(db, combatantId, callbacks) {
   const trTpl = document.getElementById('tpl-med-treatment');
   if (trList && trTpl) {
     trList.replaceChildren();
-    TREATMENT_CATALOG.forEach((t) => {
+    const curEra = getGameSettings().medicalEra || 'modern';
+    TREATMENT_CATALOG.filter((t) => Boolean(med.treatments[t.key]) || isTreatmentAvailableInEra(t, curEra)).forEach((t) => {
       const isApplied = Boolean(med.treatments[t.key]);
       const frag = trTpl.content.cloneNode(true);
       frag.querySelector('.med-tr-name').textContent = t.label + (isApplied ? ' [ACTIVE]' : '');

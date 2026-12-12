@@ -8,10 +8,19 @@ import {
 import {
   SPECIES_CATALOG,
   HUMAN_STANCE_PRESETS,
+  TRAIT_WEAKNESS_CATALOG,
   getAllSpeciesCatalog,
   getSpeciesSpec,
-  normalizePostureForSpecies
+  normalizePostureForSpecies,
+  resolveCombatantPhysiologyTraits,
+  normalizePhysiologyTraits
 } from '../species.js';
+import {
+  CYBERWARE_CATALOG,
+  ENERGY_SHIELD_PRESETS,
+  normalizeCyberwareList
+} from '../scifi.js';
+import { getGameSettings } from '../settings.js';
 import {
   VEHICLE_ARCHETYPES,
   VEHICLE_SILHOUETTE_TYPES,
@@ -94,7 +103,12 @@ function flattenSpeciesFormSource(sp) {
     boxWStanding: s.boxWidthByPosture?.Standing ?? 125,
     groundYProne: s.groundYByPosture?.Prone ?? -14,
     maxHProne: s.maxHeightByPosture?.Prone ?? 34,
-    aimYProne: s.defaultAimYByPosture?.Prone ?? -2
+    aimYProne: s.defaultAimYByPosture?.Prone ?? -2,
+    traitBloodless: Boolean(s.traits?.bloodless),
+    traitPainless: Boolean(s.traits?.painless),
+    traitNonBreathing: Boolean(s.traits?.nonBreathing),
+    traitStunImmune: Boolean(s.traits?.stunImmune),
+    traitRegenPerHour: s.traits?.regenPerHour ?? 0
   };
 }
 
@@ -274,6 +288,10 @@ function syncConditionalFormVisibility(formEl, activeTab) {
     });
     formEl.querySelectorAll('[data-ubgl-only="true"]').forEach((el) => {
       el.classList.toggle('hidden', spSpec.isAnimal || !hasUbgl);
+    });
+    const showScifi = Boolean(getGameSettings()?.enabledFeatures?.scifiRules);
+    formEl.querySelectorAll('[data-scifi-only="true"]').forEach((el) => {
+      el.classList.toggle('hidden', !showScifi);
     });
     const posSel = formEl.elements.namedItem('posture');
     if (posSel) {
@@ -540,6 +558,8 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
     const gripSel = formEl.querySelector('[name="gripMod"]');
     const ubSel = formEl.querySelector('[name="underbarrel"]');
     const glAmmoSel = formEl.querySelector('[name="glAmmoId"]');
+    const mountSel = formEl.querySelector('[name="mountId"]');
+    const shieldPresetSel = formEl.querySelector('[name="energyShieldPreset"]');
     if (spSel) Object.entries(getAllSpeciesCatalog()).forEach(([k, s]) => spSel.add(new Option(s.label, k)));
     if (stanceSel) Object.entries(HUMAN_STANCE_PRESETS).forEach(([k, st]) => stanceSel.add(new Option(st.label, k)));
     if (wpnSel) {
@@ -566,6 +586,38 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
         glAmmoSel.add(new Option(e.name, e.id));
       });
     }
+    if (mountSel) {
+      mountSel.add(new Option('Unmounted (On Foot)', ''));
+      (db.combatants || []).filter((c) => c.id !== currentItem?.id && getSpeciesSpec(c).isAnimal).forEach((m) => {
+        mountSel.add(new Option(m.name + ' (' + getSpeciesSpec(m).shortLabel + ')', m.id));
+      });
+    }
+    if (shieldPresetSel) {
+      Object.values(ENERGY_SHIELD_PRESETS).forEach((pr) => shieldPresetSel.add(new Option(pr.label, pr.key)));
+    }
+    const chkTpl = document.getElementById('tpl-dm-check-opt');
+    const populateChkGrid = (gridId, items, fieldName, selectedSet) => {
+      const gridEl = formEl.querySelector('#' + gridId);
+      if (!gridEl || !chkTpl) return;
+      gridEl.replaceChildren();
+      items.forEach((it) => {
+        const frag = chkTpl.content.cloneNode(true);
+        const lbl = frag.querySelector('.dm-martial-opt');
+        const chk = frag.querySelector('input[type="checkbox"]');
+        const span = frag.querySelector('.dm-martial-lbl');
+        if (chk) {
+          chk.name = fieldName;
+          chk.value = it.key;
+          chk.checked = selectedSet.has(it.key);
+        }
+        if (span) span.textContent = it.label;
+        if (lbl && it.hint) lbl.title = it.hint;
+        gridEl.appendChild(frag);
+      });
+    };
+    const charTraits = resolveCombatantPhysiologyTraits(currentItem || {});
+    populateChkGrid('dm-char-weakness-grid', TRAIT_WEAKNESS_CATALOG, 'traitWeaknesses', new Set(charTraits.weaknesses || []));
+    populateChkGrid('dm-char-cyberware-grid', CYBERWARE_CATALOG, 'cyberware', new Set(normalizeCyberwareList(currentItem?.cyberware)));
     const maGrid = formEl.querySelector('#dm-martial-grid');
     const maTpl = document.getElementById('tpl-dm-martial-opt');
     if (maGrid && maTpl) {
@@ -589,10 +641,10 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
 
   const firstWeapon = db.weapons.at(0) || null;
   const defaults = {
-    characters: { name: '', species: 'human', stance: 'auto', weaponId: firstWeapon?.id ?? '', ammoId: db.ammo.at(0)?.id ?? '', ammoInMag: firstWeapon ? (Number.isFinite(firstWeapon.magCapacity) ? firstWeapon.magCapacity : 30) : '', meleeWeaponId: db.meleeWeapons?.find((m) => m.id !== 'mwpn_unarmed' && m.era !== 'natural')?.id || 'mwpn_unarmed', shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, zeroRangeM: 50, skill: 5, marksmanship: 5, archerySkill: 5, meleeSkill: 5, throwSkill: 5, strength: 5, agility: 5, endurance: 5, muzzleDevice: 'none', weaponOptic: 'standard', stockMod: 'standard', gripMod: 'standard', underbarrel: 'none', glAmmoId: '', glRoundsLeft: 1, choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none', ppeGear: 'none' },
-    weapons: { name: '', weaponCategory: 'firearm', hands: '', launcherCaliber: '40x46', bowProfile: 'recurve', drawWeightLbs: 70, drawLengthIn: 29, braceHeightIn: 6.5, bowEfficiency: 0.78, virtualMassGrains: 220, sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0, massKg: 3.8, cyclicRpm: 600, magCapacity: 30 },
-    ammo: { name: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, pelletCount: 1, boreDiameterMm: 0, wadMassGrains: 0, patternModifier: 1.0, ballisticCoefficient: 0.505, dragModel: 'G1', bulletType: 'FMJ', tipAreaMm2: 14.0, bladeWidthMm: 26.0, caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
-    meleeWeapons: { name: '', era: 'modern', grip: '1h', massKg: 0.5, lengthM: 0.45, balancePct: 0.5, reachMinM: 0.25, reachMaxM: 1.25, parryRating: 0.65, swingDamageType: 'cut', swingContactLenCm: 8.5, thrustDamageType: 'pierce', thrustTipAreaMm2: 5.5 },
+    characters: { name: '', species: 'human', stance: 'auto', weaponId: firstWeapon?.id ?? '', ammoId: db.ammo.at(0)?.id ?? '', ammoInMag: firstWeapon ? (Number.isFinite(firstWeapon.magCapacity) ? firstWeapon.magCapacity : 30) : '', meleeWeaponId: db.meleeWeapons?.find((m) => m.id !== 'mwpn_unarmed' && m.era !== 'natural')?.id || 'mwpn_unarmed', shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, luckMax: 0, isMook: false, mountId: '', zeroRangeM: 50, skill: 5, marksmanship: 5, archerySkill: 5, meleeSkill: 5, throwSkill: 5, strength: 5, agility: 5, endurance: 5, muzzleDevice: 'none', weaponOptic: 'standard', stockMod: 'standard', gripMod: 'standard', underbarrel: 'none', glAmmoId: '', glRoundsLeft: 1, choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none', ppeGear: 'none', traitBloodless: false, traitPainless: false, traitNonBreathing: false, traitStunImmune: false, traitRegenPerHour: 0, energyShieldPreset: 'none' },
+    weapons: { name: '', weaponCategory: 'firearm', energyWeaponType: 'none', isBlackPowder: false, hands: '', launcherCaliber: '40x46', bowProfile: 'recurve', drawWeightLbs: 70, drawLengthIn: 29, braceHeightIn: 6.5, bowEfficiency: 0.78, virtualMassGrains: 220, sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0, massKg: 3.8, cyclicRpm: 600, magCapacity: 30 },
+    ammo: { name: '', materialTag: 'none', energyWeaponType: 'none', beamPowerKw: '', empYieldKj: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, pelletCount: 1, boreDiameterMm: 0, wadMassGrains: 0, patternModifier: 1.0, ballisticCoefficient: 0.505, dragModel: 'G1', bulletType: 'FMJ', tipAreaMm2: 14.0, bladeWidthMm: 26.0, caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
+    meleeWeapons: { name: '', era: 'modern', grip: '1h', materialTag: 'none', massKg: 0.5, lengthM: 0.45, balancePct: 0.5, reachMinM: 0.25, reachMaxM: 1.25, parryRating: 0.65, swingDamageType: 'cut', swingContactLenCm: 8.5, thrustDamageType: 'pierce', thrustTipAreaMm2: 5.5 },
     shields: { name: '', era: 'modern', widthCm: 48, heightCm: 76, massKg: 3.2, parryBonus: 0.28, passiveCoverFrac: 0.40, cutDefeatJ: 600, pierceDefeatJ: 400, bluntDamping: 0.65 },
     armors: { name: '', slot: 'body', era: 'modern', coversMode: 'thorax_abd', massKg: 4.5, thicknessMm: 8.0, rho: 1440, ryieldMpa: 1350, apFactor: 0.45, spitzerCut: 0.25, bfdScale: 0.90, cutDefeatJ: 120, pierceDefeatJ: 40, pierceTipFactor: 0.45, bluntDamping: 0.25, flashAtten: 0.80, sustainedFactor: 0.36, meltRisk: 'false' },
     explosives: { name: '', category: 'frag', delivery: 'thrown', launcherCaliber: '40x46', muzzleVelMs: 76, projMassG: 185, armingDistM: 14, detonateOnImpact: 'false', bounceAirburstHeightM: 0, shapedChargePenMm: 0, totalMassG: 400, fillerMassG: 180, tntEquiv: 1.35, caseMassG: 205, fragCount: 1150, fragMeanGrains: 2.2, gurneyConstMs: 2770, fuseSec: 4.5, diameterMm: 64, restitution: 0.35, smokeRadiusM: 6.0, smokeDurationSec: 90, smokeDensity: 0.95 },
@@ -602,7 +654,37 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   }[activeTab];
 
   let source = currentItem || defaults;
-  if (activeTab === 'customSpecies') {
+  if (activeTab === 'characters' && currentItem) {
+    const tr = resolveCombatantPhysiologyTraits(currentItem);
+    source = Object.assign({}, currentItem, {
+      mountId: currentItem.mountId || '',
+      traitBloodless: tr.bloodless,
+      traitPainless: tr.painless,
+      traitNonBreathing: tr.nonBreathing,
+      traitStunImmune: tr.stunImmune,
+      traitRegenPerHour: tr.regenPerHour || 0,
+      energyShieldPreset: currentItem.energyShield?.enabled ? (currentItem.energyShield.presetKey || 'combat_rig') : 'none'
+    });
+  } else if (activeTab === 'customSpecies') {
+    const spTraits = normalizePhysiologyTraits((currentItem || SPECIES_CATALOG.canine)?.traits);
+    const spWeakGrid = formEl.querySelector('#dm-sp-weakness-grid');
+    const chkTplSp = document.getElementById('tpl-dm-check-opt');
+    if (spWeakGrid && chkTplSp) {
+      spWeakGrid.replaceChildren();
+      const wSet = new Set(spTraits.weaknesses || []);
+      TRAIT_WEAKNESS_CATALOG.forEach((it) => {
+        const frag = chkTplSp.content.cloneNode(true);
+        const chk = frag.querySelector('input[type="checkbox"]');
+        const span = frag.querySelector('.dm-martial-lbl');
+        if (chk) {
+          chk.name = 'traitWeaknesses';
+          chk.value = it.key;
+          chk.checked = wSet.has(it.key);
+        }
+        if (span) span.textContent = it.label;
+        spWeakGrid.appendChild(frag);
+      });
+    }
     const cloneSrcSel = formEl.querySelector('#dm-sp-clone-src');
     const silBaseSel = formEl.elements.namedItem('silhouetteBase');
     const natMeleeSel = formEl.elements.namedItem('defaultMeleeWeaponId');
@@ -880,8 +962,27 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
     e.preventDefault();
     const fd = new FormData(formEl);
     const data = Object.fromEntries(fd.entries());
-    if (activeTab === 'characters') data.martialArts = fd.getAll('martialArts');
-    if (activeTab === 'customSpecies') data.spPostures = fd.getAll('spPostures');
+    if (activeTab === 'characters') {
+      data.martialArts = fd.getAll('martialArts');
+      data.traitWeaknesses = fd.getAll('traitWeaknesses');
+      data.cyberware = fd.getAll('cyberware');
+      data.isMook = Boolean(formEl.elements.namedItem('isMook')?.checked);
+      data.traitBloodless = Boolean(formEl.elements.namedItem('traitBloodless')?.checked);
+      data.traitPainless = Boolean(formEl.elements.namedItem('traitPainless')?.checked);
+      data.traitNonBreathing = Boolean(formEl.elements.namedItem('traitNonBreathing')?.checked);
+      data.traitStunImmune = Boolean(formEl.elements.namedItem('traitStunImmune')?.checked);
+    }
+    if (activeTab === 'weapons') {
+      data.isBlackPowder = Boolean(formEl.elements.namedItem('isBlackPowder')?.checked);
+    }
+    if (activeTab === 'customSpecies') {
+      data.spPostures = fd.getAll('spPostures');
+      data.traitWeaknesses = fd.getAll('traitWeaknesses');
+      data.traitBloodless = Boolean(formEl.elements.namedItem('traitBloodless')?.checked);
+      data.traitPainless = Boolean(formEl.elements.namedItem('traitPainless')?.checked);
+      data.traitNonBreathing = Boolean(formEl.elements.namedItem('traitNonBreathing')?.checked);
+      data.traitStunImmune = Boolean(formEl.elements.namedItem('traitStunImmune')?.checked);
+    }
     if (activeTab === 'customVehicleArchetypes') {
       data.hasAbs = Boolean(formEl.elements.namedItem('hasAbs')?.checked);
       data.hasEsc = Boolean(formEl.elements.namedItem('hasEsc')?.checked);
@@ -899,8 +1000,27 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
     copyBtn?.addEventListener('click', () => {
       const fd = new FormData(formEl);
       const data = Object.fromEntries(fd.entries());
-      if (activeTab === 'characters') data.martialArts = fd.getAll('martialArts');
-      if (activeTab === 'customSpecies') data.spPostures = fd.getAll('spPostures');
+      if (activeTab === 'characters') {
+        data.martialArts = fd.getAll('martialArts');
+        data.traitWeaknesses = fd.getAll('traitWeaknesses');
+        data.cyberware = fd.getAll('cyberware');
+        data.isMook = Boolean(formEl.elements.namedItem('isMook')?.checked);
+        data.traitBloodless = Boolean(formEl.elements.namedItem('traitBloodless')?.checked);
+        data.traitPainless = Boolean(formEl.elements.namedItem('traitPainless')?.checked);
+        data.traitNonBreathing = Boolean(formEl.elements.namedItem('traitNonBreathing')?.checked);
+        data.traitStunImmune = Boolean(formEl.elements.namedItem('traitStunImmune')?.checked);
+      }
+      if (activeTab === 'weapons') {
+        data.isBlackPowder = Boolean(formEl.elements.namedItem('isBlackPowder')?.checked);
+      }
+      if (activeTab === 'customSpecies') {
+        data.spPostures = fd.getAll('spPostures');
+        data.traitWeaknesses = fd.getAll('traitWeaknesses');
+        data.traitBloodless = Boolean(formEl.elements.namedItem('traitBloodless')?.checked);
+        data.traitPainless = Boolean(formEl.elements.namedItem('traitPainless')?.checked);
+        data.traitNonBreathing = Boolean(formEl.elements.namedItem('traitNonBreathing')?.checked);
+        data.traitStunImmune = Boolean(formEl.elements.namedItem('traitStunImmune')?.checked);
+      }
       if (activeTab === 'customVehicleArchetypes') {
         data.hasAbs = Boolean(formEl.elements.namedItem('hasAbs')?.checked);
         data.hasEsc = Boolean(formEl.elements.namedItem('hasEsc')?.checked);
@@ -935,7 +1055,10 @@ export function applyDataManagerFormValues(formEl, activeTab, source) {
   if (!formEl || !source) return;
   Object.entries(source).forEach(([key, val]) => {
     const field = formEl.elements.namedItem(key);
-    if (field && val !== undefined) field.value = val === null ? '' : val;
+    if (field && val !== undefined) {
+      if (field.type === 'checkbox') field.checked = Boolean(val);
+      else field.value = val === null ? '' : val;
+    }
   });
   syncConditionalFormVisibility(formEl, activeTab);
   if (activeTab === 'characters') {

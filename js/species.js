@@ -1,3 +1,41 @@
+export const TRAIT_WEAKNESS_CATALOG = Object.freeze([
+  { key: 'fire', label: 'Fire / Thermal Heat' },
+  { key: 'silver', label: 'Silvered Weapons' },
+  { key: 'cold_iron', label: 'Cold Iron / Pure Steel' },
+  { key: 'emp', label: 'EMP / Ion Surge' },
+  { key: 'radiant', label: 'Sunlight / Radiant' },
+  { key: 'salt', label: 'Salt / Caustic Chemical' }
+]);
+
+export const DEFAULT_PHYSIOLOGY_TRAITS = Object.freeze({
+  bloodless: false,
+  painless: false,
+  nonBreathing: false,
+  stunImmune: false,
+  regenPerHour: 0,
+  weaknesses: []
+});
+
+const VALID_WEAKNESS_KEYS = new Set(TRAIT_WEAKNESS_CATALOG.map((w) => w.key));
+
+/**
+ * Normalize supernatural/alien/construct physiology traits and weaknesses.
+ */
+export function normalizePhysiologyTraits(rawTraits, fallback = null) {
+  const fb = fallback && typeof fallback === 'object' ? fallback : DEFAULT_PHYSIOLOGY_TRAITS;
+  const src = rawTraits && typeof rawTraits === 'object' ? rawTraits : {};
+  const regenRaw = Number(src.regenPerHour);
+  const weakSrc = Array.isArray(src.weaknesses) ? src.weaknesses : (Array.isArray(fb.weaknesses) ? fb.weaknesses : []);
+  return {
+    bloodless: src.bloodless !== undefined ? Boolean(src.bloodless) : Boolean(fb.bloodless),
+    painless: src.painless !== undefined ? Boolean(src.painless) : Boolean(fb.painless),
+    nonBreathing: src.nonBreathing !== undefined ? Boolean(src.nonBreathing) : Boolean(fb.nonBreathing),
+    stunImmune: src.stunImmune !== undefined ? Boolean(src.stunImmune) : Boolean(fb.stunImmune),
+    regenPerHour: Number.isFinite(regenRaw) ? Math.min(3600, Math.max(0, Math.round(regenRaw * 10) / 10)) : (Number(fb.regenPerHour) || 0),
+    weaknesses: [...new Set(weakSrc.map((w) => String(w || '').toLowerCase().trim()).filter((w) => VALID_WEAKNESS_KEYS.has(w)))]
+  };
+}
+
 export const SPECIES_CATALOG = {
   human: {
     key: 'human',
@@ -375,7 +413,8 @@ export function normalizeSpeciesDef(raw, idx = 0) {
       headOffsetM: nNum(src.tokenSpec?.headOffsetM, base.tokenSpec.headOffsetM, -2.0, 5.0),
       earShape: ['human', 'pointed', 'round', 'none', 'antler'].includes(src.tokenSpec?.earShape) ? src.tokenSpec.earShape : base.tokenSpec.earShape,
       color: typeof src.tokenSpec?.color === 'string' && src.tokenSpec.color.trim() ? src.tokenSpec.color.trim() : base.tokenSpec.color
-    }
+    },
+    traits: normalizePhysiologyTraits(src.traits, base.traits || DEFAULT_PHYSIOLOGY_TRAITS)
   };
 }
 
@@ -415,6 +454,18 @@ export function getSpeciesSpec(speciesOrCombatant) {
     : speciesOrCombatant;
   const all = getAllSpeciesCatalog();
   return all[normalizeSpeciesKey(key)] || SPECIES_CATALOG.human;
+}
+
+/**
+ * Merge base/custom species physiology traits with per-combatant trait overrides.
+ */
+export function resolveCombatantPhysiologyTraits(combatant) {
+  const sp = getSpeciesSpec(combatant);
+  const spTraits = normalizePhysiologyTraits(sp?.traits, DEFAULT_PHYSIOLOGY_TRAITS);
+  if (!combatant || typeof combatant !== 'object' || !combatant.traits || typeof combatant.traits !== 'object') {
+    return spTraits;
+  }
+  return normalizePhysiologyTraits(combatant.traits, spTraits);
 }
 
 export function normalizePostureForSpecies(speciesOrCombatant, posture) {

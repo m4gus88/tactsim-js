@@ -188,7 +188,13 @@ export function computeMeleeKinematics({
       closingSpeedMs = atkMotion.speedMs * 0.7;
     }
   }
-  const chargeBoostMs = closingSpeedMs > 0.2 ? Math.round(0.35 * Math.min(6.0, closingSpeedMs) * 100) / 100 : 0;
+  const isMountedCharge = Boolean(atkMotion?.isMounted && closingSpeedMs > 0.2);
+  const chargeBoostMs = closingSpeedMs > 0.2
+    ? (isMountedCharge ? Math.round(0.45 * Math.min(14.0, closingSpeedMs) * 100) / 100 : Math.round(0.35 * Math.min(6.0, closingSpeedMs) * 100) / 100)
+    : 0;
+  if (isMountedCharge) {
+    effectiveMassKg += modeProfile.mode === 'thrust' ? 10.5 : 4.5;
+  }
 
   const postureMult = attacker?.posture === 'Prone' ? 0.62 : attacker?.posture === 'Crouched' ? 0.90 : 1.0;
   const atkTer = terrain?.atkTerrain || null;
@@ -1354,6 +1360,7 @@ export function evaluateMeleeTerminal({
     isMelee: true,
     damageType: resolvedType,
     attackMode: kinematics.attackMode,
+    materialTag: atkWeapon?.materialTag || null,
     hitZone,
     hitLimb: resolvedHitLimb,
     zoneProfile,

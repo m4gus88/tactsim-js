@@ -17,8 +17,13 @@ import {
   normalizePostureForSpecies,
   normalizeSpeciesDef,
   syncCustomSpeciesCatalog,
-  getCustomSpeciesFallbackMap
+  getCustomSpeciesFallbackMap,
+  normalizePhysiologyTraits
 } from '../species.js';
+import {
+  normalizeCyberwareList,
+  normalizeEnergyShield
+} from '../scifi.js';
 import {
   syncCustomSilhouettesRegistry
 } from '../loader.js';
@@ -64,7 +69,8 @@ const DM_STRING_FIELDS = new Set([
   'shortLabel', 'isAnimal', 'silhouetteBase', 'canShoot', 'canParryWeapon', 'canUseShield',
   'defaultMeleeWeaponId', 'tokenEarShape', 'tokenColor', 'svgClass', 'dimsM', 'aeroStr', 'driveType',
   'restraintLevel', 'engLabel', 'engFuel', 'engTorqueStr', 'engPowerStr', 'engRpmStr', 'transType',
-  'gearRatiosStr', 'transMiscStr', 'armorMmStr', 'hasEra', 'seatsSpec', 'mountsSpec'
+  'gearRatiosStr', 'transMiscStr', 'armorMmStr', 'hasEra', 'seatsSpec', 'mountsSpec',
+  'mountId', 'energyShieldPreset', 'energyWeaponType', 'materialTag', 'cyberware', 'traitWeaknesses'
 ]);
 
 function syncAllDynamicRegistries() {
@@ -96,6 +102,8 @@ function parseDataManagerFormEntry(targetKey, id, formData, prev = null, cloneFr
   });
 
     if (targetKey === 'weapons') {
+      entry.isBlackPowder = Boolean(formData.isBlackPowder);
+      entry.energyWeaponType = formData.energyWeaponType || 'none';
       const parsedHands = parseInt(formData.hands, 10);
       if (parsedHands === 1 || parsedHands === 2) entry.hands = parsedHands;
       else delete entry.hands;
@@ -188,6 +196,42 @@ function parseDataManagerFormEntry(targetKey, id, formData, prev = null, cloneFr
     entry.species = spSpec.key;
     entry.canShoot = spSpec.canShoot;
     entry.posture = normalizePostureForSpecies(spSpec.key, entry.posture);
+    entry.isMook = Boolean(formData.isMook);
+    entry.mountId = !spSpec.isAnimal && typeof formData.mountId === 'string' && formData.mountId.trim() && formData.mountId !== id
+      ? formData.mountId.trim()
+      : null;
+    entry.traits = normalizePhysiologyTraits({
+      bloodless: Boolean(formData.traitBloodless),
+      painless: Boolean(formData.traitPainless),
+      nonBreathing: Boolean(formData.traitNonBreathing),
+      stunImmune: Boolean(formData.traitStunImmune),
+      regenPerHour: Number(formData.traitRegenPerHour) || 0,
+      weaknesses: Array.isArray(formData.traitWeaknesses) ? formData.traitWeaknesses : []
+    }, spSpec.traits);
+    entry.cyberware = spSpec.isAnimal ? [] : normalizeCyberwareList(formData.cyberware);
+    const shPresetKey = formData.energyShieldPreset || (prev?.energyShield?.enabled ? prev.energyShield.presetKey : 'none');
+    entry.energyShield = normalizeEnergyShield(
+      prev?.energyShield && prev.energyShield.presetKey === shPresetKey
+        ? prev.energyShield
+        : null,
+      shPresetKey
+    );
+    delete entry.traitBloodless;
+    delete entry.traitPainless;
+    delete entry.traitNonBreathing;
+    delete entry.traitStunImmune;
+    delete entry.traitRegenPerHour;
+    delete entry.traitWeaknesses;
+    delete entry.energyShieldPreset;
+    const lMax = Number.isFinite(Number(entry.luckMax)) ? Math.min(10, Math.max(0, Math.round(Number(entry.luckMax)))) : 0;
+    entry.luckMax = lMax;
+    if (prev && Number.isFinite(Number(prev.luckPoints))) {
+      entry.luckPoints = lMax > (prev.luckMax || 0)
+        ? Math.min(lMax, Math.max(0, prev.luckPoints + (lMax - (prev.luckMax || 0))))
+        : Math.min(lMax, Math.max(0, prev.luckPoints));
+    } else {
+      entry.luckPoints = lMax;
+    }
     if (spSpec.isAnimal) {
       entry.stance = 'auto';
       entry.weaponId = null;
@@ -304,6 +348,14 @@ function parseDataManagerFormEntry(targetKey, id, formData, prev = null, cloneFr
       midHeightByPosture: Object.assign({}, baseSpec.midHeightByPosture, { Standing: stM }),
       defaultAimYByPosture: Object.assign({}, baseSpec.defaultAimYByPosture, { Standing: stAim, Prone: prAim }),
       boxWidthByPosture: Object.assign({}, baseSpec.boxWidthByPosture, { Standing: stW }),
+      traits: normalizePhysiologyTraits({
+        bloodless: Boolean(formData.traitBloodless),
+        painless: Boolean(formData.traitPainless),
+        nonBreathing: Boolean(formData.traitNonBreathing),
+        stunImmune: Boolean(formData.traitStunImmune),
+        regenPerHour: Number(formData.traitRegenPerHour) || 0,
+        weaknesses: Array.isArray(formData.traitWeaknesses) ? formData.traitWeaknesses : []
+      }),
       tokenSpec: {
         widthM: entry.tokenWidthM,
         lengthM: entry.tokenLengthM,
@@ -1005,6 +1057,7 @@ export function bindDataModalsEvents() {
     updateImportSummary();
     document.getElementById('import-modal')?.classList.remove('hidden');
   };
+  appHooks.openImportModal = openImportModal;
 
   document.getElementById('btn-import-json')?.addEventListener('click', () => {
     document.getElementById('file-import-input').click();

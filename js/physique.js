@@ -129,14 +129,15 @@ function simulateAnaerobicRecoverySec({ combatant, medSnapshot, spSpec, encumbra
   return round1(t);
 }
 
-function estimateThrowRangeM(strength, heightCm, massKg, canThrow) {
+function estimateThrowRangeM(strength, heightCm, massKg, canThrow, gravityG = 1.0) {
   if (!canThrow) return 0;
   const vMax = computeMaxThrowSpeedMs(
     { strength, heightCm, posture: 'Standing' },
     { totalMassG: massKg * 1000 }
   );
+  const effG = 9.80665 * clamp(Number.isFinite(Number(gravityG)) ? Number(gravityG) : 1.0, 0.05, 5.0);
   // 43 deg release ballistic range with ~13% air drag loss for compact thrown objects
-  return round1((vMax * vMax * 0.997 / 9.80665) * 0.87);
+  return round1((vMax * vMax * 0.997 / effG) * (gravityG < 0.5 ? 0.94 : 0.87));
 }
 
 function computeStateMetrics({
@@ -160,18 +161,22 @@ function computeStateMetrics({
   canAct,
   medSnapshot,
   terrainMoveMult = 1.0,
-  grapplePower = 0
+  grapplePower = 0,
+  gravityG = 1.0
 }) {
   const bodyScale = clamp(Math.pow(massKg / 78, spSpec.isAnimal ? 0.72 : 0.68), 0.35, 3.8);
   const limbPullFactor = canAct ? (spSpec.isAnimal ? legMult : armMult * (0.45 + 0.55 * legMult)) : 0;
 
+  const gScale = clamp(Number.isFinite(Number(gravityG)) ? Number(gravityG) : 1.0, 0.05, 5.0);
+  // Lift/Carry capacities represent mass lifted against local gravity (Earth-kg equivalent scaled by 1/g for weight balance)
+  const liftGravMult = clamp(1 / gScale, 0.25, 4.0);
   // Two-hand deadlift / heavy lift (kg): str=5 @ 78kg -> ~128 kg; str=10 -> ~228 kg
-  const rawTwoHandLiftKg = (0.45 + 0.22 * Math.pow(str, 1.05)) * (bodyScale * 78) * (spSpec.isAnimal ? 1.15 : 1.0);
+  const rawTwoHandLiftKg = (0.45 + 0.22 * Math.pow(str, 1.05)) * (bodyScale * 78) * (spSpec.isAnimal ? 1.15 : 1.0) * liftGravMult;
   const twoHandLiftKg = round1(rawTwoHandLiftKg * limbPullFactor);
 
   // One-hand strict lift / overhead hold (kg): animals don't have hand lifts
   const oneHandArmOk = canAct && !spSpec.isAnimal && armMult > 0;
-  const rawOneHandLiftKg = encumbrance.baseLoadKg * 1.95 * (armMult >= 0.99 ? 1.0 : 0.92);
+  const rawOneHandLiftKg = encumbrance.baseLoadKg * 1.95 * (armMult >= 0.99 ? 1.0 : 0.92) * liftGravMult;
   const oneHandLiftKg = oneHandArmOk ? round1(rawOneHandLiftKg * (0.65 + 0.35 * legMult)) : 0;
 
   const carryCapacityKg = round1(twoHandLiftKg * 0.68);
@@ -190,11 +195,11 @@ function computeStateMetrics({
   const agiJumpFactor = 0.62 + 0.088 * agi;
   const strJumpFactor = 0.80 + 0.04 * str;
   const encJumpMult = clamp(encumbrance.moveEncMult, 0.2, 1.0);
-  const rawBroadM = (spSpec.isAnimal ? 2.4 : 1.92) * agiJumpFactor * strJumpFactor * encJumpMult * jumpHeightScale;
-  const rawVertCm = (spSpec.isAnimal ? 62 : 39) * agiJumpFactor * strJumpFactor * encJumpMult;
+  const rawBroadM = (spSpec.isAnimal ? 2.4 : 1.92) * agiJumpFactor * strJumpFactor * encJumpMult * jumpHeightScale * clamp(1 / Math.pow(gScale, 0.78), 0.3, 4.5);
+  const rawVertCm = (spSpec.isAnimal ? 62 : 39) * agiJumpFactor * strJumpFactor * encJumpMult * clamp(1 / gScale, 0.25, 5.5);
   const jumpPossible = canAct && legMult >= 0.85;
-  const broadJumpM = jumpPossible ? round2(clamp(rawBroadM, 0.4, 7.5)) : 0;
-  const verticalJumpCm = jumpPossible ? Math.round(clamp(rawVertCm, 8, 220)) : 0;
+  const broadJumpM = jumpPossible ? round2(clamp(rawBroadM, 0.4, 24.0)) : 0;
+  const verticalJumpCm = jumpPossible ? Math.round(clamp(rawVertCm, 8, 950)) : 0;
 
   // Choice visual-motor reaction time & posture transitions
   const baseReactionMs = Math.round(clamp(360 - 19 * agi + reactDelayAddSec * 1000, 145, 750));
@@ -203,8 +208,8 @@ function computeStateMetrics({
   const standUpSec = canAct && legMult > 0 ? round2(1.05 / (moveDomainSpeed * (0.4 + 0.6 * legMult))) : 0;
 
   const canThrow = canAct && !spSpec.isAnimal && armMult > 0;
-  const throw400gM = estimateThrowRangeM(str, heightCm, 0.40, canThrow);
-  const throw2kgM = estimateThrowRangeM(str, heightCm, 2.00, canThrow);
+  const throw400gM = estimateThrowRangeM(str, heightCm, 0.40, canThrow, gScale);
+  const throw2kgM = estimateThrowRangeM(str, heightCm, 2.00, canThrow, gScale);
 
   const sprintDurationSec = sprintMs > 0
     ? simulateSprintEnduranceSec({ combatant, medSnapshot, spSpec, encumbrance, terrainMoveMult })
@@ -290,6 +295,7 @@ export function computePhysicalProfile(combatant, dbOrCarried = null) {
   const baseCrawlChar = Object.assign({}, baselineChar, { posture: 'Prone' });
   const baseCrawlCaps = computeEffectiveCapabilities(baseCrawlChar, 0);
 
+  const gravityG = clamp(Number.isFinite(Number(dbOrCarried?.environment?.gravityG)) ? Number(dbOrCarried.environment.gravityG) : 1.0, 0.05, 5.0);
   const baseline = computeStateMetrics({
     combatant: baselineChar,
     str: baseStr,
@@ -311,7 +317,8 @@ export function computePhysicalProfile(combatant, dbOrCarried = null) {
     canAct: true,
     medSnapshot: null,
     terrainMoveMult: 1.0,
-    grapplePower: computeGrapplePower(baselineChar)
+    grapplePower: computeGrapplePower(baselineChar),
+    gravityG
   });
 
   // 2. Live Effective State (Carried Kit + Wounds + Limbs + Fatigue + Active Terrain)
@@ -376,7 +383,8 @@ export function computePhysicalProfile(combatant, dbOrCarried = null) {
     canAct: liveCaps.canAct,
     medSnapshot: med,
     terrainMoveMult: 1.0,
-    grapplePower: computeGrapplePower(liveEff)
+    grapplePower: computeGrapplePower(liveEff),
+    gravityG
   });
 
   return {

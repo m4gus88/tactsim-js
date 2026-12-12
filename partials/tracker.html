@@ -21,6 +21,10 @@
   <div class="combatant-list" id="combatant-list"></div>
 </section>
 
+<template id="tpl-card-genre-pill">
+  <span class="badge card-genre-pill"></span>
+</template>
+
 <template id="tpl-roster-pill">
   <button type="button" class="roster-pill" title="Select combatant">
     <span class="rp-dot"></span>
@@ -44,6 +48,7 @@
         <option value="Prone">Prone</option>
       </select>
     </div>
+    <div class="card-genre-pills hidden"></div>
     <div class="card-simple-stats">
       <div class="card-mini-stat">
         <span class="mini-lbl">Status</span>

@@ -93,6 +93,9 @@
       <div class="form-row" data-human-only="true"><label>Combat Stance</label><select name="stance"></select></div>
       <div class="form-row"><label>Height / Shoulder (cm)</label><input type="number" name="heightCm" required /></div>
       <div class="form-row"><label>Body Mass (kg)</label><input type="number" name="massKg" required /></div>
+      <div class="form-row"><label>Luck / Grit Tokens (0-10)</label><input type="number" min="0" max="10" step="1" name="luckMax" value="0" /></div>
+      <div class="form-row"><label>Mook / Minion (Fast KO)</label><label class="checkbox-label"><input type="checkbox" name="isMook" /><span>Knocks out fast on meaningful wounds</span></label></div>
+      <div class="form-row" data-human-only="true"><label>Mounted On (Rider Pairing)</label><select name="mountId"></select></div>
     </div>
   </details>
   <details class="dm-form-section" data-section="weapons" open>
@@ -164,6 +167,24 @@
       <div class="form-row" data-human-only="true"><label>Respirator / Hazmat PPE</label><select name="ppeGear"></select></div>
     </div>
   </details>
+  <details class="dm-form-section" data-section="traits">
+    <summary class="dm-form-summary">Physiology Traits &amp; Elemental Weaknesses</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Bloodless Physiology</label><label class="checkbox-label"><input type="checkbox" name="traitBloodless" /><span>No hemorrhage or hypovolemic shock</span></label></div>
+      <div class="form-row"><label>Painless / Nerve-Dead</label><label class="checkbox-label"><input type="checkbox" name="traitPainless" /><span>Immune to pain load &amp; pain shock</span></label></div>
+      <div class="form-row"><label>Non-Breathing</label><label class="checkbox-label"><input type="checkbox" name="traitNonBreathing" /><span>No asphyxia, gas inhalation, or hypoxia</span></label></div>
+      <div class="form-row"><label>Stun Immune</label><label class="checkbox-label"><input type="checkbox" name="traitStunImmune" /><span>Automaton/Undead — immune to stun</span></label></div>
+      <div class="form-row"><label>Regeneration (%/hr)</label><input type="number" min="0" max="3600" step="5" name="traitRegenPerHour" value="0" title="0 = normal healing; e.g. 600 = 10%/min tissue regeneration" /></div>
+      <div class="form-row dm-ma-row"><label>Weaknesses (1.5×–2× Trauma)</label><div class="dm-martial-grid" id="dm-char-weakness-grid"></div></div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="scifi" data-scifi-only="true">
+    <summary class="dm-form-summary">Sci-Fi Energy Shield &amp; Cyberware</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Energy Shield Array</label><select name="energyShieldPreset"></select></div>
+      <div class="form-row dm-ma-row" data-human-only="true"><label>Cyberware Implants</label><div class="dm-martial-grid" id="dm-char-cyberware-grid"></div></div>
+    </div>
+  </details>
 </template>
 
 <template id="tpl-form-weapons">
@@ -201,6 +222,16 @@
       <div class="form-row"><label>Sight Height (mm)</label><input type="number" step="0.5" name="sightHeightMm" required /></div>
       <div class="form-row"><label>Cyclic Rate (RPM)</label><input type="number" min="1" max="2000" step="1" name="cyclicRpm" required /></div>
       <div class="form-row"><label>Mag / Ready Cap (rds)</label><input type="number" min="0" max="1000" step="1" name="magCapacity" required /></div>
+      <div class="form-row">
+        <label>Directed Energy Mode</label>
+        <select name="energyWeaponType">
+          <option value="none">Standard Kinetic / Projectile</option>
+          <option value="laser">Thermal Laser (Optical Beam)</option>
+          <option value="plasma">Magneto-Plasma Bolt</option>
+          <option value="emp">EMP / Ion Pulse Disruptor</option>
+        </select>
+      </div>
+      <div class="form-row"><label>Black-Powder Lock</label><label class="checkbox-label"><input type="checkbox" name="isBlackPowder" /><span>Damp misfire &amp; muzzle smoke cloud</span></label></div>
     </div>
   </details>
   <details class="dm-form-section" data-section="barrel" data-firearm-only="true" open>
@@ -260,6 +291,26 @@
       <div class="form-row"><label>Proj. Mass (gr, each)</label><input type="number" min="0.1" step="0.5" name="massGrains" required /></div>
       <div class="form-row"><label>Shaft / Proj. Diam (mm)</label><input type="number" min="0.5" step="0.01" name="diameterMm" required /></div>
       <div class="form-row"><label>Proj. Length (mm)</label><input type="number" min="0.5" step="0.1" name="lengthMm" required /></div>
+      <div class="form-row">
+        <label>Special Material / Tag</label>
+        <select name="materialTag">
+          <option value="none">Standard Lead / Steel</option>
+          <option value="silver">Silvered / Silver Jacket</option>
+          <option value="cold_iron">Cold Iron / Pure Iron</option>
+          <option value="radiant">Radiant / Solar-Tipped</option>
+          <option value="salt">Rock Salt / Caustic Core</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>Energy Cell / Pulse</label>
+        <select name="energyWeaponType">
+          <option value="none">Kinetic Projectile</option>
+          <option value="laser">Laser Capacitor (kW)</option>
+          <option value="plasma">Plasma Core Cartridge</option>
+          <option value="emp">EMP / Ion Surge Cell</option>
+        </select>
+      </div>
+      <div class="form-row"><label>Beam Power (kW) / EMP (kJ)</label><div class="split-input"><input type="number" min="0" max="5000" step="5" name="beamPowerKw" placeholder="Power kW" /><input type="number" min="0" max="100" step="0.5" name="empYieldKj" placeholder="EMP kJ" /></div></div>
     </div>
   </details>
   <details class="dm-form-section" data-section="aero">
@@ -432,11 +483,20 @@
           <option value="natural">Natural / Biological</option>
         </select>
       </div>
-      <div class="form-row">
-        <label>Grip</label>
+      <div class="form-row"><label>Grip</label>
         <select name="grip">
           <option value="1h">One-Handed (1H)</option>
           <option value="2h">Two-Handed (2H)</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>Special Material / Weakness</label>
+        <select name="materialTag">
+          <option value="none">Standard Steel / Flesh</option>
+          <option value="silver">Silvered Edge / Head</option>
+          <option value="cold_iron">Cold Iron / Forged Iron</option>
+          <option value="radiant">Radiant / Sanctified</option>
+          <option value="salt">Salt-Encrusted</option>
         </select>
       </div>
       <div class="form-row"><label>Mass (kg)</label><input type="number" min="0.05" max="20" step="0.05" name="massKg" required /></div>
@@ -590,6 +650,13 @@
   </label>
 </template>
 
+<template id="tpl-dm-check-opt">
+  <label class="checkbox-label dm-martial-opt">
+    <input type="checkbox" />
+    <span class="dm-martial-lbl"></span>
+  </label>
+</template>
+
 <template id="tpl-dm-ai-ammo-item">
   <label class="dm-ai-ammo-item">
     <input type="checkbox" class="dm-ai-ammo-chk" checked />
@@ -704,6 +771,17 @@
       <div class="form-row"><label>Prone Ground Y (cm)</label><input type="number" min="-300" max="100" step="1" name="groundYProne" /></div>
       <div class="form-row"><label>Prone Max Height (cm)</label><input type="number" min="10" max="650" step="1" name="maxHProne" /></div>
       <div class="form-row"><label>Prone Aim Y (cm)</label><input type="number" min="-150" max="150" step="1" name="aimYProne" /></div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="traits">
+    <summary class="dm-form-summary">Species Physiology Traits &amp; Weaknesses</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Bloodless Physiology</label><label class="checkbox-label"><input type="checkbox" name="traitBloodless" /><span>No hemorrhage or blood shock</span></label></div>
+      <div class="form-row"><label>Painless</label><label class="checkbox-label"><input type="checkbox" name="traitPainless" /><span>Immune to pain load &amp; pain stun</span></label></div>
+      <div class="form-row"><label>Non-Breathing</label><label class="checkbox-label"><input type="checkbox" name="traitNonBreathing" /><span>Immune to asphyxia / hypoxia</span></label></div>
+      <div class="form-row"><label>Stun Immune</label><label class="checkbox-label"><input type="checkbox" name="traitStunImmune" /><span>Construct / Automaton / Undead</span></label></div>
+      <div class="form-row"><label>Regeneration (%/hr)</label><input type="number" min="0" max="3600" step="5" name="traitRegenPerHour" value="0" /></div>
+      <div class="form-row dm-ma-row"><label>Weaknesses (1.5×–2×)</label><div class="dm-martial-grid" id="dm-sp-weakness-grid"></div></div>
     </div>
   </details>
   <details class="dm-form-section" data-section="silhouettes" open>

@@ -11,6 +11,7 @@ import {
   BODY_ARMOR_PRESETS,
   HELMET_PRESETS
 } from '../terminal.js';
+import { evaluateDirectedEnergyTerminal } from '../burns.js';
 import { getCachedMeleeWeaponsRef, getCachedShieldsRef } from './tracker.js';
 import {
   shortHitZoneLabel,
@@ -45,6 +46,7 @@ export function syncTermApplyBar({ victimSummary = null, terminal = null, combat
   const bar = document.getElementById('term-apply-bar');
   const thrEl = document.getElementById('term-apply-thresholds');
   const resEl = document.getElementById('term-apply-result');
+  const luckBtn = document.getElementById('btn-term-use-luck');
   if (!bar || !thrEl) return;
 
   const spec = buildCombinedWoundSpec({
@@ -55,11 +57,17 @@ export function syncTermApplyBar({ victimSummary = null, terminal = null, combat
   if (!combatant || !spec || (!victimSummary && terminal && (terminal.stoppedBy === 'cover' || terminal.stoppedBy === 'parry' || (terminal.stoppedBy === 'shield' && !terminal.prognosis)))) {
     bar.classList.add('hidden');
     thrEl.textContent = '';
+    if (luckBtn) luckBtn.classList.add('hidden');
     if (resEl) resEl.textContent = '';
     return;
   }
 
   bar.classList.remove('hidden');
+  if (luckBtn) {
+    const lp = Math.max(0, Math.round(Number(combatant.luckPoints) || 0));
+    luckBtn.classList.toggle('hidden', lp <= 0);
+    if (lp > 0) luckBtn.textContent = `Use 1 Luck (-50% Incap • ${lp}★)`;
+  }
   const ampLabel = Array.isArray(spec.limbAmputations) && spec.limbAmputations.length > 0
     ? ' • AMPUTATION RISK: ' + spec.limbAmputations.map((a) => a.limbLabel + ' ' + a.riskPct + '%').join(', ')
     : '';
@@ -681,19 +689,30 @@ export async function propagateMapShots({
 
     if (!ray) {
       const prot = resolveTerminalProtection(targetCombatant, primaryOv, []);
-      const term = simulateTerminalBallistics({
-        ammo: s.ammo,
-        impactVelocityMs: s.impactVelocity,
-        hitZone: info.hitZone,
-        hitLimb: info.hitLimb || null,
-        zoneProfile: info.zoneProfile,
-        anatomyHits: info.anatomyHits,
-        angleOfFallDeg: s.angleOfFallDeg,
-        target: targetCombatant,
-        covers: prot.covers,
-        bodyArmorId: prot.bodyArmorId,
-        helmetId: prot.helmetId
-      });
+      const term = s.energyShot
+        ? evaluateDirectedEnergyTerminal({
+            energyShot: s.energyShot,
+            hitZone: info.hitZone,
+            zoneProfile: info.zoneProfile,
+            anatomyHits: info.anatomyHits,
+            target: targetCombatant,
+            bodyArmorId: prot.bodyArmorId,
+            helmetId: prot.helmetId,
+            coverResults: []
+          })
+        : simulateTerminalBallistics({
+            ammo: s.ammo,
+            impactVelocityMs: s.impactVelocity,
+            hitZone: info.hitZone,
+            hitLimb: info.hitLimb || null,
+            zoneProfile: info.zoneProfile,
+            anatomyHits: info.anatomyHits,
+            angleOfFallDeg: s.angleOfFallDeg,
+            target: targetCombatant,
+            covers: prot.covers,
+            bodyArmorId: prot.bodyArmorId,
+            helmetId: prot.helmetId
+          });
       primaryTerminalResults[idx] = term;
       if (term) {
         recordVictimHit({
@@ -740,13 +759,33 @@ export async function propagateMapShots({
         vCur *= Math.exp(-kAir * Math.max(0, ev.distanceM - lastDistM));
         lastDistM = ev.distanceM;
 
-        const covStep = evaluateSingleCoverBarrier({
-          ammo: s.ammo,
-          velocityMs: vCur,
-          angleOfFallDeg: s.angleOfFallDeg,
-          cover: ev,
-          preDestabilized: preDestab
-        });
+        const covStep = s.energyShot
+          ? (() => {
+              const mat = ev.material || 'wood';
+              if (s.energyShot.mode === 'emp') {
+                const blockedByFaraday = mat === 'steel' && (ev.thicknessMm || 0) >= 8;
+                return {
+                  penetrated: !blockedByFaraday,
+                  exitVelMs: blockedByFaraday ? 0 : vCur,
+                  destabilized: false,
+                  coverResult: { label: ev.label || mat, sourceLabel: ev.label, penetrated: !blockedByFaraday, note: blockedByFaraday ? 'Faraday Steel Attenuated' : 'EMP Propagated Through Cover' }
+                };
+              }
+              const transparentGlass = s.energyShot.mode === 'laser' && mat === 'glass';
+              return {
+                penetrated: transparentGlass,
+                exitVelMs: transparentGlass ? vCur * 0.92 : 0,
+                destabilized: false,
+                coverResult: { label: ev.label || mat, sourceLabel: ev.label, penetrated: transparentGlass, note: transparentGlass ? 'Passed Through Glass (-8%)' : 'Opaque Cover Blocked Beam' }
+              };
+            })()
+          : evaluateSingleCoverBarrier({
+              ammo: s.ammo,
+              velocityMs: vCur,
+              angleOfFallDeg: s.angleOfFallDeg,
+              cover: ev,
+              preDestabilized: preDestab
+            });
         if (!covStep) continue;
 
         pendingCovers.push(covStep.coverResult);
@@ -830,21 +869,32 @@ export async function propagateMapShots({
         const shieldCov = !hasManualCovForC ? resolveHeldShieldCover(ev.combatant, ev.aspect, hitX, hitY) : null;
         const localCovers = shieldCov ? [shieldCov] : (hasManualCovForC ? prot.covers : []);
 
-        const term = simulateTerminalBallistics({
-          ammo: s.ammo,
-          impactVelocityMs: vCur,
-          hitZone: cHit.hitZone,
-          hitLimb: cHit.hitLimb || null,
-          zoneProfile: cHit.zoneProfile,
-          anatomyHits: cHit.anatomyHits,
-          angleOfFallDeg: s.angleOfFallDeg,
-          target: ev.combatant,
-          covers: localCovers,
-          preCoverResults: ev.isPrimaryTarget && manualCoverMode ? [] : pendingCovers,
-          preDestabilized: preDestab,
-          bodyArmorId: prot.bodyArmorId,
-          helmetId: prot.helmetId
-        });
+        const term = s.energyShot
+          ? evaluateDirectedEnergyTerminal({
+              energyShot: s.energyShot,
+              hitZone: cHit.hitZone,
+              zoneProfile: cHit.zoneProfile,
+              anatomyHits: cHit.anatomyHits,
+              target: ev.combatant,
+              bodyArmorId: prot.bodyArmorId,
+              helmetId: prot.helmetId,
+              coverResults: ev.isPrimaryTarget && manualCoverMode ? [] : pendingCovers
+            })
+          : simulateTerminalBallistics({
+              ammo: s.ammo,
+              impactVelocityMs: vCur,
+              hitZone: cHit.hitZone,
+              hitLimb: cHit.hitLimb || null,
+              zoneProfile: cHit.zoneProfile,
+              anatomyHits: cHit.anatomyHits,
+              angleOfFallDeg: s.angleOfFallDeg,
+              target: ev.combatant,
+              covers: localCovers,
+              preCoverResults: ev.isPrimaryTarget && manualCoverMode ? [] : pendingCovers,
+              preDestabilized: preDestab,
+              bodyArmorId: prot.bodyArmorId,
+              helmetId: prot.helmetId
+            });
         pendingCovers.length = 0;
 
         segments.push({ x1M: segStart.xM, y1M: segStart.yM, x2M: ev.xM, y2M: ev.yM, phase: segPhase });

@@ -2,6 +2,7 @@ import { simulateInternalBallistics, getTotalPayloadGrains } from './internal-ba
 import { isArcheryWeapon, simulateBowLaunch } from './archery.js';
 import { resolveEffectiveWeaponSetup } from './attachments.js';
 import { getGameSettings, scaleSkillValue } from './settings.js';
+import { evaluateDirectedEnergyPropagation } from './scifi.js';
 
 const G1_TABLE = [
   [0.0, 0.2629], [0.5, 0.2558], [0.7, 0.2487], [0.8, 0.2497],
@@ -78,10 +79,18 @@ function interpolateTable(table, mach) {
 
 export function computeAtmosphere(tempC, pressureHpa, humidityPct) {
   const tempK = tempC + 273.15;
-  const pressurePa = pressureHpa * 100;
+  const pHpa = Math.max(0, Number.isFinite(Number(pressureHpa)) ? Number(pressureHpa) : 1013.25);
+  const pressurePa = pHpa * 100;
+  if (pressurePa <= 50) {
+    // Hard Vacuum or near-vacuum upper atmosphere: zero air density & zero aerodynamic drag
+    return {
+      rho: 0,
+      speedOfSound: 331.3 * Math.sqrt(Math.max(100, tempK) / 273.15)
+    };
+  }
 
   const satVaporPa = 610.78 * Math.exp((17.27 * tempC) / (tempC + 237.3));
-  const vaporPa = (humidityPct / 100) * satVaporPa;
+  const vaporPa = Math.min(pressurePa, (humidityPct / 100) * satVaporPa);
   const dryPa = Math.max(0, pressurePa - vaporPa);
 
   const R_DRY = 287.058;
@@ -397,6 +406,7 @@ function integrateTrajectory(opts) {
   let t = 0;
   const maxTime = 15.0;
   const kDrag = opts.rho / (2 * opts.bcMetric);
+  const effGravity = Number.isFinite(opts.gravityMs2) ? opts.gravityMs2 : GRAVITY;
 
   function derivatives(px, py, pz, vvx, vvy, vvz) {
     const vRelX = vvx - opts.windDownrange;
@@ -413,7 +423,7 @@ function integrateTrajectory(opts) {
     const corZ = -2 * (omegaX * vvy - omegaY * vvx);
 
     const ax = opts.sustainedThrust ? 0 : (-dragFactor * vRelX + corX);
-    const ay = opts.sustainedThrust ? 0 : (-dragFactor * vRelY - GRAVITY + corY);
+    const ay = opts.sustainedThrust ? 0 : (-dragFactor * vRelY - effGravity + corY);
     const az = opts.sustainedThrust ? 0 : (-dragFactor * vRelZ + corZ);
 
     return { dx: vvx, dy: vvy, dz: vvz, dvx: ax, dvy: ay, dvz: az };
@@ -564,6 +574,9 @@ function prepareExternalShotContext({ shooter, weapon, ammo, geometry, environme
   const elevationRad = geometry.elevationDeg * DEG_TO_RAD;
   const azimuthRad = geometry.azimuthDeg * DEG_TO_RAD;
   const latitudeRad = geometry.latitudeDeg * DEG_TO_RAD;
+  const gravityG = Number.isFinite(Number(environment?.gravityG))
+    ? Math.min(5.0, Math.max(0.05, Number(environment.gravityG)))
+    : 1.0;
 
   const baseParams = {
     muzzleVel,
@@ -574,12 +587,13 @@ function prepareExternalShotContext({ shooter, weapon, ammo, geometry, environme
     disableCoriolis: Boolean(sustainedThrust),
     rho: atm.rho,
     speedOfSound: atm.speedOfSound,
+    gravityMs2: GRAVITY * gravityG,
     latitudeRad,
     azimuthRad
   };
 
   const zeroAngleRad = solveZeroAngle(
-    Object.assign({}, baseParams, { muzzleVel: zeroMuzzleVel, rho: AIR_DENSITY_ICAO, speedOfSound: 340.3 }),
+    Object.assign({}, baseParams, { muzzleVel: zeroMuzzleVel, rho: AIR_DENSITY_ICAO, speedOfSound: 340.3, gravityMs2: GRAVITY }),
     (shooter && shooter.zeroRangeM) || 50
   );
 
@@ -694,7 +708,8 @@ function simulateExternalFromContext(ctx, { weapon, ammo, geometry, shot, rng = 
     targetRangeM: geometry.rangeM
   }));
 
-  const spinDriftM = computeSpinDriftMeters(ammo, weapon, pelletMuzzleVel, zeroedImpact.t);
+  const airRhoScale = Math.min(1.5, Math.max(0, (ctx.atm?.rho ?? AIR_DENSITY_ICAO) / AIR_DENSITY_ICAO));
+  const spinDriftM = computeSpinDriftMeters(ammo, weapon, pelletMuzzleVel, zeroedImpact.t) * airRhoScale;
   const coriolisHorizCm = ctx.noWindImpact.z * 100;
   const coriolisVertCm =
     -2 * EARTH_OMEGA * Math.cos(ctx.latitudeRad) * Math.sin(ctx.azimuthRad) * pelletMuzzleVel * zeroedImpact.t * 50;
@@ -912,6 +927,89 @@ export function simulateBurstBallistics({
   const rpm = Math.min(2000, Math.max(30, Number(weapon && weapon.cyclicRpm) || 600));
   const dt = 60 / rpm;
   const totalShells = computeBurstShotCount(weapon, fireMode, shotCount, burstWindowSec);
+  const energyMode = (ammo?.energyWeaponType && ammo.energyWeaponType !== 'none')
+    ? ammo.energyWeaponType
+    : ((weapon?.energyWeaponType && weapon.energyWeaponType !== 'none') ? weapon.energyWeaponType : 'none');
+
+  if (energyMode !== 'none') {
+    const energyProp = evaluateDirectedEnergyPropagation({
+      weapon,
+      ammo,
+      rangeM: geometry.rangeM,
+      shooter,
+      environment,
+      smokeClouds: visibility?.smokeClouds || []
+    });
+    const shots = [];
+    let recoilPitchMoa = 0;
+    let recoilYawMoa = 0;
+    const kickPitch = energyMode === 'plasma' ? 1.8 : (energyMode === 'laser' ? 0.15 : 0.1);
+    for (let i = 0; i < totalShells; i++) {
+      if (i > 0) {
+        recoilPitchMoa = (recoilPitchMoa + kickPitch) * Math.exp(-8 * dt);
+        recoilYawMoa = (recoilYawMoa + (rng() - 0.5) * kickPitch * 0.4) * Math.exp(-8 * dt);
+      }
+      const wDisp = sampleWeaponDispersionMoa(weapon.accuracyMoa, rng);
+      const sShot = i === 0
+        ? Object.assign({}, shot, { visibility, motion })
+        : { aimTimeSec: shot?.aimTimeSec ?? 1.2, d100Roll: null, clockHour: null, visibility, motion, recoilOffsetMoa: { pitchMoa: recoilPitchMoa, yawMoa: recoilYawMoa } };
+      const sDisp = sampleShooterDispersionMoa(shooter, sShot, rng, weapon);
+      const totX = wDisp.xMoa + sDisp.xMoa + recoilYawMoa;
+      const totY = wDisp.yMoa + sDisp.yMoa + recoilPitchMoa;
+      const scaleCm = (Math.max(1, geometry.rangeM) * 2.90888) / 100;
+      const aimX = totX * scaleCm;
+      const aimY = totY * scaleCm - (energyProp.dropM * 100);
+      shots.push({
+        shotIndex: i,
+        shotNumber: i + 1,
+        shellIndex: i,
+        shellNumber: i + 1,
+        pelletIndex: 0,
+        pelletNumber: 1,
+        shotTimeSec: Math.round(i * dt * 1000) / 1000,
+        recoilOffsetMoa: { pitchMoa: recoilPitchMoa, yawMoa: recoilYawMoa },
+        timeOfFlight: energyProp.flightTimeSec,
+        impactVelocity: energyMode === 'plasma' ? 420 : 299792458,
+        impactEnergyJ: Math.round((energyProp.pulseEnergyKj || 1) * 1000),
+        verticalDropCm: Math.round(-energyProp.dropM * 1000) / 10,
+        windageDriftCm: 0,
+        coriolisHorizCm: 0,
+        coriolisVertCm: 0,
+        spinDriftCm: 0,
+        terminalMach: energyMode === 'plasma' ? 1.23 : 880000,
+        angleOfFallDeg: energyMode === 'plasma' ? 0.15 : 0,
+        zeroedCoords: { xCm: aimX, yCm: totY * scaleCm },
+        boreCoords: { xCm: aimX, yCm: aimY },
+        dispersion: {
+          weapon: wDisp,
+          shooter: sDisp,
+          totalMoa: { radialMoa: Math.hypot(totX, totY) },
+          linearCm: { radialCm: Math.hypot(totX, totY) * scaleCm }
+        },
+        energyShot: energyProp,
+        internal: { muzzleVelocityMs: energyMode === 'plasma' ? 420 : 299792458 }
+      });
+    }
+    return {
+      fireMode,
+      rpm,
+      shotIntervalSec: dt,
+      burstDurationSec: Math.round((totalShells - 1) * dt * 1000) / 1000,
+      shellCount: totalShells,
+      pelletCount: 1,
+      isMultiPellet: false,
+      isEnergyWeapon: true,
+      energyShot: energyProp,
+      chokeKey: 'none',
+      patternSigmaMoa: 0,
+      shellPois: [],
+      holdoverAppliedMoa: { elevMoa: 0, windMoa: 0 },
+      visibility: visibility || shot?.visibility || null,
+      recoilSummary: { peakPitchMoa: recoilPitchMoa, maxAbsYawMoa: Math.abs(recoilYawMoa), recoilMultiplier: 0.1 },
+      shots
+    };
+  }
+
   const pelletCount = ammo && Number.isFinite(ammo.pelletCount) ? Math.max(1, Math.round(ammo.pelletCount)) : 1;
   const isMultiPellet = pelletCount > 1;
 
@@ -939,6 +1037,9 @@ export function simulateBurstBallistics({
     bipodDeployed: shot?.bipodDeployed,
     speedMs: shooterSpd
   });
+  if (shooter?._medCaps?.cyberware?.recoilMult && shooter._medCaps.cyberware.recoilMult < 1.0) {
+    dynamics.rawPitchKickMoa = Math.round(dynamics.rawPitchKickMoa * shooter._medCaps.cyberware.recoilMult * 100) / 100;
+  }
 
   const rawChoke = (shooter && shooter.choke) || (weapon && weapon.choke);
   const chokeKey = rawChoke && CHOKE_PRESETS[rawChoke] ? rawChoke : 'cylinder';

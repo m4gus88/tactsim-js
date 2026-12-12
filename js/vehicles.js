@@ -6,6 +6,7 @@
 
 const GRAVITY = 9.80665;
 import { getGameSettings, scaleSkillValue } from './settings.js';
+import { normalizeEnergyShield, stepEnergyShield } from './scifi.js';
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
 const TWO_PI = Math.PI * 2;
@@ -752,6 +753,127 @@ export const VEHICLE_ARCHETYPES = {
       { slot: 'coax_mg', label: '7.62mm M240 Coaxial MG', weaponId: 'vw_coax_762', stabilizer: '2axis', traverseRateDegS: 42, poweredTraverse: true, autoloader: true, baseReloadSec: 0.10, gunAzimuthDeg: 0 },
       { slot: 'cupola_mg', label: 'Commander .50 M2HB CWS', weaponId: 'vw_m2hb_50', stabilizer: 'none', traverseRateDegS: 60, poweredTraverse: true, autoloader: false, baseReloadSec: 8.5, gunAzimuthDeg: 0 }
     ]
+  },
+  scifi_hover_tank: {
+    key: 'scifi_hover_tank',
+    label: 'Grav-Hover Skimmer Tank (Sci-Fi)',
+    category: 'military',
+    scifiOnly: true,
+    propulsionType: 'hover',
+    svgClass: 'mbt',
+    massKg: 38000,
+    lengthM: 8.4,
+    widthM: 3.8,
+    heightM: 2.1,
+    wheelbaseM: 5.0,
+    trackWidthM: 3.1,
+    cgHeightM: 0.72,
+    dragCd: 0.42,
+    frontalAreaM2: 5.4,
+    wheelRadiusM: 0.45,
+    groundClearanceM: 0.95,
+    crumpleStiffnessKNm: 9800,
+    restraintLevel: 'harness_4pt',
+    driveType: 'hover',
+    isTracked: false,
+    isHover: true,
+    wheelCount: 0,
+    runFlatTires: true,
+    hasAbs: true,
+    hasEsc: true,
+    maxSteerDeg: 44,
+    maxBrakeDecelG: 1.35,
+    energyShieldPreset: 'veh_deflector',
+    engine: {
+      label: 'Fusion Grav-Turbine Drive',
+      fuelType: 'electric',
+      peakTorqueNm: 5400,
+      peakTorqueRpm: 2200,
+      peakPowerKw: 1850,
+      peakPowerRpm: 4500,
+      idleRpm: 1000,
+      stallRpm: 200,
+      redlineRpm: 6000,
+      flywheelInertiaKgM2: 0.9
+    },
+    transmission: {
+      type: 'hydrostatic',
+      gearRatios: [3.2, 2.0, 1.35, 0.92],
+      reverseRatio: 2.2,
+      finalDrive: 4.1,
+      efficiency: 0.92,
+      shiftTimeSec: 0.14
+    },
+    armorSummary: { frontMm: 480.0, sideMm: 140.0, rearMm: 65.0, roofMm: 50.0, glassType: 'periscope_armored', hasEra: true },
+    seats: [
+      { role: 'driver', label: 'Pilot / Helm', exposed: false, hatchCanOpen: true },
+      { role: 'commander', label: 'Commander / Sensor Tech', exposed: false, hatchCanOpen: true },
+      { role: 'gunner', label: 'Weapons Officer', exposed: false, hatchCanOpen: false }
+    ],
+    defaultMounts: [
+      { slot: 'main_gun', label: '120mm Railgun / Heavy Cannon', weaponId: 'vw_tank_120', stabilizer: '2axis', traverseRateDegS: 55, poweredTraverse: true, autoloader: true, baseReloadSec: 4.2, gunAzimuthDeg: 0 },
+      { slot: 'coax_mg', label: 'Point-Defense Pulse MG', weaponId: 'vw_coax_762', stabilizer: '2axis', traverseRateDegS: 55, poweredTraverse: true, autoloader: true, baseReloadSec: 0.08, gunAzimuthDeg: 0 }
+    ]
+  },
+  scifi_walker_mech: {
+    key: 'scifi_walker_mech',
+    label: 'Bipedal Assault Walker-Mech (Sci-Fi)',
+    category: 'military',
+    scifiOnly: true,
+    propulsionType: 'walker',
+    svgClass: 'ifv',
+    massKg: 24500,
+    lengthM: 4.2,
+    widthM: 3.4,
+    heightM: 4.6,
+    wheelbaseM: 2.8,
+    trackWidthM: 2.6,
+    cgHeightM: 1.85,
+    dragCd: 0.95,
+    frontalAreaM2: 9.2,
+    wheelRadiusM: 0.55,
+    groundClearanceM: 1.45,
+    crumpleStiffnessKNm: 8200,
+    restraintLevel: 'harness_4pt',
+    driveType: 'walker',
+    isTracked: true,
+    isWalker: true,
+    wheelCount: 2,
+    runFlatTires: true,
+    hasAbs: true,
+    hasEsc: true,
+    maxSteerDeg: 45,
+    maxBrakeDecelG: 1.15,
+    energyShieldPreset: 'veh_deflector',
+    engine: {
+      label: 'Compact Fission Myomer Actuators',
+      fuelType: 'electric',
+      peakTorqueNm: 4200,
+      peakTorqueRpm: 1600,
+      peakPowerKw: 980,
+      peakPowerRpm: 3600,
+      idleRpm: 600,
+      stallRpm: 150,
+      redlineRpm: 4500,
+      flywheelInertiaKgM2: 1.1
+    },
+    transmission: {
+      type: 'hydrostatic',
+      gearRatios: [4.2, 2.4, 1.5, 1.05],
+      reverseRatio: 3.0,
+      finalDrive: 5.2,
+      efficiency: 0.88,
+      shiftTimeSec: 0.18
+    },
+    armorSummary: { frontMm: 260.0, sideMm: 110.0, rearMm: 55.0, roofMm: 45.0, glassType: 'periscope_armored', hasEra: false },
+    seats: [
+      { role: 'driver', label: 'Mech Pilot (Torso Pod)', exposed: false, hatchCanOpen: true },
+      { role: 'gunner', label: 'Weapons Specialist', exposed: false, hatchCanOpen: false }
+    ],
+    defaultMounts: [
+      { slot: 'main_gun', label: '30mm Rotary Autocannon Arm', weaponId: 'vw_bushmaster_30', stabilizer: '2axis', traverseRateDegS: 68, poweredTraverse: true, autoloader: true, baseReloadSec: 0.25, gunAzimuthDeg: 0 },
+      { slot: 'coax_mg', label: 'Torso Coax MG', weaponId: 'vw_coax_762', stabilizer: '2axis', traverseRateDegS: 68, poweredTraverse: true, autoloader: true, baseReloadSec: 0.1, gunAzimuthDeg: 0 }
+    ]
   }
 };
 
@@ -857,7 +979,12 @@ export function normalizeVehicleArchetypeDef(raw, idx = 0) {
     crumpleStiffnessKNm: clamp(Number(src.crumpleStiffnessKNm) || base.crumpleStiffnessKNm || 420, 80, 15000),
     restraintLevel: ['none', 'belt', 'airbag_belt', 'harness_4pt'].includes(src.restraintLevel) ? src.restraintLevel : base.restraintLevel,
     driveType,
+    propulsionType: ['wheeled', 'tracked', 'hover', 'walker'].includes(src.propulsionType)
+      ? src.propulsionType
+      : (base.propulsionType || (isTracked ? 'tracked' : 'wheeled')),
     isTracked,
+    isHover: src.isHover !== undefined ? Boolean(src.isHover) : (src.propulsionType === 'hover' || Boolean(base.isHover)),
+    isWalker: src.isWalker !== undefined ? Boolean(src.isWalker) : (src.propulsionType === 'walker' || Boolean(base.isWalker)),
     wheelCount: Math.max(2, Math.min(12, Math.round(Number(src.wheelCount) || base.wheelCount || 4))),
     runFlatTires: src.runFlatTires !== undefined ? Boolean(src.runFlatTires) : Boolean(base.runFlatTires),
     hasAbs: src.hasAbs !== undefined ? Boolean(src.hasAbs) : Boolean(base.hasAbs),
@@ -960,7 +1087,12 @@ export function getEffectiveVehicleSpec(vehicleOrKey) {
     frontalAreaM2: clamp(Number(cs.frontalAreaM2) || base.frontalAreaM2, 0.4, 15),
     wheelRadiusM: clamp(Number(cs.wheelRadiusM) || base.wheelRadiusM, 0.18, 0.95),
     driveType,
+    propulsionType: ['wheeled', 'tracked', 'hover', 'walker'].includes(src.propulsionType)
+      ? src.propulsionType
+      : (base.propulsionType || (isTracked ? 'tracked' : 'wheeled')),
     isTracked,
+    isHover: src.isHover !== undefined ? Boolean(src.isHover) : (src.propulsionType === 'hover' || Boolean(base.isHover)),
+    isWalker: src.isWalker !== undefined ? Boolean(src.isWalker) : (src.propulsionType === 'walker' || Boolean(base.isWalker)),
     hasAbs: cs.hasAbs !== undefined ? Boolean(cs.hasAbs) : base.hasAbs,
     hasEsc: cs.hasEsc !== undefined ? Boolean(cs.hasEsc) : base.hasEsc,
     runFlatTires: cs.runFlatTires !== undefined ? Boolean(cs.runFlatTires) : base.runFlatTires,
@@ -1078,7 +1210,10 @@ export function normalizeVehicleState(raw, idx = 0) {
       actBrake: clamp(Number.isFinite(Number(raw?.driverAttention?.actBrake)) ? Number(raw.driverAttention.actBrake) : (Number(raw?.control?.brake) || 0), 0, 1),
       actSteer: clamp(Number.isFinite(Number(raw?.driverAttention?.actSteer)) ? Number(raw.driverAttention.actSteer) : (Number(raw?.control?.steerRatio) || 0), -1, 1)
     },
-    modules: mergedMods,
+    modules: Object.assign(mergedMods, {
+      empDisabledSec: Math.max(0, Number(rawMods.empDisabledSec) || 0)
+    }),
+    energyShield: normalizeEnergyShield(raw?.energyShield, arch.energyShieldPreset || 'none'),
     seats: seatsSrc.map((s, sIdx) => ({
       id: String(s.id || `seat_${sIdx}`),
       role: s.role || 'passenger',
@@ -1797,6 +1932,12 @@ export function stepVehiclePhysics(rawVehicle, inputOpts = {}, env = null, dtSec
     if (v.drivetrain.shiftDelaySec > 0) {
       v.drivetrain.shiftDelaySec = Math.max(0, v.drivetrain.shiftDelaySec - h);
     }
+    if ((v.modules.empDisabledSec || 0) > 0) {
+      v.modules.empDisabledSec = Math.max(0, v.modules.empDisabledSec - h);
+    }
+    if (v.energyShield?.enabled) {
+      stepEnergyShield(v.energyShield, h);
+    }
 
     // Coolant thermal load if radiator damaged
     if (!v.drivetrain.engineStalled && v.modules.engine > 15) {
@@ -1808,7 +1949,7 @@ export function stepVehiclePhysics(rawVehicle, inputOpts = {}, env = null, dtSec
       }
     }
 
-    if (v.modules.engine <= 15 || v.modules.fuelLitres <= 0.05 || v.telemetry.rolledOver) {
+    if (v.modules.engine <= 15 || v.modules.fuelLitres <= 0.05 || v.telemetry.rolledOver || ((v.modules.empDisabledSec || 0) > 0 && (arch.engine?.fuelType === 'electric' || arch.propulsionType === 'hover' || arch.propulsionType === 'walker'))) {
       v.drivetrain.engineStalled = true;
       v.drivetrain.rpm = 0;
     }
@@ -1946,16 +2087,26 @@ export function stepVehiclePhysics(rawVehicle, inputOpts = {}, env = null, dtSec
       }
     }
 
-    // Tracked / offroad traction & flat tire degradation
+    // Tracked / hover / offroad traction & flat tire degradation
+    const propTypeTraction = arch.propulsionType || (arch.isHover ? 'hover' : arch.isWalker ? 'walker' : arch.isTracked ? 'tracked' : 'wheeled');
     const tireWetRainFactor = env?.rainIntensity ? clamp(1 - 0.25 * env.rainIntensity, 0.7, 1.0) : 1.0;
-    const baseMuPeak = (arch.isTracked ? Math.min(1.05, surface.muPeak * surface.trackBonus) : surface.muPeak) * tireWetRainFactor;
-    const baseMuSlide = (arch.isTracked ? Math.min(0.92, surface.muSlide * surface.trackBonus) : surface.muSlide) * tireWetRainFactor;
+    const baseMuPeak = (propTypeTraction === 'hover'
+      ? Math.max(0.78, surface.muPeak)
+      : arch.isTracked
+        ? Math.min(1.05, surface.muPeak * surface.trackBonus)
+        : surface.muPeak) * tireWetRainFactor;
+    const baseMuSlide = (propTypeTraction === 'hover'
+      ? Math.max(0.68, surface.muSlide)
+      : arch.isTracked
+        ? Math.min(0.92, surface.muSlide * surface.trackBonus)
+        : surface.muSlide) * tireWetRainFactor;
     const flatGripLoss = blownCount > 0
       ? (arch.runFlatTires ? clamp(1 - 0.16 * blownCount, 0.45, 1.0) : clamp(1 - 0.34 * blownCount, 0.22, 1.0))
       : 1.0;
 
-    // Static + dynamic axle loads
-    const weightN = arch.massKg * GRAVITY * Math.cos(slopeDeg * DEG_TO_RAD);
+    // Static + dynamic axle loads (scaled by local planetary gravityG)
+    const effGravity = GRAVITY * clamp(Number.isFinite(Number(env?.gravityG)) ? Number(env.gravityG) : 1.0, 0.05, 5.0);
+    const weightN = arch.massKg * effGravity * Math.cos(slopeDeg * DEG_TO_RAD);
     const prevAx = (v._lastAxMs2 || 0);
     const dLoad = clamp(arch.massKg * prevAx * (arch.cgHeightM / Math.max(1.2, arch.wheelbaseM)), -0.35 * weightN, 0.35 * weightN);
     const fzFront = Math.max(0.15 * weightN, 0.52 * weightN - dLoad);
@@ -1963,7 +2114,7 @@ export function stepVehiclePhysics(rawVehicle, inputOpts = {}, env = null, dtSec
 
     // Braking distribution (front-biased 65/35; handbrake locks rear!)
     const absEfficiency = arch.hasAbs || effectiveSkill >= 8 ? 0.96 : 0.78;
-    const maxBrakeForce = arch.massKg * GRAVITY * arch.maxBrakeDecelG * absEfficiency * flatGripLoss;
+    const maxBrakeForce = arch.massKg * effGravity * arch.maxBrakeDecelG * absEfficiency * flatGripLoss;
     const speedSign = Math.abs(v.vel.vxFwdMs) > 0.15 ? Math.sign(v.vel.vxFwdMs) : 0;
     const brakeForceTotal = pedal.brake * maxBrakeForce;
     const fxBrakeFront = -speedSign * brakeForceTotal * 0.65;
@@ -2014,10 +2165,16 @@ export function stepVehiclePhysics(rawVehicle, inputOpts = {}, env = null, dtSec
       : fyRearRaw;
 
     // Aero drag + rolling resistance + slope + uneven flat-tire pull yaw
+    const propType = arch.propulsionType || (arch.isHover ? 'hover' : arch.isWalker ? 'walker' : arch.isTracked ? 'tracked' : 'wheeled');
     const dragN = 0.5 * rhoAir * arch.dragCd * arch.frontalAreaM2 * v.vel.vxFwdMs * vxAbs;
-    const crrEff = (arch.isTracked ? surface.crr * 0.65 : surface.crr) * (1 + 0.45 * blownCount);
+    const baseCrrEff = propType === 'hover'
+      ? 0.014
+      : propType === 'walker'
+        ? Math.min(surface.crr, 0.032)
+        : (arch.isTracked ? surface.crr * 0.65 : surface.crr);
+    const crrEff = baseCrrEff * (1 + 0.45 * blownCount);
     const rollN = speedSign * crrEff * weightN;
-    const gradeN = -arch.massKg * GRAVITY * Math.sin(slopeDeg * DEG_TO_RAD);
+    const gradeN = -arch.massKg * effGravity * Math.sin(slopeDeg * DEG_TO_RAD);
 
     let flatPullTorqueNm = 0;
     v.modules.wheels.forEach((w) => {
@@ -2066,7 +2223,7 @@ export function stepVehiclePhysics(rawVehicle, inputOpts = {}, env = null, dtSec
     const ssf = arch.trackWidthM / Math.max(0.4, 2 * arch.cgHeightM);
     const latG = Math.abs(ayLocal) / GRAVITY;
     const tripFactor = inputOpts.trippedCurb ? 0.72 : (surface.key === 'offroad_rough' ? 0.88 : 1.05);
-    if (latG > ssf * tripFactor && Math.hypot(v.vel.vxFwdMs, v.vel.vyRightMs) > 9.5) {
+    if (propType !== 'hover' && propType !== 'walker' && latG > ssf * tripFactor && Math.hypot(v.vel.vxFwdMs, v.vel.vyRightMs) > 9.5) {
       v.telemetry.rolledOver = true;
     }
 

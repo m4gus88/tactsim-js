@@ -8,6 +8,7 @@ import { evaluateVehicleArmorHit } from './vehicle-weapons.js';
 import { normalizeVehicleState, getEffectiveVehicleSpec } from './vehicles.js';
 import { simulateTerminalBallistics, parseZRangesAttr } from './terminal.js';
 import { buildCombinedWoundSpec, applyWoundSpecToCombatant, computeEffectiveCapabilities } from './medical.js';
+import { interceptEnergyShield } from './scifi.js';
 
 function clamp(v, min, max) {
   return Math.min(max, Math.max(min, v));
@@ -121,6 +122,58 @@ export function resolveAndApplyVehicleHit({
   }
 
   const az = svgHit.armorZone;
+  // Energy Shield pre-armor interception for Sci-Fi deflector-equipped vehicles
+  let shieldResult = null;
+  if (v.energyShield?.enabled && v.energyShield.capacityKj > 0 && v.energyShield.currentKj > 0 && !(v.energyShield.overloadedSec > 0)) {
+    const projMassKg = projectile.massKg || Math.max(0.01, (projectile.massGrains || 200) * 0.00006479891);
+    const projVelMs = projectile.muzzleVelMs || projectile.velocityMs || 850;
+    const incomingKj = (projectile.energyKj) || ((0.5 * projMassKg * projVelMs * projVelMs) / 1000) + ((projectile.tntEqKg || 0) * 1800);
+    shieldResult = interceptEnergyShield({
+      shield: v.energyShield,
+      incomingKj,
+      empYieldKj: Number(projectile.empYieldKj) || (projectile.kind === 'emp' ? 12 : 0),
+      damageKind: projectile.kind === 'emp' ? 'emp' : (projectile.kind === 'plasma' ? 'plasma' : 'kinetic'),
+      applyToState: applyToState
+    });
+    if (shieldResult.intercepted && shieldResult.blocked && projectile.kind !== 'emp') {
+      return {
+        hit: true,
+        outcome: 'shield_blocked',
+        armorZone: az,
+        shieldResult,
+        combinedObliquityDeg: 0,
+        armorEval: { outcome: 'stopped', penMm: 0, effArmorMm: 0, note: shieldResult.note },
+        moduleDamages: [],
+        crewResults: [],
+        fireStarted: false,
+        ammoCookoff: false
+      };
+    }
+  }
+
+  // EMP / Ion ordnance can disrupt vehicle FCS, optics & electric drives even without defeating RHA steel
+  if ((projectile.kind === 'emp' || (projectile.empYieldKj || 0) >= 3) && (!shieldResult?.blocked || shieldResult?.overloaded)) {
+    const empLeak = shieldResult?.intercepted ? shieldResult.leakedFraction : 1.0;
+    const empSec = Math.round(clamp(14 * empLeak + (projectile.empYieldKj || 8) * empLeak * 1.5, 6, 45));
+    if (applyToState) {
+      v.modules.empDisabledSec = Math.max(v.modules.empDisabledSec || 0, empSec);
+      v.modules.optics_fcs = clamp((v.modules.optics_fcs ?? 100) - Math.round(28 * empLeak), 0, 100);
+    }
+    return {
+      hit: true,
+      outcome: 'emp_disrupted',
+      armorZone: az,
+      shieldResult,
+      empDisabledSec: empSec,
+      combinedObliquityDeg: 0,
+      armorEval: { outcome: 'emp_disrupted', penMm: 0, effArmorMm: az.thicknessMm, note: `EMP Surge: FCS & Electronics shorted for ${empSec}s` },
+      moduleDamages: [{ module: 'optics_fcs', label: 'Optics / FCS', damagePct: Math.round(28 * empLeak), remainingPct: v.modules.optics_fcs }],
+      crewResults: [],
+      fireStarted: false,
+      ammoCookoff: false
+    };
+  }
+
   // Combine vertical construction slope + horizontal impact obliquity in 3D: cos(total) = cos(slope)*cos(az)
   const cosTotal = Math.max(0.08, Math.cos((az.slopeDeg || 0) * Math.PI / 180) * Math.cos((extraObliquityDeg || 0) * Math.PI / 180));
   const combinedObliquityDeg = round1((Math.acos(cosTotal) * 180) / Math.PI);

@@ -4,7 +4,8 @@ import {
   getSpeciesLimbKeys,
   getLimbLabel,
   getLostLimbStats,
-  normalizePostureForSpecies
+  normalizePostureForSpecies,
+  resolveCombatantPhysiologyTraits
 } from './species.js';
 import {
   computeCombatantInventorySummary,
@@ -24,6 +25,11 @@ import {
   computeFatigueCapabilities
 } from './fatigue.js';
 import {
+  computeCombatantCyberwareBonuses,
+  stepEnergyShield,
+  interceptEnergyShield
+} from './scifi.js';
+import {
   CONDITION_CATALOG,
   CONDITION_SEVERITIES,
   formatConditionDuration,
@@ -33,7 +39,19 @@ import {
   stepConditionsOverHours,
   computeConditionsAggregate
 } from './conditions.js';
-import { getGameSettings, scaleSkillValue, scaleSurvivalProb, scaleEventProb } from './settings.js';
+import {
+  getGameSettings,
+  getMedicalEraSpec,
+  applyMedicalEraSurvivalCap,
+  scaleSkillValue,
+  scaleSurvivalProb,
+  scaleEventProb
+} from './settings.js';
+import {
+  getSuppressionTier,
+  getInsanityTier,
+  stepCombatantSuppression
+} from './stress.js';
 
 export { FATIGUE_PRESETS, CONDITION_CATALOG, CONDITION_SEVERITIES, formatConditionDuration };
 
@@ -75,55 +93,78 @@ export const TREATMENT_CATALOG = [
     key: 'tourniquet',
     label: 'Tourniquet (Limbs)',
     durationSec: 10.0,
+    minEra: 'medieval',
     effectSummary: 'Halts extremity & femoral arterial bleeding (~95%)'
   },
   {
     key: 'hemostaticPacking',
-    label: 'Hemostatic Packing / Pressure',
+    label: 'Hemostatic Packing / Bandage',
     durationSec: 12.0,
+    minEra: 'medieval',
     effectSummary: 'Reduces junctional/torso & soft-tissue hemorrhage (~60%)'
   },
   {
     key: 'chestSeal',
     label: 'Chest Seal / Decompression',
     durationSec: 15.0,
+    minEra: 'modern',
     effectSummary: 'Relieves tension pneumothorax & restores lung ventilation (~65%)'
   },
   {
     key: 'oxygen',
     label: 'Airway / Supplemental O2',
     durationSec: 8.0,
+    minEra: 'ww2_1920s',
     effectSummary: 'Boosts alveolar O2 saturation recovery'
   },
   {
     key: 'ivResuscitation',
-    label: 'IV Fluid / Whole Blood',
+    label: 'IV Fluid / Whole Blood / Plasma',
     durationSec: 20.0,
+    minEra: 'ww2_1920s',
     effectSummary: 'Restores circulating blood volume (+14 mL/s)'
   },
   {
     key: 'thermalBlanket',
     label: 'Thermal Wrap / Active Rewarm',
     durationSec: 12.0,
+    minEra: 'medieval',
     effectSummary: 'Insulates, accelerates drying & actively rewarms hypothermia'
   },
   {
     key: 'deconWash',
-    label: 'Decontaminate / Flush Wash',
+    label: 'Cleanse / Antiseptic Flush Wash',
     durationSec: 15.0,
-    effectSummary: 'Neutralizes & flushes acids, alkalis, tear gas & radioactive dust'
+    minEra: 'medieval',
+    effectSummary: 'Flushes chemicals/fallout & suppresses wound infection risk'
   },
   {
     key: 'atropineOxime',
     label: 'Atropine / 2-PAM Auto-Injector',
     durationSec: 3.0,
+    minEra: 'modern',
     effectSummary: 'Reverses cholinergic nerve agent crisis (Sarin / VX)'
   },
   {
     key: 'cprDefib',
     label: 'CPR / AED Defibrillation',
     durationSec: 20.0,
+    minEra: 'modern',
     effectSummary: 'Clears electrocution ventricular fibrillation & restores cardiac output'
+  },
+  {
+    key: 'naniteGel',
+    label: 'Biogel / Nanite Sealant (Sci-Fi)',
+    durationSec: 6.0,
+    minEra: 'scifi',
+    effectSummary: 'Rapidly seals internal/packable hemorrhage (~72%) & clears wound sepsis'
+  },
+  {
+    key: 'stasisBag',
+    label: 'Cryo / Stasis Stabilization (Sci-Fi)',
+    durationSec: 12.0,
+    minEra: 'scifi',
+    effectSummary: 'Freezes critical countdowns & slows active hemorrhage (~85%)'
   }
 ];
 
@@ -185,6 +226,8 @@ export function createDefaultMedicalState(combatant = null) {
     lastRollSummary: null,
     fatigue: createDefaultFatigueState(),
     survival: createDefaultSurvivalState(),
+    suppressionPct: 0,
+    sanityPct: 100,
     conditions: [],
     vitals: {
       hrBpm: 72,
@@ -199,6 +242,9 @@ export function createDefaultMedicalState(combatant = null) {
     },
     wounds: [],
     activeBurns: [],
+    empDisruptedSec: 0,
+    regenSuppressedSec: 0,
+    _traits: resolveCombatantPhysiologyTraits(combatant),
     treatments: {
       tourniquet: false,
       hemostaticPacking: false,
@@ -208,7 +254,9 @@ export function createDefaultMedicalState(combatant = null) {
       thermalBlanket: false,
       deconWash: false,
       atropineOxime: false,
-      cprDefib: false
+      cprDefib: false,
+      naniteGel: false,
+      stasisBag: false
     }
   };
 }
@@ -280,10 +328,15 @@ export function normalizeMedicalState(rawMed, combatant = null) {
     lastSurvivalRoll: rawMed.lastSurvivalRoll || null,
     fatigue: normalizeFatigueState(rawMed.fatigue),
     survival: normalizeSurvivalState(rawMed.survival),
+    suppressionPct: Number.isFinite(Number(rawMed.suppressionPct)) ? clamp(Number(rawMed.suppressionPct), 0, 100) : 0,
+    sanityPct: Number.isFinite(Number(rawMed.sanityPct)) ? clamp(Number(rawMed.sanityPct), 0, 100) : 100,
     conditions: normalizeConditionsList(rawMed.conditions),
     vitals: Object.assign({}, def.vitals, rawMed.vitals && typeof rawMed.vitals === 'object' ? rawMed.vitals : {}),
     wounds: Array.isArray(rawMed.wounds) ? rawMed.wounds : [],
     activeBurns: normBurns,
+    empDisruptedSec: Number.isFinite(rawMed.empDisruptedSec) ? Math.max(0, rawMed.empDisruptedSec) : 0,
+    regenSuppressedSec: Number.isFinite(rawMed.regenSuppressedSec) ? Math.max(0, rawMed.regenSuppressedSec) : 0,
+    _traits: resolveCombatantPhysiologyTraits(combatant),
     treatments: {
       tourniquet: Boolean(rawTr.tourniquet),
       hemostaticPacking: Boolean(rawTr.hemostaticPacking),
@@ -293,7 +346,9 @@ export function normalizeMedicalState(rawMed, combatant = null) {
       thermalBlanket: Boolean(rawTr.thermalBlanket),
       deconWash: Boolean(rawTr.deconWash),
       atropineOxime: Boolean(rawTr.atropineOxime),
-      cprDefib: Boolean(rawTr.cprDefib)
+      cprDefib: Boolean(rawTr.cprDefib),
+      naniteGel: Boolean(rawTr.naniteGel),
+      stasisBag: Boolean(rawTr.stasisBag)
     }
   };
   recomputeVitalsSnapshot(med);
@@ -617,6 +672,9 @@ export function buildWoundSpecFromOutcome({
     bleedLabel: terminal?.trauma?.bleedRate || (blast?.peakOverpressureKpa >= 110 ? 'Severe Internal' : 'Minimal'),
     incapacitationTitle: terminal?.trauma?.incapacitation || (blast ? 'Blast Wave Exposure' : 'Trauma'),
     stoppedBy: terminal?.stoppedBy || null,
+    shieldDrainKj: Number(terminal?.shieldDrainKj) || 0,
+    empDisruptSec: Number(terminal?.empDisruptSec) || 0,
+    damageTags: [...new Set([...(Array.isArray(terminal?.damageTags) ? terminal.damageTags : []), ...(terminal?.materialTag && terminal.materialTag !== 'none' ? [terminal.materialTag] : [])])],
     armorResult: terminal?.armorResult || null,
     coverResults: terminal?.coverResults || [],
     totalDepthCm: terminal?.totalDepthCm || 0,
@@ -688,6 +746,9 @@ export function buildCombinedWoundSpec({ victimSummary = null, terminal = null, 
     let incapCategory = 'shock';
     const catPriority = { cns: 6, cardiac: 5, spine: 4, blast: 3, leg_fracture: 2, arm_fracture: 1, shock: 0 };
 
+    const tagsSet = new Set();
+    let shieldDrainKj = 0;
+    let empDisruptSec = 0;
     specs.forEach((sp) => {
       ableProb *= 1 - sp.incapPct / 100;
       awakeProb *= 1 - sp.unconsciousPct / 100;
@@ -701,6 +762,9 @@ export function buildCombinedWoundSpec({ victimSummary = null, terminal = null, 
       cardiacAdd = Math.max(cardiacAdd, sp.cardiacAdd);
       concussionAdd += sp.concussionAdd;
       painAdd += sp.painAdd;
+      shieldDrainKj += sp.shieldDrainKj || 0;
+      empDisruptSec = Math.max(empDisruptSec, sp.empDisruptSec || 0);
+      if (Array.isArray(sp.damageTags)) sp.damageTags.forEach((t) => tagsSet.add(t));
       if (sp.paralyzed) paralyzed = true;
       if (sp.legsDisabled) legsDisabled = true;
       if (sp.armsDisabled) armsDisabled = true;
@@ -767,6 +831,9 @@ export function buildCombinedWoundSpec({ victimSummary = null, terminal = null, 
       bleedLabel: comb?.bleedRate || repTerm?.trauma?.bleedRate || 'Minimal',
       incapacitationTitle: repTerm?.trauma?.incapacitation || (victimSummary.blast ? 'Combined Blast + Frag' : 'Multi-Hit Trauma'),
       stoppedBy: repTerm?.stoppedBy || null,
+      shieldDrainKj,
+      empDisruptSec,
+      damageTags: [...tagsSet],
       armorResult: repTerm?.armorResult || null,
       coverResults: repTerm?.coverResults || [],
       totalDepthCm: repTerm?.totalDepthCm || 0,
@@ -868,21 +935,27 @@ export function resolveIncapacitationRoll(spec, rawRoll = null, rng = Math.rando
 
 export function recomputeVitalsSnapshot(med) {
   const tr = med.treatments || {};
+  const traits = med._traits || {};
   let rawExt = 0;
   let rawPack = 0;
   let rawInt = 0;
   let rawBurn = 0;
   let burnTbsaPct = 0;
   (med.wounds || []).forEach((w) => {
-    rawExt += w.bleedExtremityMlSec || 0;
-    rawPack += w.bleedPackableMlSec || 0;
-    rawInt += w.bleedInternalMlSec || 0;
-    rawBurn += w.burnFluidLossMlSec || 0;
+    rawExt += traits.bloodless ? 0 : (w.bleedExtremityMlSec || 0);
+    rawPack += traits.bloodless ? 0 : (w.bleedPackableMlSec || 0);
+    rawInt += traits.bloodless ? 0 : (w.bleedInternalMlSec || 0);
+    rawBurn += traits.bloodless ? 0 : (w.burnFluidLossMlSec || 0);
     burnTbsaPct += w.burnTbsaPct || 0;
   });
 
+  if (traits.bloodless) med.bloodLossMl = 0;
+  if (traits.painless) med.painLoad = 0;
+
   const extFactor = tr.tourniquet ? 0.05 : 1.0;
-  const packFactor = tr.hemostaticPacking ? 0.38 : 1.0;
+  const packFactor = tr.naniteGel ? 0.28 : (tr.hemostaticPacking ? 0.38 : 1.0);
+  const intFactor = tr.naniteGel ? 0.28 : 1.0;
+  const stasisMult = tr.stasisBag ? 0.15 : 1.0;
 
   const bloodFrac = clamp(1 - med.bloodLossMl / Math.max(1000, med.bloodVolumeMaxMl), 0, 1);
   const lossFrac = 1 - bloodFrac;
@@ -974,7 +1047,9 @@ export function recomputeVitalsSnapshot(med) {
   const nerveRespPen = (med.nerveToxLoad || 0) * (tr.atropineOxime ? 0.15 : 1.0) * 26;
   const spO2Pct = med.consciousness === 'dead'
     ? 0
-    : Math.round(clamp(98 - effPneumo * 34 + o2Boost * 100 - hypoperfPenalty - hypoTempSpo2Pen - nerveRespPen - (condAgg.spO2Drop || 0), 38, 100));
+    : traits.nonBreathing
+      ? 100
+      : Math.round(clamp(98 - effPneumo * 34 + o2Boost * 100 - hypoperfPenalty - hypoTempSpo2Pen - nerveRespPen - (condAgg.spO2Drop || 0), 38, 100));
 
   const gs = getGameSettings();
   const bleedScale = Number.isFinite(gs?.bleedRateScale) ? gs.bleedRateScale : 1.0;
@@ -983,13 +1058,15 @@ export function recomputeVitalsSnapshot(med) {
   const bpFactor = clamp(mapMmHg / 75, 0, 1.15);
   const bleedRateMlSec = med.consciousness === 'dead'
     ? 0
-    : Math.round((rawExt * extFactor + rawPack * packFactor + rawInt + rawBurn) * coagMult * clamp(0.45 + 0.55 * bpFactor, 0.2, 1.25) * bleedScale * 100) / 100;
+    : Math.round((rawExt * extFactor + rawPack * packFactor + rawInt * intFactor + rawBurn) * stasisMult * coagMult * clamp(0.45 + 0.55 * bpFactor, 0.2, 1.25) * bleedScale * 100) / 100;
 
   const coldCerebralMult = coreTempC < 32.5 ? clamp(1 - (32.5 - coreTempC) * 0.14, 0.35, 1.0) : 1.0;
   const poisonDo2Mult = 1 - clamp((med.hypoxiaPoisonLoad || 0) * 0.58, 0, 0.72);
   const cerebralDO2Pct = med.consciousness === 'dead'
     ? 0
-    : Math.round(clamp((mapMmHg / 93) * (spO2Pct / 98) * (0.35 + 0.65 * bloodFrac) * coldCerebralMult * poisonDo2Mult * 100, 0, 120));
+    : (traits.bloodless && traits.nonBreathing)
+      ? 100
+      : Math.round(clamp((mapMmHg / 93) * (spO2Pct / 98) * (0.35 + 0.65 * bloodFrac) * coldCerebralMult * poisonDo2Mult * 100, 0, 120));
 
   med.vitals = {
     hrBpm: Math.round(hrBpm),
@@ -1007,13 +1084,83 @@ export function recomputeVitalsSnapshot(med) {
   return med.vitals;
 }
 
-export function applyWoundSpecToCombatant(combatant, spec, rawRoll = null, rng = Math.random, clockSec = 0, rawKdRoll = null) {
+export function applyWoundSpecToCombatant(combatant, spec, rawRoll = null, rng = Math.random, clockSec = 0, rawKdRoll = null, applyOpts = null) {
   if (!combatant || !spec) return null;
   combatant.medical = normalizeMedicalState(combatant.medical, combatant);
   const med = combatant.medical;
+  const traits = resolveCombatantPhysiologyTraits(combatant);
+  const cwBonuses = computeCombatantCyberwareBonuses(combatant);
+  if (spec.shieldDrainKj > 0 && combatant.energyShield?.enabled && combatant.energyShield.capacityKj > 0) {
+    interceptEnergyShield({
+      shield: combatant.energyShield,
+      incomingKj: spec.shieldDrainKj,
+      empYieldKj: spec.damageTags?.includes('emp') ? 2.5 : 0,
+      damageKind: spec.damageTags?.includes('emp') ? 'emp' : 'kinetic',
+      applyToState: true
+    });
+  }
+  if ((spec.empDisruptSec || 0) > 0 && (cwBonuses.installed || []).length > 0) {
+    med.empDisruptedSec = Math.max(med.empDisruptedSec || 0, spec.empDisruptSec);
+  }
+  const usedLuck = Boolean(applyOpts?.useLuck) && (Number(combatant.luckPoints) || 0) > 0;
+  if (usedLuck) {
+    combatant.luckPoints = Math.max(0, Math.round(combatant.luckPoints) - 1);
+  }
+  const incomingTags = new Set([
+    ...(Array.isArray(spec.damageTags) ? spec.damageTags : []),
+    ...(Array.isArray(applyOpts?.damageTags) ? applyOpts.damageTags : [])
+  ]);
+  if ((spec.burnTbsaPct || 0) > 0 || /burn|flame|fire|laser|plasma/i.test(String(spec.label || ''))) {
+    incomingTags.add('fire');
+  }
+  if (/emp|ion/i.test(String(spec.label || ''))) {
+    incomingTags.add('emp');
+  }
+  const matchedWeaknesses = (traits.weaknesses || []).filter((wk) => incomingTags.has(wk));
+  const weakHit = matchedWeaknesses.length > 0;
+  let effSpec = usedLuck
+    ? Object.assign({}, spec, {
+        incapPct: Math.max(1, Math.round((spec.incapPct || 0) * 0.5)),
+        unconsciousPct: Math.max(0, Math.round((spec.unconsciousPct || 0) * 0.4)),
+        knockdownPct: Math.max(0, Math.round((spec.knockdownPct || 0) * 0.5)),
+        lethalCns: false,
+        bleedExtremityMlSec: Math.round((spec.bleedExtremityMlSec || 0) * 0.55 * 100) / 100,
+        bleedPackableMlSec: Math.round((spec.bleedPackableMlSec || 0) * 0.55 * 100) / 100,
+        bleedInternalMlSec: Math.round((spec.bleedInternalMlSec || 0) * 0.50 * 100) / 100,
+        painAdd: Math.round((spec.painAdd || 0) * 0.55),
+        flags: [...(spec.flags || []), 'Luck / Grit Graze (-1 Luck)']
+      })
+    : Object.assign({}, spec, { flags: [...(spec.flags || [])] });
+
+  if (weakHit) {
+    effSpec.incapPct = Math.min(99, Math.round((effSpec.incapPct || 0) * 1.45 + 22));
+    effSpec.unconsciousPct = Math.min(99, Math.round((effSpec.unconsciousPct || 0) * 1.4 + 18));
+    effSpec.knockdownPct = Math.min(99, Math.round((effSpec.knockdownPct || 0) + 18));
+    effSpec.bleedExtremityMlSec = Math.round((effSpec.bleedExtremityMlSec || 0) * 1.5 * 100) / 100;
+    effSpec.bleedPackableMlSec = Math.round((effSpec.bleedPackableMlSec || 0) * 1.5 * 100) / 100;
+    effSpec.bleedInternalMlSec = Math.round((effSpec.bleedInternalMlSec || 0) * 1.5 * 100) / 100;
+    effSpec.painAdd = Math.min(95, Math.round((effSpec.painAdd || 0) * 1.35 + 10));
+    effSpec.flags.push(`WEAKNESS VULNERABLE (${matchedWeaknesses.join(', ').toUpperCase()})`);
+    if (traits.regenPerHour > 0) {
+      med.regenSuppressedSec = Math.max(med.regenSuppressedSec || 0, 120);
+      effSpec.flags.push('Regeneration Suppressed (120s)');
+    }
+  }
+  if (traits.bloodless) {
+    effSpec.bleedExtremityMlSec = 0;
+    effSpec.bleedPackableMlSec = 0;
+    effSpec.bleedInternalMlSec = 0;
+    effSpec.burnFluidLossMlSec = 0;
+    effSpec.totalBleedMlSec = 0;
+    effSpec.criticalTimeSec = null;
+    effSpec.flags.push('Bloodless Physiology');
+  }
+  if (traits.painless) {
+    effSpec.painAdd = 0;
+  }
 
   // Cumulative shock escalation: prior wounds, pain, concussion & blood loss reduce shock tolerance on repeated hits
-  const isMeaningfulHit = (spec.incapPct || 0) >= 6 || (spec.painAdd || 0) >= 6 || (spec.concussionAdd || 0) >= 10 || (spec.knockdownPct || 0) >= 15;
+  const isMeaningfulHit = (effSpec.incapPct || 0) >= 6 || (effSpec.painAdd || 0) >= 6 || (effSpec.concussionAdd || 0) >= 10 || (effSpec.knockdownPct || 0) >= 15;
   let cumulIncapAdd = 0;
   let cumulUnconAdd = 0;
   let cumulKdAdd = 0;
@@ -1038,15 +1185,37 @@ export function applyWoundSpecToCombatant(combatant, spec, rawRoll = null, rng =
       30
     ));
   }
-  const effectiveIncapPct = Math.round(clamp((spec.incapPct || 0) + cumulIncapAdd, 1, 99));
-  const effectiveUnconPct = Math.min(effectiveIncapPct, Math.round(clamp((spec.unconsciousPct || 0) + cumulUnconAdd, 0, 99)));
+  const mookKoEligible = Boolean(combatant.isMook) && !usedLuck && ((effSpec.incapPct || 0) >= 12 || (effSpec.painAdd || 0) >= 10 || ((effSpec.bleedExtremityMlSec || 0) + (effSpec.bleedPackableMlSec || 0) + (effSpec.bleedInternalMlSec || 0)) >= 0.4);
+  const mookBoost = mookKoEligible ? 45 : 0;
+  const effectiveIncapPct = Math.round(clamp((effSpec.incapPct || 0) + cumulIncapAdd + mookBoost, 1, 99));
+  const effectiveUnconPct = Math.min(effectiveIncapPct, Math.round(clamp((effSpec.unconsciousPct || 0) + cumulUnconAdd + (mookKoEligible ? 35 : 0), 0, 99)));
   const alreadyProne = (combatant.posture || 'Standing') === 'Prone';
-  const effectiveKdPct = alreadyProne ? 0 : Math.round(clamp((spec.knockdownPct || 0) + cumulKdAdd, 0, 99));
-  const rollSpec = cumulIncapAdd > 0 || cumulUnconAdd > 0
-    ? Object.assign({}, spec, { incapPct: effectiveIncapPct, unconsciousPct: effectiveUnconPct })
-    : spec;
+  const effectiveKdPct = alreadyProne ? 0 : Math.round(clamp((effSpec.knockdownPct || 0) + cumulKdAdd + (mookKoEligible ? 25 : 0), 0, 99));
+  const rollSpec = (cumulIncapAdd > 0 || cumulUnconAdd > 0 || mookKoEligible || usedLuck)
+    ? Object.assign({}, effSpec, { incapPct: effectiveIncapPct, unconsciousPct: effectiveUnconPct })
+    : effSpec;
 
-  const res = resolveIncapacitationRoll(rollSpec, rawRoll, rng);
+  let res = resolveIncapacitationRoll(rollSpec, rawRoll, rng);
+  if (traits.stunImmune && res && res.outcome === 'stunned') {
+    res = Object.assign({}, res, {
+      outcome: 'conscious',
+      label: 'Stun Immune (Unflinching)',
+      stunSec: 0
+    });
+  } else if (mookKoEligible && res && res.outcome === 'stunned') {
+    res = Object.assign({}, res, {
+      outcome: 'unconscious',
+      label: 'Mook / Minion Knocked Out (Out of Fight)',
+      stunSec: 0
+    });
+  } else if (usedLuck && res && (res.outcome === 'dead' || res.outcome === 'unconscious')) {
+    res = Object.assign({}, res, {
+      outcome: 'conscious',
+      label: 'Flesh Wound — Saved by Luck/Grit (-1 ★)',
+      stunSec: 0,
+      savedByLuck: true
+    });
+  }
   const hasCustomKd = Number.isFinite(rawKdRoll) && rawKdRoll >= 1 && rawKdRoll <= 100;
   const kdRoll = hasCustomKd ? Math.round(rawKdRoll) : (Math.floor(rng() * 100) + 1);
   const forcedDrop = Boolean(res && ['unconscious', 'dead', 'impaired_spine', 'impaired_leg'].includes(res.outcome));
@@ -1060,9 +1229,11 @@ export function applyWoundSpecToCombatant(combatant, spec, rawRoll = null, rng =
     res.kdAuto = !hasCustomKd;
     res.kdTargetPct = effectiveKdPct;
     res.knockedDown = knockedDown;
+    res.usedLuck = usedLuck;
+    res.mookKo = Boolean(mookKoEligible && res.outcome !== 'conscious');
   }
   const amputationRolls = [];
-  const candidates = Array.isArray(spec.limbAmputations) ? spec.limbAmputations : [];
+  const candidates = Array.isArray(effSpec.limbAmputations) ? effSpec.limbAmputations : [];
   let extraStumpBleed = 0;
   let severedAny = false;
   const severedLimbKeys = [];
@@ -1088,9 +1259,12 @@ export function applyWoundSpecToCombatant(combatant, spec, rawRoll = null, rng =
   });
   if (res) res.amputationRolls = amputationRolls;
 
-  const woundFlags = [...new Set([...(spec.flags || [])])];
+  const woundFlags = [...new Set([...(effSpec.flags || [])])];
   if (knockedDown) {
     woundFlags.push('Knocked Down (Prone)');
+  }
+  if (res?.mookKo) {
+    woundFlags.push('Mook Fast KO');
   }
   amputationRolls.forEach((ar) => {
     if (ar.severed) {
@@ -1098,60 +1272,62 @@ export function applyWoundSpecToCombatant(combatant, spec, rawRoll = null, rng =
     }
   });
 
-  const wExtBleed = severedAny ? Math.max(spec.bleedExtremityMlSec || 0, extraStumpBleed) : (spec.bleedExtremityMlSec || 0);
-  const wTotalBleed = Math.round((wExtBleed + (spec.bleedPackableMlSec || 0) + (spec.bleedInternalMlSec || 0) + (spec.burnFluidLossMlSec || 0)) * 100) / 100;
-  const wPainAdd = (spec.painAdd || 0) + (severedAny ? 26 : 0);
-  let wCritSec = spec.criticalTimeSec;
+  const bleedCyberMult = cwBonuses.subdermalBleedMult * cwBonuses.bioBleedMult;
+  const wExtBleed = Math.round((severedAny ? Math.max(effSpec.bleedExtremityMlSec || 0, extraStumpBleed) : (effSpec.bleedExtremityMlSec || 0)) * bleedCyberMult * 100) / 100;
+  const wPackBleed = Math.round((effSpec.bleedPackableMlSec || 0) * bleedCyberMult * 100) / 100;
+  const wTotalBleed = Math.round((wExtBleed + wPackBleed + (effSpec.bleedInternalMlSec || 0) + (effSpec.burnFluidLossMlSec || 0)) * 100) / 100;
+  const wPainAdd = traits.painless ? 0 : Math.round(((effSpec.painAdd || 0) + (severedAny ? 26 : 0)) * cwBonuses.painMaskMult);
+  let wCritSec = effSpec.criticalTimeSec;
   if (severedAny) {
     wCritSec = Number.isFinite(wCritSec) ? Math.min(wCritSec, 150) : 150;
   }
 
   med.wounds.push({
-    id: spec.id,
-    label: spec.label,
-    hitZone: spec.hitZone,
-    hitLimb: spec.hitLimb || null,
+    id: effSpec.id,
+    label: effSpec.label,
+    hitZone: effSpec.hitZone,
+    hitLimb: effSpec.hitLimb || null,
     severedLimbs: severedLimbKeys,
     amputationRolls,
     flags: woundFlags,
     appliedAtClockSec: clockSec,
     bleedExtremityMlSec: wExtBleed,
-    bleedPackableMlSec: spec.bleedPackableMlSec,
-    bleedInternalMlSec: spec.bleedInternalMlSec,
-    burnFluidLossMlSec: spec.burnFluidLossMlSec || 0,
-    burnTbsaPct: spec.burnTbsaPct || 0,
+    bleedPackableMlSec: wPackBleed,
+    bleedInternalMlSec: effSpec.bleedInternalMlSec,
+    burnFluidLossMlSec: effSpec.burnFluidLossMlSec || 0,
+    burnTbsaPct: effSpec.burnTbsaPct || 0,
     totalBleedMlSec: wTotalBleed,
-    pneumoAdd: spec.pneumoAdd || 0,
-    cardiacAdd: spec.cardiacAdd || 0,
-    concussionAdd: spec.concussionAdd || 0,
+    pneumoAdd: effSpec.pneumoAdd || 0,
+    cardiacAdd: effSpec.cardiacAdd || 0,
+    concussionAdd: effSpec.concussionAdd || 0,
     painAdd: wPainAdd,
-    paralyzed: Boolean(spec.paralyzed),
-    legsDisabled: Boolean(spec.legsDisabled),
-    armsDisabled: Boolean(spec.armsDisabled),
+    paralyzed: Boolean(effSpec.paralyzed),
+    legsDisabled: Boolean(effSpec.legsDisabled),
+    armsDisabled: Boolean(effSpec.armsDisabled),
     criticalTimeSec: wCritSec,
-    criticalTimeLabel: Number.isFinite(wCritSec) ? formatMedDuration(wCritSec) : spec.criticalTimeLabel,
+    criticalTimeLabel: Number.isFinite(wCritSec) ? formatMedDuration(wCritSec) : effSpec.criticalTimeLabel,
     criticalRemainingSec: Number.isFinite(wCritSec) ? wCritSec : null,
     extendedBy: {},
-    stabilizationNote: severedAny ? 'Immediate tourniquet + surgical stump closure' : spec.stabilizationNote,
-    healingLabel: severedAny ? '90–180 days (Permanent Limb Loss)' : spec.healingLabel,
-    survivalRates: spec.survivalRates || { untreatedPct: 99, firstAidPct: 99, aidStationPct: 99, hospitalPct: 99 },
-    bleedLabel: severedAny ? 'Severe (Arterial)' : (spec.bleedLabel || 'Minimal'),
-    incapacitationTitle: severedAny ? 'Traumatic Amputation' : (spec.incapacitationTitle || 'Trauma'),
-    stoppedBy: spec.stoppedBy || null,
-    armorResult: spec.armorResult || null,
-    coverResults: spec.coverResults || [],
-    totalDepthCm: spec.totalDepthCm || 0,
-    penetrationCm: spec.penetrationCm || 0,
-    exited: Boolean(spec.exited),
-    exitVelocityMs: spec.exitVelocityMs || 0,
-    totalEnergyDepositedJ: spec.totalEnergyDepositedJ || 0,
-    exitEnergyJ: spec.exitEnergyJ || 0,
-    totalCrushCm3: spec.totalCrushCm3 || 0,
-    maxTempCavityCm: spec.maxTempCavityCm || 0,
-    blastKpa: spec.blastKpa || null,
-    layers: Array.isArray(spec.layers) ? spec.layers : [],
-    layerResults: Array.isArray(spec.layerResults) ? spec.layerResults : [],
-    profile: Array.isArray(spec.profile) ? spec.profile : [],
+    stabilizationNote: severedAny ? 'Immediate tourniquet + surgical stump closure' : effSpec.stabilizationNote,
+    healingLabel: severedAny ? '90–180 days (Permanent Limb Loss)' : effSpec.healingLabel,
+    survivalRates: effSpec.survivalRates || { untreatedPct: 99, firstAidPct: 99, aidStationPct: 99, hospitalPct: 99 },
+    bleedLabel: severedAny ? 'Severe (Arterial)' : (effSpec.bleedLabel || 'Minimal'),
+    incapacitationTitle: severedAny ? 'Traumatic Amputation' : (effSpec.incapacitationTitle || 'Trauma'),
+    stoppedBy: effSpec.stoppedBy || null,
+    armorResult: effSpec.armorResult || null,
+    coverResults: effSpec.coverResults || [],
+    totalDepthCm: effSpec.totalDepthCm || 0,
+    penetrationCm: effSpec.penetrationCm || 0,
+    exited: Boolean(effSpec.exited),
+    exitVelocityMs: effSpec.exitVelocityMs || 0,
+    totalEnergyDepositedJ: effSpec.totalEnergyDepositedJ || 0,
+    exitEnergyJ: effSpec.exitEnergyJ || 0,
+    totalCrushCm3: effSpec.totalCrushCm3 || 0,
+    maxTempCavityCm: effSpec.maxTempCavityCm || 0,
+    blastKpa: effSpec.blastKpa || null,
+    layers: Array.isArray(effSpec.layers) ? effSpec.layers : [],
+    layerResults: Array.isArray(effSpec.layerResults) ? effSpec.layerResults : [],
+    profile: Array.isArray(effSpec.profile) ? effSpec.profile : [],
     rollResult: res
   });
   const addedWound = med.wounds[med.wounds.length - 1];
@@ -1159,10 +1335,10 @@ export function applyWoundSpecToCombatant(combatant, spec, rawRoll = null, rng =
     if (isOn) applyTreatmentExtensionToWound(addedWound, trKey, true);
   });
 
-  med.painLoad = clamp(med.painLoad + wPainAdd, 0, 100);
-  med.concussionLoad = clamp(med.concussionLoad + spec.concussionAdd, 0, 100);
-  med.pneumoSeverity = clamp(med.pneumoSeverity + spec.pneumoAdd, 0, 0.95);
-  med.cardiacDamage = clamp(Math.max(med.cardiacDamage, spec.cardiacAdd), 0, 0.98);
+  med.painLoad = traits.painless ? 0 : clamp(med.painLoad + wPainAdd, 0, 100);
+  med.concussionLoad = traits.stunImmune ? clamp(med.concussionLoad + spec.concussionAdd * 0.25, 0, 100) : clamp(med.concussionLoad + spec.concussionAdd, 0, 100);
+  med.pneumoSeverity = traits.nonBreathing ? 0 : clamp(med.pneumoSeverity + spec.pneumoAdd, 0, 0.95);
+  med.cardiacDamage = traits.bloodless ? 0 : clamp(Math.max(med.cardiacDamage, spec.cardiacAdd), 0, 0.98);
   if (spec.paralyzed) med.paralyzed = true;
   if (spec.legsDisabled) med.legsDisabled = true;
   if (spec.armsDisabled) med.armsDisabled = true;
@@ -1455,6 +1631,10 @@ export function stepCombatantPhysiology(combatant, dtSec, clockSec = 0, activity
     f.adrenalineCrashPct <= 0.01;
   const hasFatigueWork = !isAtBaselineFatigue || Boolean(activityCtx?.moving) || Boolean(activityCtx?.currentAction);
   const hasTimedConditions = Array.isArray(med.conditions) && med.conditions.some((c) => !c.isChronic);
+  const hasSuppression = (med.suppressionPct || 0) > 0;
+  const traits = resolveCombatantPhysiologyTraits(combatant);
+  const hasRegenWork = (traits.regenPerHour || 0) > 0 && (med.wounds.length > 0 || med.bloodLossMl > 0 || med.painLoad > 0 || med.concussionLoad > 0 || med.pneumoSeverity > 0);
+  const hasCooldownTimers = (med.empDisruptedSec || 0) > 0 || (med.regenSuppressedSec || 0) > 0 || Boolean(combatant.energyShield?.enabled && combatant.energyShield.currentKj < combatant.energyShield.capacityKj);
   if (
     med.wounds.length === 0 &&
     med.activeBurns.length === 0 &&
@@ -1463,9 +1643,18 @@ export function stepCombatantPhysiology(combatant, dtSec, clockSec = 0, activity
     med.concussionLoad <= 0 &&
     !med.treatments.ivResuscitation &&
     !hasFatigueWork &&
-    !hasTimedConditions
+    !hasTimedConditions &&
+    !hasSuppression &&
+    !hasRegenWork &&
+    !hasCooldownTimers
   ) {
     return;
+  }
+  if ((med.empDisruptedSec || 0) > 0) med.empDisruptedSec = Math.max(0, med.empDisruptedSec - dtSec);
+  if ((med.regenSuppressedSec || 0) > 0) med.regenSuppressedSec = Math.max(0, med.regenSuppressedSec - dtSec);
+  if (combatant.energyShield?.enabled) stepEnergyShield(combatant.energyShield, dtSec);
+  if (hasSuppression) {
+    stepCombatantSuppression(combatant, dtSec);
   }
 
   const spSpec = getSpeciesSpec(combatant);
@@ -1541,6 +1730,7 @@ export function stepCombatantPhysiology(combatant, dtSec, clockSec = 0, activity
     // Critical window countdowns per wound (paused/slowed if relevant stabilization care is active)
     med.wounds.forEach((w) => {
       if (!Number.isFinite(w.criticalRemainingSec) || w.criticalRemainingSec <= 0) return;
+      if (med.treatments.stasisBag) return;
       const isExtremityOnly = (w.bleedExtremityMlSec || 0) > 0 && (w.bleedPackableMlSec || 0) === 0 && (w.bleedInternalMlSec || 0) === 0;
       const isPneumoOnly = (w.pneumoAdd || 0) > 0 && (w.bleedInternalMlSec || 0) <= 3.5;
       if (isExtremityOnly && med.treatments.tourniquet) return;
@@ -1548,6 +1738,7 @@ export function stepCombatantPhysiology(combatant, dtSec, clockSec = 0, activity
       let rate = 1.0;
       if (med.treatments.ivResuscitation) rate *= clamp(0.45 / careScale, 0.15, 0.85);
       if (med.treatments.hemostaticPacking && (w.bleedPackableMlSec || 0) > 0) rate *= clamp(0.45 / careScale, 0.15, 0.85);
+      if (med.treatments.naniteGel) rate *= 0.28;
       w.criticalRemainingSec = Math.max(0, w.criticalRemainingSec - h * rate);
     });
     if (med.painLoad > 0 && med.activeBurns.length === 0) {
@@ -1595,7 +1786,34 @@ export function stepCombatantPhysiology(combatant, dtSec, clockSec = 0, activity
     const lossFrac = med.bloodLossMl / Math.max(1000, med.bloodVolumeMaxMl);
     const dehPct = med.survival?.dehydrationPct || 0;
 
-    if (updated.cerebralDO2Pct < 52 || updated.mapMmHg < 55 || updated.spO2Pct < 75 || (med.coreTempC || 37) < 30.5 || (med.coreTempC || 37) > 41.2 || dehPct >= 11.5) {
+    // Tissue regeneration (when not temporarily blocked by a weakness such as fire)
+    if (traits.regenPerHour > 0 && (med.regenSuppressedSec || 0) <= 0 && med.consciousness !== 'dead') {
+      const regenFrac = clamp((traits.regenPerHour / 100) * (h / 3600), 0, 0.25);
+      const decayMult = Math.max(0, 1 - regenFrac * 3.0);
+      med.bloodLossMl = Math.max(0, med.bloodLossMl - Math.max(0.2, med.bloodVolumeMaxMl * 0.2) * regenFrac);
+      med.painLoad = Math.max(0, med.painLoad * decayMult);
+      med.concussionLoad = Math.max(0, med.concussionLoad * decayMult);
+      med.pneumoSeverity = Math.max(0, med.pneumoSeverity * decayMult);
+      med.cardiacDamage = Math.max(0, med.cardiacDamage * (1 - regenFrac * 0.5));
+      med.wounds.forEach((w) => {
+        w.bleedExtremityMlSec = Math.max(0, (w.bleedExtremityMlSec || 0) * decayMult);
+        w.bleedPackableMlSec = Math.max(0, (w.bleedPackableMlSec || 0) * decayMult);
+        w.bleedInternalMlSec = Math.max(0, (w.bleedInternalMlSec || 0) * decayMult);
+        w.burnFluidLossMlSec = Math.max(0, (w.burnFluidLossMlSec || 0) * decayMult);
+        w.totalBleedMlSec = Math.round(((w.bleedExtremityMlSec || 0) + (w.bleedPackableMlSec || 0) + (w.bleedInternalMlSec || 0) + (w.burnFluidLossMlSec || 0)) * 100) / 100;
+        if (Number.isFinite(w.criticalRemainingSec) && Number.isFinite(w.criticalTimeSec)) {
+          w.criticalRemainingSec = Math.min(w.criticalTimeSec, w.criticalRemainingSec + w.criticalTimeSec * regenFrac * 2);
+        }
+      });
+    }
+
+    if (
+      updated.cerebralDO2Pct < 52 ||
+      (!traits.bloodless && updated.mapMmHg < 55) ||
+      (!traits.nonBreathing && updated.spO2Pct < 75) ||
+      (!traits.bloodless && !traits.nonBreathing && ((med.coreTempC || 37) < 30.5 || (med.coreTempC || 37) > 41.2)) ||
+      (!traits.bloodless && dehPct >= 11.5)
+    ) {
       if (med.consciousness !== 'unconscious') {
         med.consciousness = 'unconscious';
         med.stunRemainingSec = 0;
@@ -1604,7 +1822,7 @@ export function stepCombatantPhysiology(combatant, dtSec, clockSec = 0, activity
       }
     }
 
-    if (updated.cerebralDO2Pct < 35 || updated.mapMmHg < 35 || updated.spO2Pct < 55) {
+    if (!traits.nonBreathing && (updated.cerebralDO2Pct < 35 || updated.mapMmHg < 35 || updated.spO2Pct < 55)) {
       med.anoxiaSec += h;
     } else {
       med.anoxiaSec = Math.max(0, med.anoxiaSec - h * 0.5);
@@ -1612,7 +1830,13 @@ export function stepCombatantPhysiology(combatant, dtSec, clockSec = 0, activity
 
     const fatalLossThresh = clamp(0.52 / Math.pow(deadScale, 0.35), 0.34, 0.72);
     const fatalAnoxiaSec = clamp(180 / Math.pow(deadScale, 0.5), 60, 420);
-    if (lossFrac >= fatalLossThresh || updated.mapMmHg <= 26 || med.anoxiaSec >= fatalAnoxiaSec || dehPct >= 14.2 || ((med.coreTempC || 37) < 26.0 && !med.treatments.thermalBlanket) || (med.coreTempC || 37) >= 42.6) {
+    if (
+      (!traits.bloodless && lossFrac >= fatalLossThresh) ||
+      (!traits.bloodless && updated.mapMmHg <= 26) ||
+      (!traits.nonBreathing && med.anoxiaSec >= fatalAnoxiaSec) ||
+      (!traits.bloodless && dehPct >= 14.2) ||
+      (!traits.bloodless && !traits.nonBreathing && (((med.coreTempC || 37) < 26.0 && !med.treatments.thermalBlanket) || (med.coreTempC || 37) >= 42.6))
+    ) {
       med.consciousness = 'dead';
       med.stunRemainingSec = 0;
       combatant.posture = 'Prone';
@@ -1645,6 +1869,12 @@ function computeTreatmentBonusSecForWound(w, treatmentKey) {
   }
   if (treatmentKey === 'ivResuscitation' && (w.totalBleedMlSec || 0) > 0.4) {
     return Math.round(Math.max(600, base * 1.25));
+  }
+  if (treatmentKey === 'naniteGel' && (w.totalBleedMlSec || 0) > 0.2) {
+    return Math.round(Math.max(1200, base * 2.5));
+  }
+  if (treatmentKey === 'stasisBag') {
+    return Math.round(Math.max(3600, base * 5.0));
   }
   return 0;
 }
@@ -1680,6 +1910,12 @@ export function applyMedicalTreatment(combatant, treatmentKey, active = true) {
       med.radContaminated = false;
       med.wetnessPct = Math.max(med.wetnessPct || 0, 35);
       med.conditions = removeConditionById(med.conditions, 'chem_ocular_irritation');
+      (med.wounds || []).forEach((w) => { w.cleansed = true; w.infectionProgress = Math.max(0, (w.infectionProgress || 0) * 0.4); });
+      const era = getMedicalEraSpec();
+      if (era.rank >= 2) med.conditions = removeConditionById(med.conditions, 'wound_sepsis');
+    } else if (nextState && treatmentKey === 'naniteGel') {
+      med.conditions = removeConditionById(med.conditions, 'wound_sepsis');
+      (med.wounds || []).forEach((w) => { w.cleansed = true; w.infectionProgress = 0; });
     } else if (nextState && treatmentKey === 'atropineOxime') {
       med.nerveToxLoad = Math.max(0, (med.nerveToxLoad || 0) * 0.15);
       med.pneumoSeverity = Math.max(0, (med.pneumoSeverity || 0) * 0.4);
@@ -1700,8 +1936,10 @@ export function applyMedicalTreatment(combatant, treatmentKey, active = true) {
 export function resetCombatantMedical(combatant) {
   if (!combatant) return;
   const keptConditions = normalizeConditionsList(combatant.medical?.conditions);
+  const keptSanity = Number.isFinite(Number(combatant.medical?.sanityPct)) ? combatant.medical.sanityPct : 100;
   combatant.medical = createDefaultMedicalState(combatant);
   combatant.medical.conditions = keptConditions;
+  combatant.medical.sanityPct = keptSanity;
   recomputeVitalsSnapshot(combatant.medical);
 }
 
@@ -2135,9 +2373,14 @@ export function computeAggregateWoundPrognosis(med) {
   }
 
   const gsCare = getGameSettings();
+  const eraSpec = getMedicalEraSpec(gsCare);
   const careMult = gsCare?.medicalCareScale ?? 1.0;
   const coverage = totalWeight > 0 ? clamp((satisfiedWeight / totalWeight) * careMult, 0, 1.2) : 0;
   let sCurrent = sUntreated + (sFirstAid - sUntreated) * Math.min(1, coverage * 1.15);
+  if (tr.stasisBag || tr.naniteGel) {
+    const bioBridge = clamp((tr.stasisBag ? 0.52 : 0) + (tr.naniteGel ? 0.38 : 0), 0, 0.82);
+    sCurrent = Math.max(sCurrent, sCurrent + (sAid - sCurrent) * bioBridge);
+  }
   if ((tr.ivResuscitation || tr.oxygen || careMult > 1.1) && coverage > 0.25) {
     const extraBridge = clamp(((tr.ivResuscitation ? 0.28 : 0) + (tr.oxygen ? 0.12 : 0)) * coverage, 0, 0.45);
     sCurrent = Math.max(sCurrent, sCurrent + (sAid - sCurrent) * extraBridge);
@@ -2152,8 +2395,10 @@ export function computeAggregateWoundPrognosis(med) {
   const expHospPen = anyExpired ? 0.95 : 1.0;
 
   sCurrent *= hypovPen * hypoxPen * expCurrentPen;
-  const sAidAdj = sAid * clamp(0.65 + 0.35 * hypovPen, 0.5, 1.0) * expAidPen;
-  const sHospAdj = sHosp * clamp(0.78 + 0.22 * hypovPen, 0.65, 1.0) * expHospPen;
+  const baseAid = sAid * clamp(0.65 + 0.35 * hypovPen, 0.5, 1.0) * expAidPen;
+  const baseHosp = sHosp * clamp(0.78 + 0.22 * hypovPen, 0.65, 1.0) * expHospPen;
+  const sAidAdj = applyMedicalEraSurvivalCap(sCurrent, baseAid, 'aid', gsCare);
+  const sHospAdj = applyMedicalEraSurvivalCap(sCurrent, baseHosp, 'hospital', gsCare);
 
   let criticalRateNote = 'Active countdown before survival roll';
   const hasCrit = Number.isFinite(minCrit);
@@ -2164,8 +2409,8 @@ export function computeAggregateWoundPrognosis(med) {
       const isExtOnly = (critWound.bleedExtremityMlSec || 0) > 0 && (critWound.bleedPackableMlSec || 0) === 0 && (critWound.bleedInternalMlSec || 0) === 0;
       const isPnOnly = (critWound.pneumoAdd || 0) > 0 && (critWound.bleedInternalMlSec || 0) <= 3.5;
       const extCount = Object.keys(critWound.extendedBy || {}).length;
-      if ((isExtOnly && tr.tourniquet) || (isPnOnly && tr.chestSeal)) {
-        criticalRateNote = 'Stabilized / Paused by field care (' + (isExtOnly ? 'Tourniquet' : 'Chest Seal') + ')';
+      if (tr.stasisBag || (isExtOnly && tr.tourniquet) || (isPnOnly && tr.chestSeal)) {
+        criticalRateNote = 'Stabilized / Paused by field care (' + (tr.stasisBag ? 'Stasis Bag' : isExtOnly ? 'Tourniquet' : 'Chest Seal') + ')';
       } else if (extCount > 0) {
         criticalRateNote = 'Extended by field care (countdown slowed)';
       }
@@ -2181,6 +2426,7 @@ export function computeAggregateWoundPrognosis(med) {
     criticalRateNote,
     criticalExpired: anyExpired,
     stabilizationNote: critStab,
+    eraSpec,
     survivalRates: {
       currentPct: toPct(sCurrent),
       aidStationPct: toPct(sAidAdj),
@@ -2364,7 +2610,8 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
     aerobicFatiguePct: fCaps.fatigue?.aerobicFatiguePct ?? 0,
     environmentSmoke: Boolean(dbOrCarried?.smokePlumes?.length || dbOrCarried?.environment?.smokeActive)
   });
-  const effPainMask = clamp(fCaps.painMaskMult * condAgg.painMaskMult, 0.14, 1.0);
+  const cw = computeCombatantCyberwareBonuses(combatant);
+  const effPainMask = clamp(fCaps.painMaskMult * condAgg.painMaskMult * cw.painMaskMult, 0.10, 1.0);
   const effPainLoad = clamp((med.painLoad || 0) * effScale + condAgg.painAdd * hazScale, 0, 100);
   const painPen = (effPainLoad / 100) * 1.9 * effPainMask;
   const concPen = ((med.concussionLoad * effScale) / 100) * 2.4;
@@ -2449,11 +2696,16 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   const survSwayAdd = sleepSkillPen * 0.12 + (frostPct / 100) * 0.35;
   const survReactAdd = awakeExcess > 0 ? clamp(awakeExcess * 0.012, 0, 0.45) : 0;
 
-  const totalSkillPen = painPen + concPen + hrPen + hypoxiaPen + hypoMapPen + thermalSkillPen * hazScale + armSkillPen + survSkillPen * hazScale + condAgg.skillPen * hazScale;
+  const suppTier = getSuppressionTier(med.suppressionPct || 0);
+  const suppSkillPen = suppTier.skillPen * hazScale;
+  const sanTier = getInsanityTier(med.sanityPct ?? 100, med.conditions);
+  const sanSkillPen = sanTier.key === 'shaken' ? 0.6 : 0;
+
+  const totalSkillPen = painPen + concPen + hrPen + hypoxiaPen + hypoMapPen + thermalSkillPen * hazScale + armSkillPen + survSkillPen * hazScale + condAgg.skillPen * hazScale + suppSkillPen + sanSkillPen;
   const effectiveSkill = Math.round(clamp(baseSkill - totalSkillPen, 1, 10) * 10) / 10;
   // Mental calculation (Marksmanship) degrades slightly steeper with concussion/hypoxia/fatigue/sleep focus loss
-  const totalMkPen = painPen * 0.90 + concPen * 1.15 + hrPen * 0.85 + hypoxiaPen * 1.15 + hypoMapPen + thermalSkillPen * 0.9 * hazScale + survMkPen * hazScale + condAgg.marksmanshipPen * hazScale;
-  const effectiveMarksmanship = Math.round(clamp(baseMarksmanship - totalMkPen, 1, 10) * 10) / 10;
+  const totalMkPen = painPen * 0.90 + concPen * 1.15 + hrPen * 0.85 + hypoxiaPen * 1.15 + hypoMapPen + thermalSkillPen * 0.9 * hazScale + survMkPen * hazScale + condAgg.marksmanshipPen * hazScale + suppSkillPen * 1.15 + sanSkillPen * 1.2;
+  const effectiveMarksmanship = Math.round(clamp(baseMarksmanship + cw.marksmanshipAdd - totalMkPen, 1, 10) * 10) / 10;
   const effectiveArcherySkill = Math.round(clamp(baseArcherySkill - totalSkillPen - (lostArmCount > 0 ? 4.0 : 0), 1, 10) * 10) / 10;
   const legThrowPen = (lostLegCount >= 1 || effectiveBrokenLeg) ? 0.6 : 0;
   const armThrowExtraPen = lostArmCount >= 2 ? 3.5 : (dominantArmLost ? 0.6 : 0);
@@ -2464,7 +2716,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
     : (lostLegCount >= 2 ? 2.5 : (lostLegCount === 1 || effectiveBrokenLeg ? 1.5 : 0));
   const armMeleeExtra = lostArmCount >= 2 ? 1.5 : (lostArmCount === 1 ? 0.3 : (effectiveBrokenArm ? 0.5 : 0));
   const totalMeleePen = totalSkillPen + (condAgg.meleePen - condAgg.skillPen) * hazScale + legMeleePen + armMeleeExtra;
-  const effectiveMeleeSkill = Math.round(clamp(baseMeleeSkill - totalMeleePen, 1, 10) * 10) / 10;
+  const effectiveMeleeSkill = Math.round(clamp(baseMeleeSkill + cw.meleeSkillAdd - totalMeleePen, 1, 10) * 10) / 10;
 
   const armStrFactor = lostArmCount >= 2 ? 0.35 : lostArmCount === 1 ? (effectiveBrokenArm ? 0.45 : 0.65) : (effectiveBrokenArm ? 0.55 : 1.0);
   const animalLegStrFactor = spSpec.isAnimal ? (lostLegCount >= 2 ? 0.45 : lostLegCount === 1 ? 0.70 : 1.0) : 1.0;
@@ -2484,7 +2736,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
     0.2,
     1.04
   );
-  const effectiveStrength = Math.round(clamp(baseStrength * strMult, 1, 10) * 10) / 10;
+  const effectiveStrength = Math.round(clamp((baseStrength + cw.strengthAdd) * strMult, 1, 12) * 10) / 10;
 
   const legAgiFactor = med.paralyzed
     ? 0.15
@@ -2504,7 +2756,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
     0.15,
     1.0
   );
-  const effectiveAgility = Math.round(clamp(baseAgility * agiMult, 1, 10) * 10) / 10;
+  const effectiveAgility = Math.round(clamp((baseAgility + cw.agilityAdd) * agiMult, 1, 12) * 10) / 10;
 
   let carriedKg = 0;
   if (Number.isFinite(dbOrCarried)) {
@@ -2524,9 +2776,9 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   const armSwayAdd = lostArmCount >= 2 ? 1.50 : lostArmCount === 1 ? (dominantArmLost ? 0.65 : 0.45) : (effectiveBrokenArm ? 0.8 : 0);
   const extraSwayMult = Math.round(
     clamp(
-      1 + (effPainLoad / 100) * 0.65 * effPainMask + effConcFrac * 0.6 + (v.hrBpm > 115 ? ((v.hrBpm - 115) / 80) * effScale : 0) + armSwayAdd + thermalSwayAdd * hazScale + survSwayAdd * hazScale + fCaps.swayMultAdd + condAgg.swayAdd * hazScale,
+      (1 + (effPainLoad / 100) * 0.65 * effPainMask + effConcFrac * 0.6 + (v.hrBpm > 115 ? ((v.hrBpm - 115) / 80) * effScale : 0) + armSwayAdd + thermalSwayAdd * hazScale + survSwayAdd * hazScale + fCaps.swayMultAdd + condAgg.swayAdd * hazScale) * suppTier.swayMult,
       1.0,
-      3.5
+      4.5
     ) * 100
   ) / 100;
 
@@ -2538,7 +2790,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   const legSpeedPen = (lostLegCount >= 1 || effectiveBrokenLeg) ? 0.25 : 0;
   const medActionSpeedMult = !canAct
     ? 0
-    : Math.round(clamp((1 - effLossPen * 0.6 - (effPainLoad / 100) * 0.25 * effPainMask - effConcFrac * 0.3 - legSpeedPen) * (1 - (1 - thermalSpeedMult) * hazScale) * (1 - (1 - survSpeedMult) * hazScale) * fCaps.actionSpeedMult * condAgg.actionSpeedMult, 0.25, 1.0) * 100) / 100;
+    : Math.round(clamp((1 - effLossPen * 0.6 - (effPainLoad / 100) * 0.25 * effPainMask - effConcFrac * 0.3 - legSpeedPen) * (1 - (1 - thermalSpeedMult) * hazScale) * (1 - (1 - survSpeedMult) * hazScale) * fCaps.actionSpeedMult * condAgg.actionSpeedMult * suppTier.speedMult, 0.22, 1.0) * 100) / 100;
 
   const speedCtx = {
     agility: effectiveAgility,
@@ -2551,9 +2803,9 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
     medSpeedMult: medActionSpeedMult,
     canAct
   };
-  const scaleDom = (d) => Math.abs(paceScale - 1.0) < 0.001
+  const scaleDom = (d) => Math.abs(paceScale - 1.0) < 0.001 && cw.actionPaceMult === 1.0
     ? computeDomainActionSpeed(speedCtx, d)
-    : Math.round(clamp(computeDomainActionSpeed(speedCtx, d) * paceScale, 0.15, 2.5) * 100) / 100;
+    : Math.round(clamp(computeDomainActionSpeed(speedCtx, d) * paceScale * cw.actionPaceMult, 0.15, 2.8) * 100) / 100;
   const speedByDomain = {
     shooting: scaleDom('shooting'),
     marksmanship: scaleDom('marksmanship'),
@@ -2566,10 +2818,31 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   };
   const actionSpeedMult = speedByDomain.general;
 
-  const reactDelayAddSec = Math.round(Math.max(-0.08, (effConcFrac * 0.16 + (effPainLoad / 100) * 0.08 * effPainMask + thermalReactAdd * hazScale + survReactAdd * hazScale + fCaps.reactDelayAddSec + condAgg.reactDelayAddSec * hazScale)) * 100) / 100;
+  const reactDelayAddSec = Math.round(Math.max(-0.22, (effConcFrac * 0.16 + (effPainLoad / 100) * 0.08 * effPainMask + thermalReactAdd * hazScale + survReactAdd * hazScale + fCaps.reactDelayAddSec + condAgg.reactDelayAddSec * hazScale + suppTier.reactAddSec * hazScale - (1 - cw.oodaTimeMult) * 0.45)) * 100) / 100;
 
   // Build exact human-readable physiological impairment drivers & net deltas
   const drivers = [];
+  if (cw.empDisrupted && (cw.installed || []).length > 0) {
+    drivers.push({
+      label: 'EMP Cyberware Short',
+      valueText: `${cw.empDisruptedSec}s`,
+      detail: 'Powered cybernetic implants temporarily offline'
+    });
+  }
+  if ((med.suppressionPct || 0) >= 24) {
+    drivers.push({
+      label: suppTier.label,
+      valueText: `${Math.round(med.suppressionPct)}%`,
+      detail: `-${suppSkillPen.toFixed(1)} Skill, ${suppTier.swayMult.toFixed(2)}× Sway, +${suppTier.reactAddSec.toFixed(2)}s React`
+    });
+  }
+  if (sanTier.key !== 'stable') {
+    drivers.push({
+      label: `Sanity (${sanTier.label})`,
+      valueText: `${Math.round(med.sanityPct ?? 100)}%`,
+      detail: sanSkillPen > 0 ? `-${sanSkillPen.toFixed(1)} Skill (Haunted)` : 'Active Psychological Bout / Dread'
+    });
+  }
   if (condAgg.drivers.length > 0) {
     condAgg.drivers.forEach((d) => drivers.push(d));
   }
@@ -2782,9 +3055,14 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
     encumbrance,
     fatigue: fCaps,
     conditions: condAgg,
+    cyberware: cw,
     reactDelayAddSec,
     drivers,
     deltaSummary,
+    suppressionPct: med.suppressionPct || 0,
+    suppressionTier: suppTier,
+    sanityPct: med.sanityPct ?? 100,
+    insanityTier: sanTier,
     isBurning: (med.activeBurns || []).length > 0,
     isEncumbered: encumbrance.loadRatio > 1.2,
     isImpaired:

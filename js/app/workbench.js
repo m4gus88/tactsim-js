@@ -23,6 +23,8 @@ import {
   stopActiveBurnOnCombatant
 } from '../medical.js';
 import { getCombatantMotionState } from '../movement.js';
+import { getGameSettings } from '../settings.js';
+import { evaluateBallisticSuppression, spendCombatantLuck } from '../stress.js';
 import {
   renderSimulationResults,
   renderDirectShotResults,
@@ -53,12 +55,17 @@ import {
 } from './state.js';
 
 export function populateEnvironmentDropdown() {
+  const gs = getGameSettings();
+  const showScifi = Boolean(gs?.enabledFeatures?.scifiRules);
   ['env-preset-select', 'atm-preset-select'].forEach((id) => {
     const select = document.getElementById(id);
     if (!select) return;
     const currentVal = select.value;
     select.replaceChildren(new Option('Environment Presets...', ''));
-    db.environments.forEach((e) => select.add(new Option(e.name, e.id)));
+    db.environments.forEach((e) => {
+      if (e.scifiOnly && !showScifi && (db.environment?.gravityG ?? 1.0) >= 0.99 && (db.environment?.pressureHpa ?? 1013) >= 100) return;
+      select.add(new Option(e.name, e.id));
+    });
     select.value = currentVal;
   });
 }
@@ -109,6 +116,7 @@ export function syncEnvStateToDom() {
     setIf(`${prefix}-wind-speed`, env.windSpeedMs ?? 4.2);
     setIf(`${prefix}-wind-dir`, env.windDirDeg ?? 270);
     setIf(`${prefix}-latitude`, env.latitudeDeg ?? 32);
+    setIf(`${prefix}-gravity`, env.gravityG ?? 1.0);
     setIf(`${prefix}-visibility`, env.visibilityM ?? 5000);
     setIf(`${prefix}-ambient-light`, env.ambientLight || 'daylight');
   });
@@ -123,11 +131,12 @@ export function syncEnvDomToState(sourceVisId = 'sim-visibility', sourceLightId 
     return Number.isFinite(v) ? v : fallback;
   };
   db.environment.tempC = readNum(`${prefix}-temp`, db.environment.tempC ?? 18);
-  db.environment.pressureHpa = readNum(`${prefix}-pressure`, db.environment.pressureHpa ?? 1013);
+  db.environment.pressureHpa = Math.min(1200, Math.max(0, readNum(`${prefix}-pressure`, db.environment.pressureHpa ?? 1013)));
   db.environment.humidityPct = readNum(`${prefix}-humidity`, db.environment.humidityPct ?? 55);
   db.environment.windSpeedMs = Math.max(0, readNum(`${prefix}-wind-speed`, db.environment.windSpeedMs ?? 4.2));
   db.environment.windDirDeg = ((readNum(`${prefix}-wind-dir`, db.environment.windDirDeg ?? 270) % 360) + 360) % 360;
   db.environment.latitudeDeg = readNum(`${prefix}-latitude`, db.environment.latitudeDeg ?? 32);
+  db.environment.gravityG = Math.min(5.0, Math.max(0.05, readNum(`${prefix}-gravity`, db.environment.gravityG ?? 1.0)));
   const rawLight = document.getElementById(sourceLightId)?.value;
   if (rawLight) {
     db.environment.ambientLight = rawLight;
@@ -144,11 +153,12 @@ export function applyEnvironmentPreset(envId) {
   if (!env) return;
   db.environment = {
     tempC: env.tempC,
-    pressureHpa: env.pressureHpa,
+    pressureHpa: Number.isFinite(Number(env.pressureHpa)) ? env.pressureHpa : 1013,
     humidityPct: env.humidityPct,
     windSpeedMs: env.windSpeedMs,
     windDirDeg: env.windDirDeg,
     latitudeDeg: env.latitudeDeg,
+    gravityG: Number.isFinite(Number(env.gravityG)) ? env.gravityG : 1.0,
     visibilityM: Number.isFinite(env.visibilityM) ? env.visibilityM : 5000,
     ambientLight: env.ambientLight || 'daylight'
   };
@@ -289,13 +299,21 @@ export function getWorkbenchGeometryAndEnv() {
     azimuthDeg: parseFloat(document.getElementById('sim-azimuth')?.value) || 0,
     latitudeDeg: parseFloat(document.getElementById('sim-latitude')?.value) || 0
   };
+  const rawP = parseFloat(document.getElementById('sim-pressure')?.value);
+  const rawT = parseFloat(document.getElementById('sim-temp')?.value);
+  const rawH = parseFloat(document.getElementById('sim-humidity')?.value);
+  const rawW = parseFloat(document.getElementById('sim-wind-speed')?.value);
+  const rawWD = parseFloat(document.getElementById('sim-wind-dir')?.value);
+  const rawG = parseFloat(document.getElementById('sim-gravity')?.value);
+  const rawV = parseFloat(document.getElementById('sim-visibility')?.value);
   const environment = Object.assign({
-    tempC: parseFloat(document.getElementById('sim-temp')?.value) || 18,
-    pressureHpa: parseFloat(document.getElementById('sim-pressure')?.value) || 1013,
-    humidityPct: parseFloat(document.getElementById('sim-humidity')?.value) || 55,
-    windSpeedMs: parseFloat(document.getElementById('sim-wind-speed')?.value) || 0,
-    windDirDeg: parseFloat(document.getElementById('sim-wind-dir')?.value) || 0,
-    visibilityM: parseFloat(document.getElementById('sim-visibility')?.value) || 5000,
+    tempC: Number.isFinite(rawT) ? rawT : 18,
+    pressureHpa: Number.isFinite(rawP) ? rawP : 1013,
+    humidityPct: Number.isFinite(rawH) ? rawH : 55,
+    windSpeedMs: Number.isFinite(rawW) ? rawW : 0,
+    windDirDeg: Number.isFinite(rawWD) ? rawWD : 0,
+    gravityG: Number.isFinite(rawG) ? rawG : 1.0,
+    visibilityM: Number.isFinite(rawV) ? rawV : 5000,
     ambientLight: document.getElementById('sim-ambient-light')?.value || 'daylight'
   }, db.environment || {});
   return { geometry, environment };
@@ -460,6 +478,14 @@ export function syncFireModeControls() {
       ? (weapon.weaponCategory === 'crossbow' ? 'Bolt Empty — Span & Reload' : 'No Arrow Nocked — Reload')
       : 'Magazine Empty — Reload Required';
     return;
+  }
+  const shooterChar = db.combatants.find((c) => c.id === db.shooterId) || db.combatants.at(0) || null;
+  const luckWrap = document.getElementById('wb-luck-boost-wrap');
+  const luckLbl = document.getElementById('wb-luck-boost-lbl');
+  const luckPts = shooterChar ? Math.max(0, Math.round(Number(shooterChar.luckPoints) || 0)) : 0;
+  if (luckWrap) {
+    luckWrap.classList.toggle('hidden', luckPts <= 0);
+    if (luckLbl) luckLbl.textContent = `Spend 1 Luck (-25 d100 • ${luckPts}★)`;
   }
   simBtn.disabled = false;
   if (isArch) {
@@ -679,13 +705,21 @@ export async function runBallistics() {
   };
 
   syncEnvDomToState();
+  const rP = parseFloat(document.getElementById('sim-pressure')?.value);
+  const rT = parseFloat(document.getElementById('sim-temp')?.value);
+  const rH = parseFloat(document.getElementById('sim-humidity')?.value);
+  const rW = parseFloat(document.getElementById('sim-wind-speed')?.value);
+  const rWD = parseFloat(document.getElementById('sim-wind-dir')?.value);
+  const rG = parseFloat(document.getElementById('sim-gravity')?.value);
+  const rV = parseFloat(document.getElementById('sim-visibility')?.value);
   const environment = Object.assign({
-    tempC: parseFloat(document.getElementById('sim-temp').value) || 15,
-    pressureHpa: parseFloat(document.getElementById('sim-pressure').value) || 1013,
-    humidityPct: parseFloat(document.getElementById('sim-humidity').value) || 0,
-    windSpeedMs: parseFloat(document.getElementById('sim-wind-speed').value) || 0,
-    windDirDeg: parseFloat(document.getElementById('sim-wind-dir').value) || 0,
-    visibilityM: parseFloat(document.getElementById('sim-visibility')?.value) || 5000,
+    tempC: Number.isFinite(rT) ? rT : 15,
+    pressureHpa: Number.isFinite(rP) ? rP : 1013,
+    humidityPct: Number.isFinite(rH) ? rH : 0,
+    windSpeedMs: Number.isFinite(rW) ? rW : 0,
+    windDirDeg: Number.isFinite(rWD) ? rWD : 0,
+    gravityG: Number.isFinite(rG) ? rG : 1.0,
+    visibilityM: Number.isFinite(rV) ? rV : 5000,
     ambientLight: document.getElementById('sim-ambient-light')?.value || 'daylight'
   }, db.environment || {});
 
@@ -703,13 +737,21 @@ export async function runBallistics() {
 
   const rawAimTime = parseFloat(document.getElementById('sim-aim-time').value);
   const rawD100 = parseFloat(document.getElementById('sim-d100').value);
+  const luckChk = document.getElementById('sim-use-luck');
+  const useLuckBoost = Boolean(luckChk && luckChk.checked && (shooter?.luckPoints || 0) > 0);
+  const effectiveD100 = useLuckBoost
+    ? (Number.isFinite(rawD100) ? Math.max(1, rawD100 - 25) : Math.max(1, Math.floor(Math.random() * 25) + 1))
+    : (Number.isFinite(rawD100) ? rawD100 : null);
+  if (useLuckBoost && spendCombatantLuck(shooter) && luckChk) {
+    luckChk.checked = false;
+  }
   const clockVal = document.getElementById('sim-clock-dir').value;
   const parsedClock = parseInt(clockVal, 10);
   const activeSol = shooter?.firingSolution;
   const bipodChk = document.getElementById('wb-bipod-deployed');
   const shot = {
     aimTimeSec: Number.isFinite(rawAimTime) ? Math.max(0, rawAimTime) : 1.2,
-    d100Roll: Number.isFinite(rawD100) ? rawD100 : null,
+    d100Roll: effectiveD100,
     clockHour: clockVal !== 'random' && Number.isFinite(parsedClock) ? parsedClock : null,
     bipodDeployed: typeof shooter?.bipodDeployed === 'boolean'
       ? shooter.bipodDeployed
@@ -746,6 +788,23 @@ export async function runBallistics() {
     shooterMotion: getCombatantMotionState(shooter, db),
     targetMotion: target && target.id !== shooter?.id ? getCombatantMotionState(target, db) : null
   };
+  const isBlackPowder = Boolean(ammo?.isBlackPowder || weapon?.isBlackPowder || String(ammo?.propellantClass || '').startsWith('black_powder'));
+  if (isBlackPowder && !useLuckBoost) {
+    const rh = Number.isFinite(environment?.humidityPct) ? environment.humidityPct : 0;
+    const wetFog = (Number.isFinite(environment?.visibilityM) ? environment.visibilityM : 5000) <= 450;
+    const misfirePct = rh >= 88 ? 26 : rh >= 74 ? 14 : (wetFog ? 10 : 0);
+    if (misfirePct > 0 && Math.random() * 100 < misfirePct) {
+      const zoneEl = document.getElementById('res-hit-zone');
+      if (zoneEl) {
+        zoneEl.textContent = `Damp Black-Powder Misfire (${Math.round(rh)}% RH, ${misfirePct}% risk)`;
+        zoneEl.style.color = '#fb923c';
+      }
+      renderTerminalPanel(null, null);
+      syncTermApplyBar({ combatant: null });
+      return;
+    }
+  }
+
   const simResult = simulateBurstBallistics({
     shooter: effShooter,
     weapon,
@@ -771,14 +830,55 @@ export async function runBallistics() {
     applyCombatantExertion(shooter, { kind: 'bow_draw', drawWeightLbs: weapon.drawWeightLbs }, db);
   }
   triggerCombatantAdrenaline(shooter, Math.min(28, 10 + shotCount * 2.5), 72);
+  if (isBlackPowder && shooter?.pos && db.map) {
+    if (!Array.isArray(db.map.smokeClouds)) db.map.smokeClouds = [];
+    const azRad = ((geometry?.azimuthDeg ?? shooter.pos.facingDeg ?? 0) * Math.PI) / 180;
+    db.map.smokeClouds.push({
+      id: 'smk_bp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      label: 'Black-Powder Smoke',
+      xM: Math.round((shooter.pos.xM + Math.sin(azRad) * 1.4) * 100) / 100,
+      yM: Math.round((shooter.pos.yM + Math.cos(azRad) * 1.4) * 100) / 100,
+      zM: 1.4,
+      preset: 'light',
+      baseRadiusM: 3.2,
+      peakDensity: 0.42,
+      durationSec: 22,
+      ageSec: 0,
+      fadeOutSec: 10,
+      rampUpSec: 0.8,
+      color: '#e2e8f0',
+      irBlocking: false,
+      toxicAgent: 'none',
+      isGmManual: false,
+      dissipated: false
+    });
+  }
 
   const shots = Array.isArray(simResult?.shots) ? simResult.shots : [];
+  if (useLuckBoost && simResult) {
+    simResult.luckSpent = true;
+  }
   if (target && target.id !== shooter.id && target.medical?.consciousness !== 'dead') {
     const aimX = Number(db.aimPoint?.xCm) || 0;
     const aimY = Number(db.aimPoint?.yCm) || 33;
     const anyCloseOrHit = shots.some((s) => s.hit || Math.hypot((s.impactXCm || 0) - aimX, (s.impactYCm || 0) - aimY) <= 130);
     if (anyCloseOrHit || geometry.rangeM <= 45) {
       triggerCombatantAdrenaline(target, anyCloseOrHit ? 34 : 20, 88);
+    }
+    const suppRes = evaluateBallisticSuppression({
+      target,
+      shots,
+      aimXCm: aimX,
+      aimYCm: aimY,
+      muzzleVelMs: simResult?.muzzleVelocityMs || 800,
+      speedOfSoundMs: simResult?.speedOfSoundMs || 340.3,
+      rangeM: geometry.rangeM,
+      inCover: target.posture === 'Crouched' || target.posture === 'Prone',
+      ammoMassGrains: ammo?.massGrains || 62,
+      pressureHpa: environment.pressureHpa ?? 1013
+    });
+    if (suppRes && simResult) {
+      simResult.suppressionOutcome = Object.assign({ targetName: target.name }, suppRes);
     }
   }
   const maxTofSec = shots.reduce((mx, s) => Math.max(mx, s.timeOfFlight || 0), 0);
@@ -1125,7 +1225,7 @@ export function bindWorkbenchEvents() {
   document.getElementById('env-preset-select').addEventListener('change', (e) => {
     if (e.target.value) applyEnvironmentPreset(e.target.value);
   });
-  ['sim-temp', 'sim-pressure', 'sim-humidity', 'sim-wind-speed', 'sim-wind-dir', 'sim-latitude', 'sim-visibility']
+  ['sim-temp', 'sim-pressure', 'sim-humidity', 'sim-wind-speed', 'sim-wind-dir', 'sim-latitude', 'sim-gravity', 'sim-visibility']
     .forEach((id) => {
       document.getElementById(id)?.addEventListener('input', () => {
         syncEnvDomToState('sim-visibility', 'sim-ambient-light', 'sim');
@@ -1138,7 +1238,7 @@ export function bindWorkbenchEvents() {
         }
       });
     });
-  ['atm-temp', 'atm-pressure', 'atm-humidity', 'atm-wind-speed', 'atm-wind-dir', 'atm-latitude', 'atm-visibility']
+  ['atm-temp', 'atm-pressure', 'atm-humidity', 'atm-wind-speed', 'atm-wind-dir', 'atm-latitude', 'atm-gravity', 'atm-visibility']
     .forEach((id) => {
       document.getElementById(id)?.addEventListener('input', () => {
         syncEnvDomToState('atm-visibility', 'atm-ambient-light', 'atm');

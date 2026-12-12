@@ -18,6 +18,7 @@ import {
   stepSmokeClouds
 } from '../visibility.js';
 import { stepCombatantEnvironmentalHazards } from '../hazards.js';
+import { applyBlastSuppressionToCombatant } from '../stress.js';
 import {
   buildWoundSpecFromOutcome,
   applyWoundSpecToCombatant,
@@ -37,7 +38,8 @@ import {
   getCombatantMoveRemainingSec,
   getCombatantTerrainProfile,
   getCombatantMotionState,
-  stepCombatantMovement
+  stepCombatantMovement,
+  syncMountedRiders
 } from '../movement.js';
 import { computeShooterTargetGeometry } from '../map.js';
 import { isAimActionItem } from '../inventory.js';
@@ -259,9 +261,16 @@ export function applyExplosionAdrenalineStimuli(exp) {
   (db.combatants || []).forEach((c) => {
     if (!c?.pos || c.medical?.consciousness === 'dead') return;
     const dist = Math.hypot(c.pos.xM - detPos.xM, c.pos.yM - detPos.yM);
-    if (dist <= 24) {
+    if (dist <= 26) {
       const add = Math.round(46 * Math.max(0.18, 1 - dist / 26));
       triggerCombatantAdrenaline(c, add, 94);
+      const kpa = computeBlastOverpressureKpa(
+        (db.explosives || []).find((ex) => ex.id === exp.explosiveId),
+        detPos,
+        Math.max(0.5, dist),
+        db.environment
+      );
+      applyBlastSuppressionToCombatant(c, dist, kpa);
     }
   });
 }
@@ -791,6 +800,12 @@ export function advanceClock(deltaSeconds, opts = {}) {
       }
     }
     normalizeCombatantMeleeState(char, db.clock);
+  });
+
+  const mountedEvents = syncMountedRiders(db);
+  mountedEvents.forEach((mev) => {
+    moveProgressed = true;
+    pushStepEvent(mev);
   });
 
   let detonatedId = null;

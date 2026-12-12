@@ -167,7 +167,7 @@ export function syncExplosiveControls() {
         const dist = Math.hypot((es.targetX || 0) - (thrower.pos?.xM || 0), (es.targetY || 0) - (thrower.pos?.yM || 0));
         const v0 = computeLauncherMuzzleSpeedMs(launcher, explosive);
         const dragK = computeLauncherDragK(explosive, db.environment);
-        const maxRangeM = computeLauncherMaxRangeM({ originZ: 1.4, speedMs: v0, dragK });
+        const maxRangeM = computeLauncherMaxRangeM({ originZ: 1.4, speedMs: v0, dragK, environment: db.environment });
         const armM = Number.isFinite(explosive.armingDistM) ? explosive.armingDistM : 14;
         const cap = launcher.magCapacity || 1;
         const warnDud = dist < armM;
@@ -180,7 +180,8 @@ export function syncExplosiveControls() {
       const throwerCaps = computeEffectiveCapabilities(thrower, db);
       const dist = Math.hypot((es.targetX || 0) - (thrower.pos?.xM || 0), (es.targetY || 0) - (thrower.pos?.yM || 0));
       const vMax = computeMaxThrowSpeedMs(buildEffectiveCombatant(thrower, db), explosive);
-      const maxRangeM = Math.round(((vMax * vMax) / 9.80665 + 1.2) * 0.88 * 10) / 10;
+      const gravG = Math.min(5.0, Math.max(0.05, Number(db.environment?.gravityG) || 1.0));
+      const maxRangeM = Math.round(((vMax * vMax) / (9.80665 * gravG) + 1.2) * 0.88 * 10) / 10;
       const overMax = dist > maxRangeM;
       const strLbl = throwerCaps.effectiveStrength < throwerCaps.baseStrength
         ? `Str ${throwerCaps.effectiveStrength}/${throwerCaps.baseStrength} [Impaired]`
@@ -559,10 +560,14 @@ export function bindCombatWorkbenchEvents() {
       const rawD100 = parseFloat(document.getElementById('exp-d100')?.value);
       const clockVal = document.getElementById('exp-clock-dir')?.value || 'random';
       const parsedClock = parseInt(clockVal, 10);
-      const environment = {
-        tempC: parseFloat(document.getElementById('sim-temp')?.value) || 15,
-        pressureHpa: parseFloat(document.getElementById('sim-pressure')?.value) || 1013
-      };
+      const rTemp = parseFloat(document.getElementById('sim-temp')?.value);
+      const rPress = parseFloat(document.getElementById('sim-pressure')?.value);
+      const rGrav = parseFloat(document.getElementById('sim-gravity')?.value);
+      const environment = Object.assign({
+        tempC: Number.isFinite(rTemp) ? rTemp : 15,
+        pressureHpa: Number.isFinite(rPress) ? rPress : 1013,
+        gravityG: Number.isFinite(rGrav) ? rGrav : 1.0
+      }, db.environment || {});
       const sim = simulateGrenadeThrow({
         thrower: buildEffectiveCombatant(thrower, db),
         explosive,

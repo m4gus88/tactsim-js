@@ -1,0 +1,191 @@
+{
+  "schemaVersion": 23,
+  "exportKind": "equipment_pack",
+  "packName": "Fantasy, Arcana & Silvered Weapons Pack",
+  "weapons": [
+    {
+      "id": "wpn_fan_elven_longbow",
+      "name": "Masterwork Yew & Sinew Longbow (85 lb)",
+      "weaponCategory": "bow",
+      "bowProfile": "recurve",
+      "drawWeightLbs": 85,
+      "drawLengthIn": 29,
+      "braceHeightIn": 6.5,
+      "bowEfficiency": 0.84,
+      "virtualMassGrains": 195,
+      "accuracyMoa": 4.2,
+      "sightHeightMm": 18,
+      "massKg": 0.9,
+      "cyclicRpm": 36,
+      "magCapacity": 1
+    },
+    {
+      "id": "wpn_fan_siege_arbalest",
+      "name": "Steel-Prod Windlass Siege Arbalest (650 lb)",
+      "weaponCategory": "crossbow",
+      "bowProfile": "crossbow",
+      "drawWeightLbs": 650,
+      "drawLengthIn": 12.5,
+      "braceHeightIn": 3.5,
+      "bowEfficiency": 0.72,
+      "virtualMassGrains": 480,
+      "accuracyMoa": 3.2,
+      "sightHeightMm": 24,
+      "massKg": 5.2,
+      "cyclicRpm": 10,
+      "magCapacity": 1
+    }
+  ],
+  "ammo": [
+    {
+      "id": "ammo_fan_silver_broadhead",
+      "name": "Silver-Inlaid Steel Broadhead Arrow (520 gr)",
+      "bulletType": "Broadhead",
+      "materialTag": "silver",
+      "massGrains": 520,
+      "diameterMm": 8.8,
+      "lengthMm": 750,
+      "dragModel": "ARROW",
+      "ballisticCoefficient": 0.88,
+      "propellantClass": "fast_pistol",
+      "caseCapacityGrH2O": 0,
+      "propellantMassGrains": 0,
+      "pelletCount": 1
+    },
+    {
+      "id": "ammo_fan_heavy_bodkin_bolt",
+      "name": "Hardened Arbalest Bodkin Quarrel (1100 gr)",
+      "bulletType": "Bodkin",
+      "materialTag": "cold_iron",
+      "massGrains": 1100,
+      "diameterMm": 10.5,
+      "lengthMm": 380,
+      "dragModel": "ARROW",
+      "ballisticCoefficient": 1.05,
+      "propellantClass": "fast_pistol",
+      "caseCapacityGrH2O": 0,
+      "propellantMassGrains": 0,
+      "pelletCount": 1
+    }
+  ],
+  "meleeWeapons": [
+    {
+      "id": "mwpn_fan_silver_longsword",
+      "name": "Silvered Knight's Longsword (1.35 kg)",
+      "grip": "2h",
+      "materialTag": "silver",
+      "massKg": 1.35,
+      "lengthCm": 118,
+      "cogFromGripCm": 14,
+      "reachMinM": 0.8,
+      "reachMaxM": 1.9,
+      "edgeWidthMm": 0.35,
+      "contactLenCm": 13,
+      "bevelDeg": 20,
+      "tipAreaMm2": 3.5,
+      "taperDeg": 16
+    },
+    {
+      "id": "mwpn_fan_cold_iron_halberd",
+      "name": "Cold-Iron Guard Halberd (2.4 kg)",
+      "grip": "2h",
+      "materialTag": "cold_iron",
+      "massKg": 2.4,
+      "lengthCm": 215,
+      "cogFromGripCm": 110,
+      "reachMinM": 1.2,
+      "reachMaxM": 2.7,
+      "edgeWidthMm": 0.45,
+      "contactLenCm": 12,
+      "bevelDeg": 24,
+      "tipAreaMm2": 4.2,
+      "taperDeg": 18
+    },
+    {
+      "id": "mwpn_fan_cavalry_lance",
+      "name": "Ashwood & Steel Cavalry Lance (2.9 kg)",
+      "grip": "1h",
+      "materialTag": "cold_iron",
+      "massKg": 2.9,
+      "lengthCm": 310,
+      "cogFromGripCm": 130,
+      "reachMinM": 1.6,
+      "reachMaxM": 3.4,
+      "edgeWidthMm": 1.2,
+      "contactLenCm": 6,
+      "bevelDeg": 34,
+      "tipAreaMm2": 5.0,
+      "taperDeg": 20
+    }
+  ],
+  "armors": [
+    {
+      "id": "fan_dragonscale_hauberk",
+      "label": "Dragonscale / Wyrmhide Hauberk",
+      "name": "Dragonscale / Wyrmhide Hauberk",
+      "slot": "body",
+      "era": "medieval",
+      "massKg": 8.4,
+      "thicknessMm": 4.8,
+      "rho": 3950.0,
+      "ryieldMpa": 2200.0,
+      "spitzerCut": 0.65,
+      "apFactor": 0.55,
+      "bfdScale": 0.25,
+      "cutDefeatJ": 980,
+      "pierceDefeatJ": 640,
+      "pierceTipFactor": 0.85,
+      "bluntDamping": 0.65,
+      "flashAtten": 0.98,
+      "sustainedFactor": 0.08,
+      "meltRisk": false,
+      "covers": [
+        "Thorax",
+        "Abdomen",
+        "Arms"
+      ],
+      "color": "#a855f7"
+    },
+    {
+      "id": "fan_mythril_shirt",
+      "label": "Forged Mythril-Link Mail Shirt",
+      "name": "Forged Mythril-Link Mail Shirt",
+      "slot": "body",
+      "era": "medieval",
+      "massKg": 3.6,
+      "thicknessMm": 3.2,
+      "rho": 3100.0,
+      "ryieldMpa": 2600.0,
+      "spitzerCut": 0.50,
+      "apFactor": 0.62,
+      "bfdScale": 0.35,
+      "cutDefeatJ": 1200,
+      "pierceDefeatJ": 520,
+      "pierceTipFactor": 0.78,
+      "bluntDamping": 0.45,
+      "flashAtten": 0.65,
+      "sustainedFactor": 0.50,
+      "meltRisk": false,
+      "covers": [
+        "Thorax",
+        "Abdomen"
+      ],
+      "color": "#cbd5e1"
+    }
+  ],
+  "explosives": [
+    {
+      "id": "exp_fan_alchemists_fire",
+      "name": "Alchemist's Fire Clay Flask (Incendiary)",
+      "kind": "incendiary",
+      "massKg": 0.62,
+      "diameterMm": 72,
+      "breakOnFirstImpact": true,
+      "burnHeatFluxKwM2": 88,
+      "burnDurationSec": 18,
+      "smokeDurationSec": 20,
+      "smokeRadiusM": 4.5,
+      "smokeKappa": 0.48
+    }
+  ]
+}
