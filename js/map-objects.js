@@ -1216,11 +1216,12 @@ export function detectVehicleTrafficCollision(vehicle, traffic = [], prevPos = n
 /**
  * Build a pseudo-obstacle evasion signal when a fleet vehicle approaches traffic in its lane.
  */
-export function detectUpcomingTrafficEvasion(vehicle, traffic = [], roadKey = 'highway_sweep', mapSeed = 'sector-01') {
+export function detectUpcomingTrafficEvasion(vehicle, traffic = [], roadKey = 'highway_sweep', mapSeed = 'sector-01', opts = {}) {
   if (!vehicle || !Array.isArray(traffic) || traffic.length === 0) return { evading: false, swerveSteer: null };
   const speed = Math.max(0, vehicle.vel?.vxFwdMs || 0);
   if (speed < 5) return { evading: false, swerveSteer: null };
-  const lookAhead = clamp(speed * 2.2, 14, 55);
+  const lookScale = Math.max(0.25, Math.min(1.0, Number(opts?.lookAheadScale ?? 1.0)));
+  const lookAhead = clamp(speed * 2.2 * lookScale, 8, 55);
   const rad = (vehicle.pos?.facingDeg || 0) * DEG_TO_RAD;
   const fx = Math.sin(rad);
   const fy = Math.cos(rad);

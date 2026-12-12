@@ -7,8 +7,10 @@ import {
   VEHICLE_ARCHETYPES,
   VEHICLE_SILHOUETTE_TYPES,
   VEHICLE_MANEUVER_MODES,
+  DRIVER_DISTRACTION_PRESETS,
   SURFACE_TYPES,
-  getEffectiveVehicleSpec
+  getEffectiveVehicleSpec,
+  computeDriverEffectiveness
 } from '../vehicles.js';
 import {
   VEHICLE_WEAPONS,
@@ -34,6 +36,7 @@ export function ensureVehicleSelectsPopulated() {
   const trfFlowSel = document.getElementById('veh-traffic-flow');
   const archSel = document.getElementById('veh-spawn-arch');
   const modeSel = document.getElementById('veh-ctrl-mode');
+  const distSel = document.getElementById('veh-drv-distraction');
   const wpnSel = document.getElementById('veh-wpn-select');
   const vedArchSel = document.getElementById('ved-arch');
   const vedSvgSel = document.getElementById('ved-svg-class');
@@ -103,6 +106,15 @@ export function ensureVehicleSelectsPopulated() {
     opt.textContent = m.label;
     modeSel.appendChild(opt);
   });
+
+  if (distSel) {
+    Object.values(DRIVER_DISTRACTION_PRESETS).forEach((d) => {
+      const opt = document.createElement('option');
+      opt.value = d.key;
+      opt.textContent = d.label;
+      distSel.appendChild(opt);
+    });
+  }
 
   Object.values(VEHICLE_WEAPONS).forEach((w) => {
     const opt = document.createElement('option');
@@ -424,6 +436,64 @@ export async function renderVehiclesWorkspace(db, state, callbacks = {}) {
       } else {
         drvReadout.textContent = 'Routine Grip — Ready to drive. Enter optional d100 or click +2.0s Chase.';
       }
+    }
+
+    // Driver Attention & Effectiveness sync
+    const att = active.driverAttention || { watchPct: 100, steerPct: 100, pedalPct: 100, distractionKey: 'none', distractionPct: 0, autoDistract: true };
+    const drvSeat = (active.seats || []).find((s) => s.role === 'driver');
+    const drvChar = drvSeat?.combatantId ? (db.combatants || []).find((c) => c.id === drvSeat.combatantId) : null;
+    const drvCaps = drvChar ? computeEffectiveCapabilities(drvChar, db) : null;
+    const drvSkillPen = drvChar && drvCaps ? Math.max(0, (drvChar.skill || 6) - drvCaps.effectiveSkill) : 0;
+    const drvConscious = drvChar ? ((drvChar.medical?.consciousness || 'conscious') === 'conscious' || drvChar.medical?.consciousness === 'stunned') : true;
+    const eff = computeDriverEffectiveness(active, {
+      driverSkill: active.driverSkill ?? 6,
+      skillPenalty: drvSkillPen,
+      driverConscious: drvConscious,
+      hasDriver: true
+    });
+
+    const wEl = document.getElementById('veh-drv-watch');
+    const sEl = document.getElementById('veh-drv-steer');
+    const pEl = document.getElementById('veh-drv-pedal');
+    if (wEl) wEl.value = Math.round(att.watchPct ?? 100);
+    if (sEl) sEl.value = Math.round(att.steerPct ?? 100);
+    if (pEl) pEl.value = Math.round(att.pedalPct ?? 100);
+    const lwEl = document.getElementById('veh-lbl-drv-watch');
+    const lsEl = document.getElementById('veh-lbl-drv-steer');
+    const lpEl = document.getElementById('veh-lbl-drv-pedal');
+    if (lwEl) lwEl.textContent = `${Math.round(att.watchPct ?? 100)}%`;
+    if (lsEl) lsEl.textContent = `${Math.round(att.steerPct ?? 100)}%`;
+    if (lpEl) lpEl.textContent = `${Math.round(att.pedalPct ?? 100)}%`;
+
+    const dSel = document.getElementById('veh-drv-distraction');
+    if (dSel && document.activeElement !== dSel) dSel.value = att.distractionKey || 'none';
+    const dPctEl = document.getElementById('veh-drv-dist-pct');
+    if (dPctEl && document.activeElement !== dPctEl) {
+      const dispLoad = (att.distractionKey === 'custom')
+        ? (att.distractionPct ?? 0)
+        : (DRIVER_DISTRACTION_PRESETS[att.distractionKey || 'none']?.loadPct ?? 0);
+      dPctEl.value = Math.round(dispLoad);
+    }
+    const autoDistEl = document.getElementById('veh-drv-auto-distract');
+    if (autoDistEl) autoDistEl.checked = att.autoDistract !== false;
+
+    const loadBadge = document.getElementById('veh-drv-load-badge');
+    if (loadBadge) {
+      loadBadge.textContent = !drvConscious
+        ? 'Unconscious'
+        : (eff.combinedLoadPct >= 50 ? `Heavily Distracted (${Math.round(eff.combinedLoadPct)}%)`
+          : (eff.combinedLoadPct >= 10 ? `Distracted (${Math.round(eff.combinedLoadPct)}%)`
+            : ((eff.effWatch < 0.9 || eff.effSteer < 0.9 || eff.effPedal < 0.9) ? 'Reduced Focus' : 'Focused')));
+      loadBadge.classList.toggle('is-warn', eff.combinedLoadPct >= 30 || eff.effWatch < 0.6 || eff.effSteer < 0.6);
+    }
+    const tempEl = document.getElementById('veh-drv-temp-tag');
+    if (tempEl) tempEl.textContent = eff.tempLabel ? `Temp: ${eff.tempLabel}` : '';
+
+    const sumEl = document.getElementById('veh-drv-eff-summary');
+    if (sumEl) {
+      sumEl.textContent = !drvConscious
+        ? 'Driver incapacitated — 0% control across Road Watch, Steering, and Pedals.'
+        : `Eff: Watch ${Math.round(eff.effWatch * 100)}% (React ${eff.reactionTimeSec.toFixed(2)}s • Look ${Math.round(eff.lookAheadScale * 100)}%) | Steer ${Math.round(eff.effSteer * 100)}% (Rate ${Math.round((eff.maxSteerRatePerSec / 2.8) * 100)}%${eff.oneHanded ? ' 1-Hand' : ''}) | Pedals ${Math.round(eff.effPedal * 100)}% (Throttle ${Math.round(eff.maxThrottleScale * 100)}% / Brake ${Math.round(eff.maxBrakeScale * 100)}% • Speed ±${eff.speedKeepToleranceKmh} km/h)\nRoll Penalty Base: -${eff.rollPenaltyBase}%`;
     }
 
     // Tab 2: Crew Seats & Module Health

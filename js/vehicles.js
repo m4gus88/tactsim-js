@@ -40,6 +40,18 @@ export const SURFACE_TYPES = {
   offroad_rough: { key: 'offroad_rough', label: 'Rough Off-Road', muPeak: 0.48, muSlide: 0.38, crr: 0.075, bumpFactor: 0.85, trackBonus: 1.58 }
 };
 
+export const DRIVER_DISTRACTION_PRESETS = {
+  none: { key: 'none', label: 'None (Focused)', loadPct: 0, watchMult: 1.0, steerMult: 1.0, pedalMult: 1.0, oneHanded: false },
+  passenger_talk: { key: 'passenger_talk', label: 'Passenger Talk / Radio (15%)', loadPct: 15, watchMult: 0.94, steerMult: 0.96, pedalMult: 0.97, oneHanded: false },
+  phone_glance: { key: 'phone_glance', label: 'Glancing at Phone / GPS (35%)', loadPct: 35, watchMult: 0.65, steerMult: 0.88, pedalMult: 0.92, oneHanded: false },
+  gear_shift: { key: 'gear_shift', label: 'Manual Gear Shift (32%)', loadPct: 32, watchMult: 0.92, steerMult: 0.62, pedalMult: 0.62, oneHanded: true },
+  phone_texting: { key: 'phone_texting', label: 'Texting / Watching Phone (55%)', loadPct: 55, watchMult: 0.42, steerMult: 0.66, pedalMult: 0.82, oneHanded: true },
+  shooting_driver: { key: 'shooting_driver', label: 'Driver Aiming / Shooting (62%)', loadPct: 62, watchMult: 0.50, steerMult: 0.56, pedalMult: 0.72, oneHanded: true },
+  reloading_jam: { key: 'reloading_jam', label: 'Reloading / Clearing Weapon (78%)', loadPct: 78, watchMult: 0.34, steerMult: 0.38, pedalMult: 0.62, oneHanded: true },
+  wrestling_crisis: { key: 'wrestling_crisis', label: 'Cockpit Struggle / Medical Crisis (85%)', loadPct: 85, watchMult: 0.28, steerMult: 0.34, pedalMult: 0.45, oneHanded: true },
+  custom: { key: 'custom', label: 'Custom Distraction (%)', loadPct: 40, watchMult: 0.82, steerMult: 0.82, pedalMult: 0.85, oneHanded: false }
+};
+
 export const VEHICLE_MANEUVER_MODES = {
   manual: { key: 'manual', label: 'Manual Pedal / Wheel Control' },
   cruise: { key: 'cruise', label: 'Hold Target Speed' },
@@ -912,6 +924,22 @@ export function normalizeVehicleState(raw, idx = 0) {
       handbrake: Boolean(raw?.control?.handbrake),
       steerRatio: clamp(Number(raw?.control?.steerRatio) || 0, -1, 1) // -1 full left .. +1 full right
     },
+    driverAttention: {
+      watchPct: clamp(Number.isFinite(Number(raw?.driverAttention?.watchPct)) ? Number(raw.driverAttention.watchPct) : 100, 0, 100),
+      steerPct: clamp(Number.isFinite(Number(raw?.driverAttention?.steerPct)) ? Number(raw.driverAttention.steerPct) : 100, 0, 100),
+      pedalPct: clamp(Number.isFinite(Number(raw?.driverAttention?.pedalPct)) ? Number(raw.driverAttention.pedalPct) : 100, 0, 100),
+      distractionKey: DRIVER_DISTRACTION_PRESETS[raw?.driverAttention?.distractionKey] ? raw.driverAttention.distractionKey : 'none',
+      distractionPct: clamp(Number.isFinite(Number(raw?.driverAttention?.distractionPct)) ? Number(raw.driverAttention.distractionPct) : 0, 0, 95),
+      autoDistract: raw?.driverAttention?.autoDistract !== undefined ? Boolean(raw.driverAttention.autoDistract) : true,
+      tempDistractionKey: DRIVER_DISTRACTION_PRESETS[raw?.driverAttention?.tempDistractionKey] ? raw.driverAttention.tempDistractionKey : null,
+      tempDistractionPct: clamp(Number(raw?.driverAttention?.tempDistractionPct) || 0, 0, 95),
+      tempRemainingSec: Math.max(0, Number(raw?.driverAttention?.tempRemainingSec) || 0),
+      activeHazardTag: String(raw?.driverAttention?.activeHazardTag || ''),
+      hazardReactionTimerSec: Math.max(0, Number(raw?.driverAttention?.hazardReactionTimerSec) || 0),
+      actThrottle: clamp(Number.isFinite(Number(raw?.driverAttention?.actThrottle)) ? Number(raw.driverAttention.actThrottle) : (Number(raw?.control?.throttle) || 0), 0, 1),
+      actBrake: clamp(Number.isFinite(Number(raw?.driverAttention?.actBrake)) ? Number(raw.driverAttention.actBrake) : (Number(raw?.control?.brake) || 0), 0, 1),
+      actSteer: clamp(Number.isFinite(Number(raw?.driverAttention?.actSteer)) ? Number(raw.driverAttention.actSteer) : (Number(raw?.control?.steerRatio) || 0), -1, 1)
+    },
     modules: mergedMods,
     seats: seatsSrc.map((s, sIdx) => ({
       id: String(s.id || `seat_${sIdx}`),
@@ -1063,11 +1091,158 @@ export function computeAirDensityKgM3(env = null) {
 }
 
 /**
+ * Trigger a temporary distraction on a vehicle's driver (e.g. firing a weapon from the driver seat,
+ * or shifting gears in a manual-transmission vehicle).
+ */
+export function triggerDriverTemporaryDistraction(vehicle, presetKey = 'shooting_driver', durationSec = 3.0) {
+  if (!vehicle) return null;
+  if (!vehicle.driverAttention || typeof vehicle.driverAttention !== 'object') {
+    vehicle.driverAttention = normalizeVehicleState(vehicle).driverAttention;
+  }
+  const att = vehicle.driverAttention;
+  if (att.autoDistract === false) return att;
+  const preset = DRIVER_DISTRACTION_PRESETS[presetKey] || DRIVER_DISTRACTION_PRESETS.shooting_driver;
+  const curLoad = att.tempRemainingSec > 0 ? (att.tempDistractionPct || 0) : 0;
+  // Keep higher-priority concurrent distraction or refresh same preset timer
+  if (preset.loadPct >= curLoad || att.tempDistractionKey === presetKey) {
+    att.tempDistractionKey = preset.key;
+    att.tempDistractionPct = preset.loadPct;
+  }
+  att.tempRemainingSec = Math.max(att.tempRemainingSec || 0, Math.max(0.25, Number(durationSec) || 1.0));
+  return att;
+}
+
+/**
+ * Compute per-aspect Driver Effectiveness (`effWatch`, `effSteer`, `effPedal`) and derived physical
+ * reaction latency, steering authority, counter-steer, pedal caps, speed-keeping stability & shift penalty.
+ */
+export function computeDriverEffectiveness(vehicle, opts = {}) {
+  const v = vehicle || {};
+  const att = v.driverAttention || {};
+  const hasDriver = opts.hasDriver !== false;
+  const driverConscious = opts.driverConscious !== false;
+  const rawSkill = clamp(Number.isFinite(opts.driverSkill) ? Number(opts.driverSkill) : (v.driverSkill ?? 6), 1, 10);
+  const skillPenalty = Math.max(0, Number(opts.skillPenalty) || 0);
+  const effectiveSkill = clamp(rawSkill - skillPenalty, 1, 10);
+
+  if (!hasDriver || !driverConscious) {
+    return {
+      hasDriver,
+      driverConscious,
+      effectiveSkill: 0,
+      effWatch: 0,
+      effSteer: 0,
+      effPedal: 0,
+      combinedLoadPct: 100,
+      oneHanded: false,
+      activeDistLabel: !hasDriver ? 'Unmanned' : 'Unconscious',
+      tempLabel: '',
+      tempRemainingSec: 0,
+      reactionTimeSec: 99,
+      lookAheadScale: 0,
+      maxSteerRatePerSec: 0.2,
+      counterSteerScale: 0,
+      steerWanderAmp: 0,
+      maxThrottleScale: 0,
+      maxBrakeScale: 0,
+      pedalRatePerSec: 0.2,
+      speedKeepToleranceKmh: 0,
+      manualShiftDelayMult: 2.5,
+      pedalStallPenalty: 0,
+      rollPenaltyBase: 100
+    };
+  }
+
+  const watchPct = clamp(Number.isFinite(Number(att.watchPct)) ? Number(att.watchPct) : 100, 0, 100);
+  const steerPct = clamp(Number.isFinite(Number(att.steerPct)) ? Number(att.steerPct) : 100, 0, 100);
+  const pedalPct = clamp(Number.isFinite(Number(att.pedalPct)) ? Number(att.pedalPct) : 100, 0, 100);
+
+  const primaryKey = DRIVER_DISTRACTION_PRESETS[att.distractionKey] ? att.distractionKey : 'none';
+  const primaryPreset = DRIVER_DISTRACTION_PRESETS[primaryKey];
+  const primaryLoad = primaryKey === 'custom'
+    ? clamp(Number(att.distractionPct) || 0, 0, 95)
+    : primaryPreset.loadPct;
+
+  const tempRem = Math.max(0, Number(att.tempRemainingSec) || 0);
+  const isManualShifting = (v.drivetrain?.shiftDelaySec || 0) > 0 && v.drivetrain?.gearMode === 'manual';
+  const effectiveTempKey = tempRem > 0 && DRIVER_DISTRACTION_PRESETS[att.tempDistractionKey]
+    ? att.tempDistractionKey
+    : (isManualShifting && att.autoDistract !== false ? 'gear_shift' : null);
+  const tempPreset = effectiveTempKey ? DRIVER_DISTRACTION_PRESETS[effectiveTempKey] : null;
+  const tempLoad = effectiveTempKey === att.tempDistractionKey && Number(att.tempDistractionPct) > 0
+    ? Number(att.tempDistractionPct)
+    : (tempPreset ? tempPreset.loadPct : 0);
+
+  const mainLoad = Math.max(primaryLoad, tempLoad);
+  const secondaryLoad = Math.min(primaryLoad, tempLoad);
+  const combinedLoadPct = round1(clamp(mainLoad + secondaryLoad * 0.30, 0, 95));
+
+  const watchDistMult = Math.min(primaryLoad > 0 ? primaryPreset.watchMult : 1.0, tempPreset ? tempPreset.watchMult : 1.0);
+  const steerDistMult = Math.min(primaryLoad > 0 ? primaryPreset.steerMult : 1.0, tempPreset ? tempPreset.steerMult : 1.0);
+  const pedalDistMult = Math.min(primaryLoad > 0 ? primaryPreset.pedalMult : 1.0, tempPreset ? tempPreset.pedalMult : 1.0);
+  const oneHanded = Boolean((primaryLoad > 0 && primaryPreset.oneHanded) || tempPreset?.oneHanded);
+
+  const medFactor = clamp(1 - skillPenalty * 0.06, 0.38, 1.0);
+  const globalFactor = clamp(1 - 0.68 * Math.pow(combinedLoadPct / 100, 1.12), 0.14, 1.0);
+
+  const effWatch = round2(clamp((watchPct / 100) * globalFactor * watchDistMult * medFactor, 0.05, 1.0));
+  const effSteer = round2(clamp((steerPct / 100) * globalFactor * steerDistMult * medFactor, 0.05, 1.0));
+  const effPedal = round2(clamp((pedalPct / 100) * globalFactor * pedalDistMult * medFactor, 0.05, 1.0));
+
+  // Real-world perception-response time (PRT): ~0.78 s alert baseline -> 3.0–4.5 s when eyes off road
+  const basePrtSec = 0.65 + (10 - effectiveSkill) * 0.032;
+  const reactionTimeSec = round2(clamp(basePrtSec / Math.max(0.20, effWatch), 0.55, 4.8));
+  const lookAheadScale = round2(clamp(0.28 + 0.72 * effWatch, 0.28, 1.0));
+
+  // Steering: max wheel rate + counter-steer gain + wandering amplitude
+  const maxSteerRatePerSec = round2(clamp(0.45 + 2.35 * effSteer * (oneHanded ? 0.60 : 1.0), 0.32, 2.8));
+  const counterSteerScale = round2(clamp(0.14 + 0.86 * effSteer, 0.14, 1.0));
+  const steerWanderAmp = round2(effSteer < 0.85 ? (0.85 - effSteer) * 0.24 : 0);
+
+  // Pedals: accel/brake ceiling, pedal ramp speed, speed-keeping wander & manual clutch shift penalty
+  const maxThrottleScale = round2(clamp(0.22 + 0.78 * effPedal, 0.20, 1.0));
+  const maxBrakeScale = round2(clamp(0.32 + 0.68 * effPedal, 0.25, 1.0));
+  const pedalRatePerSec = round2(clamp(0.65 + 3.85 * effPedal, 0.55, 4.5));
+  const speedKeepToleranceKmh = round1((1 - effPedal) * 18);
+  const manualShiftDelayMult = round2(1 / clamp(0.42 + 0.58 * effPedal, 0.42, 1.0));
+  const pedalStallPenalty = round1((1 - effPedal) * 145);
+
+  const rollPenaltyBase = Math.round((1 - effWatch) * 18 + (1 - effSteer) * 18 + (1 - effPedal) * 12);
+
+  return {
+    hasDriver,
+    driverConscious,
+    effectiveSkill,
+    effWatch,
+    effSteer,
+    effPedal,
+    combinedLoadPct,
+    oneHanded,
+    activeDistLabel: primaryLoad > 0 ? (primaryKey === 'custom' ? `Custom (${Math.round(primaryLoad)}%)` : primaryPreset.label) : 'Focused',
+    tempLabel: tempPreset ? `${tempPreset.label.split(' (')[0]}${tempRem > 0 ? ` (${tempRem.toFixed(1)}s)` : ''}` : '',
+    tempRemainingSec: round1(tempRem),
+    reactionTimeSec,
+    lookAheadScale,
+    maxSteerRatePerSec,
+    counterSteerScale,
+    steerWanderAmp,
+    maxThrottleScale,
+    maxBrakeScale,
+    pedalRatePerSec,
+    speedKeepToleranceKmh,
+    manualShiftDelayMult,
+    pedalStallPenalty,
+    rollPenaltyBase
+  };
+}
+
+/**
  * Resolve tactical maneuver intent (Pursuit, Ram, PIT, Brake Check, Drift, Cruise) into pedal/wheel inputs.
  */
 export function computeManeuverIntentInputs(vehicle, allVehicles = [], opts = {}) {
   const v = vehicle;
   const skill = clamp(Number.isFinite(opts.driverSkill) ? opts.driverSkill : v.driverSkill, 1, 10);
+  const eff = opts.driverEff || computeDriverEffectiveness(v, { driverSkill: skill });
   const mode = v.control?.mode || 'cruise';
   if (mode === 'manual') {
     return {
@@ -1137,26 +1312,35 @@ export function computeManeuverIntentInputs(vehicle, allVehicles = [], opts = {}
     }
   }
 
-  // Automatic drift counter-steer stabilization by skilled drivers (keeps road turns planted unless failing a dangerous check)
+  // Automatic drift counter-steer stabilization scales directly with Steering effectiveness
   const slipDeg = v.telemetry?.driftAngleDeg || 0;
   if (Math.abs(slipDeg) > 6 && speedMs > 5 && mode !== 'apex_drift' && !handbrake) {
-    const counterGain = 0.024 * (0.45 + 0.065 * skill);
+    const counterGain = 0.024 * (0.45 + 0.065 * skill) * (eff.counterSteerScale ?? 1.0);
     steerRatio = clamp(steerRatio + clamp(-slipDeg * counterGain, -0.75, 0.75), -1, 1);
   }
 
-  const speedErrKmh = desiredKmh - speedKmh;
-  let throttle = 0;
-  let brake = 0;
-  if (speedErrKmh > 1.5) {
-    throttle = clamp(speedErrKmh / 18, 0.08, 1.0);
-  } else if (speedErrKmh < -4.0) {
-    brake = clamp((-speedErrKmh - 2.0) / 28, 0.05, 1.0);
-  } else if (desiredKmh > 5) {
-    throttle = 0.14; // Light cruise maintenance
+  // Speed-keeping accuracy degrades when Pedalling attention is low (sag & slow oscillatory creep)
+  if ((eff.effPedal ?? 1.0) < 0.96 && desiredKmh > 6) {
+    const posPhase = ((v.pos?.xM || 0) * 0.03 + (v.pos?.yM || 0) * 0.025);
+    const sagKmh = (1 - eff.effPedal) * (-7.5 + 11.5 * Math.sin(posPhase));
+    desiredKmh = Math.max(4, desiredKmh + sagKmh);
   }
 
-  // Traction-limit throttle modulation for high-skill drivers
-  if (skill >= 7 && Math.abs(slipDeg) > 32 && mode !== 'apex_drift') {
+  const speedErrKmh = desiredKmh - speedKmh;
+  const pedalGainScale = 0.38 + 0.62 * (eff.effPedal ?? 1.0);
+  const deadband = 1.5 + (1 - (eff.effPedal ?? 1.0)) * 5.5;
+  let throttle = 0;
+  let brake = 0;
+  if (speedErrKmh > deadband) {
+    throttle = clamp((speedErrKmh / 18) * pedalGainScale, 0.08, 1.0);
+  } else if (speedErrKmh < -(2.5 + deadband)) {
+    brake = clamp(((-speedErrKmh - 2.0) / 28) * pedalGainScale, 0.05, 1.0);
+  } else if (desiredKmh > 5) {
+    throttle = 0.14 * (eff.effPedal ?? 1.0); // Light cruise maintenance
+  }
+
+  // Traction-limit throttle modulation for high-skill & attentive drivers
+  if (skill >= 7 && (eff.effPedal ?? 1.0) >= 0.70 && Math.abs(slipDeg) > 32 && mode !== 'apex_drift') {
     throttle = Math.min(throttle, 0.35);
   }
 
@@ -1172,6 +1356,7 @@ export function evaluateDrivingControlCheck(vehicle, {
   surface,
   effectiveSkill,
   skillPenalty = 0,
+  driverEff = null,
   steerCmd = 0,
   handbrake = false,
   blownCount = 0,
@@ -1180,6 +1365,7 @@ export function evaluateDrivingControlCheck(vehicle, {
   d100Roll = null,
   rng = Math.random
 } = {}) {
+  const eff = driverEff || computeDriverEffectiveness(vehicle, { driverSkill: effectiveSkill + skillPenalty, skillPenalty });
   const speedMs = Math.hypot(vehicle.vel?.vxFwdMs || 0, vehicle.vel?.vyRightMs || 0);
   const speedKmh = round1(speedMs * 3.6);
   const prevDrift = Math.abs(vehicle.telemetry?.driftAngleDeg || 0);
@@ -1207,6 +1393,13 @@ export function evaluateDrivingControlCheck(vehicle, {
   else if (isBlownTireSpeed) dangerReason = 'Driving with Blown Tire(s) at Speed';
 
   // Normal road driving, lane keeping & standard maneuvers do NOT trigger hidden failure rolls
+  // unless attention drops dangerously low at highway/urban chase speeds!
+  const severelyDistracted = eff.combinedLoadPct >= 50 || eff.effWatch < 0.45 || eff.effSteer < 0.45;
+  if (!dangerReason && severelyDistracted && speedMs >= 14.0) {
+    dangerReason = eff.tempLabel
+      ? `Distracted Lane Control (${eff.tempLabel.split(' (')[0]})`
+      : 'Distracted High-Speed Driving';
+  }
   const needsCheck = speedMs >= 4.5 && Boolean(dangerReason);
 
   const factors = [`Base Skill ${effectiveSkill.toFixed(1)}`];
@@ -1239,6 +1432,31 @@ export function evaluateDrivingControlCheck(vehicle, {
   if (skillPenalty > 0.2) {
     factors.push(`Crew Penalty -${Math.round(skillPenalty * 5)}%`);
   }
+
+  // Channel-weighted Driver Attention & Distraction penalties
+  const defW = Math.max(0, 1 - eff.effWatch);
+  const defS = Math.max(0, 1 - eff.effSteer);
+  const defP = Math.max(0, 1 - eff.effPedal);
+  if (defW > 0.04 || defS > 0.04 || defP > 0.04) {
+    let wWeight = 16;
+    let sWeight = 18;
+    let pWeight = 10;
+    if (isHighSpeedEvasion || trippedCurb) { wWeight = 32; sWeight = 18; pWeight = 6; }
+    else if (isSharpTurnHighSpeed || isRecoveringSkid || isBlownTireSpeed) { wWeight = 14; sWeight = 32; pWeight = 10; }
+    else if (isDelibDrift || isDelibRamOrPit) { wWeight = 12; sWeight = 24; pWeight = 18; }
+    const penW = Math.round(defW * wWeight);
+    const penS = Math.round(defS * sWeight);
+    const penP = Math.round(defP * pWeight);
+    const totalAttnPen = penW + penS + penP;
+    if (totalAttnPen > 0) {
+      targetPct -= totalAttnPen;
+      if (penW > 0) factors.push(`Road Watch ${Math.round(eff.effWatch * 100)}% -${penW}%`);
+      if (penS > 0) factors.push(`Steering ${Math.round(eff.effSteer * 100)}% -${penS}%`);
+      if (penP > 0) factors.push(`Pedals ${Math.round(eff.effPedal * 100)}% -${penP}%`);
+      if (eff.combinedLoadPct >= 10) factors.push(`Distraction ${Math.round(eff.combinedLoadPct)}%`);
+    }
+  }
+
   targetPct = Math.round(clamp(targetPct, 5, 98));
 
   if (!needsCheck) {
@@ -1291,18 +1509,43 @@ export function stepVehiclePhysics(rawVehicle, inputOpts = {}, env = null, dtSec
   const slopeDeg = clamp(Number(inputOpts.slopeDeg) || 0, -25, 25);
   const allVehicles = Array.isArray(inputOpts.allVehicles) ? inputOpts.allVehicles : [];
 
-  // Driver capability caps (wounds/intoxication lower skill smoothly)
-  const effectiveSkill = clamp(driverSkill - (Number(inputOpts.skillPenalty) || 0), 1, 10);
+  // Driver capability caps (wounds/intoxication + attention allocation + distractions)
+  const skillPenVal = Number(inputOpts.skillPenalty) || 0;
+  const effectiveSkill = clamp(driverSkill - skillPenVal, 1, 10);
   const driverConscious = inputOpts.driverConscious !== false;
   const hasDriver = inputOpts.hasDriver !== false;
 
-  const getRoadSteer = (veh) => (typeof inputOpts.roadSteerFn === 'function' ? inputOpts.roadSteerFn(veh) : inputOpts.roadSteerRatio);
+  let eff = computeDriverEffectiveness(v, {
+    driverSkill,
+    skillPenalty: skillPenVal,
+    driverConscious,
+    hasDriver
+  });
+
+  // Track perception-response delay when a new hazard appears and Road Watch < 96%
+  const hazardTag = inputOpts.evadingObstacle
+    ? 'evade'
+    : (v.control?.mode === 'brake_check' ? 'brake_check' : '');
+  if (hazardTag && hazardTag !== v.driverAttention.activeHazardTag) {
+    v.driverAttention.activeHazardTag = hazardTag;
+    if (eff.effWatch < 0.96) {
+      v.driverAttention.hazardReactionTimerSec = Math.max(0, round2(eff.reactionTimeSec - 0.65));
+    }
+  } else if (!hazardTag) {
+    v.driverAttention.activeHazardTag = '';
+    v.driverAttention.hazardReactionTimerSec = 0;
+  }
+
+  const getRoadSteer = (veh, effCtx = eff) => {
+    if (typeof inputOpts.roadSteerFn === 'function') return inputOpts.roadSteerFn(veh, effCtx);
+    return inputOpts.roadSteerRatio;
+  };
 
   // Evaluate ONE transparent tabletop Driving Check for this step
   const preBlown = v.modules.wheels.filter((w) => w.blown).length;
   const previewPedal = (!hasDriver || !driverConscious || v.telemetry.rolledOver)
     ? { throttle: 0, brake: 0, handbrake: false, steerRatio: 0 }
-    : computeManeuverIntentInputs(v, allVehicles, { driverSkill: effectiveSkill, roadSteerRatio: getRoadSteer(v) });
+    : computeManeuverIntentInputs(v, allVehicles, { driverSkill: effectiveSkill, driverEff: eff, roadSteerRatio: getRoadSteer(v, eff) });
   const driveCheck = (!hasDriver || !driverConscious)
     ? {
         triggered: true,
@@ -1319,7 +1562,8 @@ export function stepVehiclePhysics(rawVehicle, inputOpts = {}, env = null, dtSec
         arch,
         surface,
         effectiveSkill,
-        skillPenalty: Number(inputOpts.skillPenalty) || 0,
+        skillPenalty: skillPenVal,
+        driverEff: eff,
         steerCmd: previewPedal.steerRatio,
         handbrake: previewPedal.handbrake,
         blownCount: preBlown,
@@ -1340,6 +1584,26 @@ export function stepVehiclePhysics(rawVehicle, inputOpts = {}, env = null, dtSec
   const rhoAir = computeAirDensityKgM3(env);
 
   for (let s = 0; s < subSteps; s++) {
+    // Tick down temporary distractions (driver shooting, manual shifting) and hazard reaction queue
+    if (v.driverAttention.tempRemainingSec > 0) {
+      v.driverAttention.tempRemainingSec = Math.max(0, v.driverAttention.tempRemainingSec - h);
+      if (v.driverAttention.tempRemainingSec <= 0.001) {
+        v.driverAttention.tempRemainingSec = 0;
+        v.driverAttention.tempDistractionKey = null;
+        v.driverAttention.tempDistractionPct = 0;
+      }
+    }
+    if (v.driverAttention.hazardReactionTimerSec > 0) {
+      v.driverAttention.hazardReactionTimerSec = Math.max(0, v.driverAttention.hazardReactionTimerSec - h);
+    }
+
+    eff = computeDriverEffectiveness(v, {
+      driverSkill,
+      skillPenalty: skillPenVal,
+      driverConscious,
+      hasDriver
+    });
+
     // Starter crank countdown
     if (v.drivetrain.engineStalled && v.drivetrain.restartRemainingSec > 0) {
       v.drivetrain.restartRemainingSec = Math.max(0, v.drivetrain.restartRemainingSec - h);
@@ -1371,11 +1635,47 @@ export function stepVehiclePhysics(rawVehicle, inputOpts = {}, env = null, dtSec
     let pedal;
     if (!hasDriver || !driverConscious || v.telemetry.rolledOver) {
       pedal = { throttle: 0, brake: 0, handbrake: false, steerRatio: v.control.steerRatio * 0.5, targetGear: v.drivetrain.gear };
+      v.driverAttention.actThrottle = 0;
+      v.driverAttention.actBrake = 0;
+      v.driverAttention.actSteer = pedal.steerRatio;
     } else {
-      pedal = computeManeuverIntentInputs(v, allVehicles, {
+      const reactionFrozen = v.driverAttention.hazardReactionTimerSec > 0;
+      const rawIntent = computeManeuverIntentInputs(v, allVehicles, {
         driverSkill: effectiveSkill,
-        roadSteerRatio: getRoadSteer(v)
+        driverEff: eff,
+        roadSteerRatio: getRoadSteer(v, { ...eff, waitingReaction: reactionFrozen })
       });
+
+      if (reactionFrozen) {
+        // Still looking away / reacting to sudden obstacle or brake cue — holds prior pedal & sluggish steer
+        rawIntent.brake = Math.min(rawIntent.brake, v.driverAttention.actBrake);
+        rawIntent.throttle = Math.max(rawIntent.throttle, v.driverAttention.actThrottle * 0.85);
+      }
+
+      const tgtThrottle = clamp(rawIntent.throttle * eff.maxThrottleScale, 0, 1);
+      const tgtBrake = clamp(rawIntent.brake * eff.maxBrakeScale, 0, 1);
+      const distPhase = ((v.pos?.xM || 0) * 0.09 + (v.pos?.yM || 0) * 0.07);
+      const steerWander = eff.steerWanderAmp > 0 ? Math.sin(distPhase) * eff.steerWanderAmp : 0;
+      const tgtSteer = clamp(rawIntent.steerRatio + steerWander, -1, 1);
+
+      const moveToward = (cur, tgt, maxStep) => {
+        const diff = tgt - cur;
+        return Math.abs(diff) <= maxStep ? tgt : cur + Math.sign(diff) * maxStep;
+      };
+
+      // Focused drivers act immediately at baseline responsiveness; distracted drivers ramp slower
+      const fastTrack = eff.effSteer >= 0.97 && eff.effPedal >= 0.97;
+      v.driverAttention.actThrottle = fastTrack ? tgtThrottle : moveToward(v.driverAttention.actThrottle, tgtThrottle, eff.pedalRatePerSec * h);
+      v.driverAttention.actBrake = fastTrack ? tgtBrake : moveToward(v.driverAttention.actBrake, tgtBrake, eff.pedalRatePerSec * h);
+      v.driverAttention.actSteer = fastTrack ? tgtSteer : moveToward(v.driverAttention.actSteer, tgtSteer, eff.maxSteerRatePerSec * h);
+
+      pedal = {
+        throttle: v.driverAttention.actThrottle,
+        brake: v.driverAttention.actBrake,
+        handbrake: rawIntent.handbrake,
+        steerRatio: v.driverAttention.actSteer,
+        targetGear: rawIntent.targetGear
+      };
     }
 
     // Check blown tires / thrown tracks & drivetrain mobility
@@ -1389,10 +1689,12 @@ export function stepVehiclePhysics(rawVehicle, inputOpts = {}, env = null, dtSec
     const maxEffSteerDeg = arch.maxSteerDeg * steerHealth * (arch.isTracked ? 1.0 : (1.0 - 0.55 * speedNorm));
     const deltaRad = pedal.steerRatio * maxEffSteerDeg * DEG_TO_RAD;
 
-    // Gearbox ratio lookup & automatic shift logic
+    // Gearbox ratio lookup, shift logic & temporary manual gear-shift distraction
     const ratios = arch.transmission.gearRatios;
     const transHealth = clamp(v.modules.transmission / 100, 0.15, 1.0);
-    let gear = v.drivetrain.gear;
+    const prevGear = v.drivetrain.gear;
+    const isManualCar = arch.transmission.type === 'manual' || v.drivetrain.gearMode === 'manual';
+    let gear = prevGear;
     if (v.drivetrain.gearMode === 'auto' && !v.drivetrain.engineStalled && v.drivetrain.shiftDelaySec <= 0) {
       if (pedal.targetGear === -1 && v.vel.vxFwdMs < 2.0) {
         gear = -1;
@@ -1404,14 +1706,21 @@ export function stepVehiclePhysics(rawVehicle, inputOpts = {}, env = null, dtSec
         const downShiftRpm = Math.max(arch.engine.idleRpm * 1.45, arch.engine.peakTorqueRpm * 0.72);
         if (estRpm > upShiftRpm && gear < ratios.length && pedal.throttle > 0.25) {
           gear += 1;
-          v.drivetrain.shiftDelaySec = arch.transmission.shiftTimeSec * (1.2 - 0.04 * effectiveSkill);
+          v.drivetrain.shiftDelaySec = arch.transmission.shiftTimeSec * (1.2 - 0.04 * effectiveSkill) * (isManualCar ? eff.manualShiftDelayMult : 1.0);
         } else if (estRpm < downShiftRpm && gear > 1) {
           gear -= 1;
-          v.drivetrain.shiftDelaySec = arch.transmission.shiftTimeSec * 0.75;
+          v.drivetrain.shiftDelaySec = arch.transmission.shiftTimeSec * 0.75 * (isManualCar ? eff.manualShiftDelayMult : 1.0);
         }
       }
     } else if (v.drivetrain.gearMode === 'manual') {
       gear = clamp(Math.round(pedal.targetGear ?? gear), -1, ratios.length);
+      if (gear !== prevGear && !v.drivetrain.engineStalled) {
+        v.drivetrain.shiftDelaySec = arch.transmission.shiftTimeSec * (1.15 - 0.03 * effectiveSkill) * eff.manualShiftDelayMult;
+      }
+    }
+    if (gear !== prevGear && isManualCar && !v.drivetrain.engineStalled) {
+      const shiftDistDur = clamp((arch.transmission.shiftTimeSec || 0.48) * 1.85 * eff.manualShiftDelayMult, 0.70, 1.8);
+      triggerDriverTemporaryDistraction(v, 'gear_shift', shiftDistDur);
     }
     v.drivetrain.gear = gear;
 
@@ -1430,18 +1739,20 @@ export function stepVehiclePhysics(rawVehicle, inputOpts = {}, env = null, dtSec
       const wheelRpm = (v.vel.vxFwdMs / arch.wheelRadiusM) * (60 / TWO_PI);
       const coupledRpm = wheelRpm * totalRatio;
       const isAutoOrHydro = arch.transmission.type === 'auto' || arch.transmission.type === 'hydrostatic';
-      // Torque converter / skilled clutch slip protects launch below 12 km/h
+      // Torque converter / skilled clutch slip protects launch below 12 km/h (degrades if Pedalling attention is low)
+      const pedalFocusReady = (eff.effPedal ?? 1.0) >= 0.45;
       const clutchLaunchProtect = isAutoOrHydro
         ? Math.max(arch.engine.idleRpm, Math.abs(coupledRpm))
-        : (Math.abs(gear) <= 1 && (pedal.throttle > 0.1 || effectiveSkill >= 5)
+        : (Math.abs(gear) <= 1 && ((pedal.throttle > 0.1 && pedalFocusReady) || (effectiveSkill >= 5 && pedalFocusReady))
           ? Math.max(arch.engine.idleRpm * (0.95 + 0.04 * effectiveSkill), coupledRpm)
           : coupledRpm);
 
       v.drivetrain.rpm = clamp(clutchLaunchProtect, 0, arch.engine.redlineRpm + 600);
 
       // Physical stall check: lugging in too tall a gear OR heavy brake lock without clutch in manual
-      const lugThreshold = arch.engine.stallRpm * (1.0 - 0.03 * effectiveSkill);
-      const wheelLockManualStall = !isAutoOrHydro && pedal.brake > 0.75 && Math.abs(v.vel.vxFwdMs) < 3.5 && effectiveSkill < 7;
+      const lugThreshold = arch.engine.stallRpm * (1.0 - 0.03 * effectiveSkill) + eff.pedalStallPenalty;
+      const brakeSkillFloor = Math.max(3, effectiveSkill - (1 - (eff.effPedal ?? 1.0)) * 4);
+      const wheelLockManualStall = !isAutoOrHydro && pedal.brake > 0.72 && Math.abs(v.vel.vxFwdMs) < 3.5 && brakeSkillFloor < 7;
       if ((v.drivetrain.rpm < lugThreshold && Math.abs(gear) >= 2 && !isAutoOrHydro) || wheelLockManualStall) {
         v.drivetrain.engineStalled = true;
         v.drivetrain.rpm = 0;
@@ -1604,6 +1915,12 @@ export function stepVehiclePhysics(rawVehicle, inputOpts = {}, env = null, dtSec
   else if (v.telemetry.isDrifting) whyExtra = `DRIFT (${driftDeg.toFixed(1)}° slip): rear axle broke lateral grip limit (${surface.label}).`;
   else if (v.drivetrain.engineStalled) whyExtra = `ENGINE STALLED (RPM fell below ${arch.engine.stallRpm} stall threshold in gear ${v.drivetrain.gear}).`;
 
+  v.telemetry.driverEff = computeDriverEffectiveness(v, {
+    driverSkill,
+    skillPenalty: skillPenVal,
+    driverConscious,
+    hasDriver
+  });
   v.telemetry.lastDriveCheck = Object.assign({}, driveCheck, { whyText: whyExtra });
 
   return v;

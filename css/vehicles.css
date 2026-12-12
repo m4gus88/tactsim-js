@@ -362,6 +362,24 @@
   color: #fecaca;
 }
 
+.veh-drv-eff-box .badge.is-warn {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: #d97706;
+  color: #fbbf24;
+}
+
+.veh-drv-eff-box .form-row {
+  grid-template-columns: 115px minmax(0, 1fr);
+}
+
+.veh-drv-eff-box select,
+.veh-drv-eff-box input[type="number"],
+.veh-drv-eff-box input[type="range"] {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
 .modal-vehicle-editor {
   max-width: 720px;
   width: 94vw;

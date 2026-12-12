@@ -28,9 +28,12 @@ import {
 } from '../map-objects.js';
 import {
   VEHICLE_ARCHETYPES,
-  SURFACE_TYPES,
+  DRIVER_DISTRACTION_PRESETS,
+  getEffectiveVehicleSpec,
   normalizeVehicleState,
   setVehicleInstantSpeed,
+  computeDriverEffectiveness,
+  triggerDriverTemporaryDistraction,
   stepVehiclePhysics,
   attemptRestartEngine,
   resolveVehicleImpactPhysics
@@ -158,29 +161,37 @@ export function stepVehiclesOnClock(deltaSeconds) {
     const drvChar = drvSeat?.combatantId ? (db.combatants || []).find((c) => c.id === drvSeat.combatantId) : null;
     const drvCaps = drvChar ? computeEffectiveCapabilities(drvChar, db) : null;
     const skillPen = drvChar && drvCaps ? Math.max(0, (drvChar.skill || 6) - drvCaps.effectiveSkill) : 0;
+    const drvConscious = drvChar ? ((drvChar.medical?.consciousness || 'conscious') === 'conscious' || drvChar.medical?.consciousness === 'stunned') : true;
+    const drvEff = computeDriverEffectiveness(rawV, {
+      driverSkill: rawV.driverSkill,
+      skillPenalty: skillPen,
+      driverConscious: drvConscious,
+      hasDriver: true
+    });
 
     const roadCheck = resolveVehicleRoadSurface(rawV, roadKey, baseSurface, vm.terrainZones || [], mapSeed);
     const canEvade = rawV.control?.mode !== 'ram' && rawV.control?.mode !== 'manual';
-    const evasionObs = canEvade ? detectUpcomingObstacleEvasion(rawV, vm.obstacles || []) : { evading: false, swerveSteer: null };
+    const evasionObs = canEvade ? detectUpcomingObstacleEvasion(rawV, vm.obstacles || [], { lookAheadScale: drvEff.lookAheadScale }) : { evading: false, swerveSteer: null };
     const evasionTrf = canEvade && !evasionObs.evading
-      ? detectUpcomingTrafficEvasion(rawV, vm.traffic || [], roadKey, mapSeed)
+      ? detectUpcomingTrafficEvasion(rawV, vm.traffic || [], roadKey, mapSeed, { lookAheadScale: drvEff.lookAheadScale })
       : { evading: false, swerveSteer: null };
     const evasion = evasionObs.evading ? evasionObs : evasionTrf;
     const useGuidance = vm.followRoad !== false && (rawV.control?.mode !== 'manual');
-    const roadSteerFn = (vehState) => {
-      if (vehState.control?.mode !== 'ram' && vehState.control?.mode !== 'manual') {
-        const subEv = detectUpcomingObstacleEvasion(vehState, vm.obstacles || []);
+    const roadSteerFn = (vehState, effCtx = drvEff) => {
+      const lScale = effCtx?.lookAheadScale ?? 1.0;
+      if (!effCtx?.waitingReaction && vehState.control?.mode !== 'ram' && vehState.control?.mode !== 'manual') {
+        const subEv = detectUpcomingObstacleEvasion(vehState, vm.obstacles || [], { lookAheadScale: lScale });
         if (subEv.evading && subEv.swerveSteer !== null) return subEv.swerveSteer;
-        const trfEv = detectUpcomingTrafficEvasion(vehState, vm.traffic || [], roadKey, mapSeed);
+        const trfEv = detectUpcomingTrafficEvasion(vehState, vm.traffic || [], roadKey, mapSeed, { lookAheadScale: lScale });
         if (trfEv.evading && trfEv.swerveSteer !== null) return trfEv.swerveSteer;
       }
-      return useGuidance ? resolveRoadGuidanceSteer(vehState, roadKey, mapSeed) : undefined;
+      return useGuidance ? resolveRoadGuidanceSteer(vehState, roadKey, mapSeed, { lookAheadScale: lScale }) : undefined;
     };
 
     let nextV = stepVehiclePhysics(rawV, {
       surfaceKey: roadCheck.surfaceKey,
       allVehicles: db.vehicles,
-      driverConscious: drvChar ? drvChar.medical?.consciousness === 'conscious' : true,
+      driverConscious: drvConscious,
       skillPenalty: skillPen,
       roadSteerFn,
       evadingObstacle: evasion.evading,
@@ -1072,7 +1083,17 @@ export function bindVehiclesPanelEvents() {
   bindCtrl('veh-ctrl-target-veh', (v, e) => { v.control.targetVehicleId = e.target.value || null; });
   bindCtrl('veh-ctrl-speed', (v, e) => { v.control.targetSpeedKmh = Number(e.target.value) || 0; });
   bindCtrl('veh-ctrl-gearmode', (v, e) => { v.drivetrain.gearMode = e.target.value; });
-  bindCtrl('veh-ctrl-gear', (v, e) => { v.drivetrain.gear = parseInt(e.target.value, 10) || 1; });
+  bindCtrl('veh-ctrl-gear', (v, e) => {
+    const prevG = v.drivetrain.gear;
+    const nextG = parseInt(e.target.value, 10);
+    v.drivetrain.gear = Number.isFinite(nextG) ? nextG : 1;
+    const arch = getEffectiveVehicleSpec(v);
+    if (v.drivetrain.gear !== prevG && (arch.transmission.type === 'manual' || v.drivetrain.gearMode === 'manual')) {
+      const eff = computeDriverEffectiveness(v);
+      v.drivetrain.shiftDelaySec = Math.max(v.drivetrain.shiftDelaySec || 0, (arch.transmission.shiftTimeSec || 0.48) * eff.manualShiftDelayMult);
+      triggerDriverTemporaryDistraction(v, 'gear_shift', Math.max(0.75, (arch.transmission.shiftTimeSec || 0.48) * 1.85 * eff.manualShiftDelayMult));
+    }
+  });
   bindCtrl('veh-ctrl-handbrake', (v, e) => { v.control.handbrake = e.target.checked; });
   bindCtrl('veh-pos-x', (v, e) => { v.pos.xM = Number(e.target.value) || 0; });
   bindCtrl('veh-pos-y', (v, e) => { v.pos.yM = Number(e.target.value) || 0; });
@@ -1123,6 +1144,77 @@ export function bindVehiclesPanelEvents() {
   bindRange('veh-ctrl-throttle', 'veh-lbl-throttle', 'throttle');
   bindRange('veh-ctrl-brake', 'veh-lbl-brake', 'brake');
   bindRange('veh-ctrl-steer', 'veh-lbl-steer', 'steerRatio');
+
+  // Driver Attention & Distraction Allocation sliders & controls
+  const ensureAtt = (v) => {
+    if (!v.driverAttention || typeof v.driverAttention !== 'object') {
+      v.driverAttention = normalizeVehicleState(v).driverAttention;
+    }
+    return v.driverAttention;
+  };
+  const bindAttSlider = (id, lblId, prop) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('input', (e) => {
+      const v = getActiveVehicle();
+      if (!v) return;
+      const val = Math.min(100, Math.max(0, Math.round(Number(e.target.value) || 0)));
+      ensureAtt(v)[prop] = val;
+      const lbl = document.getElementById(lblId);
+      if (lbl) lbl.textContent = `${val}%`;
+      saveDatabase(db);
+      refreshVehiclesView();
+    });
+  };
+  bindAttSlider('veh-drv-watch', 'veh-lbl-drv-watch', 'watchPct');
+  bindAttSlider('veh-drv-steer', 'veh-lbl-drv-steer', 'steerPct');
+  bindAttSlider('veh-drv-pedal', 'veh-lbl-drv-pedal', 'pedalPct');
+
+  document.getElementById('veh-drv-distraction')?.addEventListener('change', (e) => {
+    const v = getActiveVehicle();
+    if (!v) return;
+    const att = ensureAtt(v);
+    const k = e.target.value;
+    att.distractionKey = DRIVER_DISTRACTION_PRESETS[k] ? k : 'none';
+    if (att.distractionKey !== 'custom') {
+      att.distractionPct = DRIVER_DISTRACTION_PRESETS[att.distractionKey].loadPct;
+    }
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+  document.getElementById('veh-drv-dist-pct')?.addEventListener('input', (e) => {
+    const v = getActiveVehicle();
+    if (!v) return;
+    const att = ensureAtt(v);
+    att.distractionKey = 'custom';
+    att.distractionPct = Math.min(95, Math.max(0, Math.round(Number(e.target.value) || 0)));
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+  document.getElementById('veh-drv-auto-distract')?.addEventListener('change', (e) => {
+    const v = getActiveVehicle();
+    if (!v) return;
+    ensureAtt(v).autoDistract = e.target.checked;
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+  document.getElementById('btn-veh-drv-focus-reset')?.addEventListener('click', () => {
+    const v = getActiveVehicle();
+    if (!v) return;
+    const att = ensureAtt(v);
+    att.watchPct = 100;
+    att.steerPct = 100;
+    att.pedalPct = 100;
+    att.distractionKey = 'none';
+    att.distractionPct = 0;
+    att.tempDistractionKey = null;
+    att.tempDistractionPct = 0;
+    att.tempRemainingSec = 0;
+    att.hazardReactionTimerSec = 0;
+    att.activeHazardTag = '';
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
 
   document.getElementById('btn-veh-restart')?.addEventListener('click', () => {
     const v = getActiveVehicle();
@@ -1308,6 +1400,10 @@ export function bindVehiclesPanelEvents() {
       if (shooter.aimState) shooter.aimState = null;
       const carrier = (db.vehicles || []).find((vx) => (vx.seats || []).some((s) => s.combatantId === shooter.id)) || null;
       if (carrier) {
+        const driverSeat = (carrier.seats || []).find((s) => s.combatantId === shooter.id && s.role === 'driver');
+        if (driverSeat) {
+          triggerDriverTemporaryDistraction(carrier, 'shooting_driver', 3.0);
+        }
         shooterOriginPos = carrier.pos;
         const cRoad = resolveVehicleRoadSurface(carrier, db.vehicleMap?.roadPreset, db.vehicleMap?.surfaceKey, db.vehicleMap?.terrainZones, db.vehicleMap?.mapSeed || 'sector-01');
         const cRad = (carrier.pos?.facingDeg || 0) * Math.PI / 180;
@@ -1349,6 +1445,9 @@ export function bindVehiclesPanelEvents() {
 
       const hasAtkVeh = Boolean(attacker && attacker.id !== tgt.id);
       if (hasAtkVeh) {
+        if (!crewReadiness?.gunner?.char && crewReadiness?.driver?.char && !crewReadiness?.commander?.char) {
+          triggerDriverTemporaryDistraction(attacker, 'shooting_driver', 3.0);
+        }
         const atkRoad = resolveVehicleRoadSurface(attacker, db.vehicleMap?.roadPreset, db.vehicleMap?.surfaceKey, db.vehicleMap?.terrainZones, db.vehicleMap?.mapSeed || 'sector-01');
         const aRad = (attacker.pos?.facingDeg || 0) * Math.PI / 180;
         shooterMotion = {

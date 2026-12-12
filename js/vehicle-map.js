@@ -213,7 +213,7 @@ export function placePoseOnRoad(roadKey, atYM = 0, laneOffsetM = 2.2, mapSeed = 
  * Detect whether an intact Chase Obstacle sits within the vehicle's forward corridor at speed,
  * returning emergency swerve direction & evasion flag for high-speed avoidance checks.
  */
-export function detectUpcomingObstacleEvasion(vehicle, obstacles = []) {
+export function detectUpcomingObstacleEvasion(vehicle, obstacles = [], opts = {}) {
   if (!vehicle || !Array.isArray(obstacles) || obstacles.length === 0) return { evading: false, swerveSteer: null };
   const speedMs = Math.abs(vehicle.vel?.vxFwdMs || 0);
   if (speedMs < 9.0) return { evading: false, swerveSteer: null };
@@ -223,7 +223,8 @@ export function detectUpcomingObstacleEvasion(vehicle, obstacles = []) {
   const fwdY = Math.cos(headRad);
   const rightX = Math.cos(headRad);
   const rightY = -Math.sin(headRad);
-  const lookDistM = Math.max(22, Math.min(55, speedMs * 1.85));
+  const lookScale = Math.max(0.25, Math.min(1.0, Number(opts?.lookAheadScale ?? 1.0)));
+  const lookDistM = Math.max(10, Math.min(55, speedMs * 1.85) * lookScale);
   const clearanceHalfW = arch.widthM * 0.72 + 0.6;
 
   let closestDist = Infinity;
@@ -259,12 +260,13 @@ export function detectUpcomingObstacleEvasion(vehicle, obstacles = []) {
  * Compute smooth lane-keeping steering bias so vehicles follow curved highways reliably
  * without wandering off-road, unless manually overridden or avoiding an obstacle.
  */
-export function resolveRoadGuidanceSteer(vehicle, roadKey, mapSeed = 'sector-01') {
+export function resolveRoadGuidanceSteer(vehicle, roadKey, mapSeed = 'sector-01', opts = {}) {
   const preset = ROAD_PRESETS[roadKey] || ROAD_PRESETS.highway_sweep;
   if (!preset.roadWidthM) return undefined;
   const headRad = normalizeAngleDeg(vehicle.pos.facingDeg) * DEG_TO_RAD;
   const speedMs = Math.abs(vehicle.vel?.vxFwdMs || 0);
-  const lookAheadM = Math.max(8, Math.min(18, 7 + speedMs * 0.30));
+  const lookScale = Math.max(0.30, Math.min(1.0, Number(opts?.lookAheadScale ?? 1.0)));
+  const lookAheadM = Math.max(4, Math.min(18, (7 + speedMs * 0.30) * lookScale));
 
   if (preset.isNetwork) {
     const net = getSeededRoadNetwork(preset.key, mapSeed);

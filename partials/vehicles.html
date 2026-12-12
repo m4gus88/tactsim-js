@@ -260,6 +260,44 @@
         <div class="veh-drive-readout" id="veh-drive-readout">Routine Grip — Ready to drive. Enter optional d100 or click +2.0s Chase.</div>
       </div>
 
+      <div class="input-group-box veh-drv-eff-box" id="veh-drv-eff-box">
+        <div class="target-header" style="margin-bottom:6px; gap:6px; flex-wrap:wrap;">
+          <span class="group-title" style="margin:0;">Driver Attention &amp; Effectiveness</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="badge" id="veh-drv-load-badge">Focused</span>
+            <button type="button" class="btn btn-tiny" id="btn-veh-drv-focus-reset" title="Reset driver attention to 100% Focused across all channels">Focus 100%</button>
+          </div>
+        </div>
+        <div class="form-row">
+          <label for="veh-drv-watch" title="Attention paid to watching road, curves &amp; hazards (affects reaction time, look-ahead &amp; evasion checks)">Road Watch <span id="veh-lbl-drv-watch">100%</span></label>
+          <input type="range" id="veh-drv-watch" min="0" max="100" step="5" value="100" />
+        </div>
+        <div class="form-row">
+          <label for="veh-drv-steer" title="Attention paid to steering &amp; counter-steering (affects wheel turn rate, lane wobble, skid recovery &amp; turn rolls)">Steering <span id="veh-lbl-drv-steer">100%</span></label>
+          <input type="range" id="veh-drv-steer" min="0" max="100" step="5" value="100" />
+        </div>
+        <div class="form-row">
+          <label for="veh-drv-pedal" title="Attention paid to gas/brake/clutch pedals (affects max acceleration/deceleration, speed keeping &amp; manual stalls)">Pedalling <span id="veh-lbl-drv-pedal">100%</span></label>
+          <input type="range" id="veh-drv-pedal" min="0" max="100" step="5" value="100" />
+        </div>
+        <div class="form-row" style="margin-top:4px;">
+          <label for="veh-drv-distraction">Distraction</label>
+          <select id="veh-drv-distraction" class="input-sm"></select>
+        </div>
+        <div class="form-row">
+          <label for="veh-drv-dist-pct">Distraction Load (%)</label>
+          <input type="number" id="veh-drv-dist-pct" class="input-sm" min="0" max="95" step="5" value="0" />
+        </div>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:6px; flex-wrap:wrap;">
+          <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.74rem; color:#cbd5e1; cursor:pointer;" title="Automatically trigger short distraction when driver shoots a weapon or shifts manual gears">
+            <input type="checkbox" id="veh-drv-auto-distract" checked />
+            <span>Auto Distract (Shoot / Manual Shift)</span>
+          </label>
+          <span class="veh-lbl" id="veh-drv-temp-tag" style="color:#fbbf24;"></span>
+        </div>
+        <div class="veh-drive-readout" id="veh-drv-eff-summary">React 0.78s • Look 100% • Steer Rate 100% • Pedal Cap 100% • Roll Mod +0%</div>
+      </div>
+
       <div class="input-group-box">
         <div class="group-title">Crash &amp; Collision Simulation</div>
         <div class="form-row-2">
