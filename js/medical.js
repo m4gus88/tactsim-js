@@ -33,6 +33,7 @@ import {
   stepConditionsOverHours,
   computeConditionsAggregate
 } from './conditions.js';
+import { getGameSettings, scaleSkillValue, scaleSurvivalProb, scaleEventProb } from './settings.js';
 
 export { FATIGUE_PRESETS, CONDITION_CATALOG, CONDITION_SEVERITIES, formatConditionDuration };
 
@@ -529,27 +530,46 @@ export function buildWoundSpecFromOutcome({
     }
   }
 
-  const incapPct = Math.round(clamp((1 - ableAll) * 100, 1, 99));
-  const unconsciousPct = Math.min(incapPct, Math.round(clamp((1 - awakeProb) * 100, 0, 99)));
-  const knockdownPct = Math.round(clamp((1 - stayUpProb) * 100, 0, 99));
+  const gs = getGameSettings();
+  const effScale = gs?.woundEffectsScale ?? 1.0;
+  const deadScale = gs?.woundDeadliness ?? 1.0;
+  const kdScale = gs?.knockdownScale ?? 1.0;
+
+  const rawIncapPct = clamp((1 - ableAll) * 100, 0, 99);
+  const incapPct = terminal?.prognosis
+    ? Math.round(clamp(rawIncapPct, effScale <= 0 ? 0 : 1, 99))
+    : Math.round(clamp(scaleEventProb(rawIncapPct / 100, effScale) * 100, effScale <= 0 ? 0 : 1, 99));
+  const scaledUnconProb = scaleEventProb(clamp(1 - awakeProb, 0, 0.995), effScale);
+  const unconsciousPct = Math.min(incapPct, Math.round(clamp(scaledUnconProb * 100, 0, 99)));
+  const rawKdProb = clamp(1 - stayUpProb, 0, 0.995);
+  const knockdownPct = terminal?.prognosis && !(blast && blast.peakOverpressureKpa >= 45)
+    ? Math.round(clamp(rawKdProb * 100, 0, 99))
+    : Math.round(clamp(scaleEventProb(rawKdProb, kdScale) * 100, 0, 99));
   const totalBleed = bleedExtremityMlSec + bleedPackableMlSec + bleedInternalMlSec;
-  const stunDurationSec = Math.round(clamp(5 + painAdd * 0.22 + concussionAdd * 0.24, 5, 30));
+  const baseStunSec = clamp(5 + painAdd * 0.22 + concussionAdd * 0.24, 5, 30);
+  const stunDurationSec = effScale <= 0 ? 0 : Math.round(clamp(baseStunSec * clamp(effScale, 0.35, 2.0), 2, 45));
+  const scaledPainAdd = Math.round(clamp(painAdd * effScale, 0, 100));
+  const scaledConcAdd = Math.round(clamp(concussionAdd * effScale, 0, 100));
 
   const prog = terminal?.prognosis || null;
-  const criticalTimeSec = Number.isFinite(prog?.criticalTimeSec)
+  const rawCritSec = Number.isFinite(prog?.criticalTimeSec)
     ? prog.criticalTimeSec
-    : (Number.isFinite(blast?.criticalTimeSec) ? blast.criticalTimeSec : null);
-  const criticalTimeLabel = prog?.criticalTimeLabel || (Number.isFinite(criticalTimeSec) ? formatMedDuration(criticalTimeSec) : 'Non-Critical');
+    : (Number.isFinite(blast?.criticalTimeSec) ? Math.max(1, Math.round(blast.criticalTimeSec / clamp(deadScale, 0.25, 2.5))) : null);
+  const criticalTimeSec = rawCritSec;
+  const criticalTimeLabel = (prog?.criticalTimeLabel && Math.abs(deadScale - 1.0) < 0.001)
+    ? prog.criticalTimeLabel
+    : (Number.isFinite(criticalTimeSec) ? formatMedDuration(criticalTimeSec) : 'Non-Critical');
   const stabilizationNote = prog?.stabilizationNote || blast?.stabilizationNote || 'Routine wound care';
   const healingLabel = prog?.healingLabel || (blast?.healingDaysMin ? blast.healingDaysMin + '–' + (blast.healingDaysMax || blast.healingDaysMin) + ' days' : '5–14 days');
+  const toSurvPct = (m) => Math.max(1, Math.min(99, Math.round(scaleSurvivalProb(m, deadScale) * 100)));
   const survivalRates = prog?.survivalRates
     ? Object.assign({}, prog.survivalRates)
     : (blast?.survivalMultipliers
         ? {
-            untreatedPct: Math.max(1, Math.min(99, Math.round(blast.survivalMultipliers[0] * 100))),
-            firstAidPct: Math.max(1, Math.min(99, Math.round(blast.survivalMultipliers[1] * 100))),
-            aidStationPct: Math.max(1, Math.min(99, Math.round(blast.survivalMultipliers[2] * 100))),
-            hospitalPct: Math.max(1, Math.min(99, Math.round(blast.survivalMultipliers[3] * 100)))
+            untreatedPct: toSurvPct(blast.survivalMultipliers[0]),
+            firstAidPct: toSurvPct(blast.survivalMultipliers[1]),
+            aidStationPct: toSurvPct(blast.survivalMultipliers[2]),
+            hospitalPct: toSurvPct(blast.survivalMultipliers[3])
           }
         : { untreatedPct: 99, firstAidPct: 99, aidStationPct: 99, hospitalPct: 99 });
 
@@ -578,8 +598,8 @@ export function buildWoundSpecFromOutcome({
     totalBleedMlSec: Math.round((totalBleed + burnFluidLossMlSec) * 100) / 100,
     pneumoAdd,
     cardiacAdd,
-    concussionAdd,
-    painAdd,
+    concussionAdd: scaledConcAdd,
+    painAdd: scaledPainAdd,
     paralyzed,
     legsDisabled,
     armsDisabled,
@@ -956,12 +976,14 @@ export function recomputeVitalsSnapshot(med) {
     ? 0
     : Math.round(clamp(98 - effPneumo * 34 + o2Boost * 100 - hypoperfPenalty - hypoTempSpo2Pen - nerveRespPen - (condAgg.spO2Drop || 0), 38, 100));
 
+  const gs = getGameSettings();
+  const bleedScale = Number.isFinite(gs?.bleedRateScale) ? gs.bleedRateScale : 1.0;
   // Cold coagulopathy worsens ongoing hemorrhage below 35.0 C (lethal triad)
   const coagMult = coreTempC < 35.0 ? 1 + clamp((35.0 - coreTempC) * 0.12, 0, 0.45) : 1.0;
   const bpFactor = clamp(mapMmHg / 75, 0, 1.15);
   const bleedRateMlSec = med.consciousness === 'dead'
     ? 0
-    : Math.round((rawExt * extFactor + rawPack * packFactor + rawInt + rawBurn) * coagMult * clamp(0.45 + 0.55 * bpFactor, 0.2, 1.25) * 100) / 100;
+    : Math.round((rawExt * extFactor + rawPack * packFactor + rawInt + rawBurn) * coagMult * clamp(0.45 + 0.55 * bpFactor, 0.2, 1.25) * bleedScale * 100) / 100;
 
   const coldCerebralMult = coreTempC < 32.5 ? clamp(1 - (32.5 - coreTempC) * 0.14, 0.35, 1.0) : 1.0;
   const poisonDo2Mult = 1 - clamp((med.hypoxiaPoisonLoad || 0) * 0.58, 0, 0.72);
@@ -1496,22 +1518,25 @@ export function stepCombatantPhysiology(combatant, dtSec, clockSec = 0, activity
       }
     }
 
+    const gsStep = getGameSettings();
+    const careScale = gsStep?.medicalCareScale ?? 1.0;
+    const deadScale = gsStep?.woundDeadliness ?? 1.0;
     const v = recomputeVitalsSnapshot(med);
-    const ivRate = med.treatments.ivResuscitation ? 14.0 : 0.0;
+    const ivRate = (med.treatments.ivResuscitation ? 14.0 : 0.0) * careScale;
     const netLoss = (v.bleedRateMlSec - ivRate) * h;
     med.bloodLossMl = clamp(med.bloodLossMl + netLoss, 0, med.bloodVolumeMaxMl);
 
     // Mild self-limiting clot decay on minor non-arterial bleeds (< 1.5 mL/s)
-    if (v.bleedRateMlSec > 0 && v.bleedRateMlSec < 1.5) {
+    if (v.bleedRateMlSec > 0 && v.bleedRateMlSec < 1.5 * careScale) {
       med.wounds.forEach((w) => {
-        w.bleedExtremityMlSec *= Math.exp(-0.004 * h);
-        w.bleedPackableMlSec *= Math.exp(-0.004 * h);
+        w.bleedExtremityMlSec *= Math.exp(-0.004 * h * careScale);
+        w.bleedPackableMlSec *= Math.exp(-0.004 * h * careScale);
       });
     }
 
     // Untreated tension pneumothorax worsens slowly over minutes
     if (med.pneumoSeverity > 0.15 && !med.treatments.chestSeal) {
-      med.pneumoSeverity = clamp(med.pneumoSeverity + 0.0025 * h, 0, 0.96);
+      med.pneumoSeverity = clamp(med.pneumoSeverity + 0.0025 * h * deadScale, 0, 0.96);
     }
     // Critical window countdowns per wound (paused/slowed if relevant stabilization care is active)
     med.wounds.forEach((w) => {
@@ -1521,15 +1546,15 @@ export function stepCombatantPhysiology(combatant, dtSec, clockSec = 0, activity
       if (isExtremityOnly && med.treatments.tourniquet) return;
       if (isPneumoOnly && med.treatments.chestSeal) return;
       let rate = 1.0;
-      if (med.treatments.ivResuscitation) rate *= 0.45;
-      if (med.treatments.hemostaticPacking && (w.bleedPackableMlSec || 0) > 0) rate *= 0.45;
+      if (med.treatments.ivResuscitation) rate *= clamp(0.45 / careScale, 0.15, 0.85);
+      if (med.treatments.hemostaticPacking && (w.bleedPackableMlSec || 0) > 0) rate *= clamp(0.45 / careScale, 0.15, 0.85);
       w.criticalRemainingSec = Math.max(0, w.criticalRemainingSec - h * rate);
     });
     if (med.painLoad > 0 && med.activeBurns.length === 0) {
-      med.painLoad = Math.max(0, med.painLoad - 0.12 * h);
+      med.painLoad = Math.max(0, med.painLoad - 0.12 * h * careScale);
     }
     if (med.concussionLoad > 0) {
-      med.concussionLoad = Math.max(0, med.concussionLoad - 0.08 * h);
+      med.concussionLoad = Math.max(0, med.concussionLoad - 0.08 * h * careScale);
     }
 
     // Air drying + single-source thermoregulation shared with Campaign Survival
@@ -1585,7 +1610,9 @@ export function stepCombatantPhysiology(combatant, dtSec, clockSec = 0, activity
       med.anoxiaSec = Math.max(0, med.anoxiaSec - h * 0.5);
     }
 
-    if (lossFrac >= 0.52 || updated.mapMmHg <= 26 || med.anoxiaSec >= 180 || dehPct >= 14.2 || ((med.coreTempC || 37) < 26.0 && !med.treatments.thermalBlanket) || (med.coreTempC || 37) >= 42.6) {
+    const fatalLossThresh = clamp(0.52 / Math.pow(deadScale, 0.35), 0.34, 0.72);
+    const fatalAnoxiaSec = clamp(180 / Math.pow(deadScale, 0.5), 60, 420);
+    if (lossFrac >= fatalLossThresh || updated.mapMmHg <= 26 || med.anoxiaSec >= fatalAnoxiaSec || dehPct >= 14.2 || ((med.coreTempC || 37) < 26.0 && !med.treatments.thermalBlanket) || (med.coreTempC || 37) >= 42.6) {
       med.consciousness = 'dead';
       med.stunRemainingSec = 0;
       combatant.posture = 'Prone';
@@ -2107,10 +2134,12 @@ export function computeAggregateWoundPrognosis(med) {
     if (tr.oxygen) satisfiedWeight += wt * 0.18;
   }
 
-  const coverage = totalWeight > 0 ? clamp(satisfiedWeight / totalWeight, 0, 1) : 0;
+  const gsCare = getGameSettings();
+  const careMult = gsCare?.medicalCareScale ?? 1.0;
+  const coverage = totalWeight > 0 ? clamp((satisfiedWeight / totalWeight) * careMult, 0, 1.2) : 0;
   let sCurrent = sUntreated + (sFirstAid - sUntreated) * Math.min(1, coverage * 1.15);
-  if ((tr.ivResuscitation || tr.oxygen) && coverage > 0.25) {
-    const extraBridge = clamp(((tr.ivResuscitation ? 0.28 : 0) + (tr.oxygen ? 0.12 : 0)) * coverage, 0, 0.40);
+  if ((tr.ivResuscitation || tr.oxygen || careMult > 1.1) && coverage > 0.25) {
+    const extraBridge = clamp(((tr.ivResuscitation ? 0.28 : 0) + (tr.oxygen ? 0.12 : 0)) * coverage, 0, 0.45);
     sCurrent = Math.max(sCurrent, sCurrent + (sAid - sCurrent) * extraBridge);
   }
 
@@ -2227,30 +2256,40 @@ export function getActionRemainingSec(caps, action = null) {
 export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   const med = normalizeMedicalState(combatant?.medical, combatant);
   const v = med.vitals;
+  const gs = getGameSettings();
+  const effScale = gs?.woundEffectsScale ?? 1.0;
+  const hazScale = gs?.hazardSeverityScale ?? 1.0;
+  const paceScale = gs?.actionPaceScale ?? 1.0;
+
   const spSpec = getSpeciesSpec(combatant);
-  const baseSkill = clamp(Number.isFinite(combatant?.skill) ? combatant.skill : (spSpec.defaultSkill ?? 5), 1, 10);
-  const baseMarksmanship = clamp(
+  const rawSkill = clamp(Number.isFinite(combatant?.skill) ? combatant.skill : (spSpec.defaultSkill ?? 5), 1, 10);
+  const baseSkill = scaleSkillValue(rawSkill, gs);
+  const rawMarksmanship = clamp(
     Number.isFinite(combatant?.marksmanship)
       ? combatant.marksmanship
-      : (spSpec.isAnimal ? (spSpec.defaultMarksmanship ?? 1) : baseSkill),
+      : (spSpec.isAnimal ? (spSpec.defaultMarksmanship ?? 1) : rawSkill),
     1,
     10
   );
-  const baseArcherySkill = clamp(
+  const baseMarksmanship = scaleSkillValue(rawMarksmanship, gs);
+  const rawArcherySkill = clamp(
     Number.isFinite(combatant?.archerySkill)
       ? combatant.archerySkill
-      : (spSpec.isAnimal ? (spSpec.defaultArcherySkill ?? 1) : baseSkill),
+      : (spSpec.isAnimal ? (spSpec.defaultArcherySkill ?? 1) : rawSkill),
     1,
     10
   );
-  const baseThrowSkill = clamp(
+  const baseArcherySkill = scaleSkillValue(rawArcherySkill, gs);
+  const rawThrowSkill = clamp(
     Number.isFinite(combatant?.throwSkill)
       ? combatant.throwSkill
-      : (spSpec.isAnimal ? (spSpec.defaultThrowSkill ?? 1) : baseSkill),
+      : (spSpec.isAnimal ? (spSpec.defaultThrowSkill ?? 1) : rawSkill),
     1,
     10
   );
-  const baseMeleeSkill = clamp(Number.isFinite(combatant?.meleeSkill) ? combatant.meleeSkill : baseSkill, 1, 10);
+  const baseThrowSkill = scaleSkillValue(rawThrowSkill, gs);
+  const rawMeleeSkill = clamp(Number.isFinite(combatant?.meleeSkill) ? combatant.meleeSkill : rawSkill, 1, 10);
+  const baseMeleeSkill = scaleSkillValue(rawMeleeSkill, gs);
   const baseStrength = clamp(Number.isFinite(combatant?.strength) ? combatant.strength : (spSpec.defaultStrength ?? 5), 1, 10);
   const baseAgility = clamp(Number.isFinite(combatant?.agility) ? combatant.agility : (spSpec.defaultAgility ?? 5), 1, 10);
 
@@ -2326,12 +2365,12 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
     environmentSmoke: Boolean(dbOrCarried?.smokePlumes?.length || dbOrCarried?.environment?.smokeActive)
   });
   const effPainMask = clamp(fCaps.painMaskMult * condAgg.painMaskMult, 0.14, 1.0);
-  const effPainLoad = clamp((med.painLoad || 0) + condAgg.painAdd, 0, 100);
+  const effPainLoad = clamp((med.painLoad || 0) * effScale + condAgg.painAdd * hazScale, 0, 100);
   const painPen = (effPainLoad / 100) * 1.9 * effPainMask;
-  const concPen = (med.concussionLoad / 100) * 2.4;
-  const hrPen = v.hrBpm > 115 ? ((v.hrBpm - 115) / 45) * 1.2 : 0;
-  const hypoxiaPen = v.spO2Pct < 93 ? ((93 - v.spO2Pct) / 18) * 2.2 : 0;
-  const hypoMapPen = v.mapMmHg < 78 ? ((78 - v.mapMmHg) / 25) * 2.0 : 0;
+  const concPen = ((med.concussionLoad * effScale) / 100) * 2.4;
+  const hrPen = v.hrBpm > 115 ? ((v.hrBpm - 115) / 45) * 1.2 * effScale : 0;
+  const hypoxiaPen = v.spO2Pct < 93 ? ((93 - v.spO2Pct) / 18) * 2.2 * effScale : 0;
+  const hypoMapPen = v.mapMmHg < 78 ? ((78 - v.mapMmHg) / 25) * 2.0 * effScale : 0;
   const coreTempC = med.coreTempC ?? v.coreTempC ?? 37.0;
   let thermalSkillPen = 0;
   let thermalStrMult = 1.0;
@@ -2410,34 +2449,36 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   const survSwayAdd = sleepSkillPen * 0.12 + (frostPct / 100) * 0.35;
   const survReactAdd = awakeExcess > 0 ? clamp(awakeExcess * 0.012, 0, 0.45) : 0;
 
-  const totalSkillPen = painPen + concPen + hrPen + hypoxiaPen + hypoMapPen + thermalSkillPen + armSkillPen + survSkillPen + condAgg.skillPen;
+  const totalSkillPen = painPen + concPen + hrPen + hypoxiaPen + hypoMapPen + thermalSkillPen * hazScale + armSkillPen + survSkillPen * hazScale + condAgg.skillPen * hazScale;
   const effectiveSkill = Math.round(clamp(baseSkill - totalSkillPen, 1, 10) * 10) / 10;
   // Mental calculation (Marksmanship) degrades slightly steeper with concussion/hypoxia/fatigue/sleep focus loss
-  const totalMkPen = painPen * 0.90 + concPen * 1.15 + hrPen * 0.85 + hypoxiaPen * 1.15 + hypoMapPen + thermalSkillPen * 0.9 + survMkPen + condAgg.marksmanshipPen;
+  const totalMkPen = painPen * 0.90 + concPen * 1.15 + hrPen * 0.85 + hypoxiaPen * 1.15 + hypoMapPen + thermalSkillPen * 0.9 * hazScale + survMkPen * hazScale + condAgg.marksmanshipPen * hazScale;
   const effectiveMarksmanship = Math.round(clamp(baseMarksmanship - totalMkPen, 1, 10) * 10) / 10;
   const effectiveArcherySkill = Math.round(clamp(baseArcherySkill - totalSkillPen - (lostArmCount > 0 ? 4.0 : 0), 1, 10) * 10) / 10;
   const legThrowPen = (lostLegCount >= 1 || effectiveBrokenLeg) ? 0.6 : 0;
   const armThrowExtraPen = lostArmCount >= 2 ? 3.5 : (dominantArmLost ? 0.6 : 0);
-  const totalThrowPen = totalSkillPen + (condAgg.throwPen - condAgg.skillPen) + legThrowPen + armThrowExtraPen;
+  const totalThrowPen = totalSkillPen + (condAgg.throwPen - condAgg.skillPen) * hazScale + legThrowPen + armThrowExtraPen;
   const effectiveThrowSkill = Math.round(clamp(baseThrowSkill - totalThrowPen, 1, 10) * 10) / 10;
   const legMeleePen = spSpec.isAnimal
     ? (lostLegCount >= 2 ? 4.5 : lostLegCount === 1 ? (lostForelegCount > 0 ? 2.2 : 1.2) : (effectiveBrokenLeg ? 2.0 : 0))
     : (lostLegCount >= 2 ? 2.5 : (lostLegCount === 1 || effectiveBrokenLeg ? 1.5 : 0));
   const armMeleeExtra = lostArmCount >= 2 ? 1.5 : (lostArmCount === 1 ? 0.3 : (effectiveBrokenArm ? 0.5 : 0));
-  const totalMeleePen = totalSkillPen + (condAgg.meleePen - condAgg.skillPen) + legMeleePen + armMeleeExtra;
+  const totalMeleePen = totalSkillPen + (condAgg.meleePen - condAgg.skillPen) * hazScale + legMeleePen + armMeleeExtra;
   const effectiveMeleeSkill = Math.round(clamp(baseMeleeSkill - totalMeleePen, 1, 10) * 10) / 10;
 
   const armStrFactor = lostArmCount >= 2 ? 0.35 : lostArmCount === 1 ? (effectiveBrokenArm ? 0.45 : 0.65) : (effectiveBrokenArm ? 0.55 : 1.0);
   const animalLegStrFactor = spSpec.isAnimal ? (lostLegCount >= 2 ? 0.45 : lostLegCount === 1 ? 0.70 : 1.0) : 1.0;
   const lossFrac = med.bloodLossMl / Math.max(1000, med.bloodVolumeMaxMl);
+  const effConcFrac = (med.concussionLoad * effScale) / 100;
+  const effLossPen = lossFrac * effScale;
   const strMult = clamp(
-    (1 - lossFrac * 0.95) *
+    (1 - effLossPen * 0.95) *
       (1 - (effPainLoad / 100) * 0.25 * effPainMask) *
-      (v.spO2Pct < 92 ? 0.82 : 1.0) *
+      (v.spO2Pct < 92 ? (1 - 0.18 * clamp(effScale, 0, 1.5)) : 1.0) *
       armStrFactor *
       animalLegStrFactor *
-      thermalStrMult *
-      survStrMult *
+      (1 - (1 - thermalStrMult) * hazScale) *
+      (1 - (1 - survStrMult) * hazScale) *
       fCaps.strMult *
       condAgg.strMult,
     0.2,
@@ -2451,13 +2492,13 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
       ? (lostLegCount >= 2 || effectiveBrokenLeg ? 0.25 : lostLegCount === 1 ? 0.60 : 1.0)
       : (lostLegCount >= 2 ? 0.25 : (lostLegCount === 1 || effectiveBrokenLeg ? 0.45 : 1.0));
   const agiMult = clamp(
-    (1 - lossFrac * 0.70) *
+    (1 - effLossPen * 0.70) *
       (1 - (effPainLoad / 100) * 0.25 * effPainMask) *
-      (1 - (med.concussionLoad / 100) * 0.30) *
-      (v.spO2Pct < 92 ? 0.85 : 1.0) *
+      (1 - effConcFrac * 0.30) *
+      (v.spO2Pct < 92 ? (1 - 0.15 * clamp(effScale, 0, 1.5)) : 1.0) *
       legAgiFactor *
-      thermalAgiMult *
-      survAgiMult *
+      (1 - (1 - thermalAgiMult) * hazScale) *
+      (1 - (1 - survAgiMult) * hazScale) *
       fCaps.agiMult *
       condAgg.agiMult,
     0.15,
@@ -2483,7 +2524,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   const armSwayAdd = lostArmCount >= 2 ? 1.50 : lostArmCount === 1 ? (dominantArmLost ? 0.65 : 0.45) : (effectiveBrokenArm ? 0.8 : 0);
   const extraSwayMult = Math.round(
     clamp(
-      1 + (effPainLoad / 100) * 0.65 * effPainMask + (med.concussionLoad / 100) * 0.6 + (v.hrBpm > 115 ? (v.hrBpm - 115) / 80 : 0) + armSwayAdd + thermalSwayAdd + survSwayAdd + fCaps.swayMultAdd + condAgg.swayAdd,
+      1 + (effPainLoad / 100) * 0.65 * effPainMask + effConcFrac * 0.6 + (v.hrBpm > 115 ? ((v.hrBpm - 115) / 80) * effScale : 0) + armSwayAdd + thermalSwayAdd * hazScale + survSwayAdd * hazScale + fCaps.swayMultAdd + condAgg.swayAdd * hazScale,
       1.0,
       3.5
     ) * 100
@@ -2497,7 +2538,7 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
   const legSpeedPen = (lostLegCount >= 1 || effectiveBrokenLeg) ? 0.25 : 0;
   const medActionSpeedMult = !canAct
     ? 0
-    : Math.round(clamp((1 - lossFrac * 0.6 - (effPainLoad / 100) * 0.25 * effPainMask - (med.concussionLoad / 100) * 0.3 - legSpeedPen) * thermalSpeedMult * survSpeedMult * fCaps.actionSpeedMult * condAgg.actionSpeedMult, 0.25, 1.0) * 100) / 100;
+    : Math.round(clamp((1 - effLossPen * 0.6 - (effPainLoad / 100) * 0.25 * effPainMask - effConcFrac * 0.3 - legSpeedPen) * (1 - (1 - thermalSpeedMult) * hazScale) * (1 - (1 - survSpeedMult) * hazScale) * fCaps.actionSpeedMult * condAgg.actionSpeedMult, 0.25, 1.0) * 100) / 100;
 
   const speedCtx = {
     agility: effectiveAgility,
@@ -2510,19 +2551,22 @@ export function computeEffectiveCapabilities(combatant, dbOrCarried = null) {
     medSpeedMult: medActionSpeedMult,
     canAct
   };
+  const scaleDom = (d) => Math.abs(paceScale - 1.0) < 0.001
+    ? computeDomainActionSpeed(speedCtx, d)
+    : Math.round(clamp(computeDomainActionSpeed(speedCtx, d) * paceScale, 0.15, 2.5) * 100) / 100;
   const speedByDomain = {
-    shooting: computeDomainActionSpeed(speedCtx, 'shooting'),
-    marksmanship: computeDomainActionSpeed(speedCtx, 'marksmanship'),
-    archery: computeDomainActionSpeed(speedCtx, 'archery'),
-    throwing: computeDomainActionSpeed(speedCtx, 'throwing'),
-    melee: computeDomainActionSpeed(speedCtx, 'melee'),
-    movement: computeDomainActionSpeed(speedCtx, 'movement'),
-    medical: computeDomainActionSpeed(speedCtx, 'medical'),
-    general: computeDomainActionSpeed(speedCtx, 'general')
+    shooting: scaleDom('shooting'),
+    marksmanship: scaleDom('marksmanship'),
+    archery: scaleDom('archery'),
+    throwing: scaleDom('throwing'),
+    melee: scaleDom('melee'),
+    movement: scaleDom('movement'),
+    medical: scaleDom('medical'),
+    general: scaleDom('general')
   };
   const actionSpeedMult = speedByDomain.general;
 
-  const reactDelayAddSec = Math.round(Math.max(-0.08, ((med.concussionLoad / 100) * 0.16 + (effPainLoad / 100) * 0.08 * effPainMask + thermalReactAdd + survReactAdd + fCaps.reactDelayAddSec + condAgg.reactDelayAddSec)) * 100) / 100;
+  const reactDelayAddSec = Math.round(Math.max(-0.08, (effConcFrac * 0.16 + (effPainLoad / 100) * 0.08 * effPainMask + thermalReactAdd * hazScale + survReactAdd * hazScale + fCaps.reactDelayAddSec + condAgg.reactDelayAddSec * hazScale)) * 100) / 100;
 
   // Build exact human-readable physiological impairment drivers & net deltas
   const drivers = [];

@@ -1,4 +1,5 @@
 import { normalizeMedicalState } from './medical.js';
+import { normalizeGameSettings, syncGameSettings } from './settings.js';
 import {
   getSpeciesSpec,
   normalizeSpeciesKey,
@@ -773,6 +774,8 @@ function normalizeDatabase(parsed) {
   }));
   syncArmorCatalog(merged.armors);
   merged.notes = normalizeNotesList(merged.notes);
+  merged.gameSettings = normalizeGameSettings(merged.gameSettings);
+  syncGameSettings(merged.gameSettings);
 
   merged.schemaVersion = DEFAULT_DATABASE.schemaVersion;
   return merged;
@@ -785,6 +788,8 @@ export function loadDatabase() {
       const def = structuredClone(DEFAULT_DATABASE);
       syncDynamicRegistriesFromDb(def);
       syncArmorCatalog(def.armors);
+      def.gameSettings = normalizeGameSettings(def.gameSettings);
+      syncGameSettings(def.gameSettings);
       if (def.map && Array.isArray(def.map.obstacles)) {
         def.map.obstacles = def.map.obstacles.map((o, idx) => normalizeObstacleObject(o, idx));
       }
@@ -800,6 +805,8 @@ export function loadDatabase() {
     const def = structuredClone(DEFAULT_DATABASE);
     syncDynamicRegistriesFromDb(def);
     syncArmorCatalog(def.armors);
+    def.gameSettings = normalizeGameSettings(def.gameSettings);
+    syncGameSettings(def.gameSettings);
     if (def.map && Array.isArray(def.map.obstacles)) {
       def.map.obstacles = def.map.obstacles.map((o, idx) => normalizeObstacleObject(o, idx));
     }
@@ -809,6 +816,7 @@ export function loadDatabase() {
 
 export function saveDatabase(db) {
   try {
+    if (db?.gameSettings) syncGameSettings(db.gameSettings);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
   } catch (err) {
     console.error('Failed to save database to localStorage:', err);
@@ -824,6 +832,8 @@ export function resetDatabase() {
   const def = structuredClone(DEFAULT_DATABASE);
   syncDynamicRegistriesFromDb(def);
   syncArmorCatalog(def.armors);
+  def.gameSettings = normalizeGameSettings(def.gameSettings);
+  syncGameSettings(def.gameSettings);
   if (Array.isArray(def.vehicles)) {
     def.vehicles = def.vehicles.map((v, idx) => normalizeVehicleState(v, idx));
   }
@@ -884,6 +894,10 @@ export function buildFilteredExportPayload(db, selection = {}) {
     });
   }
 
+  if (selection.includeSettings !== false && db.gameSettings) {
+    payload.gameSettings = structuredClone(normalizeGameSettings(db.gameSettings));
+  }
+
   // Carry custom SVG silhouette packs alongside custom target/vehicle archetypes or full exports
   if (db.customSilhouettes && typeof db.customSilhouettes === 'object') {
     const expSpeciesKeys = new Set((payload.customSpecies || []).map((s) => String(s.key || s.id || '').toLowerCase()));
@@ -929,8 +943,9 @@ export function inspectImportPayload(parsed) {
   }
   const hasAnyCategory = TRANSFER_CATEGORIES.some(({ key }) => Array.isArray(parsed[key]) && parsed[key].length > 0);
   const hasScene = SCENE_FIELDS.some((k) => parsed[k] !== undefined && ['environment', 'map', 'clock', 'shooterId', 'targetId', 'terminalOverridesByCombatant'].includes(k));
-  if (!hasAnyCategory && !hasScene) {
-    throw new Error('JSON contains no recognized TactSim categories or scene data.');
+  const hasSettings = Boolean(parsed.gameSettings && typeof parsed.gameSettings === 'object' && !Array.isArray(parsed.gameSettings));
+  if (!hasAnyCategory && !hasScene && !hasSettings) {
+    throw new Error('JSON contains no recognized TactSim categories, settings, or scene data.');
   }
 
   const normalized = normalizeDatabase(parsed);
@@ -949,6 +964,7 @@ export function inspectImportPayload(parsed) {
     normalized,
     categories,
     hasScene,
+    hasSettings,
     schemaVersion: Number(parsed.schemaVersion) || 1
   };
 }
@@ -989,6 +1005,9 @@ export function mergeImportedDatabase(currentDb, inspected, options = {}) {
     });
     if (options.includeScene === false) {
       SCENE_FIELDS.forEach((f) => delete replacedSource[f]);
+    }
+    if (options.includeSettings === false) {
+      delete replacedSource.gameSettings;
     }
     return normalizeDatabase(replacedSource);
   }
@@ -1054,6 +1073,10 @@ export function mergeImportedDatabase(currentDb, inspected, options = {}) {
         nextDb[field] = structuredClone(raw[field]);
       }
     });
+  }
+
+  if (options.includeSettings && inspected.hasSettings) {
+    nextDb.gameSettings = normalizeGameSettings(inspected.raw.gameSettings);
   }
 
   // Merge uploaded custom SVG silhouettes when importing custom species, custom vehicles, or scene

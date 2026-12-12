@@ -18,10 +18,10 @@ tactsim-js/
 ├── GEMINI.md                     # Project context, SVG contract & engineering guidelines
 ├── README.md                     # Slim project overview, Quick Start & links to docs/guides/*
 ├── TECHNICAL.md                  # Technical reference index linking to docs/technical/*
-├── PLANNED.md                    # Unprioritized feature backlog (remove items once completed)
+├── player.html                   # Dedicated second-screen Player Map display (2D Tactical & Vehicle Chase views)
 ├── docs/
-│   ├── guides/                   # Modular GM How-To guides (map-and-timeline, ballistics-and-explosives, melee-and-grappling, medical-and-environment, skill-solvers, skills-and-progression)
-│   └── technical/                # Modular math & physics reference pages (core-and-stats, ballistics, explosives-and-burns, melee-and-grappling, medical-and-visibility, skill-solvers)
+│   ├── guides/                   # Modular GM How-To guides (map-and-timeline, ballistics-and-explosives, melee-and-grappling, vehicles-and-chases, medical-and-environment, skill-solvers, skills-and-progression)
+│   └── technical/                # Modular math & physics reference pages (core-and-stats, ballistics, explosives-and-burns, melee-and-grappling, vehicles, medical-and-visibility, skill-solvers)
 ├── partials/
 │   ├── map.html                  # Main 2D overhead 1m-grid tactical map + token bar
 │   ├── tracker.html              # Hideable Combatant Tracker right-dock panel + card template
@@ -29,7 +29,11 @@ tactsim-js/
 │   ├── melee.html                # Dedicated Melee & Close-Quarters Grappling dock panel (Standing Exchange & Clinch/Ground)
 │   ├── timeline.html             # Collapsible Action Timeline drawer + swimlane/chip templates
 │   └── modals/                   # Modular modal partials + skills/ standalone skill-solver modals + form <template>s
-│       ├── data-manager.html     # Data Manager modal (with AI Autofill & global Delete All Data) & entity form <template>s
+│       ├── data-manager.html     # Data Manager modal (with Target/Vehicle Types, AI Autofill & global Delete All Data) & entity form <template>s
+│       ├── silhouette-studio.html # Interactive multi-angle SVG vector silhouette, organ anatomy & vehicle armor studio
+│       ├── settings.html         # Global Realism & Difficulty Settings modal (9 sliders, 4 presets, selective JSON transfer)
+│       ├── notebook.html         # GM Notebook modal (notes, categories, pins, clock timestamps & JSON export/import)
+│       ├── vehicle-editor.html   # Selected vehicle powertrain, chassis & archetype customization modal
 │       ├── action-queue.html     # Action & Move queue modal
 │       ├── medical.html          # Medical trauma & vitals modal
 │       ├── transfer.html         # Selective JSON Export & Import modals
@@ -51,7 +55,12 @@ tactsim-js/
 │   └── skills.css                # Standalone skill-solver modal styling
 └── js/
     ├── loader.js                 # Async loader for HTML partials + cached subdirectory SVG silhouette loader
-    ├── species.js                # Species catalog (human + 6 animals), melee stance resolution & posture bounds
+    ├── species.js                # Species catalog (human + 6 animals + custom target registry), melee stance resolution & posture bounds
+    ├── settings.js               # Global Realism & Difficulty multiplier catalog, presets & probability scalers (zero DOM)
+    ├── notebook.js               # GM Notebook data normalization, search, category & timestamp helpers
+    ├── player-sync.js            # BroadcastChannel + storage sync for GM → Player Map view
+    ├── player-view.js            # Standalone Player-Only Map viewer controller (player.html)
+    ├── map-objects.js            # Tactical map & chase map object catalog, cover/los/speed effects, interactive flips & traffic vehicles
     ├── data.js                   # schemaVersion migration, localStorage & JSON I/O (imports js/data/defaults.js)
     ├── data/                     # Extracted default database catalog (defaults.js)
     ├── ai-fill.js                # Shared Gemini REST API structured-JSON autofill (Data Manager, Atmosphere, Nutrition, Tracking, Forensics, Firestarting, Hunting, Fishing, Gathering, WaterSourcing, Shelter, Navigation, Crafting, Negotiation, Deception, Coercion, Interrogation, Vehicles, Locks, Comms/Drones, Climbing, Water, EOD, Breaching)
@@ -94,14 +103,16 @@ tactsim-js/
     ├── vehicles.js               # Civilian & military vehicle archetypes, torque/gearbox/stall, slip-circle grip, drifting, rollover & crash G-physics
     ├── vehicle-weapons.js        # Heavy ordnance catalog (.50/14.5/25/30/105/120/125/155mm/ATGM), RHAe oblique pen, ERA & behind-armor spall
     ├── vehicle-terminal.js       # Multi-aspect SVG armor/module/crew `isPointInFill` solver & crew station readiness
-    ├── vehicle-map.js            # Procedural winding road/track geometry & scaled Chase Map SVG renderer
+    ├── vehicle-map.js            # Procedural & seeded organic chase map renderer + barrier/traffic/terrain layers
+    ├── vehicle-map-gen.js        # Seeded PRNG organic road/street/twin-highway/small-town/offroad layout generator
+    ├── hazards.js                # Environmental Hazards engine (chemical burns, electrocution, radiation/ARS, gas plumes & PPE)
     ├── conditions.js             # Preexisting medical conditions, alcohol/BAC, pharmacology, stimulant crash & chronic afflictions engine (zero DOM)
     ├── survival.js               # Campaign hourly/daily metabolism, hydration, sleep debt, extreme heat/cold & custom intake solver
     ├── medical.js                # Persistent wounds, ATLS/Parkland hemorrhage/HR/BP/SpO2, single-source coreTempC & care
     ├── ui.js                     # Barrel re-exporting modular UI renderers & template cloners (js/ui/*.js)
     ├── ui/                       # Split UI modules (tracker, timeline, target-svg, terminal-panel, workbench-*, melee-panel, modals-*)
     ├── app.js                    # Slim startup shell, top-bar chrome & partial bootstrapper orchestrating js/app/*.js
-    └── app/                      # Split controller modules (state, clock, workbench, workbench-combat, melee-panel, map-events, modals-char, modals-data, modals-lockpicking, modals-hotwiring, modals-comms, modals-climbing, modals-swimming, modals-eod, modals-breaching, modals-tracking, modals-forensics, modals-firestarting, modals-hunting, modals-fishing, modals-gathering, modals-water-sourcing, modals-shelter, modals-navigation, modals-crafting, modals-negotiation, modals-deception, modals-coercion, modals-interrogation, modals-survival)
+    └── app/                      # Split controller modules (state, clock, workbench, workbench-combat, melee-panel, vehicles-panel, map-events, modals-char, modals-data, modals-notebook, modals-settings, silhouette-studio, modals-lockpicking, modals-hotwiring, modals-comms, modals-climbing, modals-swimming, modals-eod, modals-breaching, modals-tracking, modals-forensics, modals-firestarting, modals-hunting, modals-fishing, modals-gathering, modals-water-sourcing, modals-shelter, modals-navigation, modals-crafting, modals-negotiation, modals-deception, modals-coercion, modals-interrogation, modals-survival)
 ```
 
 ## SVG Hit-Zone & Anatomy Contract (`assets/silhouettes/*.svg`)

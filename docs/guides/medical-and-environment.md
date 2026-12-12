@@ -6,10 +6,12 @@
 
 ## 1. Persistent Medical Trauma & Roll-Under Incapacitation
 * **Preview First, Commit on Roll**: Ballistics, Explosives, Melee, and Grappling preview trauma safely before modifying combatant health. Enter an optional `d100` (blank = Auto) and click **Apply Wound & Roll** (or **Apply All Casualties** for multi-victim blasts/overpenetration).
-* **Standard Roll-Under (`d100 <= Threshold`)**:
+* **Standard Roll-Under (`d100 <= Threshold`) & Cumulative Shock**:
   * `roll <= Unconscious %`: Collapses **Unconscious** (or **Dead** on lethal CNS trauma), forcing `Prone` and clearing queued actions.
-  * `roll <= Incap %`: Inflicts structural/shock impairment (**Paralyzed**, **Downed / Forced Prone**, **Arm Disabled**, or **Stunned X s**).
+  * `roll <= Incap %`: Inflicts structural/shock impairment (**Paralyzed**, **Downed / Forced Prone**, **Arm Disabled**, or **Stunned X s**). Prior untreated wounds, pain, concussion, and blood loss stack **cumulative shock escalation** onto subsequent hits (`+Incap %`, `+Uncon %`, `+Knockdown %`).
+  * `Knockdown Roll (d100 <= Knockdown %)`: Kinetic impulse, high-velocity armor slams, blasts, and sweeping melee strikes roll an independent Knockdown check alongside trauma; failing forces the combatant `Prone` and clears active aim/melee preps.
   * `roll > Incap %`: Resists acute collapse while retaining bleeding, pain, concussion, and live capability penalties.
+* **Difficulty & Realism Tuning (`Settings`)**: All lethal thresholds, hemorrhage rates, pain/concussion/stun/incap severity, knockdown rates, medical care efficacy, and hazard stress default to `1.00×` realism and can be tuned up or down anytime via the top-bar **Settings** modal.
 * **Live Physiology on the Encounter Clock**: Sub-steps arterial/packable/internal hemorrhage, ATLS Class I–IV HR/BP/MAP, pneumothorax hypoxia (`SpO2`), Parkland burn plasma leak, and cerebral $DO_2$ collapse.
 * **Exertion, Fatigue & Adrenaline**: Combatants burn **Anaerobic Burst** and build **Aerobic Fatigue** during sprints, heavy terrain/encumbrance, melee/grappling, throws, and bow/crossbow draws (scaled by `Endurance 1–10`). Gunfire, blasts, and wounds spike **Adrenaline** (masking pain at the cost of tachycardia aim sway and later **Adrenaline Crash**), while depleted Burst throttles `Sprint` down to `Tactical Jog` (`Gassed`). Use **Medical** presets (**Rested**, **Marched**, **Winded**, **Gassed**), manual overrides, or **Trigger Adrenaline** anytime.
 * **Field Treatments & Prognosis**: Apply or queue **Tourniquet**, **Hemostatic Packing**, **Chest Seal**, **Oxygen**, **IV Resuscitation**, and **Thermal Wrap / Active Rewarm** to extend critical countdowns, rewarm cold casualties, and improve **Survival Checks** (`Current`, `Aid Station`, `Hospital`), or heal individual wounds / **Full Heal**.

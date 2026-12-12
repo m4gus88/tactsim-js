@@ -124,18 +124,34 @@ $$V_{\max} = 20.8 \cdot (0.68 + 0.064 \cdot \text{strength}) \cdot M_{\text{post
 ## 3. Encounter Clock & In-Flight Projectiles (`js/app/clock.js`)
 
 * **Clock Advancement**: Stepping `+0.1s`, `+1.0s`, or `Next Event` advances `db.clock` (`1 ms` internal precision, `0.1 s` readout), steps sequential combatant `actionQueue` tasks, concurrent `moveQueue` locomotion, medical physiology, active burns, active grappling holds (`stepActiveClinches`), smoke plumes, and active projectiles simultaneously:
+  * **Staged Attack Queue Resolution**: When queued `Fire Shot` / `Aim` or standing `Melee Strike` orders complete, `clock.js` stages the shot/strike into the active workbench (`workbench-combat.js` / `melee-panel.js`) rather than firing on random hidden rolls, letting the GM/player enter tabletop `d100` rolls before resolution.
   * **Grenades (`db.map.activeExplosives`)**: Track `elapsedSec` across `flying` → `armed` (`elapsedSec >= flightTimeToGroundSec`) → `detonated` (`elapsedSec >= fuseSec`).
   * **Long-Range Bullets (`db.map.activeBullets`)**: Shots with `max(timeOfFlight) >= 0.20 s` enter real-time flight (`status: 'flying'`) with animated cyan map tracers and resolve impact once `elapsedSec >= impactTimeSec`.
 
 ---
 
-## 4. Species Silhouettes, Human Melee Stances & Animal Targets (`js/species.js`)
+## 4. Species Silhouettes, Custom Types & Interactive Silhouette Studio (`js/species.js`, `js/app/silhouette-studio.js`)
 
 * **Directory Layout (`assets/silhouettes/{species}/{pose}-{aspect}.svg`)**:
   * Each limb `[data-zone]` and `[data-organ]` bone/artery carries `data-limb` (`right_arm`, `left_arm`, `right_leg`, `left_leg` on humans; `front_right`, `front_left`, `rear_right`, `rear_left` on animals) and unscaled stump anchor `data-stump="x,y"`, allowing `renderTargetSVG()` to hide amputated limbs, draw stump markers, and exclude lost limbs from live raytracing.
-  * **`human/`**: Shooter silhouettes (`standing`, `crouched`, `prone`) plus four 8-directional melee fighter guards (`melee-1h`, `melee-2h`, `melee-shield`, `crouched-melee`).
+  * **`human/`**: Shooter/Standing silhouettes (`standing`, `crouched`, `prone`) plus four 8-directional melee fighter guards (`melee-1h`, `melee-2h`, `melee-shield`, `crouched-melee`).
   * **Animal Subdirectories (`canine/`, `feline/`, `boar/`, `bear/`, `deer/`, `horse/`)**: 8 directional SVGs per posture (`standing`, `prone`, plus `reared` for `bear`), scaled by `target.heightCm / species.refHeightCm`.
+* **Custom Target Types (`db.customSpecies`), Custom Silhouettes (`db.customSilhouettes`) & Multi-Angle Silhouette Studio**:
+  * `normalizeSpeciesDef()` + `syncCustomSpeciesCatalog()` register custom species seamlessly alongside built-in species across combat, ballistics, melee, medical, and tracking; `loadSilhouetteSvg()` checks `db.customSilhouettes[packKey][aspect]` first before falling back to starter disk `.svg` assets.
+  * **Silhouette Studio (`partials/modals/silhouette-studio.html`)** works on both saved custom entries and **built-in default packs** (`human/standing`, `canine/standing`, `vehicles/mbt`, etc.), supporting polygon/rect/ellipse drawing, vertex handle dragging, X-Ray organ/module inspectors, **Auto-Fit Bounds** (`groundYByPosture`, `maxHeightByPosture`, `defaultAimYByPosture`, `boxWidthByPosture`), L↔R horizontal mirroring (`Mirror → Opposite` swapping limb/wheel keys), and live SVG `isPointInFill` ray hit testing.
 * **Quadruped Ballistic & Medical Physics**: `computeMaxBloodVolumeMl()` (`70 mL/kg` clamped down to `4 kg`) and `computeBurnAreaStats()` scale blood volume (`2,660 mL` canine vs `20,300 mL` grizzly vs `35,000 mL` horse) and burn area accurately, while thick hides (`boar`, `bear`) increase surface `data-skin-cm`. Six innate `natural` weapons integrate into melee/timeline queues, `canCombatantShoot()` prevents animals from firing guns/throwing grenades, and `computeMeleeProbabilities()` routes animal defenders to `Dodge / Evade`.
+
+---
+
+## 5. Global Realism & Difficulty Settings, Map Objects, Notebook & Player Map
+
+* **Realism & Difficulty Multipliers (`js/settings.js`, `db.gameSettings`)**: 9 pure normalized multipliers (`1.00×` Realistic Baseline defaults) with 4 presets (`realistic`, `cinematic`, `heroic`, `hardcore`) and standalone/merged JSON import-export (`includeSettings` in `js/data.js`):
+  * **Skill Scaling**: $\text{skill}_{\text{eff}} = \text{clamp}(\text{skill}\cdot m_{\text{skill}},\, 1,\, 10)$ before subtracting scaled capability penalties.
+  * **Proportional-Hazard Survival (`scaleSurvivalProb`)**: Scales mortality odds without boundary clipping as $p_{\text{surv}}' = \text{clamp}\bigl(p_{\text{surv}}^{\,m_{\text{dead}}},\, 0.005,\, 0.999\bigr)$ (`criticalTimeSec / m_dead`), invariant across burst/pellet multiplications since $\prod p_i^{m} = (\prod p_i)^m$.
+  * **Complement-Hazard Event Scaling (`scaleEventProb`)**: Scales acute incapacitation, unconsciousness, and physical knockdown probability via $p_{\text{evt}}' = 1 - (1 - p_{\text{evt}})^{m_{\text{eff}}}$, vanishing cleanly to `0` when set to `0.00×`.
+  * **Bleed, Care, Pace & Hazards**: Multiplies hemorrhage `bleedRateMlSec` by `bleedRateScale`, IV/clot/decay & first-aid coverage by `medicalCareScale`, OODA/solution/action speed by `actionPaceScale`, dispersion/recoil climb by `aimDispersionScale`, and burn/chemical/electric/radiation loads by `hazardSeverityScale`.
+* **Map Objects, Traffic & AI Map Autofill (`js/map-objects.js`, `js/ai-fill.js`)**: Tactically interactive 2D props (`Natural`, `Furniture`, `Containers & Camp`, `Wrecks & Vehicles`, `Traffic`) contributing material cover penetration, sightline attenuation, movement speed scaling, ignite/flip state changes, plus Gemini prompt-to-scene generation (`queryGeminiForMap`, `queryGeminiForVehicleMap`).
+* **GM Notebook & Player Map (`js/notebook.js`, `player.html`, `js/player-sync.js`, `js/player-view.js`)**: Persistent searchable/pinned/tagged GM notes (`db.notes`) included in selective JSON transfer; `BroadcastChannel` + `localStorage` one-way sanitized state sync driving the player-only second monitor display.
 
 ---
 [← Technical Index](../../TECHNICAL.md) · [Next: Ballistics Physics →](ballistics.md)

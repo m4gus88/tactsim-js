@@ -1,5 +1,6 @@
 import { solveExactBallisticHoldover } from './ballistics.js';
 import { resolveEffectiveWeaponSetup } from './attachments.js';
+import { getGameSettings, scaleSkillValue } from './settings.js';
 
 const DEG_TO_RAD = Math.PI / 180;
 const MOA_TO_RAD = Math.PI / (180 * 60);
@@ -111,11 +112,9 @@ export function computeCalcSolutionDurationSec({
   effort = 'deliberate',
   visibility = null
 } = {}) {
-  const mk = clamp(
-    Number.isFinite(shooter?.marksmanship) ? shooter.marksmanship : (Number.isFinite(shooter?.skill) ? shooter.skill : 5),
-    1,
-    10
-  );
+  const gs = getGameSettings();
+  const rawMk = Number.isFinite(shooter?.marksmanship) ? shooter.marksmanship : (Number.isFinite(shooter?.skill) ? shooter.skill : 5);
+  const mk = shooter?._medCaps ? clamp(rawMk, 1, 10) : scaleSkillValue(rawMk, gs);
   const p = (mk - 1) / 9;
   const rangeM = Math.max(1, Number(geometry?.rangeM) || 100);
   const windMs = Math.max(0, Number(environment?.windSpeedMs) || 0);
@@ -141,7 +140,8 @@ export function computeCalcSolutionDurationSec({
   const opticBonus = shooter?.visionOptic && shooter.visionOptic !== 'none' ? 0.94 : 1.0;
   const attBonus = setup ? setup.calcTimeMult : 1.0;
 
-  return Math.round(clamp(sec * skillTimeMult * effortMult * opticBonus * attBonus, 0.6, 12.0) * 10) / 10;
+  const pace = Math.max(0.25, gs?.actionPaceScale ?? 1.0);
+  return Math.round(clamp((sec * skillTimeMult * effortMult * opticBonus * attBonus) / pace, 0.4, 18.0) * 10) / 10;
 }
 
 /**
@@ -162,11 +162,9 @@ export function computeFiringSolution({
   target = null,
   rng = Math.random
 }) {
-  const mk = clamp(
-    Number.isFinite(shooter?.marksmanship) ? shooter.marksmanship : (Number.isFinite(shooter?.skill) ? shooter.skill : 5),
-    1,
-    10
-  );
+  const gs = getGameSettings();
+  const rawMk = Number.isFinite(shooter?.marksmanship) ? shooter.marksmanship : (Number.isFinite(shooter?.skill) ? shooter.skill : 5);
+  const mk = shooter?._medCaps ? clamp(rawMk, 1, 10) : scaleSkillValue(rawMk, gs);
   const p = (mk - 1) / 9;
 
   const trueRangeM = Math.max(1, Number(geometry?.rangeM) || 100);

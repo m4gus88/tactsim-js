@@ -7,6 +7,7 @@ import {
   formatMedicalDuration,
   formatHealingRange
 } from './terminal.js';
+import { getGameSettings, scaleSurvivalProb, scaleEventProb } from './settings.js';
 
 export const BURN_PRESETS = {
   flash_fire: { label: 'Flash Fire / Deflagration (1.0s)', heatFluxKwM2: 110, exposureSec: 1.0, coverage: 'aspect' },
@@ -123,7 +124,8 @@ export function evaluateBurnTerminal({
     : [{ type: 'skin', label: 'Skin', thicknessCm: 0.25 }, { type: 'muscle', label: 'Skeletal Muscle', thicknessCm: 6.0 }];
   if (layers.length === 0) return null;
 
-  const qRaw = Math.max(1, Number(heatFluxKwM2) || 60);
+  const gs = getGameSettings();
+  const qRaw = Math.max(1, (Number(heatFluxKwM2) || 60) * (gs?.hazardSeverityScale ?? 1.0));
   const tSec = Math.max(0.1, Number(exposureSec) || 1.0);
   const totalDepthCm = Math.round(layers.reduce((acc, l) => acc + l.thicknessCm, 0) * 10) / 10;
   const spec = getZoneTbsaSpec(hitZone);
@@ -292,7 +294,8 @@ export function evaluateBurnTerminal({
 
   // Acute sensory pain peaks in 2nd-degree exposed nerve endings; 3rd-degree chars core yet edges hurt intensely
   const painScale = burnDegree === 1 ? 0.65 : burnDegree === 2 ? 1.45 : burnDegree === 3 ? 1.15 : 1.35;
-  const burnPainAdd = Math.round(clamp(tbsaPct * painScale * 1.4 + (burnDegree >= 2 ? 8 : 4), 4, 72));
+  const rawBurnPain = clamp(tbsaPct * painScale * 1.4 + (burnDegree >= 2 ? 8 : 4), 4, 72);
+  const burnPainAdd = Math.round(clamp(rawBurnPain * (gs?.woundEffectsScale ?? 1.0), 0, 85));
 
   const burnArmsDisabled = burnDegree >= 3 && spec.limb === 'arm' && tbsaPct >= 4.0;
   const burnLegsDisabled = burnDegree >= 3 && spec.limb === 'leg' && tbsaPct >= 8.0;
@@ -306,8 +309,8 @@ export function evaluateBurnTerminal({
   const pUntreatedSurv = clamp(1 / (1 + Math.exp((baux - 54) / 11.0)), 0.01, 0.99);
 
   const incapPct = Math.round(clamp(
-    (burnPainAdd * 0.65 + (hasAirwayRisk ? 28 : 0) + (deepTbsaPct * 1.1) + (burnArmsDisabled || burnLegsDisabled ? 25 : 0)),
-    burnDegree >= 2 ? 8 : 3,
+    scaleEventProb(clamp((rawBurnPain * 0.65 + (hasAirwayRisk ? 28 : 0) + (deepTbsaPct * 1.1) + (burnArmsDisabled || burnLegsDisabled ? 25 : 0)) / 100, burnDegree >= 2 ? 0.08 : 0.03, 0.95), gs.woundEffectsScale) * 100,
+    gs.woundEffectsScale <= 0 ? 0 : 1,
     95
   ));
 
@@ -322,6 +325,10 @@ export function evaluateBurnTerminal({
   } else if (burnDegree >= 3) {
     critSec = 43200;
     stabNote = 'Infection prophylaxis & surgical debridement';
+  }
+
+  if (Number.isFinite(critSec)) {
+    critSec = Math.max(5, Math.round(critSec / Math.max(0.25, gs.woundDeadliness)));
   }
 
   const healMin = burnDegree === 1 ? 3 : burnDegree === 2 ? 12 : burnDegree === 3 ? 35 : 70;
@@ -380,10 +387,10 @@ export function evaluateBurnTerminal({
       healingDaysMax: healMax,
       healingLabel: formatHealingRange(healMin, healMax),
       survivalRates: {
-        untreatedPct: toPct(pUntreatedSurv),
-        firstAidPct: toPct(pFirstAidSurv),
-        aidStationPct: toPct(pAidSurv),
-        hospitalPct: toPct(pHospSurv)
+        untreatedPct: toPct(scaleSurvivalProb(pUntreatedSurv, gs.woundDeadliness)),
+        firstAidPct: toPct(scaleSurvivalProb(pFirstAidSurv, gs.woundDeadliness)),
+        aidStationPct: toPct(scaleSurvivalProb(pAidSurv, gs.woundDeadliness)),
+        hospitalPct: toPct(scaleSurvivalProb(pHospSurv, gs.woundDeadliness))
       },
       flags
     }

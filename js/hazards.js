@@ -11,6 +11,7 @@
 import { evaluateBurnTerminal, computeZoneBurnTbsa } from './burns.js';
 import { addOrUpdateCondition } from './conditions.js';
 import { getEffectiveObstacleParams, isObstacleBlockingAtT } from './cover-damage.js';
+import { getGameSettings, scaleEventProb } from './settings.js';
 
 function addHazardCondition(combatant, opts) {
   if (!combatant?.medical) return;
@@ -302,9 +303,11 @@ export function evaluateChemicalExposure({
   const armorSplashAtten = target?.bodyArmor && target.bodyArmor !== 'none' && !['Legs', 'Right Leg', 'Left Leg', 'Head / Cranium'].includes(zoneName)
     ? 0.52
     : 1.0;
+  const gs = getGameSettings();
+  const hazScale = gs?.hazardSeverityScale ?? 1.0;
   const effExposureFactor = clamp(conc * ppe.chemAtten * armorSplashAtten, 0.01, 1.0);
   const timeTerm = preset.kinetics === 'coagulation_sqrt' ? Math.sqrt(dur) * 1.45 : dur;
-  const rawDose = preset.rateK * effExposureFactor * timeTerm;
+  const rawDose = preset.rateK * effExposureFactor * timeTerm * hazScale;
 
   let degreeNum = 1;
   let degreeLabel = '1° Superficial Erythema';
@@ -401,7 +404,8 @@ export function evaluateElectricShock({
 } = {}) {
   const preset = presetKey && HAZARD_ELECTRIC_PRESETS[presetKey] ? HAZARD_ELECTRIC_PRESETS[presetKey] : null;
   const baseV = preset ? preset.voltageV : Math.max(12, Number(voltageV) || 230);
-  const effV = baseV * clamp(stepVoltageFactor, 0.05, 1.0);
+  const gs = getGameSettings();
+  const effV = baseV * clamp(stepVoltageFactor, 0.05, 1.0) * (gs?.hazardSeverityScale ?? 1.0);
   const dur = Math.max(0.05, Number(durationSec) || (preset?.durationDefaultSec ?? 1.5));
   const acFlag = preset ? Boolean(preset.isAc) : Boolean(isAc);
 
@@ -542,8 +546,9 @@ export function evaluateRadiationExposure({
     : Math.max(0, Number(doseRateGyHr) || 0) * (Math.max(0, Number(exposureSec) || 0) / 3600);
 
   // Gamma penetrates armor; fallout dust skin/inhaled fraction gated by mask/suit
+  const gs = getGameSettings();
   const armorGammaAtten = target?.bodyArmor === 'steel_iii' || target?.bodyArmor === 'ceramic_iv' ? 0.90 : 1.0;
-  const effGy = round3(rawGy * clamp(coverAtten, 0.01, 1.0) * armorGammaAtten);
+  const effGy = round3(rawGy * clamp(coverAtten, 0.01, 1.0) * armorGammaAtten * (gs?.hazardSeverityScale ?? 1.0));
 
   let arsPhase = 'Subclinical Exposure';
   let syndromeKey = null;

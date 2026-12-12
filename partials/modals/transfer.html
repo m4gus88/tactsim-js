@@ -19,6 +19,10 @@
         <input type="checkbox" id="export-include-scene" checked />
         <span>Include Active Scene State (2D Map Walls, Smoke, Encounter Clock, Active Attacker/Target &amp; Overrides)</span>
       </label>
+      <label class="transfer-scene-toggle">
+        <input type="checkbox" id="export-include-settings" checked />
+        <span>Include Game &amp; Realism Settings (Skill Effectiveness, Wound Deadliness, Bleeding, Shock &amp; Difficulty Sliders)</span>
+      </label>
       <div class="transfer-category-list" id="export-category-list"></div>
       <div class="transfer-footer">
         <span class="badge" id="export-selection-summary">0 items selected</span>
@@ -71,6 +75,10 @@
         <label class="transfer-scene-toggle" id="import-scene-wrap">
           <input type="checkbox" id="import-include-scene" />
           <span>Apply Scene / Map / Encounter Clock from file (overwrites active map layout if checked)</span>
+        </label>
+        <label class="transfer-scene-toggle" id="import-settings-wrap">
+          <input type="checkbox" id="import-include-settings" checked />
+          <span>Apply Game &amp; Realism Settings from file (skill effectiveness, deadliness &amp; difficulty sliders)</span>
         </label>
       </div>
 

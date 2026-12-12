@@ -1,6 +1,7 @@
 import { simulateInternalBallistics, getTotalPayloadGrains } from './internal-ballistics.js';
 import { isArcheryWeapon, simulateBowLaunch } from './archery.js';
 import { resolveEffectiveWeaponSetup } from './attachments.js';
+import { getGameSettings, scaleSkillValue } from './settings.js';
 
 const G1_TABLE = [
   [0.0, 0.2629], [0.5, 0.2558], [0.7, 0.2487], [0.8, 0.2497],
@@ -144,13 +145,15 @@ function sampleWeaponDispersionMoa(accuracyMoa, rng) {
 }
 
 function computeShooterDispersionParams(shooter, aimTimeSec, visibility = null, motion = null, weapon = null, shotOpts = null) {
+  const gs = getGameSettings();
+  const dispScale = Number.isFinite(gs?.aimDispersionScale) ? gs.aimDispersionScale : 1.0;
   const archeryMode = isArcheryWeapon(weapon);
   const rawSkill = shooter
     ? (archeryMode && Number.isFinite(shooter.archerySkill)
         ? shooter.archerySkill
         : (Number.isFinite(shooter.skill) ? shooter.skill : 5))
     : 5;
-  const skill = Math.min(10, Math.max(1, rawSkill));
+  const skill = shooter?._medCaps ? Math.min(10, Math.max(1, rawSkill)) : scaleSkillValue(rawSkill, gs);
   const s = (skill - 1) / 9;
   const rawAgi = shooter && Number.isFinite(shooter.agility) ? shooter.agility : 5;
   const agi = Math.min(10, Math.max(1, rawAgi));
@@ -196,13 +199,14 @@ function computeShooterDispersionParams(shooter, aimTimeSec, visibility = null, 
       : 1.0;
   const medCaps = shooter && shooter._medCaps ? shooter._medCaps : null;
   const medSwayMult = medCaps && Number.isFinite(medCaps.extraSwayMult) ? medCaps.extraSwayMult : 1.0;
-  const swaySigmaMoa = baseProneSway * postureMult * fatigueMult * medSwayMult * visSwayMult * (setup?.swayMult ?? 1.0);
+  const swaySigmaMoa = baseProneSway * postureMult * fatigueMult * medSwayMult * visSwayMult * (setup?.swayMult ?? 1.0) * dispScale;
 
   // Grip, trigger control, and recoil anticipation/overcompensation
   const handlingSigmaMoa =
     (0.15 + 3.0 * Math.pow(1 - s, 1.8)) *
     (medCaps && medSwayMult > 1 ? 1 + (medSwayMult - 1) * 0.55 : 1.0) *
-    (setup?.handlingMult ?? 1.0);
+    (setup?.handlingMult ?? 1.0) *
+    dispScale;
 
   // Sight-picture acquisition settling curve over aim time
   const snapSigmaMoa = 6.0 + 24.0 * Math.pow(1 - s, 1.4);
@@ -239,9 +243,9 @@ function computeShooterDispersionParams(shooter, aimTimeSec, visibility = null, 
       const rawVehSway = (1.5 + 0.14 * shooterSpeedMs + latG * 16.0 + driftAdd) * surfRoughness * blownMult;
       const stabilizerMult = shooterMotion.stabilizer === '2axis' ? 0.14 : (shooterMotion.mounted ? 0.68 : 1.0);
       const shooterControl = (1.18 - 0.045 * skill) * (1.10 - 0.025 * agi);
-      moveSigmaMoa = Math.round((rawVehSway * stabilizerMult * shooterControl + fcsPenaltyMoa) * 100) / 100;
+      moveSigmaMoa = Math.round((rawVehSway * stabilizerMult * shooterControl + fcsPenaltyMoa) * dispScale * 100) / 100;
     } else if (fcsPenaltyMoa > 0) {
-      moveSigmaMoa = Math.round(fcsPenaltyMoa * 100) / 100;
+      moveSigmaMoa = Math.round(fcsPenaltyMoa * dispScale * 100) / 100;
     }
   } else if (shooterSpeedMs > 0.15) {
     const agiControl = 1.15 - 0.03 * agi;
@@ -252,7 +256,7 @@ function computeShooterDispersionParams(shooter, aimTimeSec, visibility = null, 
       : shooterSpeedMs <= 3.6
         ? 14.0 + (shooterSpeedMs - 1.8) * 11.0
         : 34.0 + (shooterSpeedMs - 3.6) * 20.0;
-    moveSigmaMoa = Math.round(paceBase * agiControl * skillMoveControl * postureMovePen * (setup?.moveSigmaMult ?? 1.0) * 100) / 100;
+    moveSigmaMoa = Math.round(paceBase * agiControl * skillMoveControl * postureMovePen * (setup?.moveSigmaMult ?? 1.0) * dispScale * 100) / 100;
   }
 
   // Moving-target tracking & shooter lead uncertainty over bullet time-of-flight (MOA)
@@ -289,7 +293,7 @@ function computeShooterDispersionParams(shooter, aimTimeSec, visibility = null, 
     const leadErrMoa = (leadErrM / rangeM) * 3437.74677;
     const skillLeadMult = 1.25 - 0.055 * skill;
     const agiLeadMult = 1.12 - 0.024 * agi;
-    targetLeadSigmaMoa = Math.round(Math.hypot(panMoa, leadErrMoa) * skillLeadMult * agiLeadMult * 100) / 100;
+    targetLeadSigmaMoa = Math.round(Math.hypot(panMoa, leadErrMoa) * skillLeadMult * agiLeadMult * dispScale * 100) / 100;
   }
 
   const totalSigmaMoa = Math.hypot(
@@ -839,8 +843,9 @@ export function computeBurstShotCount(weapon, fireMode = 'single', customShotCou
 export function computeRecoilDynamics({ shooter, weapon, ammo, muzzleVelMs, bipodDeployed = undefined, speedMs = 0 }) {
   if (isArcheryWeapon(weapon)) {
     const ejectaMassKg = getTotalPayloadGrains(ammo) * 0.00006479891;
+    const gs = getGameSettings();
     const rawSkill = shooter && Number.isFinite(shooter.archerySkill) ? shooter.archerySkill : (shooter?.skill ?? 5);
-    const skill = Math.min(10, Math.max(1, rawSkill));
+    const skill = shooter?._medCaps ? Math.min(10, Math.max(1, rawSkill)) : scaleSkillValue(rawSkill, gs);
     const s = (skill - 1) / 9;
     return {
       impulseNs: ejectaMassKg * muzzleVelMs,
@@ -859,11 +864,13 @@ export function computeRecoilDynamics({ shooter, weapon, ammo, muzzleVelMs, bipo
   const posture = shooter && shooter.posture ? shooter.posture : 'Standing';
   const stanceCoupling = posture === 'Prone' ? 2.1 : posture === 'Crouched' ? 1.45 : 1.0;
   const shooterMassScale = Math.min(1.25, Math.max(0.75, ((shooter && Number.isFinite(shooter.massKg) ? shooter.massKg : 78) / 78)));
+  const gs = getGameSettings();
+  const dispScale = Number.isFinite(gs?.aimDispersionScale) ? gs.aimDispersionScale : 1.0;
   const rawPitchKickMoa =
-    setup.climbMult * (impulseNs / Math.sqrt(weaponMassKg)) * (18.0 / (stanceCoupling * shooterMassScale));
+    setup.climbMult * (impulseNs / Math.sqrt(weaponMassKg)) * (18.0 / (stanceCoupling * shooterMassScale)) * dispScale;
 
   const rawSkill = shooter && Number.isFinite(shooter.skill) ? shooter.skill : 5;
-  const skill = Math.min(10, Math.max(1, rawSkill));
+  const skill = shooter?._medCaps ? Math.min(10, Math.max(1, rawSkill)) : scaleSkillValue(rawSkill, gs);
   const s = (skill - 1) / 9;
   const medRecMult = shooter && shooter._medCaps && Number.isFinite(shooter._medCaps.recoilRecoveryMult)
     ? shooter._medCaps.recoilRecoveryMult

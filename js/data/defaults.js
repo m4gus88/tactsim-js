@@ -1,8 +1,10 @@
 import { buildDefaultArmorArray } from '../terminal.js';
+import { DEFAULT_GAME_SETTINGS } from '../settings.js';
 
 export const DEFAULT_DATABASE = {
   schemaVersion: 33,
   clock: 0.0,
+  gameSettings: structuredClone(DEFAULT_GAME_SETTINGS),
   shooterId: 'char_miller',
   targetId: 'char_rashid',
   sightMode: 'zeroed',

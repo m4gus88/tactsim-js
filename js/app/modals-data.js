@@ -877,10 +877,14 @@ export function bindDataModalsEvents() {
   const updateExportSummary = () => {
     const cnt = countSelectedItems(appState.exportSelectionIds);
     const incScene = Boolean(document.getElementById('export-include-scene')?.checked);
+    const incSettings = Boolean(document.getElementById('export-include-settings')?.checked);
     const sumEl = document.getElementById('export-selection-summary');
     const okBtn = document.getElementById('btn-export-confirm');
-    if (sumEl) sumEl.textContent = cnt + ' items selected' + (incScene ? ' + Active Scene' : '');
-    if (okBtn) okBtn.disabled = cnt === 0 && !incScene;
+    const extras = [];
+    if (incScene) extras.push('Active Scene');
+    if (incSettings) extras.push('Settings');
+    if (sumEl) sumEl.textContent = cnt + ' items selected' + (extras.length ? ' + ' + extras.join(' + ') : '');
+    if (okBtn) okBtn.disabled = cnt === 0 && !incScene && !incSettings;
   };
 
   const openExportModal = () => {
@@ -898,6 +902,8 @@ export function bindDataModalsEvents() {
     });
     const sceneChk = document.getElementById('export-include-scene');
     if (sceneChk) sceneChk.checked = true;
+    const setChk = document.getElementById('export-include-settings');
+    if (setChk) setChk.checked = true;
     updateExportSummary();
     document.getElementById('export-modal')?.classList.remove('hidden');
   };
@@ -910,24 +916,30 @@ export function bindDataModalsEvents() {
     document.getElementById('export-modal')?.classList.add('hidden');
   });
   document.getElementById('export-include-scene')?.addEventListener('change', updateExportSummary);
+  document.getElementById('export-include-settings')?.addEventListener('change', updateExportSummary);
   document.getElementById('btn-export-select-all')?.addEventListener('click', () => {
     appState.exportCatController?.setAll(true);
     const sc = document.getElementById('export-include-scene');
     if (sc) sc.checked = true;
+    const st = document.getElementById('export-include-settings');
+    if (st) st.checked = true;
     updateExportSummary();
   });
   document.getElementById('btn-export-select-none')?.addEventListener('click', () => {
     appState.exportCatController?.setAll(false);
     const sc = document.getElementById('export-include-scene');
     if (sc) sc.checked = false;
+    const st = document.getElementById('export-include-settings');
+    if (st) st.checked = false;
     updateExportSummary();
   });
   document.getElementById('btn-export-confirm')?.addEventListener('click', () => {
     const prefix = document.getElementById('export-filename-prefix')?.value || 'ballistica-ttrpg';
     const includeScene = Boolean(document.getElementById('export-include-scene')?.checked);
+    const includeSettings = Boolean(document.getElementById('export-include-settings')?.checked);
     exportFilteredDatabaseToJson(
       db,
-      { selectedIdsByCategory: appState.exportSelectionIds, includeScene },
+      { selectedIdsByCategory: appState.exportSelectionIds, includeScene, includeSettings },
       prefix
     );
     document.getElementById('export-modal')?.classList.add('hidden');
@@ -936,13 +948,17 @@ export function bindDataModalsEvents() {
   const updateImportSummary = () => {
     const cnt = countSelectedItems(appState.importSelectionIds);
     const incScene = Boolean(document.getElementById('import-include-scene')?.checked);
+    const incSettings = Boolean(document.getElementById('import-include-settings')?.checked);
     const mode = document.querySelector('input[name="importMode"]:checked')?.value || 'merge';
     const mergeOpts = document.getElementById('import-merge-opts');
     if (mergeOpts) mergeOpts.classList.toggle('hidden', mode !== 'merge');
     const sumEl = document.getElementById('import-selection-summary');
     const okBtn = document.getElementById('btn-import-confirm');
-    if (sumEl) sumEl.textContent = (mode === 'replace' ? 'Replace DB: ' : 'Merge: ') + cnt + ' items' + (incScene ? ' + Scene' : '');
-    if (okBtn) okBtn.disabled = cnt === 0 && !incScene;
+    const extras = [];
+    if (incScene) extras.push('Scene');
+    if (incSettings) extras.push('Settings');
+    if (sumEl) sumEl.textContent = (mode === 'replace' ? 'Replace DB: ' : 'Merge: ') + cnt + ' items' + (extras.length ? ' + ' + extras.join(' + ') : '');
+    if (okBtn) okBtn.disabled = cnt === 0 && !incScene && !incSettings;
   };
 
   const openImportModal = (fileName, inspected) => {
@@ -957,6 +973,7 @@ export function bindDataModalsEvents() {
       }
     });
     if (inspected.hasScene) summaryParts.push('Active Scene');
+    if (inspected.hasSettings) summaryParts.push('Game Settings');
 
     const fnEl = document.getElementById('import-file-name');
     const metaEl = document.getElementById('import-file-summary');
@@ -972,6 +989,11 @@ export function bindDataModalsEvents() {
     const sceneChk = document.getElementById('import-include-scene');
     if (sceneWrap) sceneWrap.classList.toggle('hidden', !inspected.hasScene);
     if (sceneChk) sceneChk.checked = Boolean(inspected.hasScene && countSelectedItems(appState.importSelectionIds) === 0);
+
+    const setWrap = document.getElementById('import-settings-wrap');
+    const setChk = document.getElementById('import-include-settings');
+    if (setWrap) setWrap.classList.toggle('hidden', !inspected.hasSettings);
+    if (setChk) setChk.checked = Boolean(inspected.hasSettings);
 
     appState.importCatController = renderTransferCategoryList({
       listEl: document.getElementById('import-category-list'),
@@ -1007,16 +1029,21 @@ export function bindDataModalsEvents() {
     });
   });
   document.getElementById('import-include-scene')?.addEventListener('change', updateImportSummary);
+  document.getElementById('import-include-settings')?.addEventListener('change', updateImportSummary);
   document.getElementById('btn-import-select-all')?.addEventListener('click', () => {
     appState.importCatController?.setAll(true);
     const sc = document.getElementById('import-include-scene');
     if (sc && appState.pendingImportInspected?.hasScene) sc.checked = true;
+    const st = document.getElementById('import-include-settings');
+    if (st && appState.pendingImportInspected?.hasSettings) st.checked = true;
     updateImportSummary();
   });
   document.getElementById('btn-import-select-none')?.addEventListener('click', () => {
     appState.importCatController?.setAll(false);
     const sc = document.getElementById('import-include-scene');
     if (sc) sc.checked = false;
+    const st = document.getElementById('import-include-settings');
+    if (st) st.checked = false;
     updateImportSummary();
   });
   document.getElementById('btn-import-confirm')?.addEventListener('click', () => {
@@ -1024,10 +1051,12 @@ export function bindDataModalsEvents() {
     const mode = document.querySelector('input[name="importMode"]:checked')?.value || 'merge';
     const conflictPolicy = document.getElementById('import-conflict-policy')?.value || 'overwrite';
     const includeScene = Boolean(document.getElementById('import-include-scene')?.checked);
+    const includeSettings = Boolean(document.getElementById('import-include-settings')?.checked);
     setDb(mergeImportedDatabase(db, appState.pendingImportInspected, {
       mode,
       conflictPolicy,
       includeScene,
+      includeSettings,
       selectedIdsByCategory: appState.importSelectionIds
     }));
     appState.pendingImportInspected = null;
@@ -1043,6 +1072,7 @@ export function bindDataModalsEvents() {
     appHooks.syncTargetControls();
     persistAndRefresh();
     appHooks.refreshNotebookModal?.();
+    appHooks.refreshSettingsModal?.();
     appHooks.refreshBallisticsView();
   });
 
@@ -1063,6 +1093,7 @@ export function bindDataModalsEvents() {
     appHooks.syncTargetControls();
     persistAndRefresh();
     appHooks.refreshNotebookModal?.();
+    appHooks.refreshSettingsModal?.();
     appHooks.refreshBallisticsView();
   });
   document.getElementById('file-import-input').addEventListener('change', async (e) => {

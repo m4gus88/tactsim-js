@@ -1,5 +1,6 @@
 import { classifyActionDomain } from './inventory.js';
 import { computeEffectiveCapabilities } from './medical.js';
+import { getGameSettings } from './settings.js';
 
 export const DECISION_CONTEXT_PRESETS = {
   replan: {
@@ -187,7 +188,9 @@ export function computeDecisionTimeSpec({
   const hypoxiaAdd = spO2 < 90 ? clamp((90 - spO2) * 0.025, 0, 0.35) : 0;
   const medAddSec = (caps.reactDelayAddSec || 0) + hypoxiaAdd;
 
-  const duration = Math.round(clamp((preset.baseSec + hickSec) * visMult + medAddSec, 0.15, 6.0) * 100) / 100;
+  const gs = getGameSettings();
+  const pace = Math.max(0.25, gs?.actionPaceScale ?? 1.0);
+  const duration = Math.round(clamp(((preset.baseSec + hickSec) * visMult + medAddSec) / pace, 0.15, 8.0) * 100) / 100;
 
   return {
     id: 'dec_' + Date.now() + '_' + Math.floor(Math.random() * 1000),

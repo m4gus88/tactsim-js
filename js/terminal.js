@@ -1,4 +1,5 @@
 import { getLimbLabel, isArmLimbKey, isLegLimbKey } from './species.js';
+import { getGameSettings, scaleSurvivalProb, scaleEventProb } from './settings.js';
 
 const GRAINS_TO_KG = 0.00006479891;
 const DEG_TO_RAD = Math.PI / 180;
@@ -575,7 +576,9 @@ export function computeKnockdownMetrics({
     addKd(0.32, 'Lower-Limb Neuromuscular Buckling');
   }
 
-  const knockdownPct = Math.round(clamp((1 - stayUpProb) * postureMult * 100, 0, 99));
+  const gs = getGameSettings();
+  const kdProb = scaleEventProb(clamp((1 - stayUpProb) * postureMult, 0, 0.995), gs.knockdownScale);
+  const knockdownPct = Math.round(clamp(kdProb * 100, 0, 99));
   return { knockdownPct, knockdownDriver };
 }
 
@@ -799,8 +802,14 @@ export function computeMedicalPrognosis({
     }
   }
 
+  const gs = getGameSettings();
+  const scaledIncapProb = scaleEventProb(clamp(1 - ableProb, 0, 0.995), gs.woundEffectsScale);
+  const toIncapPct = (p) => Math.max(gs.woundEffectsScale <= 0 ? 0 : 1, Math.min(99, Math.round(p * 100)));
   const toPct = (p) => Math.max(1, Math.min(99, Math.round(p * 100)));
-  const isCritical = Number.isFinite(criticalSec);
+  const scaledCriticalSec = Number.isFinite(criticalSec)
+    ? Math.max(1, Math.round(criticalSec / clamp(gs.woundDeadliness, 0.25, 2.5)))
+    : null;
+  const isCritical = Number.isFinite(scaledCriticalSec);
   const kd = computeKnockdownMetrics({
     target,
     hitZone,
@@ -815,21 +824,21 @@ export function computeMedicalPrognosis({
   });
 
   return {
-    incapacitationPct: toPct(1 - ableProb),
+    incapacitationPct: toIncapPct(scaledIncapProb),
     incapacitationDriver: incapDriver,
     knockdownPct: kd.knockdownPct,
     knockdownDriver: kd.knockdownDriver,
-    criticalTimeSec: isCritical ? criticalSec : null,
-    criticalTimeLabel: isCritical ? formatMedicalDuration(criticalSec) : 'Non-Critical',
+    criticalTimeSec: isCritical ? scaledCriticalSec : null,
+    criticalTimeLabel: isCritical ? formatMedicalDuration(scaledCriticalSec) : 'Non-Critical',
     stabilizationNote,
     healingDaysMin: minHealDays,
     healingDaysMax: maxHealDays,
     healingLabel: formatHealingRange(minHealDays, maxHealDays),
     survivalRates: {
-      untreatedPct: toPct(surv[0]),
-      firstAidPct: toPct(surv[1]),
-      aidStationPct: toPct(surv[2]),
-      hospitalPct: toPct(surv[3])
+      untreatedPct: toPct(scaleSurvivalProb(surv[0], gs.woundDeadliness)),
+      firstAidPct: toPct(scaleSurvivalProb(surv[1], gs.woundDeadliness)),
+      aidStationPct: toPct(scaleSurvivalProb(surv[2], gs.woundDeadliness)),
+      hospitalPct: toPct(scaleSurvivalProb(surv[3], gs.woundDeadliness))
     },
     flags: trauma.flags
   };

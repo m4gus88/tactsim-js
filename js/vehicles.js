@@ -5,6 +5,7 @@
  */
 
 const GRAVITY = 9.80665;
+import { getGameSettings, scaleSkillValue } from './settings.js';
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
 const TWO_PI = Math.PI * 2;
@@ -1297,7 +1298,11 @@ export function computeDriverEffectiveness(vehicle, opts = {}) {
   const att = v.driverAttention || {};
   const hasDriver = opts.hasDriver !== false;
   const driverConscious = opts.driverConscious !== false;
-  const rawSkill = clamp(Number.isFinite(opts.driverSkill) ? Number(opts.driverSkill) : (v.driverSkill ?? 6), 1, 10);
+  const gs = getGameSettings();
+  const rawSkill = scaleSkillValue(
+    clamp(Number.isFinite(opts.driverSkill) ? Number(opts.driverSkill) : (v.driverSkill ?? 6), 1, 10),
+    gs
+  );
   const skillPenalty = Math.max(0, Number(opts.skillPenalty) || 0);
   const effectiveSkill = clamp(rawSkill - skillPenalty, 1, 10);
 
