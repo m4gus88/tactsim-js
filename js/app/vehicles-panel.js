@@ -32,6 +32,7 @@ import {
   getEffectiveVehicleSpec,
   normalizeVehicleState,
   setVehicleInstantSpeed,
+  setVehicleInstantDrift,
   computeDriverEffectiveness,
   triggerDriverTemporaryDistraction,
   stepVehiclePhysics,
@@ -1101,7 +1102,16 @@ export function bindVehiclesPanelEvents() {
   document.getElementById('veh-pos-speed')?.addEventListener('change', (e) => {
     const v = getActiveVehicle();
     if (!v) return;
-    const updated = setVehicleInstantSpeed(v, Number(e.target.value) || 0);
+    const updated = setVehicleInstantSpeed(v, Number(e.target.value) || 0, { preserveDrift: true });
+    const idx = db.vehicles.findIndex((x) => x.id === v.id);
+    if (idx >= 0 && updated) db.vehicles[idx] = updated;
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+  document.getElementById('veh-pos-drift')?.addEventListener('change', (e) => {
+    const v = getActiveVehicle();
+    if (!v) return;
+    const updated = setVehicleInstantDrift(v, Number(e.target.value) || 0);
     const idx = db.vehicles.findIndex((x) => x.id === v.id);
     if (idx >= 0 && updated) db.vehicles[idx] = updated;
     saveDatabase(db);

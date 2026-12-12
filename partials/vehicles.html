@@ -223,10 +223,14 @@
             <input type="number" id="veh-pos-heading" class="input-sm" min="0" max="359" step="5" value="0" />
           </div>
         </div>
-        <div class="form-row-2" style="margin-top:4px;">
+        <div class="form-row-3" style="margin-top:4px;">
           <div class="form-row">
-            <label for="veh-pos-speed" title="Immediately sets live vehicle speed (km/h) &amp; matching gear/RPM for chase setup">Initial / Live Speed (km/h)</label>
+            <label for="veh-pos-speed" title="Immediately sets live vehicle speed (km/h) &amp; matching gear/RPM for chase setup">Live Speed (km/h)</label>
             <input type="number" id="veh-pos-speed" class="input-sm" min="-45" max="280" step="5" value="0" />
+          </div>
+          <div class="form-row">
+            <label for="veh-pos-drift" title="Immediately sets live lateral drift / slip angle (-85° left to +85° right) preserving ground speed">Drift / Slip (°)</label>
+            <input type="number" id="veh-pos-drift" class="input-sm" min="-85" max="85" step="5" value="0" />
           </div>
           <div class="form-row" style="align-items:end;">
             <button type="button" class="btn btn-sm btn-accent-outline" id="btn-veh-snap-road" title="Align active vehicle position and heading cleanly onto the current road">Snap to Road</button>

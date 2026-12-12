@@ -424,7 +424,13 @@ export async function renderVehiclesWorkspace(db, state, callbacks = {}) {
     const phEl = document.getElementById('veh-pos-heading');
     if (phEl && document.activeElement !== phEl) phEl.value = Math.round(active.pos?.facingDeg || 0);
     const psEl = document.getElementById('veh-pos-speed');
-    if (psEl && document.activeElement !== psEl) psEl.value = Math.round((active.vel?.vxFwdMs || 0) * 3.6);
+    if (psEl && document.activeElement !== psEl) {
+      const spSign = (active.vel?.vxFwdMs || 0) < -0.4 ? -1 : 1;
+      const totMs = Math.hypot(active.vel?.vxFwdMs || 0, active.vel?.vyRightMs || 0);
+      psEl.value = Math.round(spSign * totMs * 3.6);
+    }
+    const pdEl = document.getElementById('veh-pos-drift');
+    if (pdEl && document.activeElement !== pdEl) pdEl.value = Math.round(active.telemetry?.driftAngleDeg || 0);
 
     const drvReadout = document.getElementById('veh-drive-readout');
     if (drvReadout) {

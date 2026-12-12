@@ -1008,8 +1008,9 @@ export function computeEngineTorqueNm(engineSpec, rpm, throttle = 1.0, engineHea
  * Set a vehicle's instantaneous live speed (`km/h`) cleanly for chase/encounter setup,
  * auto-selecting an appropriate gear and matching engine RPM.
  */
-export function setVehicleInstantSpeed(vehicle, targetKmh = 0) {
+export function setVehicleInstantSpeed(vehicle, targetKmh = 0, opts = {}) {
   if (!vehicle) return null;
+  const prevDrift = Number(vehicle.telemetry?.driftAngleDeg) || 0;
   const v = normalizeVehicleState(vehicle);
   const arch = getEffectiveVehicleSpec(v);
   const kmh = clamp(Number(targetKmh) || 0, -45, 280);
@@ -1058,6 +1059,44 @@ export function setVehicleInstantSpeed(vehicle, targetKmh = 0) {
     v.drivetrain.engineStalled = false;
     v.drivetrain.rpm = Math.round(clamp(bestRpm, arch.engine.idleRpm, arch.engine.redlineRpm));
   }
+  if (opts?.preserveDrift && Math.abs(prevDrift) >= 0.5) {
+    return setVehicleInstantDrift(v, prevDrift);
+  }
+  return v;
+}
+
+/**
+ * Set a vehicle's instantaneous live lateral slip / drift angle (`deg`, -85..+85)
+ * while preserving total ground speed and updating telemetry drift/spinout flags.
+ */
+export function setVehicleInstantDrift(vehicle, driftDeg = 0) {
+  if (!vehicle) return null;
+  const v = normalizeVehicleState(vehicle);
+  const clampedDeg = clamp(Number(driftDeg) || 0, -85, 85);
+  const driftRad = clampedDeg * DEG_TO_RAD;
+  const speedMs = Math.hypot(v.vel.vxFwdMs || 0, v.vel.vyRightMs || 0);
+  const fwdSign = (v.vel.vxFwdMs || 0) < -0.4 ? -1 : 1;
+
+  if (speedMs >= 0.4) {
+    v.vel.vxFwdMs = round2(fwdSign * speedMs * Math.cos(driftRad));
+    v.vel.vyRightMs = round2(speedMs * Math.sin(driftRad));
+  } else {
+    v.vel.vyRightMs = 0;
+  }
+  if (Math.abs(clampedDeg) < 0.5) {
+    v.vel.vyRightMs = 0;
+    v.vel.yawRateDegS = 0;
+  }
+
+  const newSpeedMs = Math.hypot(v.vel.vxFwdMs, v.vel.vyRightMs);
+  const actualDriftDeg = newSpeedMs > 1.8
+    ? round1(Math.atan2(v.vel.vyRightMs, Math.max(0.5, Math.abs(v.vel.vxFwdMs))) * RAD_TO_DEG)
+    : round1(clampedDeg);
+  v.telemetry.speedMs = round2(newSpeedMs);
+  v.telemetry.speedKmh = round1(newSpeedMs * 3.6);
+  v.telemetry.driftAngleDeg = Math.abs(clampedDeg) < 0.5 ? 0 : actualDriftDeg;
+  v.telemetry.isDrifting = Math.abs(v.telemetry.driftAngleDeg) >= 10 && Math.abs(v.telemetry.driftAngleDeg) <= 55 && newSpeedMs > 5.0;
+  v.telemetry.isSpunOut = Math.abs(v.telemetry.driftAngleDeg) > 55 && newSpeedMs > 4.0;
   return v;
 }
 
