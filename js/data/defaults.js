@@ -88,6 +88,9 @@ export const DEFAULT_DATABASE = {
       control: { mode: 'cruise', targetSpeedKmh: 85 }
     }
   ],
+  customSpecies: [],
+  customVehicleArchetypes: [],
+  customSilhouettes: {},
   map: {
     viewCenterX: 0,
     viewCenterY: 0,

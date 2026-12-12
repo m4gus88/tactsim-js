@@ -298,16 +298,123 @@ export const HUMAN_STANCE_PRESETS = {
   melee_shield: { key: 'melee_shield', label: 'Melee Guard (Shield + 1H)' }
 };
 
+let customSpeciesMap = {};
+
+/**
+ * Normalize a custom Species / Target Type definition to match built-in `SPECIES_CATALOG` shape.
+ */
+export function normalizeSpeciesDef(raw, idx = 0) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const baseKey = SPECIES_CATALOG[src.silhouetteBase] ? src.silhouetteBase : (SPECIES_CATALOG[src.baseSpecies] ? src.baseSpecies : (src.isAnimal === false ? 'human' : 'canine'));
+  const base = SPECIES_CATALOG[baseKey] || SPECIES_CATALOG.canine;
+  const rawId = String(src.id || src.key || `sp_custom_${idx + 1}`).toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+  const label = String(src.name || src.label || `Custom Target ${idx + 1}`).trim() || `Custom Target ${idx + 1}`;
+  const shortLabel = String(src.shortLabel || label.split(' (')[0] || label).trim().slice(0, 20);
+  const isAnimal = src.isAnimal !== undefined ? Boolean(src.isAnimal) : Boolean(base.isAnimal);
+  const canShoot = isAnimal ? false : (src.canShoot !== undefined ? Boolean(src.canShoot) : Boolean(base.canShoot));
+  const postures = Array.isArray(src.postures) && src.postures.length > 0
+    ? src.postures.filter((p) => ['Standing', 'Crouched', 'Prone', 'Reared'].includes(p))
+    : base.postures.slice();
+  if (postures.length === 0) postures.push('Standing');
+
+  const nNum = (val, fb, min, max) => {
+    const x = Number(val);
+    return Number.isFinite(x) ? Math.min(max, Math.max(min, x)) : fb;
+  };
+  const mergePostureNum = (rawObj, baseObj, min, max) => {
+    const out = Object.assign({}, baseObj);
+    if (rawObj && typeof rawObj === 'object') {
+      Object.entries(rawObj).forEach(([k, val]) => {
+        if (Number.isFinite(Number(val))) out[k] = Math.min(max, Math.max(min, Number(val)));
+      });
+    }
+    return out;
+  };
+
+  return {
+    id: rawId,
+    key: rawId,
+    name: label,
+    label,
+    shortLabel,
+    isCustom: true,
+    silhouetteBase: base.key,
+    isAnimal,
+    canShoot,
+    canParryWeapon: isAnimal ? false : (src.canParryWeapon !== undefined ? Boolean(src.canParryWeapon) : Boolean(base.canParryWeapon)),
+    canUseShield: isAnimal ? false : (src.canUseShield !== undefined ? Boolean(src.canUseShield) : Boolean(base.canUseShield)),
+    refHeightCm: nNum(src.refHeightCm, base.refHeightCm, 15, 600),
+    defaultHeightCm: nNum(src.defaultHeightCm, nNum(src.refHeightCm, base.defaultHeightCm, 15, 600), 15, 600),
+    defaultMassKg: nNum(src.defaultMassKg, base.defaultMassKg, 0.5, 8000),
+    defaultSkill: nNum(src.defaultSkill, base.defaultSkill, 1, 10),
+    defaultMarksmanship: nNum(src.defaultMarksmanship, base.defaultMarksmanship ?? 1, 1, 10),
+    defaultArcherySkill: nNum(src.defaultArcherySkill, base.defaultArcherySkill ?? 1, 1, 10),
+    defaultMeleeSkill: nNum(src.defaultMeleeSkill, base.defaultMeleeSkill, 1, 10),
+    defaultThrowSkill: nNum(src.defaultThrowSkill, base.defaultThrowSkill ?? 1, 1, 10),
+    defaultStrength: nNum(src.defaultStrength, base.defaultStrength, 0.5, 30),
+    defaultAgility: nNum(src.defaultAgility, base.defaultAgility, 1, 15),
+    defaultEndurance: nNum(src.defaultEndurance, base.defaultEndurance, 1, 15),
+    moveSpeedsMs: {
+      walk: nNum(src.moveSpeedsMs?.walk, base.moveSpeedsMs.walk, 0.2, 15),
+      tactical: nNum(src.moveSpeedsMs?.tactical, base.moveSpeedsMs.tactical, 0.3, 25),
+      sprint: nNum(src.moveSpeedsMs?.sprint, base.moveSpeedsMs.sprint, 0.5, 40)
+    },
+    postureSpeedMult: mergePostureNum(src.postureSpeedMult, base.postureSpeedMult, 0.05, 1.5),
+    defaultMeleeWeaponId: String(src.defaultMeleeWeaponId || base.defaultMeleeWeaponId || 'mwpn_unarmed'),
+    postures,
+    stances: isAnimal ? ['auto'] : (Array.isArray(src.stances) && src.stances.length ? src.stances.slice() : base.stances.slice()),
+    groundYByPosture: mergePostureNum(src.groundYByPosture, base.groundYByPosture, -300, 100),
+    maxHeightByPosture: mergePostureNum(src.maxHeightByPosture, base.maxHeightByPosture, 10, 650),
+    midHeightByPosture: mergePostureNum(src.midHeightByPosture, base.midHeightByPosture, 5, 450),
+    defaultAimYByPosture: mergePostureNum(src.defaultAimYByPosture, base.defaultAimYByPosture, -150, 150),
+    boxWidthByPosture: mergePostureNum(src.boxWidthByPosture, base.boxWidthByPosture, 15, 400),
+    tokenSpec: {
+      widthM: nNum(src.tokenSpec?.widthM, base.tokenSpec.widthM, 0.15, 8.0),
+      lengthM: nNum(src.tokenSpec?.lengthM, base.tokenSpec.lengthM, 0.15, 12.0),
+      headR: nNum(src.tokenSpec?.headR, base.tokenSpec.headR, 0.05, 2.5),
+      headOffsetM: nNum(src.tokenSpec?.headOffsetM, base.tokenSpec.headOffsetM, -2.0, 5.0),
+      earShape: ['human', 'pointed', 'round', 'none', 'antler'].includes(src.tokenSpec?.earShape) ? src.tokenSpec.earShape : base.tokenSpec.earShape,
+      color: typeof src.tokenSpec?.color === 'string' && src.tokenSpec.color.trim() ? src.tokenSpec.color.trim() : base.tokenSpec.color
+    }
+  };
+}
+
+export function syncCustomSpeciesCatalog(list = []) {
+  const next = {};
+  (Array.isArray(list) ? list : []).forEach((item, idx) => {
+    const norm = normalizeSpeciesDef(item, idx);
+    if (norm.key && !SPECIES_CATALOG[norm.key]) {
+      next[norm.key] = norm;
+    }
+  });
+  customSpeciesMap = next;
+  return customSpeciesMap;
+}
+
+export function getAllSpeciesCatalog() {
+  return Object.assign({}, SPECIES_CATALOG, customSpeciesMap);
+}
+
+export function getCustomSpeciesFallbackMap() {
+  const out = {};
+  Object.values(customSpeciesMap).forEach((sp) => {
+    out[sp.key] = sp.silhouetteBase || (sp.isAnimal ? 'canine' : 'human');
+  });
+  return out;
+}
+
 export function normalizeSpeciesKey(species) {
   const k = typeof species === 'string' ? species.toLowerCase().trim() : 'human';
-  return SPECIES_CATALOG[k] ? k : 'human';
+  const all = getAllSpeciesCatalog();
+  return all[k] ? k : 'human';
 }
 
 export function getSpeciesSpec(speciesOrCombatant) {
   const key = typeof speciesOrCombatant === 'object' && speciesOrCombatant !== null
     ? speciesOrCombatant.species
     : speciesOrCombatant;
-  return SPECIES_CATALOG[normalizeSpeciesKey(key)];
+  const all = getAllSpeciesCatalog();
+  return all[normalizeSpeciesKey(key)] || SPECIES_CATALOG.human;
 }
 
 export function normalizePostureForSpecies(speciesOrCombatant, posture) {
@@ -383,7 +490,7 @@ export function resolveSilhouetteKey({
   shield = null
 } = {}) {
   const spKey = normalizeSpeciesKey(species || combatant?.species || 'human');
-  const spec = SPECIES_CATALOG[spKey];
+  const spec = getSpeciesSpec(spKey);
   let normPosture = normalizePostureForSpecies(spKey, posture || combatant?.posture || 'Standing');
   const limbStats = combatant ? getLostLimbStats(combatant) : { lostArms: [], lostLegs: [] };
 
@@ -453,11 +560,11 @@ export function resolveSilhouetteKey({
   }
 
   return {
-    species: 'human',
+    species: spKey,
     posture: normPosture,
     poseSlug,
     stanceKey: effectiveStance,
     stanceLabel,
-    pathPrefix: 'human/' + poseSlug
+    pathPrefix: spKey + '/' + poseSlug
   };
 }

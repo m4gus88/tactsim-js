@@ -8,9 +8,22 @@ import {
 import {
   SPECIES_CATALOG,
   HUMAN_STANCE_PRESETS,
+  getAllSpeciesCatalog,
   getSpeciesSpec,
   normalizePostureForSpecies
 } from '../species.js';
+import {
+  VEHICLE_ARCHETYPES,
+  VEHICLE_SILHOUETTE_TYPES,
+  getVehicleArchetype
+} from '../vehicles.js';
+import {
+  loadSilhouetteSvg,
+  loadVehicleSilhouetteSvg,
+  mountVehicleSvgSpec,
+  parseAndSanitizeUploadedSvg,
+  buildDownloadableSvgText
+} from '../loader.js';
 import { BODY_ARMOR_PRESETS, HELMET_PRESETS, coversArrayToMode } from '../terminal.js';
 import { PPE_PROTECTION_PRESETS } from '../hazards.js';
 import { computePhysicalProfile } from '../physique.js';
@@ -25,8 +38,104 @@ const DM_TAB_LABELS = {
   shields: 'Shields',
   armors: 'Armors',
   explosives: 'Explosives',
-  environments: 'Environments'
+  environments: 'Environments',
+  customSpecies: 'Target Types',
+  customVehicleArchetypes: 'Vehicle Types'
 };
+
+const TARGET_ASPECTS = ['front', 'front-right', 'side-right', 'back-right', 'back', 'back-left', 'side-left', 'front-left'];
+const VEHICLE_ASPECTS = ['front', 'front-right', 'side-right', 'back-right', 'back', 'back-left', 'side-left', 'front-left', 'top'];
+const MIRROR_ASPECT_PAIR = {
+  'front-right': 'front-left',
+  'front-left': 'front-right',
+  'side-right': 'side-left',
+  'side-left': 'side-right',
+  'back-right': 'back-left',
+  'back-left': 'back-right'
+};
+
+function flattenSpeciesFormSource(sp) {
+  const s = sp || SPECIES_CATALOG.canine;
+  return {
+    name: s.name || s.label || '',
+    shortLabel: s.shortLabel || '',
+    isAnimal: String(Boolean(s.isAnimal)),
+    silhouetteBase: s.silhouetteBase || (s.key && SPECIES_CATALOG[s.key] ? s.key : 'canine'),
+    canShoot: String(Boolean(s.canShoot)),
+    canParryWeapon: String(Boolean(s.canParryWeapon)),
+    canUseShield: String(Boolean(s.canUseShield)),
+    refHeightCm: s.refHeightCm ?? 72,
+    defaultHeightCm: s.defaultHeightCm ?? s.refHeightCm ?? 72,
+    defaultMassKg: s.defaultMassKg ?? 38,
+    defaultStrength: s.defaultStrength ?? 5,
+    defaultAgility: s.defaultAgility ?? 5,
+    defaultEndurance: s.defaultEndurance ?? 5,
+    defaultSkill: s.defaultSkill ?? 1,
+    defaultMeleeSkill: s.defaultMeleeSkill ?? 6,
+    defaultMarksmanship: s.defaultMarksmanship ?? 1,
+    defaultArcherySkill: s.defaultArcherySkill ?? 1,
+    defaultThrowSkill: s.defaultThrowSkill ?? 1,
+    defaultMeleeWeaponId: s.defaultMeleeWeaponId || 'mwpn_unarmed',
+    walkMs: s.moveSpeedsMs?.walk ?? 2.0,
+    tacticalMs: s.moveSpeedsMs?.tactical ?? 4.8,
+    sprintMs: s.moveSpeedsMs?.sprint ?? 11.0,
+    multCrouched: s.postureSpeedMult?.Crouched ?? 0.58,
+    multProne: s.postureSpeedMult?.Prone ?? 0.24,
+    tokenWidthM: s.tokenSpec?.widthM ?? 0.35,
+    tokenLengthM: s.tokenSpec?.lengthM ?? 1.15,
+    tokenHeadR: s.tokenSpec?.headR ?? 0.13,
+    tokenHeadOffsetM: s.tokenSpec?.headOffsetM ?? 0.42,
+    tokenEarShape: s.tokenSpec?.earShape || 'pointed',
+    tokenColor: s.tokenSpec?.color || '#8b9dc3',
+    groundYStanding: s.groundYByPosture?.Standing ?? -48,
+    maxHStanding: s.maxHeightByPosture?.Standing ?? 84,
+    midHStanding: s.midHeightByPosture?.Standing ?? 46,
+    aimYStanding: s.defaultAimYByPosture?.Standing ?? 0,
+    boxWStanding: s.boxWidthByPosture?.Standing ?? 125,
+    groundYProne: s.groundYByPosture?.Prone ?? -14,
+    maxHProne: s.maxHeightByPosture?.Prone ?? 34,
+    aimYProne: s.defaultAimYByPosture?.Prone ?? -2
+  };
+}
+
+function flattenVehicleArchFormSource(arch) {
+  const a = arch || VEHICLE_ARCHETYPES.civ_sedan;
+  const eng = a.engine || {};
+  const tr = a.transmission || {};
+  const arm = a.armorSummary || {};
+  return {
+    name: a.name || a.label || '',
+    category: a.category || 'civilian',
+    silhouetteBase: a.silhouetteBase || (VEHICLE_SILHOUETTE_TYPES[a.svgClass] ? a.svgClass : 'sedan'),
+    svgClass: a.svgClass || '',
+    massKg: a.massKg ?? 1480,
+    dimsM: `${a.lengthM ?? 4.75}, ${a.widthM ?? 1.84}, ${a.heightM ?? 1.44}`,
+    wheelbaseM: a.wheelbaseM ?? 2.75,
+    trackWidthM: a.trackWidthM ?? 1.58,
+    cgHeightM: a.cgHeightM ?? 0.54,
+    wheelRadiusM: a.wheelRadiusM ?? 0.32,
+    groundClearanceM: a.groundClearanceM ?? 0.15,
+    aeroStr: `${a.dragCd ?? 0.30}, ${a.frontalAreaM2 ?? 2.28}`,
+    crumpleStiffnessKNm: a.crumpleStiffnessKNm ?? 420,
+    driveType: a.driveType || 'fwd',
+    wheelCount: a.wheelCount ?? 4,
+    restraintLevel: a.restraintLevel || 'airbag_belt',
+    maxSteerDeg: a.maxSteerDeg ?? 34,
+    maxBrakeDecelG: a.maxBrakeDecelG ?? 0.96,
+    engLabel: eng.label || '2.0L Turbo I4',
+    engFuel: eng.fuelType || 'gasoline',
+    engTorqueStr: `${eng.peakTorqueNm ?? 320} @ ${eng.peakTorqueRpm ?? 2600}`,
+    engPowerStr: `${eng.peakPowerKw ?? 165} @ ${eng.peakPowerRpm ?? 5600}`,
+    engRpmStr: `${eng.idleRpm ?? 750} / ${eng.stallRpm ?? 560} / ${eng.redlineRpm ?? 6500}`,
+    transType: tr.type || 'auto',
+    gearRatiosStr: (tr.gearRatios || [3.75, 2.22, 1.48, 1.12, 0.88]).join(', '),
+    transMiscStr: `${tr.reverseRatio ?? 3.45}, ${tr.finalDrive ?? 3.65}, ${tr.efficiency ?? 0.88}, ${tr.shiftTimeSec ?? 0.28}`,
+    armorMmStr: `${arm.frontMm ?? 1.4}, ${arm.sideMm ?? 1.1}, ${arm.rearMm ?? 1.1}, ${arm.roofMm ?? 0.9}`,
+    hasEra: String(Boolean(arm.hasEra)),
+    seatsSpec: (a.seats || []).map((s) => `${s.role}:${s.label}${s.exposed ? ':exposed' : ''}`).join('\n'),
+    mountsSpec: (a.defaultMounts || []).map((m) => `${m.slot}:${m.weaponId}:${m.label}`).join('\n')
+  };
+}
 
 const dmListGroupOpenState = new Map();
 const dmFormSectionOpenState = new Map();
@@ -123,6 +232,16 @@ function classifyDataManagerEntry(activeTab, item) {
       ? { key: 'day', label: 'Daylight & Weather', order: 0 }
       : { key: 'night', label: 'Twilight & Night', order: 1 };
   }
+  if (activeTab === 'customSpecies') {
+    return item?.isAnimal !== false
+      ? { key: 'animal_types', label: 'Custom Animals / Creatures', order: 0 }
+      : { key: 'biped_types', label: 'Custom Humanoids / Bipeds', order: 1 };
+  }
+  if (activeTab === 'customVehicleArchetypes') {
+    return item?.category === 'military'
+      ? { key: 'mil_veh', label: 'Military & Armored Types', order: 1 }
+      : { key: 'civ_veh', label: 'Civilian Vehicle Types', order: 0 };
+  }
   return { key: 'all', label: DM_TAB_LABELS[activeTab] || 'Entries', order: 0 };
 }
 
@@ -190,6 +309,9 @@ function syncConditionalFormVisibility(formEl, activeTab) {
     formEl.querySelectorAll('[data-launcher-exp-only="true"]').forEach((el) => el.classList.toggle('hidden', !isLauncherExp));
     const launcherSec = formEl.querySelector('details.dm-form-section[data-section="launcher"]');
     if (launcherSec && isLauncherExp) launcherSec.open = true;
+  } else if (activeTab === 'customSpecies') {
+    const isAnim = formEl.elements.namedItem('isAnimal')?.value !== 'false';
+    formEl.querySelectorAll('[data-sp-biped-only="true"]').forEach((el) => el.classList.toggle('hidden', isAnim));
   }
 }
 
@@ -205,6 +327,15 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   const collection = db[activeTab] || [];
   const targetKey = activeTab === 'characters' ? 'combatants' : activeTab;
   const currentItem = collection.find((item) => item.id === selectedId) || null;
+  const keepSilDraftBase = (activeTab === 'customSpecies' || activeTab === 'customVehicleArchetypes')
+    && !currentItem
+    && formEl?.dataset?.dmTab === activeTab
+    && formEl?.dataset?.dmIsNew === '1';
+  const prevSilBase = keepSilDraftBase ? (formEl.elements.namedItem('silhouetteBase')?.value || '') : '';
+  if (formEl) {
+    formEl.dataset.dmTab = activeTab;
+    formEl.dataset.dmIsNew = currentItem ? '0' : '1';
+  }
 
   const listActions = document.createElement('div');
   listActions.className = 'modal-list-actions';
@@ -214,7 +345,10 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   newBtn.className = 'btn btn-primary btn-sm';
   newBtn.id = 'btn-dm-new';
   newBtn.textContent = '+ New Entry';
-  newBtn.addEventListener('click', () => callbacks.onSelectEntry(null));
+  newBtn.addEventListener('click', () => {
+    if (formEl) delete formEl.dataset.dmTab;
+    callbacks.onSelectEntry(null);
+  });
   listActions.appendChild(newBtn);
 
   const deletableCount = activeTab === 'characters'
@@ -406,7 +540,7 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
     const gripSel = formEl.querySelector('[name="gripMod"]');
     const ubSel = formEl.querySelector('[name="underbarrel"]');
     const glAmmoSel = formEl.querySelector('[name="glAmmoId"]');
-    if (spSel) Object.entries(SPECIES_CATALOG).forEach(([k, s]) => spSel.add(new Option(s.label, k)));
+    if (spSel) Object.entries(getAllSpeciesCatalog()).forEach(([k, s]) => spSel.add(new Option(s.label, k)));
     if (stanceSel) Object.entries(HUMAN_STANCE_PRESETS).forEach(([k, st]) => stanceSel.add(new Option(st.label, k)));
     if (wpnSel) {
       wpnSel.add(new Option('None (No Firearm)', ''));
@@ -462,11 +596,33 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
     shields: { name: '', era: 'modern', widthCm: 48, heightCm: 76, massKg: 3.2, parryBonus: 0.28, passiveCoverFrac: 0.40, cutDefeatJ: 600, pierceDefeatJ: 400, bluntDamping: 0.65 },
     armors: { name: '', slot: 'body', era: 'modern', coversMode: 'thorax_abd', massKg: 4.5, thicknessMm: 8.0, rho: 1440, ryieldMpa: 1350, apFactor: 0.45, spitzerCut: 0.25, bfdScale: 0.90, cutDefeatJ: 120, pierceDefeatJ: 40, pierceTipFactor: 0.45, bluntDamping: 0.25, flashAtten: 0.80, sustainedFactor: 0.36, meltRisk: 'false' },
     explosives: { name: '', category: 'frag', delivery: 'thrown', launcherCaliber: '40x46', muzzleVelMs: 76, projMassG: 185, armingDistM: 14, detonateOnImpact: 'false', bounceAirburstHeightM: 0, shapedChargePenMm: 0, totalMassG: 400, fillerMassG: 180, tntEquiv: 1.35, caseMassG: 205, fragCount: 1150, fragMeanGrains: 2.2, gurneyConstMs: 2770, fuseSec: 4.5, diameterMm: 64, restitution: 0.35, smokeRadiusM: 6.0, smokeDurationSec: 90, smokeDensity: 0.95 },
-    environments: { name: '', tempC: 15, pressureHpa: 1013, humidityPct: 50, windSpeedMs: 0, windDirDeg: 0, latitudeDeg: 45, visibilityM: 5000, ambientLight: 'daylight' }
+    environments: { name: '', tempC: 15, pressureHpa: 1013, humidityPct: 50, windSpeedMs: 0, windDirDeg: 0, latitudeDeg: 45, visibilityM: 5000, ambientLight: 'daylight' },
+    customSpecies: flattenSpeciesFormSource(SPECIES_CATALOG.canine),
+    customVehicleArchetypes: flattenVehicleArchFormSource(VEHICLE_ARCHETYPES.civ_sedan)
   }[activeTab];
 
   let source = currentItem || defaults;
-  if (activeTab === 'explosives' && currentItem) {
+  if (activeTab === 'customSpecies') {
+    const cloneSrcSel = formEl.querySelector('#dm-sp-clone-src');
+    const silBaseSel = formEl.elements.namedItem('silhouetteBase');
+    const natMeleeSel = formEl.elements.namedItem('defaultMeleeWeaponId');
+    Object.values(SPECIES_CATALOG).forEach((sp) => {
+      cloneSrcSel?.add(new Option(sp.label, sp.key));
+      silBaseSel?.add(new Option(sp.label, sp.key));
+    });
+    (db.meleeWeapons || []).forEach((mw) => natMeleeSel?.add(new Option(mw.name, mw.id)));
+    if (currentItem) source = flattenSpeciesFormSource(currentItem);
+  } else if (activeTab === 'customVehicleArchetypes') {
+    const cloneSrcSel = formEl.querySelector('#dm-va-clone-src');
+    const silBaseSel = formEl.elements.namedItem('silhouetteBase');
+    Object.values(VEHICLE_ARCHETYPES).forEach((a) => {
+      cloneSrcSel?.add(new Option(a.label, a.key));
+    });
+    Object.entries(VEHICLE_SILHOUETTE_TYPES).forEach(([k, lbl]) => {
+      silBaseSel?.add(new Option(lbl, k));
+    });
+    if (currentItem) source = flattenVehicleArchFormSource(currentItem);
+  } else if (activeTab === 'explosives' && currentItem) {
     source = Object.assign({}, currentItem, {
       detonateOnImpact: String(Boolean(currentItem.detonateOnImpact))
     });
@@ -485,6 +641,84 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
     });
   }
   applyDataManagerFormValues(formEl, activeTab, source);
+  if (prevSilBase && formEl.elements.namedItem('silhouetteBase')) {
+    formEl.elements.namedItem('silhouetteBase').value = prevSilBase;
+  }
+
+  // Sync checkboxes for customSpecies & customVehicleArchetypes
+  if (activeTab === 'customSpecies') {
+    const spSrc = currentItem || SPECIES_CATALOG.canine;
+    const allowedSet = new Set(spSrc.postures || ['Standing', 'Prone']);
+    formEl.querySelectorAll('input[name="spPostures"]').forEach((chk) => {
+      chk.checked = allowedSet.has(chk.value);
+    });
+    formEl.elements.namedItem('isAnimal')?.addEventListener('change', () => {
+      syncConditionalFormVisibility(formEl, 'customSpecies');
+    });
+    let silUiHandle = null;
+    formEl.querySelector('#btn-dm-sp-clone-apply')?.addEventListener('click', () => {
+      const k = formEl.querySelector('#dm-sp-clone-src')?.value || 'canine';
+      const tmpl = SPECIES_CATALOG[k] || SPECIES_CATALOG.canine;
+      const flat = flattenSpeciesFormSource(tmpl);
+      if (currentItem) flat.name = formEl.elements.namedItem('name')?.value || flat.name;
+      applyDataManagerFormValues(formEl, 'customSpecies', flat);
+      const tSet = new Set(tmpl.postures || ['Standing', 'Prone']);
+      formEl.querySelectorAll('input[name="spPostures"]').forEach((chk) => {
+        chk.checked = tSet.has(chk.value);
+      });
+      silUiHandle?.refresh?.();
+    });
+    formEl.elements.namedItem('silhouetteBase')?.addEventListener('change', () => {
+      silUiHandle?.refresh?.();
+    });
+    silUiHandle = mountSilhouetteManagerUi({
+      container: formEl.querySelector('#dm-sil-manager'),
+      mode: 'target',
+      item: currentItem,
+      fallbackPack: source.silhouetteBase || 'canine',
+      getFallbackPack: () => formEl.elements.namedItem('silhouetteBase')?.value || source.silhouetteBase || 'canine',
+      customSilhouettes: db.customSilhouettes || {},
+      callbacks
+    });
+  } else if (activeTab === 'customVehicleArchetypes') {
+    const archSrc = currentItem || VEHICLE_ARCHETYPES.civ_sedan;
+    const setChk = (n, v) => {
+      const el = formEl.elements.namedItem(n);
+      if (el) el.checked = Boolean(v);
+    };
+    setChk('hasAbs', archSrc.hasAbs);
+    setChk('hasEsc', archSrc.hasEsc);
+    setChk('runFlatTires', archSrc.runFlatTires);
+    let silUiHandle = null;
+    formEl.querySelector('#btn-dm-va-clone-apply')?.addEventListener('click', () => {
+      const k = formEl.querySelector('#dm-va-clone-src')?.value || 'civ_sedan';
+      const tmpl = getVehicleArchetype(k);
+      const flat = flattenVehicleArchFormSource(tmpl);
+      if (currentItem) {
+        flat.name = formEl.elements.namedItem('name')?.value || flat.name;
+        flat.svgClass = formEl.elements.namedItem('svgClass')?.value || flat.svgClass;
+      } else {
+        flat.svgClass = '';
+      }
+      applyDataManagerFormValues(formEl, 'customVehicleArchetypes', flat);
+      setChk('hasAbs', tmpl.hasAbs);
+      setChk('hasEsc', tmpl.hasEsc);
+      setChk('runFlatTires', tmpl.runFlatTires);
+      silUiHandle?.refresh?.();
+    });
+    formEl.elements.namedItem('silhouetteBase')?.addEventListener('change', () => {
+      silUiHandle?.refresh?.();
+    });
+    silUiHandle = mountSilhouetteManagerUi({
+      container: formEl.querySelector('#dm-sil-manager'),
+      mode: 'vehicle',
+      item: currentItem,
+      fallbackPack: source.silhouetteBase || 'sedan',
+      getFallbackPack: () => formEl.elements.namedItem('silhouetteBase')?.value || source.silhouetteBase || 'sedan',
+      customSilhouettes: db.customSilhouettes || {},
+      callbacks
+    });
+  }
 
   if (activeTab === 'armors') {
     const slotSel = formEl.elements.namedItem('slot');
@@ -647,6 +881,12 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
     const fd = new FormData(formEl);
     const data = Object.fromEntries(fd.entries());
     if (activeTab === 'characters') data.martialArts = fd.getAll('martialArts');
+    if (activeTab === 'customSpecies') data.spPostures = fd.getAll('spPostures');
+    if (activeTab === 'customVehicleArchetypes') {
+      data.hasAbs = Boolean(formEl.elements.namedItem('hasAbs')?.checked);
+      data.hasEsc = Boolean(formEl.elements.namedItem('hasEsc')?.checked);
+      data.runFlatTires = Boolean(formEl.elements.namedItem('runFlatTires')?.checked);
+    }
     callbacks.onSaveEntry(activeTab, currentItem ? currentItem.id : null, data);
   };
 
@@ -660,6 +900,12 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
       const fd = new FormData(formEl);
       const data = Object.fromEntries(fd.entries());
       if (activeTab === 'characters') data.martialArts = fd.getAll('martialArts');
+      if (activeTab === 'customSpecies') data.spPostures = fd.getAll('spPostures');
+      if (activeTab === 'customVehicleArchetypes') {
+        data.hasAbs = Boolean(formEl.elements.namedItem('hasAbs')?.checked);
+        data.hasEsc = Boolean(formEl.elements.namedItem('hasEsc')?.checked);
+        data.runFlatTires = Boolean(formEl.elements.namedItem('runFlatTires')?.checked);
+      }
       callbacks.onCopyEntry?.(activeTab, currentItem.id, data);
     });
     const isProtected = isProtectedDataEntry(targetKey, currentItem) || (activeTab === 'characters' && collection.length <= 1);
@@ -717,6 +963,10 @@ export function renderDataManagerAiState({
   const addNowBtn = document.getElementById('btn-dm-ai-add-ammo-now');
   const tpl = document.getElementById('tpl-dm-ai-ammo-item');
 
+  const aiBox = document.getElementById('dm-ai-box');
+  if (aiBox) {
+    aiBox.classList.toggle('hidden', activeTab === 'customSpecies' || activeTab === 'customVehicleArchetypes');
+  }
   if (keyBadge) {
     const hasKey = Boolean(apiConfig?.apiKey);
     keyBadge.textContent = hasKey ? `Key Set • ${apiConfig.model || 'gemini-2.5-flash'}` : 'API Key Needed';
@@ -772,6 +1022,201 @@ export function renderDataManagerAiState({
       ammoListEl.appendChild(frag);
     });
   }
+}
+
+let dmSilSelectedPose = 'standing';
+let dmSilSelectedAspect = 'front';
+let dmSilMirrorOnUpload = false;
+
+function mountSilhouetteManagerUi({ container, mode = 'target', item = null, fallbackPack = 'canine', getFallbackPack = null, customSilhouettes = {}, callbacks = {} }) {
+  if (!container) return null;
+  const tpl = document.getElementById('tpl-dm-sil-manager');
+  if (!tpl) return null;
+  const frag = tpl.content.cloneNode(true);
+  container.replaceChildren(frag);
+
+  const poseWrap = container.querySelector('.dm-sil-pose-wrap');
+  const poseSel = container.querySelector('.dm-sil-pose-select');
+  const hintEl = container.querySelector('.dm-sil-save-hint');
+  const aspBar = container.querySelector('.dm-sil-aspect-bar');
+  const svgEl = container.querySelector('.dm-sil-preview-svg');
+  const metaEl = container.querySelector('.dm-sil-meta');
+  const studioBtn = container.querySelector('.dm-sil-studio-btn');
+  const uploadBtn = container.querySelector('.dm-sil-upload-btn');
+  const mirrorBtn = container.querySelector('.dm-sil-upload-mirror-btn');
+  const dlBtn = container.querySelector('.dm-sil-download-btn');
+  const clearBtn = container.querySelector('.dm-sil-clear-btn');
+  const fileIn = container.querySelector('.dm-sil-file-input');
+
+  const aspects = mode === 'vehicle' ? VEHICLE_ASPECTS : TARGET_ASPECTS;
+  if (!aspects.includes(dmSilSelectedAspect)) dmSilSelectedAspect = 'front';
+
+  const resolveFb = () => String(typeof getFallbackPack === 'function' ? getFallbackPack() : (fallbackPack || (mode === 'vehicle' ? 'sedan' : 'canine'))).toLowerCase();
+
+  const syncPoseOptions = () => {
+    if (mode !== 'target' || !poseWrap || !poseSel) return;
+    poseWrap.classList.remove('hidden');
+    const fb = resolveFb();
+    const isAnim = item ? item.isAnimal !== false : (fb !== 'human');
+    const rawPostures = item ? (item.postures || ['Standing', 'Prone']) : (SPECIES_CATALOG[fb]?.postures || ['Standing', 'Prone']);
+    const poseOpts = isAnim
+      ? rawPostures.map((p) => ({ value: p.toLowerCase(), label: p }))
+      : [
+          { value: 'standing', label: 'Standing (Shooter)' },
+          { value: 'crouched', label: 'Crouched' },
+          { value: 'crouched-melee', label: 'Crouched Melee' },
+          { value: 'melee-1h', label: 'Melee 1H' },
+          { value: 'melee-2h', label: 'Melee 2H' },
+          { value: 'melee-shield', label: 'Melee Shield' },
+          { value: 'prone', label: 'Prone' }
+        ];
+    poseSel.replaceChildren();
+    poseOpts.forEach((po) => poseSel.add(new Option(po.label, po.value)));
+    if (!poseOpts.some((po) => po.value === dmSilSelectedPose)) {
+      dmSilSelectedPose = poseOpts[0]?.value || 'standing';
+    }
+    poseSel.value = dmSilSelectedPose;
+  };
+  syncPoseOptions();
+
+  const getPackKey = () => {
+    const fb = resolveFb();
+    if (mode === 'vehicle') {
+      const cls = String(item?.svgClass || item?.key || fb || 'sedan').toLowerCase();
+      return item ? `vehicles/${cls}` : `vehicles/${fb}`;
+    }
+    const basePose = dmSilSelectedPose || 'standing';
+    if (!item) {
+      const normP = fb === 'human' && basePose === 'shooter' ? 'standing' : basePose;
+      return `${fb}/${normP}`;
+    }
+    return `${String(item.key || item.id).toLowerCase()}/${basePose}`;
+  };
+
+  const renderPreview = async () => {
+    syncPoseOptions();
+    const fb = resolveFb();
+    const packKey = getPackKey();
+    const asp = dmSilSelectedAspect;
+    const hasCustom = Boolean(customSilhouettes[packKey]?.[asp]);
+
+    if (hintEl) {
+      hintEl.textContent = !item
+        ? `Built-in Default Pack: ${packKey} (Studio / upload overrides default)`
+        : `Pack: ${packKey}`;
+    }
+    if (studioBtn) {
+      studioBtn.disabled = false;
+      studioBtn.textContent = item ? 'Open Silhouette Studio…' : 'Open Silhouette Studio (Default)…';
+    }
+    uploadBtn.disabled = false;
+    mirrorBtn.disabled = !MIRROR_ASPECT_PAIR[asp];
+    clearBtn.disabled = !hasCustom;
+
+    aspBar.replaceChildren();
+    aspects.forEach((a) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'dm-sil-asp-btn' + (a === asp ? ' active' : '') + (customSilhouettes[packKey]?.[a] ? ' has-custom' : '');
+      b.textContent = a;
+      b.addEventListener('click', () => {
+        dmSilSelectedAspect = a;
+        renderPreview();
+      });
+      aspBar.appendChild(b);
+    });
+
+    try {
+      if (mode === 'vehicle') {
+        const cls = item ? (item.svgClass || item.key || fb) : fb;
+        const spec = await loadVehicleSilhouetteSvg(cls, asp);
+        mountVehicleSvgSpec(svgEl, spec);
+        const zoneCount = svgEl.querySelectorAll('[data-armor-zone]').length;
+        const modCount = svgEl.querySelectorAll('[data-layer="internals"] [data-module]').length;
+        if (metaEl) {
+          metaEl.textContent = `${hasCustom ? 'Custom / Edited SVG' : `Default Starter (${fb})`}\nAspect: ${asp}\nArmor Zones: ${zoneCount} • Internal Modules: ${modCount}`;
+        }
+      } else {
+        const markup = await loadSilhouetteSvg(packKey, asp);
+        const wrapped = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-150 -150 300 300"><g fill="#475569" stroke="#94a3b8" stroke-width="1.2">${markup}</g></svg>`;
+        const doc = new DOMParser().parseFromString(wrapped, 'image/svg+xml');
+        const gNode = doc.querySelector('g');
+        svgEl.setAttribute('viewBox', '-150 -150 300 300');
+        svgEl.replaceChildren();
+        if (gNode) svgEl.appendChild(document.importNode(gNode, true));
+        const zoneCount = svgEl.querySelectorAll('[data-zone]').length;
+        const orgCount = svgEl.querySelectorAll('[data-layer="anatomy"] [data-organ]').length;
+        if (metaEl) {
+          metaEl.textContent = `${hasCustom ? 'Custom / Edited SVG' : `Default Starter (${fb})`}\nPose: ${dmSilSelectedPose} • Aspect: ${asp}\nHit Zones: ${zoneCount} • Organs: ${orgCount}`;
+        }
+      }
+    } catch (err) {
+      svgEl.replaceChildren();
+      if (metaEl) metaEl.textContent = `Preview unavailable for ${packKey} (${asp}): ${err.message}`;
+    }
+  };
+
+  poseSel?.addEventListener('change', () => {
+    dmSilSelectedPose = poseSel.value;
+    renderPreview();
+  });
+
+  studioBtn?.addEventListener('click', () => {
+    callbacks.onOpenStudio?.({
+      mode,
+      itemId: item ? item.id : null,
+      fallbackPack: resolveFb(),
+      pose: dmSilSelectedPose || 'standing',
+      aspect: dmSilSelectedAspect || 'front'
+    });
+  });
+
+  uploadBtn?.addEventListener('click', () => {
+    dmSilMirrorOnUpload = false;
+    fileIn.click();
+  });
+  mirrorBtn?.addEventListener('click', () => {
+    dmSilMirrorOnUpload = true;
+    fileIn.click();
+  });
+  fileIn?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = parseAndSanitizeUploadedSvg(text, mode);
+      const packKey = getPackKey();
+      const asp = dmSilSelectedAspect;
+      callbacks.onUploadSilhouette?.(packKey, asp, parsed, dmSilMirrorOnUpload ? (MIRROR_ASPECT_PAIR[asp] || null) : null);
+    } catch (err) {
+      alert('Invalid SVG upload: ' + err.message);
+    }
+  });
+  dlBtn?.addEventListener('click', async () => {
+    try {
+      const fb = resolveFb();
+      const targetArg = mode === 'vehicle'
+        ? (item ? (item.svgClass || item.key || fb) : fb)
+        : getPackKey();
+      const svgText = await buildDownloadableSvgText(targetArg, dmSilSelectedAspect, mode);
+      const blob = new Blob([svgText], { type: 'image/svg+xml' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${targetArg.replace('/', '_')}-${dmSilSelectedAspect}.svg`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert('Download failed: ' + err.message);
+    }
+  });
+  clearBtn?.addEventListener('click', () => {
+    callbacks.onClearSilhouette?.(getPackKey(), dmSilSelectedAspect);
+  });
+
+  renderPreview();
+  return { refresh: renderPreview };
 }
 
 export function renderTransferCategoryList({

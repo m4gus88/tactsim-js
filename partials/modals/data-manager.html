@@ -16,6 +16,8 @@
       <button class="tab-btn" data-tab="armors">Armors</button>
       <button class="tab-btn" data-tab="explosives">Explosives</button>
       <button class="tab-btn" data-tab="environments">Environment</button>
+      <button class="tab-btn" data-tab="customSpecies">Target Types</button>
+      <button class="tab-btn" data-tab="customVehicleArchetypes">Vehicle Types</button>
     </div>
     <div class="modal-content">
       <div class="modal-list" id="modal-entry-list"></div>
@@ -596,4 +598,260 @@
       <span class="dm-ai-ammo-meta muted-text"></span>
     </div>
   </label>
+</template>
+
+<template id="tpl-form-customSpecies">
+  <div class="dm-starter-bar">
+    <label for="dm-sp-clone-src">Starter Preset:</label>
+    <select id="dm-sp-clone-src" class="input-sm"></select>
+    <button type="button" class="btn btn-sm btn-accent-outline" id="btn-dm-sp-clone-apply">Copy Fields from Preset</button>
+  </div>
+  <details class="dm-form-section" data-section="identity" open>
+    <summary class="dm-form-summary">Identity, Capabilities &amp; Silhouette Fallback</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Target Type Name</label><input name="name" placeholder="e.g. Velociraptor, Dire Wolf, Cyber-Hound" required /></div>
+      <div class="form-row"><label>Short Tag (Timeline)</label><input name="shortLabel" placeholder="e.g. Raptor" /></div>
+      <div class="form-row">
+        <label>Body Archetype</label>
+        <select name="isAnimal">
+          <option value="true">Animal / Creature (Natural Weapons)</option>
+          <option value="false">Humanoid / Armed Biped</option>
+        </select>
+      </div>
+      <div class="form-row"><label>Silhouette Base Pack</label><select name="silhouetteBase"></select></div>
+      <div class="form-row" data-sp-biped-only="true">
+        <label>Can Shoot Firearms</label>
+        <select name="canShoot">
+          <option value="false">No</option>
+          <option value="true">Yes</option>
+        </select>
+      </div>
+      <div class="form-row" data-sp-biped-only="true">
+        <label>Can Parry w/ Weapon</label>
+        <select name="canParryWeapon">
+          <option value="false">No</option>
+          <option value="true">Yes</option>
+        </select>
+      </div>
+      <div class="form-row" data-sp-biped-only="true">
+        <label>Can Use Shield</label>
+        <select name="canUseShield">
+          <option value="false">No</option>
+          <option value="true">Yes</option>
+        </select>
+      </div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="attributes" open>
+    <summary class="dm-form-summary">Size &amp; Default Physical / Combat Stats</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Reference Height (cm)</label><input type="number" min="15" max="600" step="1" name="refHeightCm" required /></div>
+      <div class="form-row"><label>Default Height (cm)</label><input type="number" min="15" max="600" step="1" name="defaultHeightCm" required /></div>
+      <div class="form-row"><label>Default Mass (kg)</label><input type="number" min="0.5" max="8000" step="any" name="defaultMassKg" required /></div>
+      <div class="form-row"><label>Default Strength (1–30)</label><input type="number" min="0.5" max="30" step="0.1" name="defaultStrength" required /></div>
+      <div class="form-row"><label>Default Agility (1–15)</label><input type="number" min="1" max="15" step="0.1" name="defaultAgility" required /></div>
+      <div class="form-row"><label>Default Endurance (1–15)</label><input type="number" min="1" max="15" step="0.1" name="defaultEndurance" required /></div>
+      <div class="form-row"><label>Default Skill (1–10)</label><input type="number" min="1" max="10" step="1" name="defaultSkill" required /></div>
+      <div class="form-row"><label>Default Melee Skill (1–10)</label><input type="number" min="1" max="10" step="1" name="defaultMeleeSkill" required /></div>
+      <div class="form-row"><label>Default Marksmanship</label><input type="number" min="1" max="10" step="1" name="defaultMarksmanship" required /></div>
+      <div class="form-row"><label>Default Archery</label><input type="number" min="1" max="10" step="1" name="defaultArcherySkill" required /></div>
+      <div class="form-row"><label>Default Throw Skill</label><input type="number" min="1" max="10" step="1" name="defaultThrowSkill" required /></div>
+      <div class="form-row"><label>Default Natural / Melee</label><select name="defaultMeleeWeaponId"></select></div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="locomotion">
+    <summary class="dm-form-summary">Movement, Allowed Postures &amp; Map Token</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Walk Speed (m/s)</label><input type="number" min="0.2" max="15" step="0.05" name="walkMs" required /></div>
+      <div class="form-row"><label>Tactical Speed (m/s)</label><input type="number" min="0.3" max="25" step="0.05" name="tacticalMs" required /></div>
+      <div class="form-row"><label>Sprint Speed (m/s)</label><input type="number" min="0.5" max="40" step="0.05" name="sprintMs" required /></div>
+      <div class="form-row dm-full-row">
+        <label>Allowed Postures</label>
+        <div class="dm-inline-checks">
+          <label class="checkbox-label"><input type="checkbox" name="spPostures" value="Standing" checked /><span>Standing</span></label>
+          <label class="checkbox-label"><input type="checkbox" name="spPostures" value="Crouched" /><span>Crouched</span></label>
+          <label class="checkbox-label"><input type="checkbox" name="spPostures" value="Prone" checked /><span>Prone</span></label>
+          <label class="checkbox-label"><input type="checkbox" name="spPostures" value="Reared" /><span>Reared</span></label>
+        </div>
+      </div>
+      <div class="form-row"><label>Crouched Speed Mult</label><input type="number" min="0.05" max="1.5" step="0.01" name="multCrouched" /></div>
+      <div class="form-row"><label>Prone Speed Mult</label><input type="number" min="0.05" max="1.5" step="0.01" name="multProne" /></div>
+      <div class="form-row"><label>Map Token Width (m)</label><input type="number" min="0.15" max="8" step="0.01" name="tokenWidthM" /></div>
+      <div class="form-row"><label>Map Token Length (m)</label><input type="number" min="0.15" max="12" step="0.01" name="tokenLengthM" /></div>
+      <div class="form-row"><label>Token Head Radius (m)</label><input type="number" min="0.05" max="2.5" step="0.01" name="tokenHeadR" /></div>
+      <div class="form-row"><label>Token Head Offset (m)</label><input type="number" min="-2" max="5" step="0.01" name="tokenHeadOffsetM" /></div>
+      <div class="form-row">
+        <label>Token Ear Shape</label>
+        <select name="tokenEarShape">
+          <option value="pointed">Pointed Ears (Canine/Cat)</option>
+          <option value="round">Round Ears (Bear)</option>
+          <option value="human">Human Shoulders/Head</option>
+          <option value="antler">Antlers (Stag)</option>
+          <option value="none">None (Reptile/Armored)</option>
+        </select>
+      </div>
+      <div class="form-row"><label>Token Color (Hex)</label><input type="text" name="tokenColor" placeholder="#8b9dc3" /></div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="bounds">
+    <summary class="dm-form-summary">Target Plane &amp; Height Bounds (SVG Calibration)</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Standing Ground Y (cm)</label><input type="number" min="-300" max="100" step="1" name="groundYStanding" /></div>
+      <div class="form-row"><label>Standing Max Height (cm)</label><input type="number" min="10" max="650" step="1" name="maxHStanding" /></div>
+      <div class="form-row"><label>Standing Mid Height (cm)</label><input type="number" min="5" max="450" step="1" name="midHStanding" /></div>
+      <div class="form-row"><label>Standing Aim Y (cm)</label><input type="number" min="-150" max="150" step="1" name="aimYStanding" /></div>
+      <div class="form-row"><label>Standing Width (cm)</label><input type="number" min="15" max="400" step="1" name="boxWStanding" /></div>
+      <div class="form-row"><label>Prone Ground Y (cm)</label><input type="number" min="-300" max="100" step="1" name="groundYProne" /></div>
+      <div class="form-row"><label>Prone Max Height (cm)</label><input type="number" min="10" max="650" step="1" name="maxHProne" /></div>
+      <div class="form-row"><label>Prone Aim Y (cm)</label><input type="number" min="-150" max="150" step="1" name="aimYProne" /></div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="silhouettes" open>
+    <summary class="dm-form-summary">Custom Silhouettes (Upload / Download `.svg` per Pose &amp; Angle)</summary>
+    <div class="dm-form-section-body">
+      <div class="dm-sil-manager" id="dm-sil-manager"></div>
+    </div>
+  </details>
+</template>
+
+<template id="tpl-form-customVehicleArchetypes">
+  <div class="dm-starter-bar">
+    <label for="dm-va-clone-src">Starter Preset:</label>
+    <select id="dm-va-clone-src" class="input-sm"></select>
+    <button type="button" class="btn btn-sm btn-accent-outline" id="btn-dm-va-clone-apply">Copy Fields from Preset</button>
+  </div>
+  <details class="dm-form-section" data-section="identity" open>
+    <summary class="dm-form-summary">Archetype Identity &amp; Silhouette Pack</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Archetype Name</label><input name="name" placeholder="e.g. Desert Buggy, Armored Train Car, Cyber APC" required /></div>
+      <div class="form-row">
+        <label>Category</label>
+        <select name="category">
+          <option value="civilian">Civilian Vehicle</option>
+          <option value="military">Military / Tactical</option>
+        </select>
+      </div>
+      <div class="form-row"><label>Silhouette Fallback</label><select name="silhouetteBase"></select></div>
+      <div class="form-row"><label>Custom Silhouette Pack ID</label><input name="svgClass" placeholder="auto (matches archetype ID)" /></div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="chassis" open>
+    <summary class="dm-form-summary">Chassis Dimensions, Drivetrain &amp; Handling</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Curb Mass (kg)</label><input type="number" min="80" max="120000" step="any" name="massKg" required /></div>
+      <div class="form-row"><label>Length / Width / Height (m)</label><input type="text" name="dimsM" placeholder="4.75, 1.84, 1.44" /></div>
+      <div class="form-row"><label>Wheelbase (m)</label><input type="number" min="1" max="14" step="0.01" name="wheelbaseM" required /></div>
+      <div class="form-row"><label>Track Width (m)</label><input type="number" min="0.35" max="4.5" step="0.01" name="trackWidthM" required /></div>
+      <div class="form-row"><label>CG Height (m)</label><input type="number" min="0.25" max="2.8" step="0.01" name="cgHeightM" required /></div>
+      <div class="form-row"><label>Wheel Radius (m)</label><input type="number" min="0.18" max="0.95" step="0.01" name="wheelRadiusM" required /></div>
+      <div class="form-row"><label>Ground Clearance (m)</label><input type="number" min="0.05" max="1.2" step="0.01" name="groundClearanceM" /></div>
+      <div class="form-row"><label>Drag Cd / Area (m²)</label><input type="text" name="aeroStr" placeholder="0.30, 2.3" /></div>
+      <div class="form-row"><label>Crumple Stiffness (kN/m)</label><input type="number" min="80" max="15000" step="any" name="crumpleStiffnessKNm" /></div>
+      <div class="form-row">
+        <label>Drive Layout</label>
+        <select name="driveType">
+          <option value="fwd">FWD</option>
+          <option value="rwd">RWD</option>
+          <option value="awd">AWD</option>
+          <option value="4wd">4WD</option>
+          <option value="tracked">Tracked</option>
+          <option value="moto">Motorcycle</option>
+        </select>
+      </div>
+      <div class="form-row"><label>Wheel Count</label><input type="number" min="2" max="12" step="1" name="wheelCount" /></div>
+      <div class="form-row">
+        <label>Restraints</label>
+        <select name="restraintLevel">
+          <option value="none">None</option>
+          <option value="belt">Seatbelt</option>
+          <option value="airbag_belt">Airbag + 3-Pt Belt</option>
+          <option value="harness_4pt">4-Pt Harness</option>
+        </select>
+      </div>
+      <div class="form-row"><label>Max Steer (°)</label><input type="number" min="14" max="55" step="1" name="maxSteerDeg" /></div>
+      <div class="form-row"><label>Max Brake (G)</label><input type="number" min="0.25" max="1.55" step="0.01" name="maxBrakeDecelG" /></div>
+      <div class="form-row dm-full-row">
+        <label>Assists &amp; Tires</label>
+        <div class="dm-inline-checks">
+          <label class="checkbox-label"><input type="checkbox" name="hasAbs" /><span>ABS</span></label>
+          <label class="checkbox-label"><input type="checkbox" name="hasEsc" /><span>ESC</span></label>
+          <label class="checkbox-label"><input type="checkbox" name="runFlatTires" /><span>Run-Flat Tires</span></label>
+        </div>
+      </div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="powertrain">
+    <summary class="dm-form-summary">Engine, Transmission &amp; Armor Summary</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row"><label>Engine Name</label><input name="engLabel" placeholder="2.0L Turbo I4" /></div>
+      <div class="form-row">
+        <label>Fuel Type</label>
+        <select name="engFuel">
+          <option value="gasoline">Gasoline</option>
+          <option value="diesel">Diesel</option>
+          <option value="turbine">Gas Turbine</option>
+          <option value="electric">Electric</option>
+        </select>
+      </div>
+      <div class="form-row"><label>Peak Torque (N·m) @ RPM</label><input name="engTorqueStr" placeholder="320 @ 2600" /></div>
+      <div class="form-row"><label>Peak Power (kW) @ RPM</label><input name="engPowerStr" placeholder="165 @ 5600" /></div>
+      <div class="form-row"><label>Idle / Stall / Redline RPM</label><input name="engRpmStr" placeholder="750 / 560 / 6500" /></div>
+      <div class="form-row">
+        <label>Transmission Type</label>
+        <select name="transType">
+          <option value="auto">Automatic</option>
+          <option value="manual">Manual</option>
+          <option value="hydrostatic">Hydrostatic</option>
+        </select>
+      </div>
+      <div class="form-row"><label>Gear Ratios (comma)</label><input name="gearRatiosStr" placeholder="3.75, 2.22, 1.48, 1.12, 0.88" /></div>
+      <div class="form-row"><label>Rev / Final / Eff / Shift(s)</label><input name="transMiscStr" placeholder="3.45, 3.65, 0.88, 0.28" /></div>
+      <div class="form-row"><label>Armor F / S / R / Top (mm)</label><input name="armorMmStr" placeholder="1.4, 1.1, 1.1, 0.9" /></div>
+      <div class="form-row">
+        <label>Explosive Reactive Armor</label>
+        <select name="hasEra">
+          <option value="false">No</option>
+          <option value="true">Yes (ERA Blocks)</option>
+        </select>
+      </div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="crew_mounts">
+    <summary class="dm-form-summary">Default Crew Seats &amp; Weapon Mounts</summary>
+    <div class="dm-form-section-body">
+      <div class="form-row dm-full-row"><label>Seats (role:label per line)</label><textarea name="seatsSpec" rows="3" placeholder="driver:Driver (FL)&#10;passenger:Front Pass (FR)"></textarea></div>
+      <div class="form-row dm-full-row"><label>Mounts (slot:weaponId:label)</label><textarea name="mountsSpec" rows="2" placeholder="pintle:vw_m2hb_50:Roof .50 HMG"></textarea></div>
+    </div>
+  </details>
+  <details class="dm-form-section" data-section="silhouettes" open>
+    <summary class="dm-form-summary">Custom Vehicle Silhouettes (All 9 Angles `.svg` Upload / Download)</summary>
+    <div class="dm-form-section-body">
+      <div class="dm-sil-manager" id="dm-sil-manager"></div>
+    </div>
+  </details>
+</template>
+
+<template id="tpl-dm-sil-manager">
+  <div class="dm-sil-shell">
+    <div class="dm-sil-top-row">
+      <div class="dm-sil-pose-wrap hidden">
+        <label>Pose:</label>
+        <select class="input-sm dm-sil-pose-select"></select>
+      </div>
+      <span class="muted-text dm-sil-save-hint"></span>
+    </div>
+    <div class="dm-sil-aspect-bar"></div>
+    <div class="dm-sil-preview-wrap">
+      <svg class="dm-sil-preview-svg" viewBox="-150 -150 300 300"></svg>
+      <div class="dm-sil-meta"></div>
+    </div>
+    <div class="dm-sil-actions">
+      <button type="button" class="btn btn-sm btn-accent-outline dm-sil-studio-btn" title="Open interactive multi-angle vector silhouette &amp; anatomy/armor editor">Open Silhouette Studio…</button>
+      <button type="button" class="btn btn-sm btn-primary dm-sil-upload-btn">Upload .svg</button>
+      <button type="button" class="btn btn-sm dm-sil-upload-mirror-btn" title="Upload .svg to this angle AND mirror horizontally onto opposite L/R angle">Upload + Mirror L↔R</button>
+      <button type="button" class="btn btn-sm dm-sil-download-btn">Download .svg</button>
+      <button type="button" class="btn btn-sm btn-danger dm-sil-clear-btn">Clear Override</button>
+      <input type="file" class="dm-sil-file-input" accept=".svg,image/svg+xml" hidden />
+    </div>
+  </div>
 </template>

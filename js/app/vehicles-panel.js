@@ -29,6 +29,7 @@ import {
 import {
   VEHICLE_ARCHETYPES,
   DRIVER_DISTRACTION_PRESETS,
+  getVehicleArchetype,
   getEffectiveVehicleSpec,
   normalizeVehicleState,
   setVehicleInstantSpeed,
@@ -51,7 +52,7 @@ import { getCombatantMotionState } from '../movement.js';
 import { canCombatantShoot } from '../species.js';
 import { queryVehicleSvgHit, resolveAndApplyVehicleHit, evaluateVehicleCrewReadiness } from '../vehicle-terminal.js';
 import { applyWoundSpecToCombatant, computeEffectiveCapabilities, buildEffectiveCombatant, startActiveBurnOnCombatant } from '../medical.js';
-import { renderVehiclesWorkspace, syncVehicleAmmoDropdown, populateVehicleEditorModal } from '../ui/vehicles-panel.js';
+import { renderVehiclesWorkspace, syncVehicleAmmoDropdown, populateVehicleEditorModal, refreshVehicleArchetypeSelects } from '../ui/vehicles-panel.js';
 import { saveDatabase } from '../data.js';
 import { loadAiConfig, saveAiConfig, queryGeminiForVehicleUnit, queryGeminiForVehicleMap } from '../ai-fill.js';
 import { appHooks, appState, db, persistAndRefresh, syncDockVisibility } from './state.js';
@@ -1608,7 +1609,7 @@ export function bindVehiclesPanelEvents() {
   document.getElementById('btn-ved-load-arch')?.addEventListener('click', () => {
     const v = getActiveVehicle();
     const archKey = document.getElementById('ved-arch')?.value;
-    const base = VEHICLE_ARCHETYPES[archKey];
+    const base = getVehicleArchetype(archKey);
     if (v && base) populateVehicleEditorModal(v, base);
   });
 
@@ -1616,7 +1617,7 @@ export function bindVehiclesPanelEvents() {
     const v = getActiveVehicle();
     if (!v) return;
     v.customSpec = null;
-    const base = VEHICLE_ARCHETYPES[v.archetypeKey] || VEHICLE_ARCHETYPES.civ_sedan;
+    const base = getVehicleArchetype(v.archetypeKey);
     populateVehicleEditorModal(v, base);
     const idx = db.vehicles.findIndex((x) => x.id === v.id);
     if (idx >= 0) db.vehicles[idx] = normalizeVehicleState(v);
@@ -1848,4 +1849,4 @@ export function bindVehiclesPanelEvents() {
   });
 }
 
-Object.assign(appHooks, { refreshVehiclesView });
+Object.assign(appHooks, { refreshVehiclesView, refreshVehicleDropdowns: refreshVehicleArchetypeSelects });

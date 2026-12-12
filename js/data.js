@@ -1,5 +1,17 @@
 import { normalizeMedicalState } from './medical.js';
-import { getSpeciesSpec, normalizeSpeciesKey, normalizePostureForSpecies, HUMAN_STANCE_PRESETS } from './species.js';
+import {
+  getSpeciesSpec,
+  normalizeSpeciesKey,
+  normalizePostureForSpecies,
+  HUMAN_STANCE_PRESETS,
+  normalizeSpeciesDef,
+  syncCustomSpeciesCatalog,
+  getCustomSpeciesFallbackMap
+} from './species.js';
+import {
+  normalizeCustomSilhouettesMap,
+  syncCustomSilhouettesRegistry
+} from './loader.js';
 import {
   buildDefaultArmorArray,
   syncArmorCatalog,
@@ -43,7 +55,12 @@ import { normalizeSurvivalConfig } from './survival.js';
 import { normalizeClinchesList } from './grappling.js';
 import { normalizeMartialArtsList } from './martial-arts.js';
 import { normalizeObstacleObject } from './cover-damage.js';
-import { normalizeVehicleState } from './vehicles.js';
+import {
+  normalizeVehicleState,
+  normalizeVehicleArchetypeDef,
+  syncCustomVehicleArchetypes,
+  getCustomVehicleFallbackMap
+} from './vehicles.js';
 import { normalizeChaseObstacle, normalizeChaseTerrain } from './vehicle-map.js';
 import { normalizeNotesList } from './notebook.js';
 import {
@@ -81,8 +98,26 @@ export function isProtectedDataEntry(targetKey, item) {
   return false;
 }
 
+function syncDynamicRegistriesFromDb(dbObj) {
+  syncCustomSpeciesCatalog(dbObj.customSpecies || []);
+  syncCustomVehicleArchetypes(dbObj.customVehicleArchetypes || []);
+  syncCustomSilhouettesRegistry(
+    dbObj.customSilhouettes || {},
+    getCustomSpeciesFallbackMap(),
+    getCustomVehicleFallbackMap()
+  );
+}
+
 function normalizeDatabase(parsed) {
   const merged = Object.assign(structuredClone(DEFAULT_DATABASE), parsed);
+  merged.customSpecies = Array.isArray(parsed?.customSpecies)
+    ? parsed.customSpecies.map((s, idx) => normalizeSpeciesDef(s, idx))
+    : [];
+  merged.customVehicleArchetypes = Array.isArray(parsed?.customVehicleArchetypes)
+    ? parsed.customVehicleArchetypes.map((v, idx) => normalizeVehicleArchetypeDef(v, idx))
+    : [];
+  merged.customSilhouettes = normalizeCustomSilhouettesMap(parsed?.customSilhouettes || {});
+  syncDynamicRegistriesFromDb(merged);
   if (!merged.aimPoint || typeof merged.aimPoint !== 'object') {
     merged.aimPoint = structuredClone(DEFAULT_DATABASE.aimPoint);
   } else {
@@ -748,6 +783,7 @@ export function loadDatabase() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
       const def = structuredClone(DEFAULT_DATABASE);
+      syncDynamicRegistriesFromDb(def);
       syncArmorCatalog(def.armors);
       if (def.map && Array.isArray(def.map.obstacles)) {
         def.map.obstacles = def.map.obstacles.map((o, idx) => normalizeObstacleObject(o, idx));
@@ -762,6 +798,7 @@ export function loadDatabase() {
   } catch (err) {
     console.warn('Failed to parse localStorage database, loading defaults:', err);
     const def = structuredClone(DEFAULT_DATABASE);
+    syncDynamicRegistriesFromDb(def);
     syncArmorCatalog(def.armors);
     if (def.map && Array.isArray(def.map.obstacles)) {
       def.map.obstacles = def.map.obstacles.map((o, idx) => normalizeObstacleObject(o, idx));
@@ -785,6 +822,7 @@ export function resetDatabase() {
     console.warn('Failed to clear localStorage database:', err);
   }
   const def = structuredClone(DEFAULT_DATABASE);
+  syncDynamicRegistriesFromDb(def);
   syncArmorCatalog(def.armors);
   if (Array.isArray(def.vehicles)) {
     def.vehicles = def.vehicles.map((v, idx) => normalizeVehicleState(v, idx));
@@ -794,6 +832,7 @@ export function resetDatabase() {
 
 export const TRANSFER_CATEGORIES = [
   { key: 'combatants', label: 'Combatants & Animals', defaultLabel: 'No combatants' },
+  { key: 'customSpecies', label: 'Custom Target Types / Animals', defaultLabel: 'No custom target types' },
   { key: 'weapons', label: 'Firearms', defaultLabel: 'No firearms' },
   { key: 'ammo', label: 'Ammunition', defaultLabel: 'No ammo' },
   { key: 'meleeWeapons', label: 'Melee & Natural Weapons', defaultLabel: 'No melee weapons' },
@@ -801,6 +840,7 @@ export const TRANSFER_CATEGORIES = [
   { key: 'armors', label: 'Body Armor & Helmets', defaultLabel: 'No armors' },
   { key: 'explosives', label: 'Explosives, Molotov & Smoke', defaultLabel: 'No explosives' },
   { key: 'vehicles', label: 'Vehicles & Armor Units', defaultLabel: 'No vehicles' },
+  { key: 'customVehicleArchetypes', label: 'Custom Vehicle Archetypes', defaultLabel: 'No custom vehicle types' },
   { key: 'environments', label: 'Environment Presets', defaultLabel: 'No environment presets' },
   { key: 'notes', label: 'GM Notebook Notes', defaultLabel: 'No notes' }
 ];
@@ -842,6 +882,22 @@ export function buildFilteredExportPayload(db, selection = {}) {
         payload[field] = structuredClone(db[field]);
       }
     });
+  }
+
+  // Carry custom SVG silhouette packs alongside custom target/vehicle archetypes or full exports
+  if (db.customSilhouettes && typeof db.customSilhouettes === 'object') {
+    const expSpeciesKeys = new Set((payload.customSpecies || []).map((s) => String(s.key || s.id || '').toLowerCase()));
+    const expVehClasses = new Set((payload.customVehicleArchetypes || []).map((v) => `vehicles/${String(v.svgClass || '').toLowerCase()}`));
+    const filteredSil = {};
+    Object.entries(db.customSilhouettes).forEach(([packKey, val]) => {
+      const spPrefix = packKey.split('/')[0];
+      if (selection.includeAll !== false || selection.includeScene || expSpeciesKeys.has(spPrefix) || expVehClasses.has(packKey)) {
+        filteredSil[packKey] = structuredClone(val);
+      }
+    });
+    if (Object.keys(filteredSil).length > 0) {
+      payload.customSilhouettes = filteredSil;
+    }
   }
 
   return payload;
@@ -996,6 +1052,23 @@ export function mergeImportedDatabase(currentDb, inspected, options = {}) {
     SCENE_FIELDS.forEach((field) => {
       if (raw[field] !== undefined) {
         nextDb[field] = structuredClone(raw[field]);
+      }
+    });
+  }
+
+  // Merge uploaded custom SVG silhouettes when importing custom species, custom vehicles, or scene
+  const impSil = inspected.normalized?.customSilhouettes;
+  if (impSil && typeof impSil === 'object' && Object.keys(impSil).length > 0) {
+    if (!nextDb.customSilhouettes || typeof nextDb.customSilhouettes !== 'object') nextDb.customSilhouettes = {};
+    Object.entries(impSil).forEach(([packKey, aspects]) => {
+      if (!nextDb.customSilhouettes[packKey]) {
+        nextDb.customSilhouettes[packKey] = structuredClone(aspects);
+      } else {
+        Object.entries(aspects).forEach(([asp, svgData]) => {
+          if (conflictPolicy === 'overwrite' || !nextDb.customSilhouettes[packKey][asp]) {
+            nextDb.customSilhouettes[packKey][asp] = structuredClone(svgData);
+          }
+        });
       }
     });
   }

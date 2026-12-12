@@ -14,8 +14,20 @@ import {
 } from '../terminal.js';
 import {
   getSpeciesSpec,
-  normalizePostureForSpecies
+  normalizePostureForSpecies,
+  normalizeSpeciesDef,
+  syncCustomSpeciesCatalog,
+  getCustomSpeciesFallbackMap
 } from '../species.js';
+import {
+  syncCustomSilhouettesRegistry
+} from '../loader.js';
+import {
+  normalizeVehicleArchetypeDef,
+  syncCustomVehicleArchetypes,
+  getCustomVehicleFallbackMap,
+  VEHICLE_ARCHETYPES
+} from '../vehicles.js';
 import { normalizeMedicalState } from '../medical.js';
 import { normalizeDecisionState } from '../decision.js';
 import { normalizeMoveQueue } from '../movement.js';
@@ -48,8 +60,32 @@ const DM_STRING_FIELDS = new Set([
   'choke', 'dragModel', 'propellantClass', 'bulletType', 'bodyArmor', 'helmet', 'visionOptic', 'ppeGear',
   'ambientLight', 'category', 'delivery', 'launcherCaliber', 'detonateOnImpact', 'era', 'grip', 'material',
   'swingDamageType', 'thrustDamageType', 'slot', 'coversMode', 'meltRisk',
-  'weaponCategory', 'bowProfile', 'martialArts'
+  'weaponCategory', 'bowProfile', 'martialArts',
+  'shortLabel', 'isAnimal', 'silhouetteBase', 'canShoot', 'canParryWeapon', 'canUseShield',
+  'defaultMeleeWeaponId', 'tokenEarShape', 'tokenColor', 'svgClass', 'dimsM', 'aeroStr', 'driveType',
+  'restraintLevel', 'engLabel', 'engFuel', 'engTorqueStr', 'engPowerStr', 'engRpmStr', 'transType',
+  'gearRatiosStr', 'transMiscStr', 'armorMmStr', 'hasEra', 'seatsSpec', 'mountsSpec'
 ]);
+
+function syncAllDynamicRegistries() {
+  syncCustomSpeciesCatalog(db.customSpecies || []);
+  syncCustomVehicleArchetypes(db.customVehicleArchetypes || []);
+  syncCustomSilhouettesRegistry(
+    db.customSilhouettes || {},
+    getCustomSpeciesFallbackMap(),
+    getCustomVehicleFallbackMap()
+  );
+  appHooks.refreshVehicleDropdowns?.();
+  appHooks.refreshAnimalSpeciesDropdown?.();
+}
+
+function splitNumList(str, fbArr = []) {
+  const nums = String(str || '')
+    .split(/[,/@\s]+/)
+    .map((s) => parseFloat(s.trim()))
+    .filter(Number.isFinite);
+  return fbArr.map((fb, i) => (Number.isFinite(nums[i]) ? nums[i] : fb));
+}
 
 function parseDataManagerFormEntry(targetKey, id, formData, prev = null, cloneFrom = null) {
   const entry = Object.assign({}, cloneFrom ? structuredClone(cloneFrom) : {}, formData, { id });
@@ -216,6 +252,151 @@ function parseDataManagerFormEntry(targetKey, id, formData, prev = null, cloneFr
     }
   }
 
+  if (targetKey === 'customSpecies') {
+    const isAnimal = formData.isAnimal !== 'false';
+    const rawPostures = Array.isArray(formData.spPostures) ? formData.spPostures : [];
+    const baseSpec = prev || cloneFrom || { postures: isAnimal ? ['Standing', 'Prone'] : ['Standing', 'Crouched', 'Prone'] };
+    const cleanId = prev ? prev.id : String(id || `sp_custom_${Date.now()}`).toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+    const stG = Number.isFinite(entry.groundYStanding) ? entry.groundYStanding : (baseSpec.groundYByPosture?.Standing ?? -48);
+    const prG = Number.isFinite(entry.groundYProne) ? entry.groundYProne : (baseSpec.groundYByPosture?.Prone ?? -14);
+    const stH = Number.isFinite(entry.maxHStanding) ? entry.maxHStanding : (baseSpec.maxHeightByPosture?.Standing ?? 84);
+    const prH = Number.isFinite(entry.maxHProne) ? entry.maxHeightByPosture?.Prone ?? 34 : 34;
+    const stM = Number.isFinite(entry.midHStanding) ? entry.midHStanding : (baseSpec.midHeightByPosture?.Standing ?? Math.round(stH * 0.55));
+    const stAim = Number.isFinite(entry.aimYStanding) ? entry.aimYStanding : (baseSpec.defaultAimYByPosture?.Standing ?? 0);
+    const prAim = Number.isFinite(entry.aimYProne) ? entry.aimYProne : (baseSpec.defaultAimYByPosture?.Prone ?? -2);
+    const stW = Number.isFinite(entry.boxWStanding) ? entry.boxWStanding : (baseSpec.boxWidthByPosture?.Standing ?? 125);
+    return normalizeSpeciesDef({
+      ...baseSpec,
+      id: cleanId,
+      key: cleanId,
+      name: String(formData.name || 'Custom Target').trim(),
+      shortLabel: String(formData.shortLabel || '').trim(),
+      isAnimal,
+      silhouetteBase: formData.silhouetteBase || (isAnimal ? 'canine' : 'human'),
+      canShoot: formData.canShoot === 'true',
+      canParryWeapon: formData.canParryWeapon === 'true',
+      canUseShield: formData.canUseShield === 'true',
+      refHeightCm: entry.refHeightCm,
+      defaultHeightCm: entry.defaultHeightCm,
+      defaultMassKg: entry.defaultMassKg,
+      defaultStrength: entry.defaultStrength,
+      defaultAgility: entry.defaultAgility,
+      defaultEndurance: entry.defaultEndurance,
+      defaultSkill: entry.defaultSkill,
+      defaultMeleeSkill: entry.defaultMeleeSkill,
+      defaultMarksmanship: entry.defaultMarksmanship,
+      defaultArcherySkill: entry.defaultArcherySkill,
+      defaultThrowSkill: entry.defaultThrowSkill,
+      defaultMeleeWeaponId: formData.defaultMeleeWeaponId || 'mwpn_unarmed',
+      moveSpeedsMs: {
+        walk: entry.walkMs,
+        tactical: entry.tacticalMs,
+        sprint: entry.sprintMs
+      },
+      postures: rawPostures.length > 0 ? rawPostures : (isAnimal ? ['Standing', 'Prone'] : ['Standing', 'Crouched', 'Prone']),
+      postureSpeedMult: {
+        Standing: 1.0,
+        Crouched: Number.isFinite(entry.multCrouched) ? entry.multCrouched : 0.58,
+        Prone: Number.isFinite(entry.multProne) ? entry.multProne : 0.24
+      },
+      groundYByPosture: Object.assign({}, baseSpec.groundYByPosture, { Standing: stG, Prone: prG }),
+      maxHeightByPosture: Object.assign({}, baseSpec.maxHeightByPosture, { Standing: stH, Prone: prH }),
+      midHeightByPosture: Object.assign({}, baseSpec.midHeightByPosture, { Standing: stM }),
+      defaultAimYByPosture: Object.assign({}, baseSpec.defaultAimYByPosture, { Standing: stAim, Prone: prAim }),
+      boxWidthByPosture: Object.assign({}, baseSpec.boxWidthByPosture, { Standing: stW }),
+      tokenSpec: {
+        widthM: entry.tokenWidthM,
+        lengthM: entry.tokenLengthM,
+        headR: entry.tokenHeadR,
+        headOffsetM: entry.tokenHeadOffsetM,
+        earShape: formData.tokenEarShape || 'pointed',
+        color: formData.tokenColor || null
+      }
+    });
+  }
+
+  if (targetKey === 'customVehicleArchetypes') {
+    const cleanId = prev ? prev.id : String(id || `varch_${Date.now()}`).toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+    const [lenM, widM, hM] = splitNumList(formData.dimsM, [4.75, 1.84, 1.44]);
+    const [dragCd, fArea] = splitNumList(formData.aeroStr, [0.30, 2.28]);
+    const [pkTorq, pkTorqRpm] = splitNumList(formData.engTorqueStr, [320, 2600]);
+    const [pkPwr, pkPwrRpm] = splitNumList(formData.engPowerStr, [165, 5600]);
+    const [idRpm, stRpm, rdRpm] = splitNumList(formData.engRpmStr, [750, 560, 6500]);
+    const gearRatios = String(formData.gearRatiosStr || '')
+      .split(',')
+      .map((s) => parseFloat(s.trim()))
+      .filter((n) => Number.isFinite(n) && n >= 0.4 && n <= 18.0);
+    const [revR, finD, effT, shfT] = splitNumList(formData.transMiscStr, [3.45, 3.65, 0.88, 0.28]);
+    const [fMm, sMm, rMm, tpMm] = splitNumList(formData.armorMmStr, [1.4, 1.1, 1.1, 0.9]);
+    const seats = String(formData.seatsSpec || '')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const [roleRaw, lblRaw, expRaw] = line.split(':').map((x) => x.trim());
+        return { role: roleRaw || 'passenger', label: lblRaw || roleRaw || 'Seat', exposed: expRaw === 'exposed', hatchCanOpen: false };
+      });
+    const defaultMounts = String(formData.mountsSpec || '')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const [slotRaw, wpnRaw, lblRaw] = line.split(':').map((x) => x.trim());
+        return { slot: slotRaw || 'pintle', weaponId: wpnRaw || 'vw_m2hb_50', label: lblRaw || 'Weapon Mount', stabilizer: 'none', traverseRateDegS: 45, poweredTraverse: false, baseReloadSec: 6, roundsReady: 40 };
+      });
+    return normalizeVehicleArchetypeDef({
+      id: cleanId,
+      key: cleanId,
+      name: String(formData.name || 'Custom Vehicle').trim(),
+      category: formData.category === 'military' ? 'military' : 'civilian',
+      silhouetteBase: formData.silhouetteBase || 'sedan',
+      svgClass: String(formData.svgClass || '').trim() || cleanId,
+      massKg: entry.massKg,
+      lengthM: lenM,
+      widthM: widM,
+      heightM: hM,
+      wheelbaseM: entry.wheelbaseM,
+      trackWidthM: entry.trackWidthM,
+      cgHeightM: entry.cgHeightM,
+      wheelRadiusM: entry.wheelRadiusM,
+      groundClearanceM: entry.groundClearanceM,
+      dragCd,
+      frontalAreaM2: fArea,
+      crumpleStiffnessKNm: entry.crumpleStiffnessKNm,
+      driveType: formData.driveType || 'fwd',
+      isTracked: formData.driveType === 'tracked',
+      wheelCount: entry.wheelCount,
+      restraintLevel: formData.restraintLevel || 'airbag_belt',
+      hasAbs: Boolean(formData.hasAbs),
+      hasEsc: Boolean(formData.hasEsc),
+      runFlatTires: Boolean(formData.runFlatTires),
+      maxSteerDeg: entry.maxSteerDeg,
+      maxBrakeDecelG: entry.maxBrakeDecelG,
+      engine: {
+        label: String(formData.engLabel || 'Engine').trim(),
+        fuelType: formData.engFuel || 'gasoline',
+        peakTorqueNm: pkTorq,
+        peakTorqueRpm: pkTorqRpm,
+        peakPowerKw: pkPwr,
+        peakPowerRpm: pkPwrRpm,
+        idleRpm: idRpm,
+        stallRpm: stRpm,
+        redlineRpm: rdRpm
+      },
+      transmission: {
+        type: formData.transType || 'auto',
+        gearRatios: gearRatios.length > 0 ? gearRatios : [3.75, 2.22, 1.48, 1.12, 0.88],
+        reverseRatio: revR,
+        finalDrive: finD,
+        efficiency: effT,
+        shiftTimeSec: shfT
+      },
+      armorSummary: { frontMm: fMm, sideMm: sMm, rearMm: rMm, roofMm: tpMm, hasEra: formData.hasEra === 'true' },
+      seats: seats.length > 0 ? seats : undefined,
+      defaultMounts
+    });
+  }
+
   return entry;
 }
 
@@ -251,6 +432,17 @@ function cleanupDeletedDataReferences(targetKey, deletedIds) {
     db.combatants.forEach((c) => {
       if (deletedIds.has(c.shieldId)) c.shieldId = 'shd_none';
     });
+  } else if (targetKey === 'customSpecies') {
+    db.combatants.forEach((c) => {
+      if (deletedIds.has(c.species)) c.species = 'human';
+    });
+    if (db.customSilhouettes) {
+      deletedIds.forEach((spId) => {
+        Object.keys(db.customSilhouettes).forEach((pk) => {
+          if (pk.startsWith(`${String(spId).toLowerCase()}/`)) delete db.customSilhouettes[pk];
+        });
+      });
+    }
   } else if (targetKey === 'armors') {
     db.combatants.forEach((c) => {
       if (deletedIds.has(c.bodyArmor)) c.bodyArmor = 'none';
@@ -314,6 +506,45 @@ export function refreshDataManager() {
     appState.dmActiveTab,
     appState.dmSelectedId,
     {
+      onUploadSilhouette(packKey, aspect, parsedSvg, mirrorAspect = null) {
+        if (!db.customSilhouettes || typeof db.customSilhouettes !== 'object') db.customSilhouettes = {};
+        if (!db.customSilhouettes[packKey]) db.customSilhouettes[packKey] = {};
+        db.customSilhouettes[packKey][aspect] = parsedSvg;
+        if (mirrorAspect) {
+          let mMarkup = `<g transform="scale(-1, 1)">${parsedSvg.markup}</g>`;
+          if (packKey.startsWith('vehicles/')) {
+            mMarkup = mMarkup
+              .replace(/data-wheel-key="fl"/g, 'data-wheel-key="__tmp_fr__"')
+              .replace(/data-wheel-key="fr"/g, 'data-wheel-key="fl"')
+              .replace(/data-wheel-key="__tmp_fr__"/g, 'data-wheel-key="fr"')
+              .replace(/data-wheel-key="rl"/g, 'data-wheel-key="__tmp_rr__"')
+              .replace(/data-wheel-key="rr"/g, 'data-wheel-key="rl"')
+              .replace(/data-wheel-key="__tmp_rr__"/g, 'data-wheel-key="rr"');
+          }
+          db.customSilhouettes[packKey][mirrorAspect] = { viewBox: parsedSvg.viewBox, markup: mMarkup };
+        }
+        syncAllDynamicRegistries();
+        persistAndRefresh();
+        refreshDataManager();
+        appHooks.refreshBallisticsView();
+        appHooks.refreshVehiclesView?.();
+      },
+      onClearSilhouette(packKey, aspect) {
+        if (db.customSilhouettes?.[packKey]?.[aspect]) {
+          delete db.customSilhouettes[packKey][aspect];
+          if (Object.keys(db.customSilhouettes[packKey]).length === 0) {
+            delete db.customSilhouettes[packKey];
+          }
+          syncAllDynamicRegistries();
+          persistAndRefresh();
+          refreshDataManager();
+          appHooks.refreshBallisticsView();
+          appHooks.refreshVehiclesView?.();
+        }
+      },
+      onOpenStudio(opts) {
+        appHooks.openSilhouetteStudio?.(opts);
+      },
       onEditConditions(charId) {
         document.getElementById('data-modal')?.classList.add('hidden');
         appHooks.openMedicalModal?.(charId);
@@ -337,13 +568,14 @@ export function refreshDataManager() {
           db[targetKey].push(entry);
         }
         if (targetKey === 'armors') syncArmorCatalog(db.armors);
+        if (targetKey === 'customSpecies' || targetKey === 'customVehicleArchetypes') syncAllDynamicRegistries();
 
         const extraAmmoCount = commitStagedAiAmmo();
         appState.dmAiStatus = extraAmmoCount > 0
           ? { msg: `Saved "${entry.name || entry.label || id}" + ${extraAmmoCount} matching ammunition load${extraAmmoCount === 1 ? '' : 's'}.`, kind: 'ok' }
           : { msg: '', kind: '' };
 
-        appState.dmSelectedId = id;
+        appState.dmSelectedId = entry.id;
         appState.lastSimResult = null;
         appHooks.syncTargetControls();
         persistAndRefresh();
@@ -369,8 +601,9 @@ export function refreshDataManager() {
           db[targetKey].push(entry);
         }
         if (targetKey === 'armors') syncArmorCatalog(db.armors);
+        if (targetKey === 'customSpecies' || targetKey === 'customVehicleArchetypes') syncAllDynamicRegistries();
 
-        appState.dmSelectedId = newId;
+        appState.dmSelectedId = entry.id;
         appState.lastSimResult = null;
         appHooks.syncTargetControls();
         persistAndRefresh();
@@ -393,6 +626,7 @@ export function refreshDataManager() {
         appState.dmAiStatus = { msg: '', kind: '' };
         db[targetKey] = db[targetKey].filter((it) => it.id !== id);
         cleanupDeletedDataReferences(targetKey, new Set([id]));
+        if (targetKey === 'customSpecies' || targetKey === 'customVehicleArchetypes') syncAllDynamicRegistries();
         appState.dmSelectedId = db[targetKey].at(0) ? db[targetKey].at(0).id : null;
 
         appState.lastSimResult = null;
@@ -427,6 +661,7 @@ export function refreshDataManager() {
         const deletedIds = new Set(toDelete.map((x) => x.id));
         db[targetKey] = toKeep;
         cleanupDeletedDataReferences(targetKey, deletedIds);
+        if (targetKey === 'customSpecies' || targetKey === 'customVehicleArchetypes') syncAllDynamicRegistries();
         appState.dmSelectedId = db[targetKey].at(0) ? db[targetKey].at(0).id : null;
 
         appState.lastSimResult = null;
@@ -459,7 +694,7 @@ export function bindDataModalsEvents() {
   });
 
   document.getElementById('btn-dm-delete-all-data')?.addEventListener('click', () => {
-    const allKeys = ['weapons', 'ammo', 'meleeWeapons', 'shields', 'armors', 'explosives', 'environments', 'combatants'];
+    const allKeys = ['weapons', 'ammo', 'meleeWeapons', 'shields', 'armors', 'explosives', 'environments', 'customSpecies', 'customVehicleArchetypes', 'combatants'];
     const plan = [];
     let totalDelete = 0;
     let totalKeep = 0;
@@ -506,6 +741,8 @@ export function bindDataModalsEvents() {
       db.map.activeExplosives = [];
       db.map.activeBullets = [];
     }
+    db.customSilhouettes = {};
+    syncAllDynamicRegistries();
     clearSimState();
     appState.lastMeleePanelResult = null;
     const activeTargetKey = appState.dmActiveTab === 'characters' ? 'combatants' : appState.dmActiveTab;
@@ -801,6 +1038,7 @@ export function bindDataModalsEvents() {
     document.getElementById('inventory-modal')?.classList.add('hidden');
     document.getElementById('import-modal')?.classList.add('hidden');
     appState.dmSelectedId = db.combatants.at(0) ? db.combatants.at(0).id : null;
+    syncAllDynamicRegistries();
     appHooks.syncEnvStateToDom();
     appHooks.syncTargetControls();
     persistAndRefresh();
@@ -820,6 +1058,7 @@ export function bindDataModalsEvents() {
     document.getElementById('inventory-modal')?.classList.add('hidden');
     appState.dmSelectedId = db.combatants.at(0) ? db.combatants.at(0).id : null;
     appHooks.resetSimulatorInputs();
+    syncAllDynamicRegistries();
     appHooks.syncEnvStateToDom();
     appHooks.syncTargetControls();
     persistAndRefresh();

@@ -4,7 +4,7 @@ import {
   COVER_HEIGHT_TIERS
 } from '../terminal.js';
 import {
-  SPECIES_CATALOG,
+  getAllSpeciesCatalog,
   getSpeciesSpec,
   normalizePostureForSpecies
 } from '../species.js';
@@ -1057,11 +1057,19 @@ export function bindMapPanelEvents() {
 
 
   const animalSpSelect = document.getElementById('tracker-animal-species');
-  if (animalSpSelect && animalSpSelect.options.length === 0) {
-    Object.values(SPECIES_CATALOG).filter((sp) => sp.isAnimal).forEach((sp) => {
+  const populateAnimalSpeciesDropdown = () => {
+    if (!animalSpSelect) return;
+    const prev = animalSpSelect.value;
+    animalSpSelect.replaceChildren();
+    Object.values(getAllSpeciesCatalog()).filter((sp) => sp.isAnimal).forEach((sp) => {
       animalSpSelect.add(new Option(sp.label, sp.key));
     });
-  }
+    if (prev && Array.from(animalSpSelect.options).some((o) => o.value === prev)) {
+      animalSpSelect.value = prev;
+    }
+  };
+  populateAnimalSpeciesDropdown();
+  appHooks.refreshAnimalSpeciesDropdown = populateAnimalSpeciesDropdown;
   document.getElementById('btn-add-animal')?.addEventListener('click', () => {
     const spKey = animalSpSelect?.value || 'canine';
     const sp = getSpeciesSpec(spKey);

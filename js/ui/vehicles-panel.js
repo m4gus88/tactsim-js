@@ -9,6 +9,7 @@ import {
   VEHICLE_MANEUVER_MODES,
   DRIVER_DISTRACTION_PRESETS,
   SURFACE_TYPES,
+  getAllVehicleArchetypes,
   getEffectiveVehicleSpec,
   computeDriverEffectiveness
 } from '../vehicles.js';
@@ -25,6 +26,25 @@ import { resolveVehicleAspectFromAzimuth, evaluateVehicleCrewReadiness } from '.
 
 let selectsInitialized = false;
 let silRenderSeq = 0;
+
+export function refreshVehicleArchetypeSelects() {
+  const archSel = document.getElementById('veh-spawn-arch');
+  const vedArchSel = document.getElementById('ved-arch');
+  const fill = (sel) => {
+    if (!sel) return;
+    const prev = sel.value;
+    sel.replaceChildren();
+    Object.values(getAllVehicleArchetypes()).forEach((a) => {
+      const opt = document.createElement('option');
+      opt.value = a.key;
+      opt.textContent = `${a.category === 'military' ? '[MIL] ' : '[CIV] '}${a.label}${a.isCustom ? ' [Custom]' : ''}`;
+      sel.appendChild(opt);
+    });
+    if (prev && Array.from(sel.options).some((o) => o.value === prev)) sel.value = prev;
+  };
+  fill(archSel);
+  fill(vedArchSel);
+}
 
 export function ensureVehicleSelectsPopulated() {
   if (selectsInitialized) return;
@@ -83,14 +103,7 @@ export function ensureVehicleSelectsPopulated() {
     });
   }
 
-  Object.values(VEHICLE_ARCHETYPES).forEach((a) => {
-    const opt = document.createElement('option');
-    opt.value = a.key;
-    opt.textContent = `${a.category === 'military' ? '[MIL] ' : '[CIV] '}${a.label}`;
-    archSel.appendChild(opt);
-    if (vedArchSel) vedArchSel.appendChild(opt.cloneNode(true));
-  });
-
+  refreshVehicleArchetypeSelects();
   if (vedSvgSel) {
     Object.entries(VEHICLE_SILHOUETTE_TYPES).forEach(([k, lbl]) => {
       const opt = document.createElement('option');
@@ -153,7 +166,13 @@ export function populateVehicleEditorModal(vehicle, overrideSpec = null) {
   document.getElementById('ved-name').value = vehicle.name || '';
   document.getElementById('ved-faction').value = vehicle.faction || 'neutral';
   document.getElementById('ved-arch').value = overrideSpec?.key || vehicle.archetypeKey || 'civ_sedan';
-  document.getElementById('ved-svg-class').value = spec.svgClass || 'sedan';
+  const vedSvg = document.getElementById('ved-svg-class');
+  if (vedSvg) {
+    if (spec.svgClass && !Array.from(vedSvg.options).some((o) => o.value === spec.svgClass)) {
+      vedSvg.add(new Option(`Custom Pack (${spec.svgClass})`, spec.svgClass));
+    }
+    vedSvg.value = spec.svgClass || 'sedan';
+  }
 
   document.getElementById('ved-eng-label').value = spec.engine.label || '';
   document.getElementById('ved-eng-fuel').value = spec.engine.fuelType || 'gasoline';

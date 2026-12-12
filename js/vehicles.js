@@ -790,15 +790,152 @@ export function createDefaultVehicleModules(arch) {
   return mods;
 }
 
+let customVehicleArchetypesMap = {};
+
+/**
+ * Normalize a custom Vehicle Archetype definition to match `VEHICLE_ARCHETYPES` schema.
+ */
+export function normalizeVehicleArchetypeDef(raw, idx = 0) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const baseKey = VEHICLE_ARCHETYPES[src.baseArchetype] ? src.baseArchetype : (VEHICLE_ARCHETYPES[src.key] ? src.key : 'civ_sedan');
+  const base = VEHICLE_ARCHETYPES[baseKey] || VEHICLE_ARCHETYPES.civ_sedan;
+  const rawId = String(src.id || src.key || `varch_custom_${idx + 1}`).toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+  const label = String(src.name || src.label || `Custom Vehicle ${idx + 1}`).trim() || `Custom Vehicle ${idx + 1}`;
+  const silBase = VEHICLE_SILHOUETTE_TYPES[src.silhouetteBase] ? src.silhouetteBase : (VEHICLE_SILHOUETTE_TYPES[src.svgClass] ? src.svgClass : base.svgClass);
+  const svgClass = String(src.svgClass || rawId).toLowerCase().replace(/[^a-z0-9_-]/g, '_') || silBase;
+
+  const validRatios = Array.isArray(src.transmission?.gearRatios) && src.transmission.gearRatios.length > 0
+    ? src.transmission.gearRatios.map((r) => clamp(Number(r) || 1.5, 0.4, 18.0))
+    : base.transmission.gearRatios.slice();
+  const driveType = ['fwd', 'rwd', 'awd', '4wd', 'tracked', 'moto'].includes(src.driveType) ? src.driveType : base.driveType;
+  const isTracked = src.isTracked !== undefined ? Boolean(src.isTracked) : (driveType === 'tracked');
+  const defaultSeats = Array.isArray(src.seats) && src.seats.length > 0
+    ? src.seats.map((s) => ({
+        role: ['driver', 'gunner', 'commander', 'loader', 'passenger'].includes(s?.role) ? s.role : 'passenger',
+        label: String(s?.label || s?.role || 'Crew').trim(),
+        exposed: Boolean(s?.exposed),
+        hatchCanOpen: Boolean(s?.hatchCanOpen)
+      }))
+    : structuredClone(base.seats || [{ role: 'driver', label: 'Driver', exposed: false, hatchCanOpen: false }]);
+
+  const defaultMounts = Array.isArray(src.defaultMounts)
+    ? src.defaultMounts.map((m) => ({
+        slot: String(m?.slot || 'main_gun'),
+        label: String(m?.label || 'Mount'),
+        weaponId: String(m?.weaponId || 'vw_m2hb_50'),
+        ammoKey: m?.ammoKey || null,
+        stabilizer: ['none', '1axis', '2axis'].includes(m?.stabilizer) ? m.stabilizer : 'none',
+        traverseRateDegS: clamp(Number(m?.traverseRateDegS) || 40, 2, 180),
+        poweredTraverse: Boolean(m?.poweredTraverse),
+        autoloader: Boolean(m?.autoloader),
+        baseReloadSec: clamp(Number(m?.baseReloadSec) || 6, 0.5, 30),
+        roundsReady: Math.max(1, Math.round(Number(m?.roundsReady) || 40))
+      }))
+    : structuredClone(base.defaultMounts || []);
+
+  return {
+    id: rawId,
+    key: rawId,
+    name: label,
+    label,
+    isCustom: true,
+    category: src.category === 'military' ? 'military' : 'civilian',
+    svgClass,
+    silhouetteBase: silBase,
+    massKg: clamp(Number(src.massKg) || base.massKg, 80, 120000),
+    lengthM: clamp(Number(src.lengthM) || base.lengthM, 1.5, 22),
+    widthM: clamp(Number(src.widthM) || base.widthM, 0.5, 5.5),
+    heightM: clamp(Number(src.heightM) || base.heightM, 0.8, 5.5),
+    wheelbaseM: clamp(Number(src.wheelbaseM) || base.wheelbaseM, 1.0, 14),
+    trackWidthM: clamp(Number(src.trackWidthM) || base.trackWidthM, 0.35, 4.5),
+    cgHeightM: clamp(Number(src.cgHeightM) || base.cgHeightM, 0.25, 2.8),
+    dragCd: clamp(Number(src.dragCd) || base.dragCd, 0.16, 1.4),
+    frontalAreaM2: clamp(Number(src.frontalAreaM2) || base.frontalAreaM2, 0.4, 15),
+    wheelRadiusM: clamp(Number(src.wheelRadiusM) || base.wheelRadiusM, 0.18, 0.95),
+    groundClearanceM: clamp(Number(src.groundClearanceM) || base.groundClearanceM || 0.20, 0.05, 1.2),
+    crumpleStiffnessKNm: clamp(Number(src.crumpleStiffnessKNm) || base.crumpleStiffnessKNm || 420, 80, 15000),
+    restraintLevel: ['none', 'belt', 'airbag_belt', 'harness_4pt'].includes(src.restraintLevel) ? src.restraintLevel : base.restraintLevel,
+    driveType,
+    isTracked,
+    wheelCount: Math.max(2, Math.min(12, Math.round(Number(src.wheelCount) || base.wheelCount || 4))),
+    runFlatTires: src.runFlatTires !== undefined ? Boolean(src.runFlatTires) : Boolean(base.runFlatTires),
+    hasAbs: src.hasAbs !== undefined ? Boolean(src.hasAbs) : Boolean(base.hasAbs),
+    hasEsc: src.hasEsc !== undefined ? Boolean(src.hasEsc) : Boolean(base.hasEsc),
+    maxSteerDeg: clamp(Number(src.maxSteerDeg) || base.maxSteerDeg, 14, 55),
+    maxBrakeDecelG: clamp(Number(src.maxBrakeDecelG) || base.maxBrakeDecelG, 0.25, 1.55),
+    engine: {
+      label: String(src.engine?.label || base.engine.label),
+      fuelType: ['gasoline', 'diesel', 'turbine', 'electric'].includes(src.engine?.fuelType) ? src.engine.fuelType : base.engine.fuelType,
+      peakTorqueNm: clamp(Number(src.engine?.peakTorqueNm) || base.engine.peakTorqueNm, 40, 8000),
+      peakTorqueRpm: clamp(Number(src.engine?.peakTorqueRpm) || base.engine.peakTorqueRpm, 800, 14000),
+      peakPowerKw: clamp(Number(src.engine?.peakPowerKw) || base.engine.peakPowerKw, 15, 3500),
+      peakPowerRpm: clamp(Number(src.engine?.peakPowerRpm) || base.engine.peakPowerRpm, 1200, 16000),
+      idleRpm: clamp(Number(src.engine?.idleRpm) || base.engine.idleRpm, 400, 2500),
+      stallRpm: clamp(Number(src.engine?.stallRpm) || base.engine.stallRpm, 250, 1800),
+      redlineRpm: clamp(Number(src.engine?.redlineRpm) || base.engine.redlineRpm, 1800, 18000),
+      flywheelInertiaKgM2: clamp(Number(src.engine?.flywheelInertiaKgM2) || base.engine.flywheelInertiaKgM2 || 0.24, 0.05, 5.0)
+    },
+    transmission: {
+      type: ['auto', 'manual', 'hydrostatic'].includes(src.transmission?.type) ? src.transmission.type : base.transmission.type,
+      gearRatios: validRatios,
+      reverseRatio: clamp(Number(src.transmission?.reverseRatio) || base.transmission.reverseRatio, 0, 18),
+      finalDrive: clamp(Number(src.transmission?.finalDrive) || base.transmission.finalDrive, 1.0, 12.0),
+      efficiency: clamp(Number(src.transmission?.efficiency) || base.transmission.efficiency, 0.55, 0.98),
+      shiftTimeSec: clamp(Number(src.transmission?.shiftTimeSec) || base.transmission.shiftTimeSec, 0.05, 1.5)
+    },
+    armorSummary: {
+      frontMm: Number.isFinite(Number(src.armorSummary?.frontMm)) ? Math.max(0.5, Number(src.armorSummary.frontMm)) : base.armorSummary.frontMm,
+      sideMm: Number.isFinite(Number(src.armorSummary?.sideMm)) ? Math.max(0.5, Number(src.armorSummary.sideMm)) : base.armorSummary.sideMm,
+      rearMm: Number.isFinite(Number(src.armorSummary?.rearMm)) ? Math.max(0.5, Number(src.armorSummary.rearMm)) : base.armorSummary.rearMm,
+      roofMm: Number.isFinite(Number(src.armorSummary?.roofMm)) ? Math.max(0, Number(src.armorSummary.roofMm)) : base.armorSummary.roofMm,
+      glassType: String(src.armorSummary?.glassType || base.armorSummary?.glassType || 'tempered'),
+      hasEra: src.armorSummary?.hasEra !== undefined ? Boolean(src.armorSummary.hasEra) : Boolean(base.armorSummary?.hasEra)
+    },
+    seats: defaultSeats,
+    defaultMounts
+  };
+}
+
+export function syncCustomVehicleArchetypes(list = []) {
+  const next = {};
+  (Array.isArray(list) ? list : []).forEach((item, idx) => {
+    const norm = normalizeVehicleArchetypeDef(item, idx);
+    if (norm.key && !VEHICLE_ARCHETYPES[norm.key]) {
+      next[norm.key] = norm;
+    }
+  });
+  customVehicleArchetypesMap = next;
+  return customVehicleArchetypesMap;
+}
+
+export function getAllVehicleArchetypes() {
+  return Object.assign({}, VEHICLE_ARCHETYPES, customVehicleArchetypesMap);
+}
+
+export function getVehicleArchetype(key) {
+  const k = typeof key === 'string' ? key.trim() : '';
+  return customVehicleArchetypesMap[k] || VEHICLE_ARCHETYPES[k] || VEHICLE_ARCHETYPES.civ_sedan;
+}
+
+export function getCustomVehicleFallbackMap() {
+  const out = {};
+  Object.values(customVehicleArchetypesMap).forEach((arch) => {
+    if (arch.svgClass && !VEHICLE_SILHOUETTE_TYPES[arch.svgClass]) {
+      out[arch.svgClass] = arch.silhouetteBase || 'sedan';
+    }
+  });
+  return out;
+}
+
 /**
  * Resolve effective chassis, engine, gearbox, and armor specs by merging optional user `customSpec`
- * overrides onto the base `VEHICLE_ARCHETYPES` template.
+ * overrides onto the base `VEHICLE_ARCHETYPES` (or custom archetype) template.
  */
 export function getEffectiveVehicleSpec(vehicleOrKey) {
   if (!vehicleOrKey || typeof vehicleOrKey === 'string') {
-    return VEHICLE_ARCHETYPES[vehicleOrKey] || VEHICLE_ARCHETYPES.civ_sedan;
+    return getVehicleArchetype(vehicleOrKey);
   }
-  const base = VEHICLE_ARCHETYPES[vehicleOrKey.archetypeKey] || VEHICLE_ARCHETYPES.civ_sedan;
+  const base = getVehicleArchetype(vehicleOrKey.archetypeKey);
   const cs = vehicleOrKey.customSpec;
   if (!cs || typeof cs !== 'object') return base;
 
@@ -810,7 +947,7 @@ export function getEffectiveVehicleSpec(vehicleOrKey) {
   const isTracked = cs.isTracked !== undefined ? Boolean(cs.isTracked) : (driveType === 'tracked');
   return {
     ...base,
-    svgClass: VEHICLE_SILHOUETTE_TYPES[cs.svgClass] ? cs.svgClass : base.svgClass,
+    svgClass: (typeof cs.svgClass === 'string' && cs.svgClass.trim()) ? cs.svgClass.trim() : base.svgClass,
     massKg: clamp(Number(cs.massKg) || base.massKg, 80, 120000),
     lengthM: clamp(Number(cs.lengthM) || base.lengthM, 1.5, 22),
     widthM: clamp(Number(cs.widthM) || base.widthM, 0.5, 5.5),
@@ -862,7 +999,7 @@ export function getEffectiveVehicleSpec(vehicleOrKey) {
 }
 
 export function normalizeVehicleState(raw, idx = 0) {
-  const baseArch = VEHICLE_ARCHETYPES[raw?.archetypeKey] || VEHICLE_ARCHETYPES.civ_sedan;
+  const baseArch = getVehicleArchetype(raw?.archetypeKey);
   const customSpec = raw?.customSpec && typeof raw.customSpec === 'object' ? structuredClone(raw.customSpec) : null;
   const arch = getEffectiveVehicleSpec({ archetypeKey: baseArch.key, customSpec });
   const modsDef = createDefaultVehicleModules(arch);

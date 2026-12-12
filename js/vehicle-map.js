@@ -2,7 +2,7 @@
  * Procedural Winding Roadway / Chase Geometry & 2D Scaled SVG Renderer for `Vehicles` Mode.
  */
 
-import { VEHICLE_ARCHETYPES, getEffectiveVehicleSpec, SURFACE_TYPES, normalizeAngleDeg, shortestAngleDiffDeg } from './vehicles.js';
+import { getVehicleArchetype, getEffectiveVehicleSpec, SURFACE_TYPES, normalizeAngleDeg, shortestAngleDiffDeg } from './vehicles.js';
 import { createSvgEl } from './map/state.js';
 import {
   getSeededRoadNetwork,
@@ -743,7 +743,7 @@ export function renderVehicleMapSvg(svgEl, db, state, onSelectVehicle, options =
   // Live Ambient Road Traffic Vehicles
   const trfGroup = createSvgEl('g', {}, svgEl);
   (vm.traffic || []).forEach((t) => {
-    const tArch = VEHICLE_ARCHETYPES[t.archetypeKey] || VEHICLE_ARCHETYPES.civ_sedan;
+    const tArch = getVehicleArchetype(t.archetypeKey);
     const isSel = !playerMode && t.id === vm.selectedTrafficId;
     const tw = Math.max(tArch.widthM || 1.85, 1.0 * scaleTag * 0.45);
     const tl = Math.max(tArch.lengthM || 4.6, 2.0 * scaleTag * 0.45);

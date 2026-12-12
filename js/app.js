@@ -32,6 +32,7 @@ import { bindCoercionModalEvents } from './app/modals-coercion.js';
 import { bindInterrogationModalEvents } from './app/modals-interrogation.js';
 import { bindSurvivalModalEvents } from './app/modals-survival.js';
 import { bindDataModalsEvents } from './app/modals-data.js';
+import { bindSilhouetteStudioEvents } from './app/silhouette-studio.js';
 import { bindNotebookModalEvents } from './app/modals-notebook.js';
 
 function bindTopbarShellEvents() {
@@ -118,6 +119,7 @@ async function init() {
       mountId: 'mount-modals',
       urls: [
         'partials/modals/data-manager.html',
+        'partials/modals/silhouette-studio.html',
         'partials/modals/action-queue.html',
         'partials/modals/medical.html',
         'partials/modals/notebook.html',
@@ -188,6 +190,7 @@ async function init() {
   bindInterrogationModalEvents();
   bindSurvivalModalEvents();
   bindDataModalsEvents();
+  bindSilhouetteStudioEvents();
   bindNotebookModalEvents();
   syncEnvStateToDom();
   syncTargetControls();

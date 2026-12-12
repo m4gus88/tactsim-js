@@ -1,4 +1,4 @@
-import { loadSilhouetteSvg } from '../loader.js';
+import { loadSilhouetteSvg, onSilhouetteRegistryChange } from '../loader.js';
 import {
   HUMAN_STANCE_PRESETS,
   getSpeciesSpec,
@@ -1140,6 +1140,7 @@ export function renderWoundProfileSVG(terminal, hitZone, containerId = 'wound-pr
 
 
 export const silhouetteEvalCache = new Map();
+onSilhouetteRegistryChange(() => silhouetteEvalCache.clear());
 
 function ensureHitScratchContainer() {
   let box = document.getElementById('svg-hit-scratch');

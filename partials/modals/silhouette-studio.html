@@ -1,0 +1,197 @@
+<div class="modal-backdrop hidden" id="silhouette-studio-modal">
+  <div class="modal-window ss-modal-window">
+    <div class="modal-header ss-header">
+      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+        <h2 id="ss-modal-title">Silhouette Studio</h2>
+        <span class="badge" id="ss-type-badge">Target</span>
+        <span class="muted-text" id="ss-pack-lbl" style="font-size:0.75rem;"></span>
+      </div>
+      <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-sm" id="btn-ss-save-angle" title="Save current angle SVG into database without closing">Save Angle</button>
+        <button type="button" class="btn btn-sm btn-primary" id="btn-ss-save-close" title="Save current angle and return to Data Manager">Save &amp; Close</button>
+        <button type="button" class="btn btn-sm" id="btn-ss-close">✕ Close</button>
+      </div>
+    </div>
+
+    <div class="ss-aspect-toolbar">
+      <div class="ss-pose-wrap hidden" id="ss-pose-wrap">
+        <label for="ss-pose-select">Pose:</label>
+        <select id="ss-pose-select" class="input-sm"></select>
+      </div>
+      <div class="ss-aspect-bar" id="ss-aspect-bar"></div>
+      <div class="ss-top-actions">
+        <button type="button" class="btn btn-sm" id="btn-ss-clone-starter" title="Reset this angle from the fallback starter pack">Load Starter</button>
+        <button type="button" class="btn btn-sm" id="btn-ss-mirror" title="Copy &amp; horizontally flip current angle onto its opposite Left/Right angle">Mirror → Opposite</button>
+        <button type="button" class="btn btn-sm" id="btn-ss-blank" title="Clear shapes on this angle to draw from scratch">Blank Angle</button>
+        <button type="button" class="btn btn-sm btn-accent-outline hidden" id="btn-ss-autofit" title="Compute Ground Y, Max Height, Aim Y &amp; Width bounds automatically from drawn outer shapes">Auto-Fit Bounds</button>
+      </div>
+    </div>
+
+    <div class="ss-body">
+      <!-- Left Column: Tools & Shapes -->
+      <div class="ss-col ss-left-col">
+        <div class="ss-sec-title">Drawing &amp; Inspection Tools</div>
+        <div class="ss-tool-grid" id="ss-tool-grid">
+          <button type="button" class="btn btn-sm active" data-ss-tool="select">Select / Drag</button>
+          <button type="button" class="btn btn-sm" data-ss-tool="polygon">Draw Polygon</button>
+          <button type="button" class="btn btn-sm" data-ss-tool="rect">Draw Rect</button>
+          <button type="button" class="btn btn-sm" data-ss-tool="ellipse">Draw Ellipse</button>
+          <button type="button" class="btn btn-sm btn-accent-outline ss-tool-wide" data-ss-tool="test">Test Ray Hit Click</button>
+        </div>
+
+        <div class="ss-sec-title">Active Target Layer</div>
+        <div class="ss-layer-switch" id="ss-layer-switch">
+          <button type="button" class="btn btn-tiny active" data-ss-layer="shell">Outer Zone / Armor</button>
+          <button type="button" class="btn btn-tiny" data-ss-layer="internal">X-Ray Anatomy / Module</button>
+          <button type="button" class="btn btn-tiny" data-ss-layer="detail">Detail Line</button>
+        </div>
+
+        <div class="ss-toggles">
+          <label class="checkbox-label"><input type="checkbox" id="ss-show-xray" checked /><span>Show X-Ray Overlay</span></label>
+          <label class="checkbox-label"><input type="checkbox" id="ss-show-grid" checked /><span>Show Metric Grid</span></label>
+        </div>
+
+        <div class="ss-sec-title">Shape Stack &amp; Order</div>
+        <div class="ss-order-bar">
+          <button type="button" class="btn btn-tiny" id="btn-ss-bring-fwd" title="Move selected shape forward (higher hit priority)">↑ Fwd</button>
+          <button type="button" class="btn btn-tiny" id="btn-ss-send-back" title="Move selected shape back">↓ Back</button>
+          <button type="button" class="btn btn-tiny" id="btn-ss-dup-shape" title="Duplicate selected shape">+ Dup</button>
+          <button type="button" class="btn btn-tiny btn-danger" id="btn-ss-del-shape" title="Delete selected shape">✕ Del</button>
+        </div>
+        <div class="ss-shape-list" id="ss-shape-list"></div>
+      </div>
+
+      <!-- Center Column: Interactive SVG Canvas -->
+      <div class="ss-canvas-col">
+        <div class="ss-canvas-wrap" id="ss-canvas-wrap">
+          <svg id="ss-canvas" class="ss-canvas" viewBox="-150 -150 300 300">
+            <g id="ss-grid-layer" pointer-events="none"></g>
+            <g id="ss-work-layer"></g>
+            <g id="ss-handles-layer"></g>
+          </svg>
+        </div>
+        <div class="ss-status-bar">
+          <span id="ss-coords-status">X: 0.0, Y: 0.0</span>
+          <span class="muted-text" id="ss-tool-hint">Click shape to select/drag handles • Shift+Click Test Ray to verify hitboxes</span>
+        </div>
+      </div>
+
+      <!-- Right Column: Property Inspector & Test Ray Readout -->
+      <div class="ss-col ss-right-col">
+        <div class="ss-sec-title">Selected Shape Attributes</div>
+        <div class="muted-text ss-insp-empty" id="ss-insp-empty">Select a shape on the canvas or shape list, or pick a Draw tool to create one.</div>
+
+        <!-- Target Outer Shell Inspector -->
+        <div class="ss-insp-group hidden" id="ss-insp-target-shell">
+          <div class="form-row"><label>Hit Zone</label>
+            <select id="ss-ts-zone" class="input-sm">
+              <option value="Head / Cranium">Head / Cranium</option>
+              <option value="Neck">Neck</option>
+              <option value="Thorax (Center Mass)">Thorax (Center Mass)</option>
+              <option value="Abdomen / Pelvis">Abdomen / Pelvis</option>
+              <option value="Arms / Weapon">Arms / Weapon</option>
+              <option value="Legs">Legs</option>
+            </select>
+          </div>
+          <div class="form-row"><label>Ray Depth (cm)</label><input type="number" id="ss-ts-depth" class="input-sm" min="1" max="180" step="0.5" value="22" /></div>
+          <div class="form-row"><label>Skin / Hide (cm)</label><input type="number" id="ss-ts-skin" class="input-sm" min="0" max="15" step="0.05" value="0.3" /></div>
+          <div class="form-row"><label>Fill Tissue</label><select id="ss-ts-tissue" class="input-sm"></select></div>
+          <div class="form-row"><label>Limb Key</label>
+            <select id="ss-ts-limb" class="input-sm">
+              <option value="">None (Body / Head)</option>
+              <option value="front_right">Front-Right / R Arm</option>
+              <option value="front_left">Front-Left / L Arm</option>
+              <option value="rear_right">Rear-Right / R Leg</option>
+              <option value="rear_left">Rear-Left / L Leg</option>
+              <option value="right_arm">Right Arm</option>
+              <option value="left_arm">Left Arm</option>
+              <option value="right_leg">Right Leg</option>
+              <option value="left_leg">Left Leg</option>
+            </select>
+          </div>
+          <div class="form-row"><label>Fill Color</label><input type="color" id="ss-ts-fill" value="#3b4654" /></div>
+        </div>
+
+        <!-- Target Organ Inspector -->
+        <div class="ss-insp-group hidden" id="ss-insp-target-organ">
+          <div class="form-row"><label>Organ / Bone</label><input type="text" id="ss-to-organ" class="input-sm" placeholder="e.g. Heart, Lung, Brain" /></div>
+          <div class="form-row"><label>Tissue Type</label><select id="ss-to-tissue" class="input-sm"></select></div>
+          <div class="form-row"><label>Z Start (cm)</label><input type="number" id="ss-to-z0" class="input-sm" min="0" max="150" step="0.2" value="4.0" /></div>
+          <div class="form-row"><label>Z End (cm)</label><input type="number" id="ss-to-z1" class="input-sm" min="0.2" max="180" step="0.2" value="14.0" /></div>
+          <div class="form-row"><label>Limb Key</label><input type="text" id="ss-to-limb" class="input-sm" placeholder="optional" /></div>
+          <div class="form-row"><label>Fill Color</label><input type="color" id="ss-to-fill" value="#c93b4b" /></div>
+        </div>
+
+        <!-- Vehicle Outer Armor Inspector -->
+        <div class="ss-insp-group hidden" id="ss-insp-veh-armor">
+          <div class="form-row"><label>Armor Zone</label><input type="text" id="ss-va-zone" class="input-sm" placeholder="e.g. Glacis Plate, Side Door" /></div>
+          <div class="form-row"><label>Material</label><select id="ss-va-mat" class="input-sm"></select></div>
+          <div class="form-row"><label>Thickness (mm)</label><input type="number" id="ss-va-thick" class="input-sm" min="0.5" max="1500" step="0.5" value="4.0" /></div>
+          <div class="form-row"><label>Slope (°)</label><input type="number" id="ss-va-slope" class="input-sm" min="0" max="85" step="1" value="15" /></div>
+          <div class="form-row"><label>ERA Blocks</label>
+            <select id="ss-va-era" class="input-sm">
+              <option value="false">No</option>
+              <option value="true">Yes (ERA)</option>
+            </select>
+          </div>
+          <div class="form-row"><label>Wheel / Track</label>
+            <select id="ss-va-wheel" class="input-sm">
+              <option value="">None (Hull / Glass / Turret)</option>
+              <option value="fl">Front-Left Wheel (fl)</option>
+              <option value="fr">Front-Right Wheel (fr)</option>
+              <option value="rl">Rear-Left Wheel (rl)</option>
+              <option value="rr">Rear-Right Wheel (rr)</option>
+              <option value="left_track">Left Track</option>
+              <option value="right_track">Right Track</option>
+            </select>
+          </div>
+          <div class="form-row"><label>Fill Color</label><input type="color" id="ss-va-fill" value="#3b4757" /></div>
+        </div>
+
+        <!-- Vehicle Internal Module / Seat Inspector -->
+        <div class="ss-insp-group hidden" id="ss-insp-veh-internal">
+          <div class="form-row"><label>Internal Kind</label>
+            <select id="ss-vi-kind" class="input-sm">
+              <option value="module">Vehicle Subsystem Module</option>
+              <option value="seat">Crew Seat Station</option>
+            </select>
+          </div>
+          <div class="form-row" data-vi-mod="true"><label>Module Key</label>
+            <select id="ss-vi-mod" class="input-sm">
+              <option value="engine">Engine Block</option>
+              <option value="radiator">Radiator / Cooling</option>
+              <option value="transmission">Transmission / Gearbox</option>
+              <option value="fuel_tank">Fuel Cell / Tank</option>
+              <option value="ammo_rack">Ammo Rack / Stowage</option>
+              <option value="steering">Steering Rack / Servos</option>
+              <option value="optics_fcs">Optics / Fire Control</option>
+            </select>
+          </div>
+          <div class="form-row" data-vi-seat="true"><label>Seat Role</label>
+            <select id="ss-vi-seat" class="input-sm">
+              <option value="driver">Driver</option>
+              <option value="gunner">Gunner</option>
+              <option value="commander">Commander / Co-Driver</option>
+              <option value="loader">Loader</option>
+              <option value="passenger">Passenger</option>
+            </select>
+          </div>
+          <div class="form-row"><label>Display Label</label><input type="text" id="ss-vi-label" class="input-sm" placeholder="Engine Block / Driver" /></div>
+          <div class="form-row"><label>Depth Frac Start</label><input type="number" id="ss-vi-z0" class="input-sm" min="0" max="0.98" step="0.02" value="0.20" /></div>
+          <div class="form-row"><label>Depth Frac End</label><input type="number" id="ss-vi-z1" class="input-sm" min="0.02" max="1.0" step="0.02" value="0.80" /></div>
+          <div class="form-row"><label>Fill Color</label><input type="color" id="ss-vi-fill" value="#ef4444" /></div>
+        </div>
+
+        <div class="ss-sec-title" style="margin-top:8px;">Live Ray Hit Test</div>
+        <div class="veh-hit-readout ss-hit-readout" id="ss-hit-readout">Select "Test Ray Hit Click" tool and click anywhere on the silhouette to test penetration zones &amp; internals.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<template id="tpl-ss-shape-row">
+  <button type="button" class="ss-shape-row">
+    <span class="ss-shape-badge"></span>
+    <span class="ss-shape-name"></span>
+  </button>
+</template>

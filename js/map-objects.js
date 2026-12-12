@@ -6,7 +6,7 @@
 
 import { COVER_MATERIALS } from './terminal.js';
 import { ROAD_PRESETS, getSeededRoadNetwork, sampleRoadPoseAtY } from './vehicle-map.js';
-import { VEHICLE_ARCHETYPES, normalizeAngleDeg, shortestAngleDiffDeg } from './vehicles.js';
+import { getVehicleArchetype, normalizeAngleDeg, shortestAngleDiffDeg } from './vehicles.js';
 
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
@@ -847,7 +847,7 @@ export function normalizeChaseObject(raw, idx = 0) {
 
 export function detectVehicleChaseObjectCollision(vehicle, chaseObjects = [], prevPos = null) {
   if (!vehicle || !Array.isArray(chaseObjects) || chaseObjects.length === 0) return null;
-  const vehArch = VEHICLE_ARCHETYPES[vehicle.archetypeKey] || VEHICLE_ARCHETYPES.civ_sedan;
+  const vehArch = getVehicleArchetype(vehicle.archetypeKey);
   const vehRad = Math.max(vehArch.widthM, vehArch.lengthM * 0.52) * 0.52;
   const vx = vehicle.pos?.xM || 0;
   const vy = vehicle.pos?.yM || 0;
@@ -896,7 +896,7 @@ const TRAFFIC_ARCH_WEIGHTED = [
 
 export function normalizeTrafficVehicle(raw, idx = 0) {
   const t = raw && typeof raw === 'object' ? raw : {};
-  const arch = VEHICLE_ARCHETYPES[t.archetypeKey] || VEHICLE_ARCHETYPES.civ_sedan;
+  const arch = getVehicleArchetype(t.archetypeKey);
   const integrityPct = clamp(round1(Number.isFinite(Number(t.integrityPct)) ? Number(t.integrityPct) : 100), 0, 100);
   return {
     id: String(t.id || `trf_${idx + 1}`),
@@ -962,7 +962,7 @@ export function populateTrafficPack({
   const list = [];
   for (let i = 0; i < den.count; i++) {
     const archKey = TRAFFIC_ARCH_WEIGHTED[(i * 7 + 3) % TRAFFIC_ARCH_WEIGHTED.length];
-    const arch = VEHICLE_ARCHETYPES[archKey] || VEHICLE_ARCHETYPES.civ_sedan;
+    const arch = getVehicleArchetype(archKey);
     const isOpposite = flowMode === 'two_way' && (i % 2 === 1);
     const dirSign = isOpposite ? -1 : 1;
 
@@ -1171,7 +1171,7 @@ export function stepTrafficVehicles(traffic = [], {
  */
 export function detectVehicleTrafficCollision(vehicle, traffic = [], prevPos = null, prevTraffic = null) {
   if (!vehicle || !Array.isArray(traffic) || traffic.length === 0) return null;
-  const vArch = VEHICLE_ARCHETYPES[vehicle.archetypeKey] || VEHICLE_ARCHETYPES.civ_sedan;
+  const vArch = getVehicleArchetype(vehicle.archetypeKey);
   const vx = vehicle.pos?.xM || 0;
   const vy = vehicle.pos?.yM || 0;
   const px = prevPos?.xM ?? vx;
@@ -1182,7 +1182,7 @@ export function detectVehicleTrafficCollision(vehicle, traffic = [], prevPos = n
 
   for (const t of traffic) {
     if (!t || t.integrityPct <= 10) continue;
-    const tArch = VEHICLE_ARCHETYPES[t.archetypeKey] || VEHICLE_ARCHETYPES.civ_sedan;
+    const tArch = getVehicleArchetype(t.archetypeKey);
     const hitDist = (vArch.widthM + tArch.widthM) * 0.48 + 0.35;
     const longDist = (vArch.lengthM + tArch.lengthM) * 0.36;
     const thresh = Math.max(hitDist, longDist * 0.68);
