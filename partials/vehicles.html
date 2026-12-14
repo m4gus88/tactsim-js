@@ -255,7 +255,9 @@
             <input type="checkbox" id="veh-ctrl-handbrake" />
             <span>Handbrake (Drift)</span>
           </label>
-          <div style="display:flex; gap:6px; align-items:center;">
+          <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm hidden" id="btn-veh-n2o" title="Arm / Disarm Nitrous Oxide bottle (fires automatically >= 70% throttle)">N₂O: Off</button>
+            <button type="button" class="btn btn-sm hidden" id="btn-veh-lowrange" title="Toggle 2.42:1 Low-Range 4WD Transfer Case">4WD Low: Off</button>
             <label for="veh-ctrl-driver-skill" style="font-size:0.74rem; color:var(--text-muted);" title="Baseline driver skill (1-10) when no Combatant is in the Driver seat">Base Skill</label>
             <input type="number" id="veh-ctrl-driver-skill" class="input-sm" min="1" max="10" step="1" value="6" style="width:52px;" />
             <button type="button" class="btn btn-sm btn-accent-outline" id="btn-veh-restart">Restart Engine</button>

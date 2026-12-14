@@ -52,7 +52,15 @@ import { getCombatantMotionState } from '../movement.js';
 import { canCombatantShoot } from '../species.js';
 import { queryVehicleSvgHit, resolveAndApplyVehicleHit, evaluateVehicleCrewReadiness } from '../vehicle-terminal.js';
 import { applyWoundSpecToCombatant, computeEffectiveCapabilities, buildEffectiveCombatant, startActiveBurnOnCombatant } from '../medical.js';
-import { renderVehiclesWorkspace, syncVehicleAmmoDropdown, populateVehicleEditorModal, refreshVehicleArchetypeSelects } from '../ui/vehicles-panel.js';
+import { renderVehiclesWorkspace, syncVehicleAmmoDropdown, populateVehicleEditorModal, refreshVehicleArchetypeSelects, readVehicleEditorDraftSpec, renderVehicleDynoPreview, setVehicleEditorTab } from '../ui/vehicles-panel.js';
+import {
+  ENGINE_CONFIGS,
+  ENGINE_FUEL_SPECS,
+  ASPIRATION_PRESETS,
+  CAM_MODS,
+  computeDisplacementFromBoreStroke,
+  computeBoreStrokeFromDisplacement
+} from '../vehicle-powertrain.js';
 import { saveDatabase } from '../data.js';
 import { loadAiConfig, saveAiConfig, queryGeminiForVehicleUnit, queryGeminiForVehicleMap } from '../ai-fill.js';
 import { appHooks, appState, db, persistAndRefresh, syncDockVisibility } from './state.js';
@@ -68,6 +76,7 @@ function resetVehicleDamage(vehicle) {
     id: vehicle.id,
     name: vehicle.name,
     archetypeKey: vehicle.archetypeKey,
+    customSpec: vehicle.customSpec ? structuredClone(vehicle.customSpec) : null,
     faction: vehicle.faction,
     driverSkill: vehicle.driverSkill,
     pos: vehicle.pos,
@@ -78,7 +87,10 @@ function resetVehicleDamage(vehicle) {
       rpm: vehicle.drivetrain?.rpm,
       engineStalled: false,
       restartRemainingSec: 0,
-      shiftDelaySec: 0
+      shiftDelaySec: 0,
+      nitrousArmed: false,
+      nitrousRemainingSec: 12,
+      lowRangeEngaged: Boolean(vehicle.drivetrain?.lowRangeEngaged)
     },
     control: vehicle.control,
     seats: vehicle.seats
@@ -1237,6 +1249,27 @@ export function bindVehiclesPanelEvents() {
     refreshVehiclesView();
   });
 
+  document.getElementById('btn-veh-n2o')?.addEventListener('click', () => {
+    const v = getActiveVehicle();
+    if (!v) return;
+    if (!v.drivetrain) v.drivetrain = {};
+    v.drivetrain.nitrousArmed = !Boolean(v.drivetrain.nitrousArmed);
+    if (v.drivetrain.nitrousArmed && (v.drivetrain.nitrousRemainingSec ?? 12) <= 0) {
+      v.drivetrain.nitrousRemainingSec = 12; // Refill fresh bottle when armed after empty
+    }
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+
+  document.getElementById('btn-veh-lowrange')?.addEventListener('click', () => {
+    const v = getActiveVehicle();
+    if (!v) return;
+    if (!v.drivetrain) v.drivetrain = {};
+    v.drivetrain.lowRangeEngaged = !Boolean(v.drivetrain.lowRangeEngaged);
+    saveDatabase(db);
+    refreshVehiclesView();
+  });
+
   // Crashes & Ram/PIT
   document.getElementById('btn-veh-crash-barrier')?.addEventListener('click', () => {
     const v = getActiveVehicle();
@@ -1595,7 +1628,7 @@ export function bindVehiclesPanelEvents() {
     refreshVehiclesView();
   });
 
-  // Edit Custom Vehicle Modal (Type, Silhouette, Engine, Gear Ratios & Chassis)
+  // Edit Custom Vehicle Modal (Engine & Dyno, Bolt-Ons, Blueprint, Drivetrain, Tires & Chassis)
   const closeVed = () => document.getElementById('vehicle-editor-modal')?.classList.add('hidden');
   document.getElementById('btn-veh-edit')?.addEventListener('click', () => {
     const v = getActiveVehicle();
@@ -1605,6 +1638,114 @@ export function bindVehiclesPanelEvents() {
   });
   document.getElementById('btn-close-ved')?.addEventListener('click', closeVed);
   document.getElementById('btn-ved-cancel')?.addEventListener('click', closeVed);
+
+  document.querySelectorAll('.ved-tabs .ved-tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setVehicleEditorTab(btn.dataset.vedTab || 'engine');
+    });
+  });
+
+  const enablePhysAndDyno = () => {
+    const chk = document.getElementById('ved-pt-enabled');
+    if (chk && !chk.checked) chk.checked = true;
+    renderVehicleDynoPreview(db.environment);
+  };
+
+  // Displacement <-> Bore/Stroke bidirectional coupling + aspiration/cam/fuel presets
+  const syncBoreStrokeFromDisp = () => {
+    const cfg = document.getElementById('ved-pt-config')?.value || 'i4';
+    const disp = Number(document.getElementById('ved-pt-disp')?.value) || 2.0;
+    const geom = computeBoreStrokeFromDisplacement(disp, cfg);
+    const bEl = document.getElementById('ved-pt-bore');
+    const sEl = document.getElementById('ved-pt-stroke');
+    if (bEl && geom.boreMm > 0) bEl.value = geom.boreMm;
+    if (sEl && geom.strokeMm > 0) sEl.value = geom.strokeMm;
+    enablePhysAndDyno();
+  };
+  document.getElementById('ved-pt-config')?.addEventListener('change', syncBoreStrokeFromDisp);
+  document.getElementById('ved-pt-disp')?.addEventListener('input', syncBoreStrokeFromDisp);
+
+  const syncDispFromBoreStroke = () => {
+    const cfg = ENGINE_CONFIGS[document.getElementById('ved-pt-config')?.value] || ENGINE_CONFIGS.i4;
+    const bore = Number(document.getElementById('ved-pt-bore')?.value) || 86;
+    const stroke = Number(document.getElementById('ved-pt-stroke')?.value) || 86;
+    const dEl = document.getElementById('ved-pt-disp');
+    if (dEl && cfg.cylinders > 0) {
+      dEl.value = computeDisplacementFromBoreStroke(bore, stroke, cfg.cylinders);
+    }
+    enablePhysAndDyno();
+  };
+  document.getElementById('ved-pt-bore')?.addEventListener('input', syncDispFromBoreStroke);
+  document.getElementById('ved-pt-stroke')?.addEventListener('input', syncDispFromBoreStroke);
+
+  document.getElementById('ved-pt-asp')?.addEventListener('change', (e) => {
+    const asp = ASPIRATION_PRESETS[e.target.value];
+    if (asp) {
+      const bEl = document.getElementById('ved-pt-boost');
+      const arEl = document.getElementById('ved-pt-ar');
+      const spEl = document.getElementById('ved-pt-spool');
+      if (bEl) bEl.value = asp.targetPsi;
+      if (arEl) arEl.value = asp.turboAr;
+      if (spEl) spEl.value = asp.spoolRpm;
+    }
+    enablePhysAndDyno();
+  });
+
+  document.getElementById('ved-pt-fuel')?.addEventListener('change', (e) => {
+    const f = ENGINE_FUEL_SPECS[e.target.value];
+    if (f) {
+      const octEl = document.getElementById('ved-pt-octane');
+      const afrEl = document.getElementById('ved-pt-afr');
+      const crEl = document.getElementById('ved-pt-cr');
+      if (octEl) octEl.value = f.defaultOctane;
+      if (afrEl) afrEl.value = f.stoichAfr;
+      if (crEl && e.target.value === 'diesel' && Number(crEl.value) < 14) crEl.value = 17.5;
+      else if (crEl && e.target.value !== 'diesel' && Number(crEl.value) > 14) crEl.value = 10.5;
+    }
+    enablePhysAndDyno();
+  });
+
+  document.getElementById('ved-pt-cam')?.addEventListener('change', (e) => {
+    const cam = CAM_MODS[e.target.value];
+    const cdEl = document.getElementById('ved-pt-camdur');
+    if (cam && cdEl) cdEl.value = cam.durationDeg;
+    enablePhysAndDyno();
+  });
+
+  [
+    'ved-pt-cr', 'ved-pt-intake', 'ved-pt-exhaust', 'ved-pt-intercooler', 'ved-pt-internals',
+    'ved-pt-ecu', 'ved-pt-cooling', 'ved-pt-flywheel', 'ved-pt-n2o', 'ved-pt-valves',
+    'ved-pt-vvt', 'ved-pt-camdur', 'ved-pt-boost', 'ved-pt-ar', 'ved-pt-spool',
+    'ved-pt-octane', 'ved-pt-afr', 'ved-pt-spark'
+  ].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener(el.tagName === 'INPUT' && el.type === 'number' ? 'input' : 'change', enablePhysAndDyno);
+  });
+
+  [
+    'ved-pt-enabled', 'ved-pt-clutch', 'ved-pt-diff', 'ved-pt-lowrange', 'ved-pt-tires',
+    'ved-pt-brakes', 'ved-pt-susp', 'ved-pt-weight', 'ved-pt-rollcage', 'ved-pt-bullbar',
+    'ved-pt-cabinarmor', 'ved-drive-type', 'ved-trans-type', 'ved-trans-final',
+    'ved-trans-ratios', 'ved-trans-rev', 'ved-mass', 'ved-drag', 'ved-wheel-r',
+    'ved-brake-g', 'ved-len', 'ved-wid', 'ved-cg', 'ved-steer', 'ved-abs', 'ved-esc',
+    'ved-runflat', 'ved-era', 'ved-eng-label', 'ved-eng-fuel', 'ved-eng-torque',
+    'ved-eng-trpm', 'ved-eng-power', 'ved-eng-prpm', 'ved-eng-idle', 'ved-eng-stall',
+    'ved-eng-redline'
+  ].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('change', () => renderVehicleDynoPreview(db.environment));
+    if (el.tagName === 'INPUT' && el.type === 'number') {
+      el.addEventListener('input', () => renderVehicleDynoPreview(db.environment));
+    }
+  });
+
+  document.getElementById('ved-svg-class')?.addEventListener('change', (e) => {
+    const badge = document.getElementById('ved-sil-badge');
+    const txt = e.target.options[e.target.selectedIndex]?.textContent;
+    if (badge && txt) badge.textContent = txt;
+  });
 
   document.getElementById('btn-ved-load-arch')?.addEventListener('click', () => {
     const v = getActiveVehicle();
@@ -1628,53 +1769,17 @@ export function bindVehiclesPanelEvents() {
   document.getElementById('btn-ved-save')?.addEventListener('click', () => {
     const v = getActiveVehicle();
     if (!v) return;
-    const rawRatios = (document.getElementById('ved-trans-ratios')?.value || '')
-      .split(',')
-      .map((s) => parseFloat(s.trim()))
-      .filter((n) => Number.isFinite(n) && n >= 0.4 && n <= 18.0);
-
     v.name = (document.getElementById('ved-name')?.value || v.name).trim() || v.name;
     v.faction = document.getElementById('ved-faction')?.value || v.faction;
     v.archetypeKey = document.getElementById('ved-arch')?.value || v.archetypeKey;
-    const driveType = document.getElementById('ved-drive-type')?.value || 'rwd';
-    v.customSpec = {
-      svgClass: document.getElementById('ved-svg-class')?.value || 'sedan',
-      driveType,
-      isTracked: driveType === 'tracked',
-      massKg: Number(document.getElementById('ved-mass')?.value) || 1500,
-      dragCd: Number(document.getElementById('ved-drag')?.value) || 0.30,
-      wheelRadiusM: Number(document.getElementById('ved-wheel-r')?.value) || 0.33,
-      maxBrakeDecelG: Number(document.getElementById('ved-brake-g')?.value) || 0.90,
-      lengthM: Number(document.getElementById('ved-len')?.value) || 4.7,
-      widthM: Number(document.getElementById('ved-wid')?.value) || 1.85,
-      cgHeightM: Number(document.getElementById('ved-cg')?.value) || 0.54,
-      maxSteerDeg: Number(document.getElementById('ved-steer')?.value) || 35,
-      hasAbs: Boolean(document.getElementById('ved-abs')?.checked),
-      hasEsc: Boolean(document.getElementById('ved-esc')?.checked),
-      runFlatTires: Boolean(document.getElementById('ved-runflat')?.checked),
-      engine: {
-        label: (document.getElementById('ved-eng-label')?.value || 'Custom Engine').trim(),
-        fuelType: document.getElementById('ved-eng-fuel')?.value || 'gasoline',
-        peakTorqueNm: Number(document.getElementById('ved-eng-torque')?.value) || 350,
-        peakTorqueRpm: Number(document.getElementById('ved-eng-trpm')?.value) || 2800,
-        peakPowerKw: Number(document.getElementById('ved-eng-power')?.value) || 180,
-        peakPowerRpm: Number(document.getElementById('ved-eng-prpm')?.value) || 5800,
-        idleRpm: Number(document.getElementById('ved-eng-idle')?.value) || 750,
-        stallRpm: Number(document.getElementById('ved-eng-stall')?.value) || 540,
-        redlineRpm: Number(document.getElementById('ved-eng-redline')?.value) || 6500
-      },
-      transmission: {
-        type: document.getElementById('ved-trans-type')?.value || 'auto',
-        finalDrive: Number(document.getElementById('ved-trans-final')?.value) || 3.6,
-        gearRatios: rawRatios.length > 0 ? rawRatios : undefined,
-        reverseRatio: Number(document.getElementById('ved-trans-rev')?.value) || 3.45
-      },
-      armorSummary: {
-        hasEra: Boolean(document.getElementById('ved-era')?.checked)
-      }
-    };
+    v.customSpec = readVehicleEditorDraftSpec();
     const idx = db.vehicles.findIndex((x) => x.id === v.id);
-    if (idx >= 0) db.vehicles[idx] = normalizeVehicleState(v);
+    if (idx >= 0) {
+      const next = normalizeVehicleState(v);
+      const spec = getEffectiveVehicleSpec(next);
+      next.drivetrain.rpm = Math.max(next.drivetrain.engineStalled ? 0 : spec.engine.idleRpm, Math.min(spec.engine.redlineRpm, next.drivetrain.rpm));
+      db.vehicles[idx] = next;
+    }
     saveDatabase(db);
     closeVed();
     refreshVehiclesView();

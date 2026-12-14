@@ -827,8 +827,10 @@ export function bindMeleePanelEvents() {
     if (ord.footworkIntent) mp.footworkIntent = ord.footworkIntent;
 
     if (!db.uiPanels) db.uiPanels = {};
-    db.uiPanels.melee = true;
-    db.uiPanels.vehicles = false;
+    if (!db.uiPanels.vehicles) {
+      db.uiPanels.melee = true;
+      db.uiPanels.vehicles = false;
+    }
     syncDockVisibility();
     refreshMeleePanelView();
 
@@ -860,8 +862,10 @@ export function bindMeleePanelEvents() {
     mp.viewMode = 'clinch';
 
     if (!db.uiPanels) db.uiPanels = {};
-    db.uiPanels.melee = true;
-    db.uiPanels.vehicles = false;
+    if (!db.uiPanels.vehicles) {
+      db.uiPanels.melee = true;
+      db.uiPanels.vehicles = false;
+    }
     syncDockVisibility();
     refreshMeleePanelView();
 

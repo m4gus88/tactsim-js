@@ -102,6 +102,7 @@ tactsim-js/
     ├── terminal.js               # Cover/Armor/Poncelet tissue solver, wound profile & medical prognosis
     ├── physique.js               # Strength/Agility/Endurance capability readout (lift, carry, speed, jump, sprint endurance)
     ├── vehicles.js               # Civilian & military vehicle archetypes, torque/gearbox/stall, slip-circle grip, drifting, rollover & crash G-physics
+    ├── vehicle-powertrain.js     # Zero-DOM thermodynamic engine builder (bore/stroke/VE/boost spool/knock), bolt-ons, live dyno, 1/4-mile pull, tires, diffs, brakes & chassis mods
     ├── vehicle-weapons.js        # Heavy ordnance catalog (.50/14.5/25/30/105/120/125/155mm/ATGM), RHAe oblique pen, ERA & behind-armor spall
     ├── vehicle-terminal.js       # Multi-aspect SVG armor/module/crew `isPointInFill` solver & crew station readiness
     ├── vehicle-map.js            # Procedural & seeded organic chase map renderer + barrier/traffic/terrain layers

@@ -7,6 +7,10 @@
 const GRAVITY = 9.80665;
 import { getGameSettings, scaleSkillValue } from './settings.js';
 import { normalizeEnergyShield, stepEnergyShield } from './scifi.js';
+import {
+  computeEffectivePowertrainSpec,
+  evaluateThermodynamicEngineAtRpm
+} from './vehicle-powertrain.js';
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
 const TWO_PI = Math.PI * 2;
@@ -888,6 +892,9 @@ export function createDefaultVehicleModules(arch) {
     turret_ring: 100,
     ammo_rack: 100,
     engineTempC: 90,
+    brakeTempC: 35,
+    clutchTempC: 45,
+    heatSoakPct: 0,
     fuelLitres: arch.category === 'military' ? 680 : 62,
     fuelLeaking: false,
     onFire: false
@@ -1061,11 +1068,44 @@ export function getCustomVehicleFallbackMap() {
  */
 export function getEffectiveVehicleSpec(vehicleOrKey) {
   if (!vehicleOrKey || typeof vehicleOrKey === 'string') {
-    return getVehicleArchetype(vehicleOrKey);
+    const baseOnly = getVehicleArchetype(vehicleOrKey);
+    const ptBase = computeEffectivePowertrainSpec(baseOnly, null, null);
+    return {
+      ...baseOnly,
+      powertrain: ptBase.powertrain,
+      tireSpec: ptBase.tireSpec,
+      diffSpec: ptBase.diffSpec,
+      clutchSpec: ptBase.clutchSpec,
+      brakeSpec: ptBase.brakeSpec,
+      suspSpec: ptBase.suspSpec,
+      dyno: ptBase.dyno,
+      engine: {
+        ...baseOnly.engine,
+        _powertrain: ptBase.powertrain,
+        coolingMult: ptBase.engine.coolingMult
+      }
+    };
   }
   const base = getVehicleArchetype(vehicleOrKey.archetypeKey);
   const cs = vehicleOrKey.customSpec;
-  if (!cs || typeof cs !== 'object') return base;
+  const ptSpec = computeEffectivePowertrainSpec(base, cs || null, null);
+  if (!cs || typeof cs !== 'object') {
+    return {
+      ...base,
+      powertrain: ptSpec.powertrain,
+      tireSpec: ptSpec.tireSpec,
+      diffSpec: ptSpec.diffSpec,
+      clutchSpec: ptSpec.clutchSpec,
+      brakeSpec: ptSpec.brakeSpec,
+      suspSpec: ptSpec.suspSpec,
+      dyno: ptSpec.dyno,
+      engine: {
+        ...base.engine,
+        _powertrain: ptSpec.powertrain,
+        coolingMult: ptSpec.engine.coolingMult
+      }
+    };
+  }
 
   const validRatios = Array.isArray(cs.transmission?.gearRatios) && cs.transmission.gearRatios.length > 0
     ? cs.transmission.gearRatios.map((r) => clamp(Number(r) || 1.5, 0.4, 18.0))
@@ -1073,44 +1113,57 @@ export function getEffectiveVehicleSpec(vehicleOrKey) {
 
   const driveType = ['fwd', 'rwd', 'awd', '4wd', 'tracked', 'moto'].includes(cs.driveType) ? cs.driveType : base.driveType;
   const isTracked = cs.isTracked !== undefined ? Boolean(cs.isTracked) : (driveType === 'tracked');
+  const usePhys = Boolean(ptSpec.powertrain.usePhysicalBuilder);
+  const mergedEngine = usePhys
+    ? {
+        ...base.engine,
+        ...ptSpec.engine,
+        _powertrain: ptSpec.powertrain
+      }
+    : {
+        ...base.engine,
+        label: String(cs.engine?.label || base.engine.label),
+        fuelType: ['gasoline', 'e85', 'diesel', 'turbine', 'electric'].includes(cs.engine?.fuelType) ? cs.engine.fuelType : base.engine.fuelType,
+        peakTorqueNm: clamp(Number(cs.engine?.peakTorqueNm) || base.engine.peakTorqueNm, 40, 8000),
+        peakTorqueRpm: clamp(Number(cs.engine?.peakTorqueRpm) || base.engine.peakTorqueRpm, 800, 14000),
+        peakPowerKw: clamp(Number(cs.engine?.peakPowerKw) || base.engine.peakPowerKw, 15, 3500),
+        peakPowerRpm: clamp(Number(cs.engine?.peakPowerRpm) || base.engine.peakPowerRpm, 1200, 16000),
+        idleRpm: clamp(Number(cs.engine?.idleRpm) || base.engine.idleRpm, 400, 2500),
+        stallRpm: clamp(Number(cs.engine?.stallRpm) || base.engine.stallRpm, 250, 1800),
+        redlineRpm: clamp(Number(cs.engine?.redlineRpm) || base.engine.redlineRpm, 1800, 18000),
+        flywheelInertiaKgM2: ptSpec.engine.flywheelInertiaKgM2,
+        coolingMult: ptSpec.engine.coolingMult,
+        _powertrain: ptSpec.powertrain
+      };
+
   return {
     ...base,
     svgClass: (typeof cs.svgClass === 'string' && cs.svgClass.trim()) ? cs.svgClass.trim() : base.svgClass,
-    massKg: clamp(Number(cs.massKg) || base.massKg, 80, 120000),
+    massKg: clamp(ptSpec.massKg, 80, 120000),
     lengthM: clamp(Number(cs.lengthM) || base.lengthM, 1.5, 22),
     widthM: clamp(Number(cs.widthM) || base.widthM, 0.5, 5.5),
     heightM: clamp(Number(cs.heightM) || base.heightM, 0.8, 5.5),
     wheelbaseM: clamp(Number(cs.wheelbaseM) || base.wheelbaseM, 1.0, 14),
     trackWidthM: clamp(Number(cs.trackWidthM) || base.trackWidthM, 0.35, 4.5),
-    cgHeightM: clamp(Number(cs.cgHeightM) || base.cgHeightM, 0.25, 2.8),
+    cgHeightM: clamp(ptSpec.cgHeightM, 0.25, 2.8),
+    groundClearanceM: clamp(ptSpec.groundClearanceM, 0.05, 1.4),
     dragCd: clamp(Number(cs.dragCd) || base.dragCd, 0.16, 1.4),
     frontalAreaM2: clamp(Number(cs.frontalAreaM2) || base.frontalAreaM2, 0.4, 15),
     wheelRadiusM: clamp(Number(cs.wheelRadiusM) || base.wheelRadiusM, 0.18, 0.95),
     driveType,
-    propulsionType: ['wheeled', 'tracked', 'hover', 'walker'].includes(src.propulsionType)
-      ? src.propulsionType
+    propulsionType: ['wheeled', 'tracked', 'hover', 'walker'].includes(cs.propulsionType)
+      ? cs.propulsionType
       : (base.propulsionType || (isTracked ? 'tracked' : 'wheeled')),
     isTracked,
-    isHover: src.isHover !== undefined ? Boolean(src.isHover) : (src.propulsionType === 'hover' || Boolean(base.isHover)),
-    isWalker: src.isWalker !== undefined ? Boolean(src.isWalker) : (src.propulsionType === 'walker' || Boolean(base.isWalker)),
+    isHover: cs.isHover !== undefined ? Boolean(cs.isHover) : (cs.propulsionType === 'hover' || Boolean(base.isHover)),
+    isWalker: cs.isWalker !== undefined ? Boolean(cs.isWalker) : (cs.propulsionType === 'walker' || Boolean(base.isWalker)),
     hasAbs: cs.hasAbs !== undefined ? Boolean(cs.hasAbs) : base.hasAbs,
     hasEsc: cs.hasEsc !== undefined ? Boolean(cs.hasEsc) : base.hasEsc,
     runFlatTires: cs.runFlatTires !== undefined ? Boolean(cs.runFlatTires) : base.runFlatTires,
     restraintLevel: ['none', 'belt', 'airbag_belt', 'harness_4pt'].includes(cs.restraintLevel) ? cs.restraintLevel : base.restraintLevel,
     maxSteerDeg: clamp(Number(cs.maxSteerDeg) || base.maxSteerDeg, 14, 55),
-    maxBrakeDecelG: clamp(Number(cs.maxBrakeDecelG) || base.maxBrakeDecelG, 0.25, 1.55),
-    engine: {
-      ...base.engine,
-      label: String(cs.engine?.label || base.engine.label),
-      fuelType: ['gasoline', 'diesel', 'turbine', 'electric'].includes(cs.engine?.fuelType) ? cs.engine.fuelType : base.engine.fuelType,
-      peakTorqueNm: clamp(Number(cs.engine?.peakTorqueNm) || base.engine.peakTorqueNm, 40, 8000),
-      peakTorqueRpm: clamp(Number(cs.engine?.peakTorqueRpm) || base.engine.peakTorqueRpm, 800, 14000),
-      peakPowerKw: clamp(Number(cs.engine?.peakPowerKw) || base.engine.peakPowerKw, 15, 3500),
-      peakPowerRpm: clamp(Number(cs.engine?.peakPowerRpm) || base.engine.peakPowerRpm, 1200, 16000),
-      idleRpm: clamp(Number(cs.engine?.idleRpm) || base.engine.idleRpm, 400, 2500),
-      stallRpm: clamp(Number(cs.engine?.stallRpm) || base.engine.stallRpm, 250, 1800),
-      redlineRpm: clamp(Number(cs.engine?.redlineRpm) || base.engine.redlineRpm, 1800, 18000)
-    },
+    maxBrakeDecelG: clamp(ptSpec.maxBrakeDecelG, 0.25, 1.75),
+    engine: mergedEngine,
     transmission: {
       ...base.transmission,
       type: ['auto', 'manual', 'hydrostatic'].includes(cs.transmission?.type) ? cs.transmission.type : base.transmission.type,
@@ -1118,16 +1171,23 @@ export function getEffectiveVehicleSpec(vehicleOrKey) {
       reverseRatio: clamp(Number(cs.transmission?.reverseRatio) || base.transmission.reverseRatio, 0, 18),
       finalDrive: clamp(Number(cs.transmission?.finalDrive) || base.transmission.finalDrive, 1.0, 12.0),
       efficiency: clamp(Number(cs.transmission?.efficiency) || base.transmission.efficiency, 0.55, 0.98),
-      shiftTimeSec: clamp(Number(cs.transmission?.shiftTimeSec) || base.transmission.shiftTimeSec, 0.05, 1.5)
+      shiftTimeSec: ptSpec.shiftTimeSec
     },
     armorSummary: {
       ...base.armorSummary,
-      frontMm: Number.isFinite(Number(cs.armorSummary?.frontMm)) ? Math.max(0.5, Number(cs.armorSummary.frontMm)) : base.armorSummary.frontMm,
-      sideMm: Number.isFinite(Number(cs.armorSummary?.sideMm)) ? Math.max(0.5, Number(cs.armorSummary.sideMm)) : base.armorSummary.sideMm,
-      rearMm: Number.isFinite(Number(cs.armorSummary?.rearMm)) ? Math.max(0.5, Number(cs.armorSummary.rearMm)) : base.armorSummary.rearMm,
-      roofMm: Number.isFinite(Number(cs.armorSummary?.roofMm)) ? Math.max(0, Number(cs.armorSummary.roofMm)) : base.armorSummary.roofMm,
-      hasEra: cs.armorSummary?.hasEra !== undefined ? Boolean(cs.armorSummary.hasEra) : base.armorSummary.hasEra
-    }
+      frontMm: ptSpec.armorSummary.frontMm,
+      sideMm: ptSpec.armorSummary.sideMm,
+      rearMm: ptSpec.armorSummary.rearMm,
+      roofMm: ptSpec.armorSummary.roofMm,
+      hasEra: ptSpec.armorSummary.hasEra
+    },
+    powertrain: ptSpec.powertrain,
+    tireSpec: ptSpec.tireSpec,
+    diffSpec: ptSpec.diffSpec,
+    clutchSpec: ptSpec.clutchSpec,
+    brakeSpec: ptSpec.brakeSpec,
+    suspSpec: ptSpec.suspSpec,
+    dyno: ptSpec.dyno
   };
 }
 
@@ -1171,7 +1231,12 @@ export function normalizeVehicleState(raw, idx = 0) {
       rpm: clamp(Number(raw?.drivetrain?.rpm) || arch.engine.idleRpm, 0, arch.engine.redlineRpm + 800),
       engineStalled: Boolean(raw?.drivetrain?.engineStalled),
       restartRemainingSec: Math.max(0, Number(raw?.drivetrain?.restartRemainingSec) || 0),
-      shiftDelaySec: Math.max(0, Number(raw?.drivetrain?.shiftDelaySec) || 0)
+      shiftDelaySec: Math.max(0, Number(raw?.drivetrain?.shiftDelaySec) || 0),
+      boostPsi: Math.max(0, Number(raw?.drivetrain?.boostPsi) || 0),
+      nitrousArmed: Boolean(raw?.drivetrain?.nitrousArmed),
+      nitrousRemainingSec: Number.isFinite(Number(raw?.drivetrain?.nitrousRemainingSec)) ? clamp(Number(raw.drivetrain.nitrousRemainingSec), 0, 30) : 12,
+      lowRangeEngaged: Boolean(raw?.drivetrain?.lowRangeEngaged),
+      clutchSlipPct: clamp(Number(raw?.drivetrain?.clutchSlipPct) || 0, 0, 100)
     },
     telemetry: {
       speedMs: Number(raw?.telemetry?.speedMs) || 0,
@@ -1211,7 +1276,10 @@ export function normalizeVehicleState(raw, idx = 0) {
       actSteer: clamp(Number.isFinite(Number(raw?.driverAttention?.actSteer)) ? Number(raw.driverAttention.actSteer) : (Number(raw?.control?.steerRatio) || 0), -1, 1)
     },
     modules: Object.assign(mergedMods, {
-      empDisabledSec: Math.max(0, Number(rawMods.empDisabledSec) || 0)
+      empDisabledSec: Math.max(0, Number(rawMods.empDisabledSec) || 0),
+      brakeTempC: clamp(Number.isFinite(Number(rawMods.brakeTempC)) ? Number(rawMods.brakeTempC) : 35, 10, 980),
+      clutchTempC: clamp(Number.isFinite(Number(rawMods.clutchTempC)) ? Number(rawMods.clutchTempC) : 45, 15, 520),
+      heatSoakPct: clamp(Number.isFinite(Number(rawMods.heatSoakPct)) ? Number(rawMods.heatSoakPct) : 0, 0, 100)
     }),
     energyShield: normalizeEnergyShield(raw?.energyShield, arch.energyShieldPreset || 'none'),
     seats: seatsSrc.map((s, sIdx) => ({
@@ -1246,8 +1314,18 @@ export function normalizeVehicleState(raw, idx = 0) {
 /**
  * Evaluate continuous engine shaft torque (N·m) from RPM across idle -> peakTorque -> peakPower -> redline.
  */
-export function computeEngineTorqueNm(engineSpec, rpm, throttle = 1.0, engineHealthPct = 100, stalled = false) {
+export function computeEngineTorqueNm(engineSpec, rpm, throttle = 1.0, engineHealthPct = 100, stalled = false, dynCtx = null) {
   if (stalled || engineHealthPct <= 15 || rpm <= 100) return 0;
+  if (engineSpec?._powertrain?.usePhysicalBuilder) {
+    return evaluateThermodynamicEngineAtRpm(engineSpec._powertrain, rpm, {
+      throttle,
+      boostPsiOverride: dynCtx?.boostPsiOverride ?? null,
+      nitrousActive: Boolean(dynCtx?.nitrousActive),
+      env: dynCtx?.env || null,
+      heatSoakPct: dynCtx?.heatSoakPct || 0,
+      engineHealthPct
+    }).torqueNm;
+  }
   const t = clamp(throttle, 0, 1);
   const { peakTorqueNm, peakTorqueRpm, peakPowerKw, peakPowerRpm, idleRpm, redlineRpm } = engineSpec;
   const healthFactor = engineHealthPct >= 75 ? 1.0 : clamp(0.28 + 0.72 * (engineHealthPct / 75), 0.12, 1.0);
@@ -1939,14 +2017,24 @@ export function stepVehiclePhysics(rawVehicle, inputOpts = {}, env = null, dtSec
       stepEnergyShield(v.energyShield, h);
     }
 
-    // Coolant thermal load if radiator damaged
+    // Coolant thermal load if radiator damaged + intercooler heat soak
     if (!v.drivetrain.engineStalled && v.modules.engine > 15) {
-      const heatGen = 0.08 * (v.drivetrain.rpm / arch.engine.redlineRpm);
-      const radCooling = 0.10 * (v.modules.radiator / 100);
+      const heatGen = 0.08 * (v.drivetrain.rpm / Math.max(1000, arch.engine.redlineRpm));
+      const coolMult = arch.engine?.coolingMult || 1.0;
+      const radCooling = 0.10 * (v.modules.radiator / 100) * coolMult;
       v.modules.engineTempC = clamp((v.modules.engineTempC ?? 90) + (heatGen - radCooling) * 8.5 * h, 75, 138);
       if (v.modules.engineTempC > 118) {
         v.modules.engine = clamp(v.modules.engine - (v.modules.engineTempC - 118) * 0.25 * h, 0, 100);
       }
+    }
+    if (arch.powertrain?.aspiration && arch.powertrain.aspiration !== 'na') {
+      const boostLoad = Math.max(0, (v.drivetrain.boostPsi || 0) - 4);
+      const icMode = arch.powertrain.boltOns?.intercooler || 'none';
+      const icGain = icMode === 'fmic_race' ? 0.22 : (icMode === 'stock_smic' ? 0.55 : 1.0);
+      const airflowCool = 1.6 + Math.abs(v.vel.vxFwdMs) * 0.14;
+      v.modules.heatSoakPct = clamp((v.modules.heatSoakPct || 0) + (boostLoad * 0.65 * icGain - airflowCool) * h, 0, 100);
+    } else {
+      v.modules.heatSoakPct = Math.max(0, (v.modules.heatSoakPct || 0) - 3.5 * h);
     }
 
     if (v.modules.engine <= 15 || v.modules.fuelLitres <= 0.05 || v.telemetry.rolledOver || ((v.modules.empDisabledSec || 0) > 0 && (arch.engine?.fuelType === 'electric' || arch.propulsionType === 'hover' || arch.propulsionType === 'walker'))) {
@@ -2014,6 +2102,7 @@ export function stepVehiclePhysics(rawVehicle, inputOpts = {}, env = null, dtSec
     // Gearbox ratio lookup, shift logic & temporary manual gear-shift distraction
     const ratios = arch.transmission.gearRatios;
     const transHealth = clamp(v.modules.transmission / 100, 0.15, 1.0);
+    const lowRangeMult = (arch.powertrain?.drivetrain?.hasLowRange && v.drivetrain.lowRangeEngaged) ? 2.42 : 1.0;
     const prevGear = v.drivetrain.gear;
     const isManualCar = arch.transmission.type === 'manual' || v.drivetrain.gearMode === 'manual';
     let gear = prevGear;
@@ -2022,7 +2111,7 @@ export function stepVehiclePhysics(rawVehicle, inputOpts = {}, env = null, dtSec
         gear = -1;
       } else {
         if (gear < 1) gear = 1;
-        const currRatio = ratios[clamp(gear - 1, 0, ratios.length - 1)] * arch.transmission.finalDrive;
+        const currRatio = ratios[clamp(gear - 1, 0, ratios.length - 1)] * arch.transmission.finalDrive * lowRangeMult;
         const estRpm = (Math.abs(v.vel.vxFwdMs) / arch.wheelRadiusM) * (60 / TWO_PI) * currRatio;
         const upShiftRpm = arch.engine.peakPowerRpm * (0.85 + 0.013 * effectiveSkill);
         const downShiftRpm = Math.max(arch.engine.idleRpm * 1.45, arch.engine.peakTorqueRpm * 0.72);
@@ -2046,17 +2135,22 @@ export function stepVehiclePhysics(rawVehicle, inputOpts = {}, env = null, dtSec
     }
     v.drivetrain.gear = gear;
 
-    // Coupled engine RPM & torque
+    // Coupled engine RPM, forced induction spool, N2O & clutch slip
     let driveForceN = 0;
     const isNeutralOrShifting = gear === 0 || v.drivetrain.shiftDelaySec > 0;
     const rawGearRatio = gear === -1 ? -arch.transmission.reverseRatio : (gear > 0 ? ratios[gear - 1] : 0);
-    const totalRatio = rawGearRatio * arch.transmission.finalDrive;
+    const totalRatio = rawGearRatio * arch.transmission.finalDrive * lowRangeMult;
+    const pt = arch.powertrain;
 
     if (v.drivetrain.engineStalled) {
       v.drivetrain.rpm = 0;
+      v.drivetrain.boostPsi = 0;
+      v.drivetrain.clutchSlipPct = 0;
     } else if (isNeutralOrShifting || isThrownTrack) {
       const freeTarget = arch.engine.idleRpm + pedal.throttle * (arch.engine.redlineRpm - arch.engine.idleRpm);
       v.drivetrain.rpm += (freeTarget - v.drivetrain.rpm) * clamp(6.0 * h, 0, 1);
+      v.drivetrain.boostPsi = Math.max(0, (v.drivetrain.boostPsi || 0) - 24 * h);
+      v.drivetrain.clutchSlipPct = 0;
     } else {
       const wheelRpm = (v.vel.vxFwdMs / arch.wheelRadiusM) * (60 / TWO_PI);
       const coupledRpm = wheelRpm * totalRatio;
@@ -2078,28 +2172,84 @@ export function stepVehiclePhysics(rawVehicle, inputOpts = {}, env = null, dtSec
       if ((v.drivetrain.rpm < lugThreshold && Math.abs(gear) >= 2 && !isAutoOrHydro) || wheelLockManualStall) {
         v.drivetrain.engineStalled = true;
         v.drivetrain.rpm = 0;
+        v.drivetrain.boostPsi = 0;
+        v.drivetrain.clutchSlipPct = 0;
       } else {
-        const engTorque = computeEngineTorqueNm(arch.engine, v.drivetrain.rpm, pedal.throttle, v.modules.engine, false);
+        // Turbo / Supercharger dynamic boost spool lag
+        if (pt?.usePhysicalBuilder && pt.aspiration && pt.aspiration !== 'na') {
+          const tgtPsi = evaluateThermodynamicEngineAtRpm(pt, v.drivetrain.rpm, { throttle: pedal.throttle, env }).targetBoostPsi;
+          const lagTau = pt.aspiration === 'supercharger' ? 0.06 : Math.max(0.14, (pt.turboAr || 0.65) * 1.15);
+          const spoolStep = clamp(h / lagTau, 0, 1);
+          const dropStep = clamp(h / 0.16, 0, 1);
+          const alpha = tgtPsi >= (v.drivetrain.boostPsi || 0) ? spoolStep : dropStep;
+          v.drivetrain.boostPsi = round1(Math.max(0, (v.drivetrain.boostPsi || 0) + (tgtPsi - (v.drivetrain.boostPsi || 0)) * alpha));
+        } else {
+          v.drivetrain.boostPsi = 0;
+        }
+
+        // Nitrous oxide (N2O) arm & bottle duration
+        const hasN2o = Boolean(pt?.boltOns?.nitrous && pt.boltOns.nitrous !== 'none');
+        const nitrousActive = hasN2o && Boolean(v.drivetrain.nitrousArmed) && (v.drivetrain.nitrousRemainingSec || 0) > 0 && pedal.throttle >= 0.7;
+        if (nitrousActive) {
+          v.drivetrain.nitrousRemainingSec = Math.max(0, (v.drivetrain.nitrousRemainingSec || 0) - h);
+        }
+
+        const rawEngTorque = computeEngineTorqueNm(arch.engine, v.drivetrain.rpm, pedal.throttle, v.modules.engine, false, {
+          boostPsiOverride: pt?.usePhysicalBuilder ? v.drivetrain.boostPsi : null,
+          nitrousActive,
+          env,
+          heatSoakPct: v.modules.heatSoakPct || 0
+        });
+
+        // Clutch torque capacity clamp & thermal overheat fade
+        const clutchThermMult = (v.modules.clutchTempC || 45) > 250
+          ? clamp(1 - ((v.modules.clutchTempC - 250) / 280), 0.52, 1.0)
+          : 1.0;
+        const clutchCap = Math.max(100, (arch.clutchSpec?.capacityNm || 99999) * clutchThermMult);
+        let effTorque = rawEngTorque;
+        const checkClutchSlip = !isAutoOrHydro || v.drivetrain.gearMode === 'manual';
+        if (checkClutchSlip && rawEngTorque > clutchCap) {
+          v.drivetrain.clutchSlipPct = round1(clamp(((rawEngTorque - clutchCap) / Math.max(1, rawEngTorque)) * 100, 0, 95));
+          effTorque = clutchCap;
+          v.modules.clutchTempC = clamp((v.modules.clutchTempC || 45) + (rawEngTorque - clutchCap) * 0.14 * h, 45, 520);
+        } else {
+          v.drivetrain.clutchSlipPct = 0;
+          v.modules.clutchTempC = Math.max(45, (v.modules.clutchTempC || 45) - 6.5 * h);
+        }
+
         const converterMult = isAutoOrHydro && Math.abs(v.vel.vxFwdMs) < 6 ? 1.55 : 1.0;
-        const fuelBurnL = Math.max(0.0002, Math.abs(engTorque) * 0.000018 * h);
+        const fuelBurnL = Math.max(0.0002, Math.abs(effTorque) * 0.000018 * h);
         v.modules.fuelLitres = Math.max(0, v.modules.fuelLitres - (v.modules.fuelLeaking ? fuelBurnL * 8 : fuelBurnL));
-        driveForceN = (engTorque * totalRatio * arch.transmission.efficiency * transHealth * converterMult) / arch.wheelRadiusM;
+        driveForceN = (effTorque * totalRatio * arch.transmission.efficiency * transHealth * converterMult) / arch.wheelRadiusM;
       }
     }
 
-    // Tracked / hover / offroad traction & flat tire degradation
+    // Tracked / hover / tire-compound surface traction & flat tire degradation
     const propTypeTraction = arch.propulsionType || (arch.isHover ? 'hover' : arch.isWalker ? 'walker' : arch.isTracked ? 'tracked' : 'wheeled');
+    const tireSpec = arch.tireSpec || { dryScale: 1, wetScale: 1, gravelScale: 1, mudScale: 1, iceScale: 1, coldPen: 0 };
+    let compoundScale = 1.0;
+    if (propTypeTraction === 'wheeled') {
+      if (surface.key === 'dry_asphalt') compoundScale = tireSpec.dryScale ?? 1.0;
+      else if (surface.key === 'wet_asphalt') compoundScale = tireSpec.wetScale ?? 1.0;
+      else if (surface.key === 'gravel') compoundScale = tireSpec.gravelScale ?? 1.0;
+      else if (surface.key === 'dirt_mud' || surface.key === 'offroad_rough') compoundScale = tireSpec.mudScale ?? 1.0;
+      else if (surface.key === 'ice_snow') compoundScale = tireSpec.iceScale ?? 1.0;
+      const coldPen = tireSpec.coldPen ?? tireSpec.coldGripPenalty ?? 0;
+      if (Number.isFinite(Number(env?.tempC)) && Number(env.tempC) < 5 && coldPen > 0) {
+        compoundScale *= 1 - coldPen * clamp((5 - Number(env.tempC)) / 15, 0, 1);
+      }
+    }
     const tireWetRainFactor = env?.rainIntensity ? clamp(1 - 0.25 * env.rainIntensity, 0.7, 1.0) : 1.0;
     const baseMuPeak = (propTypeTraction === 'hover'
       ? Math.max(0.78, surface.muPeak)
       : arch.isTracked
         ? Math.min(1.05, surface.muPeak * surface.trackBonus)
-        : surface.muPeak) * tireWetRainFactor;
+        : surface.muPeak * compoundScale) * tireWetRainFactor;
     const baseMuSlide = (propTypeTraction === 'hover'
       ? Math.max(0.68, surface.muSlide)
       : arch.isTracked
         ? Math.min(0.92, surface.muSlide * surface.trackBonus)
-        : surface.muSlide) * tireWetRainFactor;
+        : surface.muSlide * compoundScale) * tireWetRainFactor;
     const flatGripLoss = blownCount > 0
       ? (arch.runFlatTires ? clamp(1 - 0.16 * blownCount, 0.45, 1.0) : clamp(1 - 0.34 * blownCount, 0.22, 1.0))
       : 1.0;
@@ -2112,9 +2262,20 @@ export function stepVehiclePhysics(rawVehicle, inputOpts = {}, env = null, dtSec
     const fzFront = Math.max(0.15 * weightN, 0.52 * weightN - dLoad);
     const fzRear = Math.max(0.15 * weightN, 0.48 * weightN + dLoad);
 
-    // Braking distribution (front-biased 65/35; handbrake locks rear!)
+    // Braking thermal heating/fade + front/rear balance (65/35; handbrake locks rear!)
+    const brakeSpec = arch.brakeSpec || { fadeStartC: 360, fadeSpanC: 240, coolRate: 1.0 };
     const absEfficiency = arch.hasAbs || effectiveSkill >= 8 ? 0.96 : 0.78;
-    const maxBrakeForce = arch.massKg * effGravity * arch.maxBrakeDecelG * absEfficiency * flatGripLoss;
+    const brakePowerWatt = pedal.brake * arch.massKg * effGravity * arch.maxBrakeDecelG * Math.abs(v.vel.vxFwdMs);
+    const brakeHeatAdd = (brakePowerWatt / Math.max(18000, arch.massKg * 26)) * h;
+    const brakeCoolDrop = (1.8 + Math.abs(v.vel.vxFwdMs) * 0.28) * (brakeSpec.coolRate || 1.0) * h;
+    v.modules.brakeTempC = round1(clamp((v.modules.brakeTempC ?? 35) + brakeHeatAdd - brakeCoolDrop, Math.max(15, Number(env?.tempC ?? 20)), 980));
+    const fadeStart = brakeSpec.fadeStartC ?? 360;
+    const fadeSpan = brakeSpec.fadeSpanC ?? 240;
+    const brakeFadeMult = v.modules.brakeTempC > fadeStart
+      ? clamp(1 - ((v.modules.brakeTempC - fadeStart) / Math.max(80, fadeSpan)) * 0.58, 0.42, 1.0)
+      : 1.0;
+
+    const maxBrakeForce = arch.massKg * effGravity * arch.maxBrakeDecelG * absEfficiency * flatGripLoss * brakeFadeMult;
     const speedSign = Math.abs(v.vel.vxFwdMs) > 0.15 ? Math.sign(v.vel.vxFwdMs) : 0;
     const brakeForceTotal = pedal.brake * maxBrakeForce;
     const fxBrakeFront = -speedSign * brakeForceTotal * 0.65;
@@ -2147,13 +2308,16 @@ export function stepVehiclePhysics(rawVehicle, inputOpts = {}, env = null, dtSec
     const alphaFront = Math.atan2(v.vel.vyRightMs + halfWb * yawRadS, vxSafe) - (v.vel.vxFwdMs >= -0.5 ? deltaRad : -deltaRad);
     const alphaRear = Math.atan2(v.vel.vyRightMs - halfWb * yawRadS, vxSafe);
 
-    // Friction circle budget remaining for lateral grip after drive/brake!
-    const latMuScaleR = pedal.handbrake ? 0.32 : 1.0; // Handbrake destroys rear lateral grip -> instant drift entry
-    const fyCapFront = Math.sqrt(Math.max(0, (muMaxF * fzFront) ** 2 - (0.85 * fxFront) ** 2));
+    // Friction circle budget remaining for lateral grip after drive/brake + differential/suspension behavior
+    const diffSpec = arch.diffSpec || { cornerTraction: 0.72, driftMult: 1.06, slowDrag: 0 };
+    const suspSpec = arch.suspSpec || { cornerStiffMult: 1.0, ssfMult: 1.0 };
+    const diffThrottleBoost = 1.0 + ((diffSpec.cornerTraction ?? 0.72) - 0.72) * 0.28 * clamp(pedal.throttle, 0, 1);
+    const latMuScaleR = (pedal.handbrake ? 0.32 : 1.0) * diffThrottleBoost;
+    const fyCapFront = Math.sqrt(Math.max(0, (muMaxF * fzFront * (1 - (diffSpec.slowDrag || 0) * 0.5)) ** 2 - (0.85 * fxFront) ** 2));
     const fyCapRear = Math.sqrt(Math.max(0, (muMaxR * fzRear * latMuScaleR) ** 2 - (0.90 * fxRear) ** 2));
 
-    const cornerStiffF = 11.8 * fzFront;
-    const cornerStiffR = 11.4 * fzRear * (arch.hasEsc ? 1.15 : 1.0);
+    const cornerStiffF = 11.8 * fzFront * (suspSpec.cornerStiffMult || 1.0);
+    const cornerStiffR = 11.4 * fzRear * (arch.hasEsc ? 1.15 : 1.0) * (suspSpec.cornerStiffMult || 1.0);
     const fyFrontRaw = -cornerStiffF * Math.atan(alphaFront);
     const fyRearRaw = -cornerStiffR * Math.atan(alphaRear);
 
@@ -2219,8 +2383,8 @@ export function stepVehiclePhysics(rawVehicle, inputOpts = {}, env = null, dtSec
     v.pos.yM = round2(v.pos.yM + worldVy * h);
     v.pos.facingDeg = round2(normalizeAngleDeg(v.pos.facingDeg + v.vel.yawRateDegS * h));
 
-    // Rollover stability check: lateral G vs SSF = track / (2 * cgHeight)
-    const ssf = arch.trackWidthM / Math.max(0.4, 2 * arch.cgHeightM);
+    // Rollover stability check: lateral G vs SSF = track / (2 * cgHeight) * suspension SSF modifier
+    const ssf = (arch.trackWidthM / Math.max(0.4, 2 * arch.cgHeightM)) * (arch.suspSpec?.ssfMult ?? 1.0);
     const latG = Math.abs(ayLocal) / GRAVITY;
     const tripFactor = inputOpts.trippedCurb ? 0.72 : (surface.key === 'offroad_rough' ? 0.88 : 1.05);
     if (propType !== 'hover' && propType !== 'walker' && latG > ssf * tripFactor && Math.hypot(v.vel.vxFwdMs, v.vel.vyRightMs) > 9.5) {
@@ -2296,12 +2460,15 @@ export function resolveVehicleImpactPhysics({
   const closingSpeedMs = Math.max(0.5, Math.hypot(relVx, relVy));
   const reducedMass = (mA * mB) / (mA + mB);
 
+  const extrasA = archA.powertrain?.extras || {};
+  const extrasB = archB?.powertrain?.extras || {};
+  const bullbarBoostA = (extrasA.bullbar && Math.abs(impactAngleDeg) < 55) ? 1.22 : 1.0;
   const dvA = (1 + restitution) * closingSpeedMs * (mB / (mA + mB));
-  const dvB = b ? (1 + restitution) * closingSpeedMs * (mA / (mA + mB)) : 0;
+  const dvB = b ? (1 + restitution) * closingSpeedMs * (mA / (mA + mB)) * bullbarBoostA : 0;
 
   // Equivalent crumple stiffness -> collision pulse duration dt = pi/2 * sqrt(m_eff / k_eff)
-  const kA = (archA.crumpleStiffnessKNm || 500) * 1000;
-  const kB = (archB ? archB.crumpleStiffnessKNm : barrierStiffnessKNm) * 1000;
+  const kA = (archA.crumpleStiffnessKNm || 500) * 1000 * (extrasA.rollCage ? 1.45 : 1.0);
+  const kB = (archB ? archB.crumpleStiffnessKNm : barrierStiffnessKNm) * 1000 * (extrasB.rollCage ? 1.45 : 1.0);
   const kEff = (kA * kB) / (kA + kB);
   const pulseDurationSec = clamp(0.5 * Math.PI * Math.sqrt(reducedMass / Math.max(50000, kEff)), 0.045, 0.22);
 
@@ -2328,15 +2495,16 @@ export function resolveVehicleImpactPhysics({
     }
   }
 
-  // Structural module damage scaled by momentum shock & armor stiffness
+  // Structural module damage scaled by momentum shock, armor stiffness & bullbar protection
   const dmgScaleA = clamp((crushEnergyKj / Math.max(40, (archA.armorSummary.frontMm * 14 + mA * 0.06))), 0, 1.0);
+  const bullbarProt = (extrasA.bullbar && Math.abs(impactAngleDeg) < 55) ? 0.45 : 1.0;
   if (Math.abs(impactAngleDeg) < 55) {
-    a.modules.radiator = clamp(round1(a.modules.radiator - dmgScaleA * 65), 0, 100);
-    a.modules.engine = clamp(round1(a.modules.engine - dmgScaleA * 38), 0, 100);
+    a.modules.radiator = clamp(round1(a.modules.radiator - dmgScaleA * 65 * bullbarProt), 0, 100);
+    a.modules.engine = clamp(round1(a.modules.engine - dmgScaleA * 38 * (extrasA.bullbar ? 0.65 : 1.0)), 0, 100);
   } else {
     a.modules.steering = clamp(round1(a.modules.steering - dmgScaleA * 42), 0, 100);
   }
-  a.hullIntegrityPct = clamp(round1(a.hullIntegrityPct - dmgScaleA * 34), 0, 100);
+  a.hullIntegrityPct = clamp(round1(a.hullIntegrityPct - dmgScaleA * 34 * (extrasA.rollCage ? 0.72 : 1.0)), 0, 100);
   if (a.modules.engine <= 15 || dmgScaleA >= 0.55) {
     a.drivetrain.engineStalled = true;
     a.drivetrain.rpm = 0;
@@ -2344,16 +2512,16 @@ export function resolveVehicleImpactPhysics({
 
   if (b) {
     const dmgScaleB = clamp((crushEnergyKj / Math.max(40, (archB.armorSummary.sideMm * 16 + mB * 0.06))), 0, 1.0);
-    b.hullIntegrityPct = clamp(round1(b.hullIntegrityPct - dmgScaleB * 30), 0, 100);
+    b.hullIntegrityPct = clamp(round1(b.hullIntegrityPct - dmgScaleB * 30 * (extrasB.rollCage ? 0.72 : 1.0)), 0, 100);
     if (isPitManeuver) {
       b.modules.steering = clamp(round1(b.modules.steering - dmgScaleB * 28), 0, 100);
     }
   }
 
-  // Seatbelt / restraint attenuation of peak occupant G-trauma
+  // Seatbelt / restraint + roll-cage attenuation of peak occupant G-trauma
   const restraintFactor = { none: 1.45, belt: 0.72, airbag_belt: 0.52, harness_4pt: 0.36 };
-  const occEffG_A = round1(peakG_A * (restraintFactor[archA.restraintLevel] ?? 0.65));
-  const occEffG_B = b ? round1(peakG_B * (restraintFactor[archB.restraintLevel] ?? 0.65)) : 0;
+  const occEffG_A = round1(peakG_A * (restraintFactor[archA.restraintLevel] ?? 0.65) * (extrasA.rollCage ? 0.68 : 1.0));
+  const occEffG_B = b ? round1(peakG_B * (restraintFactor[archB.restraintLevel] ?? 0.65) * (extrasB.rollCage ? 0.68 : 1.0)) : 0;
 
   return {
     closingSpeedMs: round2(closingSpeedMs),

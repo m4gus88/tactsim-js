@@ -1,20 +1,18 @@
+<!-- Custom Vehicle Editor Modal: Physical Engine & Dyno, Advanced Blueprint, Drivetrain & Chassis Mods -->
 <div class="modal-backdrop hidden" id="vehicle-editor-modal">
   <div class="modal-window modal-vehicle-editor">
     <div class="modal-header">
-      <div style="display:flex; gap:8px; align-items:center;">
-        <h2 id="ved-modal-title">Edit / Customize Vehicle</h2>
+      <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+        <h3 id="ved-modal-title">Edit Vehicle Specs &amp; Tuning Garage</h3>
         <span class="badge" id="ved-sil-badge">Sedan</span>
       </div>
-      <div style="display:flex; gap:6px; align-items:center;">
-        <button type="button" class="btn btn-sm" id="btn-ved-reset-preset" title="Restore engine, chassis &amp; gear ratios to base archetype defaults">Reset to Base Preset</button>
-        <button type="button" class="btn btn-sm" id="btn-close-ved">✕ Close</button>
-      </div>
+      <button type="button" class="btn-icon" id="btn-close-ved">✕</button>
     </div>
 
-    <div class="ved-body">
-      <div class="input-group-box">
-        <div class="group-title">Identity &amp; Body / Silhouette Type</div>
-        <div class="form-row-3">
+    <div class="modal-body ved-body">
+      <!-- Top Identity + Base Archetype Row -->
+      <div class="ved-top-bar">
+        <div class="ved-grid-identity">
           <div class="form-row">
             <label for="ved-name">Vehicle Name</label>
             <input type="text" id="ved-name" class="input-sm" />
@@ -28,160 +26,385 @@
             </select>
           </div>
           <div class="form-row">
-            <label for="ved-svg-class">Silhouette / Vehicle Type</label>
-            <select id="ved-svg-class" class="input-sm" title="Sets multi-aspect 8-direction + top SVG silhouette"></select>
+            <label for="ved-svg-class">Silhouette Style</label>
+            <select id="ved-svg-class" class="input-sm"></select>
+          </div>
+          <div class="form-row">
+            <label for="ved-arch">Base Archetype</label>
+            <div style="display:flex; gap:6px; min-width:0;">
+              <select id="ved-arch" class="input-sm" style="flex:1; min-width:0;"></select>
+              <button type="button" class="btn btn-sm" id="btn-ved-load-arch" title="Replace all specs with the selected archetype defaults">Load</button>
+            </div>
           </div>
         </div>
-        <div class="form-row-2" style="margin-top:4px; align-items:end;">
-          <div class="form-row">
-            <label for="ved-arch">Base Archetype Template</label>
-            <select id="ved-arch" class="input-sm"></select>
+
+        <div class="ved-tabs-row">
+          <div class="ved-tabs" role="tablist">
+            <button type="button" class="ved-tab-btn active" data-ved-tab="engine">Engine &amp; Dyno</button>
+            <button type="button" class="ved-tab-btn" data-ved-tab="drivetrain">Drivetrain &amp; Tires</button>
+            <button type="button" class="ved-tab-btn" data-ved-tab="chassis">Brakes, Susp &amp; Extras</button>
           </div>
-          <div class="form-row">
-            <button type="button" class="btn btn-sm btn-accent-outline" id="btn-ved-load-arch">Apply Base Archetype Stats</button>
+          <label class="checkbox-label ved-phys-toggle" title="Simulate piston displacement, volumetric efficiency, boost spool, knock risk & bolt-ons">
+            <input type="checkbox" id="ved-pt-enabled" />
+            <span>Physical Engine Builder</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- TAB 1: ENGINE, BOLT-ONS, ADVANCED BLUEPRINT & LIVE DYNO -->
+      <div class="ved-tab-pane" id="ved-pane-engine">
+        <div class="ved-dyno-card">
+          <div class="ved-dyno-head">
+            <span class="group-title" style="margin:0;">Live Engine Dyno &amp; Acceleration Pull</span>
+            <div class="ved-dyno-legend">
+              <span class="leg-tq">▬ Torque (N·m)</span>
+              <span class="leg-hp">▬ Power (HP)</span>
+              <span class="leg-base">- - Stock Baseline</span>
+            </div>
+          </div>
+          <svg id="ved-dyno-svg" class="ved-dyno-svg" viewBox="0 0 600 185" preserveAspectRatio="none"></svg>
+          <div class="ved-dyno-stats" id="ved-dyno-stats">
+            <div class="ved-stat-pill"><span class="k">Peak Power</span><strong id="ved-stat-hp">— HP</strong></div>
+            <div class="ved-stat-pill"><span class="k">Peak Torque</span><strong id="ved-stat-tq">— N·m</strong></div>
+            <div class="ved-stat-pill"><span class="k">0–100 km/h</span><strong id="ved-stat-0100">— s</strong></div>
+            <div class="ved-stat-pill"><span class="k">1/4-Mile ET</span><strong id="ved-stat-qm">— s</strong></div>
+            <div class="ved-stat-pill"><span class="k">Top Speed</span><strong id="ved-stat-top">— km/h</strong></div>
+            <div class="ved-stat-pill"><span class="k">Power / Wt</span><strong id="ved-stat-pwr">— HP/t</strong></div>
+          </div>
+          <div class="ved-dyno-alerts muted-text" id="ved-dyno-alerts">Stock Factory Output — Enable Physical Engine Builder or swap a Bolt-On upgrade to dyno-tune.</div>
+        </div>
+
+        <!-- Option 1: Physical Engine Core -->
+        <div class="input-group-box" style="margin-bottom:8px;">
+          <div class="group-title">Engine Architecture &amp; Induction</div>
+          <div class="ved-grid-5">
+            <div class="form-row">
+              <label for="ved-pt-config">Configuration</label>
+              <select id="ved-pt-config" class="input-sm"></select>
+            </div>
+            <div class="form-row">
+              <label for="ved-pt-disp">Displacement (L)</label>
+              <input type="number" id="ved-pt-disp" class="input-sm" min="0.1" max="32" step="0.1" />
+            </div>
+            <div class="form-row">
+              <label for="ved-pt-fuel">Fuel Type</label>
+              <select id="ved-pt-fuel" class="input-sm"></select>
+            </div>
+            <div class="form-row">
+              <label for="ved-pt-cr">Compression (:1)</label>
+              <input type="number" id="ved-pt-cr" class="input-sm" min="6.5" max="23" step="0.2" />
+            </div>
+            <div class="form-row">
+              <label for="ved-pt-asp">Aspiration</label>
+              <select id="ved-pt-asp" class="input-sm"></select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bolt-On Upgrades -->
+        <div class="input-group-box" style="margin-bottom:8px;">
+          <div class="group-title">Bolt-On Performance Upgrades</div>
+          <div class="ved-grid-3">
+            <div class="form-row">
+              <label for="ved-pt-intake">Air Intake</label>
+              <select id="ved-pt-intake" class="input-sm"></select>
+            </div>
+            <div class="form-row">
+              <label for="ved-pt-exhaust">Exhaust System</label>
+              <select id="ved-pt-exhaust" class="input-sm"></select>
+            </div>
+            <div class="form-row">
+              <label for="ved-pt-cam">Camshaft Profile</label>
+              <select id="ved-pt-cam" class="input-sm"></select>
+            </div>
+            <div class="form-row">
+              <label for="ved-pt-intercooler">Intercooler (Forced Ind.)</label>
+              <select id="ved-pt-intercooler" class="input-sm"></select>
+            </div>
+            <div class="form-row">
+              <label for="ved-pt-internals">Pistons &amp; Rods</label>
+              <select id="ved-pt-internals" class="input-sm"></select>
+            </div>
+            <div class="form-row">
+              <label for="ved-pt-ecu">ECU Tune / Fuel Map</label>
+              <select id="ved-pt-ecu" class="input-sm"></select>
+            </div>
+            <div class="form-row">
+              <label for="ved-pt-cooling">Cooling System</label>
+              <select id="ved-pt-cooling" class="input-sm"></select>
+            </div>
+            <div class="form-row">
+              <label for="ved-pt-flywheel">Flywheel</label>
+              <select id="ved-pt-flywheel" class="input-sm"></select>
+            </div>
+            <div class="form-row">
+              <label for="ved-pt-n2o">Nitrous Oxide (N₂O)</label>
+              <select id="ved-pt-n2o" class="input-sm"></select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Option 3: Advanced Internal Blueprint (<details>) -->
+        <details class="ved-details" id="ved-advanced-blueprint">
+          <summary>Advanced Internal Blueprint — Bore × Stroke, Valvetrain, Turbo A/R &amp; Octane / AFR</summary>
+          <div class="ved-details-body">
+            <div class="ved-grid-4">
+              <div class="form-row">
+                <label for="ved-pt-bore">Cylinder Bore (mm)</label>
+                <input type="number" id="ved-pt-bore" class="input-sm" min="40" max="160" step="0.5" />
+              </div>
+              <div class="form-row">
+                <label for="ved-pt-stroke">Crank Stroke (mm)</label>
+                <input type="number" id="ved-pt-stroke" class="input-sm" min="40" max="170" step="0.5" />
+              </div>
+              <div class="form-row">
+                <label for="ved-pt-valves">Valves / Cylinder</label>
+                <select id="ved-pt-valves" class="input-sm">
+                  <option value="2">2-Valve (OHV / SOHC)</option>
+                  <option value="4">4-Valve DOHC</option>
+                </select>
+              </div>
+              <div class="form-row" style="justify-content:flex-end;">
+                <label class="checkbox-label" style="margin-top:16px;">
+                  <input type="checkbox" id="ved-pt-vvt" />
+                  <span>VVT / VTEC Variable Timing</span>
+                </label>
+              </div>
+              <div class="form-row">
+                <label for="ved-pt-camdur">Cam Duration (°)</label>
+                <input type="number" id="ved-pt-camdur" class="input-sm" min="195" max="315" step="2" />
+              </div>
+              <div class="form-row">
+                <label for="ved-pt-boost">Target Boost (PSI)</label>
+                <input type="number" id="ved-pt-boost" class="input-sm" min="0" max="42" step="0.5" />
+              </div>
+              <div class="form-row">
+                <label for="ved-pt-ar">Turbo Turbine A/R</label>
+                <input type="number" id="ved-pt-ar" class="input-sm" min="0.40" max="1.20" step="0.05" />
+              </div>
+              <div class="form-row">
+                <label for="ved-pt-spool">Turbo Spool Threshold (RPM)</label>
+                <input type="number" id="ved-pt-spool" class="input-sm" min="1100" max="6200" step="100" />
+              </div>
+              <div class="form-row">
+                <label for="ved-pt-octane">Fuel Octane (RON/AKI)</label>
+                <input type="number" id="ved-pt-octane" class="input-sm" min="85" max="118" step="1" />
+              </div>
+              <div class="form-row">
+                <label for="ved-pt-afr">WOT Target AFR (:1)</label>
+                <input type="number" id="ved-pt-afr" class="input-sm" min="10.0" max="18.0" step="0.1" />
+              </div>
+              <div class="form-row">
+                <label for="ved-pt-spark">Spark Advance (° BTDC)</label>
+                <input type="number" id="ved-pt-spark" class="input-sm" min="5" max="45" step="1" />
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <!-- Legacy Manual Peak Curve Overrides -->
+        <details class="ved-details" id="ved-legacy-engine-details" style="margin-top:8px;">
+          <summary>Stock / Legacy Manual Curve Values (Used when Physical Engine Builder is unchecked)</summary>
+          <div class="ved-details-body">
+            <div class="ved-grid-3">
+              <div class="form-row">
+                <label for="ved-eng-label">Engine Name</label>
+                <input type="text" id="ved-eng-label" class="input-sm" />
+              </div>
+              <div class="form-row">
+                <label for="ved-eng-fuel">Legacy Fuel</label>
+                <select id="ved-eng-fuel" class="input-sm">
+                  <option value="gasoline">Gasoline</option>
+                  <option value="diesel">Diesel</option>
+                  <option value="turbine">Turbine / Jet-A</option>
+                  <option value="electric">Electric EV</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label for="ved-eng-torque">Peak Torque (N·m)</label>
+                <input type="number" id="ved-eng-torque" class="input-sm" min="40" max="8000" step="10" />
+              </div>
+              <div class="form-row">
+                <label for="ved-eng-trpm">Peak Torque RPM</label>
+                <input type="number" id="ved-eng-trpm" class="input-sm" min="800" max="14000" step="100" />
+              </div>
+              <div class="form-row">
+                <label for="ved-eng-power">Peak Power (kW)</label>
+                <input type="number" id="ved-eng-power" class="input-sm" min="15" max="3500" step="5" />
+              </div>
+              <div class="form-row">
+                <label for="ved-eng-prpm">Peak Power RPM</label>
+                <input type="number" id="ved-eng-prpm" class="input-sm" min="1200" max="16000" step="100" />
+              </div>
+              <div class="form-row">
+                <label for="ved-eng-idle">Idle RPM</label>
+                <input type="number" id="ved-eng-idle" class="input-sm" min="400" max="2500" step="50" />
+              </div>
+              <div class="form-row">
+                <label for="ved-eng-stall">Stall RPM</label>
+                <input type="number" id="ved-eng-stall" class="input-sm" min="250" max="1800" step="50" />
+              </div>
+              <div class="form-row">
+                <label for="ved-eng-redline">Redline RPM</label>
+                <input type="number" id="ved-eng-redline" class="input-sm" min="1800" max="18000" step="100" />
+              </div>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <!-- TAB 2: DRIVETRAIN, TRANSMISSION, DIFFERENTIAL & TIRES -->
+      <div class="ved-tab-pane hidden" id="ved-pane-drivetrain">
+        <div class="input-group-box" style="margin-bottom:8px;">
+          <div class="group-title">Gearbox &amp; Final Drive Ratios</div>
+          <div class="ved-grid-2">
+            <div class="form-row">
+              <label for="ved-drive-type">Drive Layout</label>
+              <select id="ved-drive-type" class="input-sm">
+                <option value="fwd">FWD (Front-Wheel Drive)</option>
+                <option value="rwd">RWD (Rear-Wheel Drive)</option>
+                <option value="awd">AWD (All-Wheel Drive)</option>
+                <option value="4wd">4WD (4x4 Utility / Off-Road)</option>
+                <option value="tracked">Tracked (Tank / APC)</option>
+                <option value="moto">2-Wheel Motorcycle</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label for="ved-trans-type">Transmission Type</label>
+              <select id="ved-trans-type" class="input-sm">
+                <option value="auto">Automatic / DCT</option>
+                <option value="manual">Manual Stickshift</option>
+                <option value="hydrostatic">Hydrostatic (Tracked)</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label for="ved-trans-final">Final Drive Ratio</label>
+              <input type="number" id="ved-trans-final" class="input-sm" min="1.0" max="12.0" step="0.05" />
+            </div>
+            <div class="form-row">
+              <label for="ved-trans-rev">Reverse Gear Ratio</label>
+              <input type="number" id="ved-trans-rev" class="input-sm" min="0" max="18" step="0.05" />
+            </div>
+          </div>
+          <div class="form-row" style="margin-top:6px;">
+            <label for="ved-trans-ratios">Forward Gear Ratios (comma-separated: 1st, 2nd, 3rd...)</label>
+            <input type="text" id="ved-trans-ratios" class="input-sm" placeholder="3.60, 2.19, 1.41, 1.00, 0.79" />
+          </div>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Clutch, Differential &amp; Tires</div>
+          <div class="ved-grid-2">
+            <div class="form-row">
+              <label for="ved-pt-clutch">Clutch / Torque Converter</label>
+              <select id="ved-pt-clutch" class="input-sm"></select>
+            </div>
+            <div class="form-row">
+              <label for="ved-pt-diff">Differential Type</label>
+              <select id="ved-pt-diff" class="input-sm"></select>
+            </div>
+            <div class="form-row">
+              <label for="ved-pt-tires">Tire Compound</label>
+              <select id="ved-pt-tires" class="input-sm"></select>
+            </div>
+            <div class="form-row" style="justify-content:flex-end; gap:8px;">
+              <label class="checkbox-label" title="Adds a 2.42:1 Low-Range Transfer Case toggle on the Chase panel">
+                <input type="checkbox" id="ved-pt-lowrange" />
+                <span>4WD Low-Range Transfer Case (2.42:1)</span>
+              </label>
+              <label class="checkbox-label">
+                <input type="checkbox" id="ved-runflat" />
+                <span>Run-Flat Tire Inserts</span>
+              </label>
+            </div>
           </div>
         </div>
       </div>
 
-      <div class="input-group-box">
-        <div class="group-title">Engine Disposition &amp; Performance Curve</div>
-        <div class="form-row-2">
-          <div class="form-row">
-            <label for="ved-eng-label">Engine Layout / Disposition</label>
-            <input type="text" id="ved-eng-label" class="input-sm" placeholder="e.g. 3.0L Inline-6 Twin-Turbo" />
+      <!-- TAB 3: BRAKES, SUSPENSION, WEIGHT REDUCTION & COMBAT EXTRAS -->
+      <div class="ved-tab-pane hidden" id="ved-pane-chassis">
+        <div class="input-group-box" style="margin-bottom:8px;">
+          <div class="group-title">Brakes, Suspension &amp; Weight Mods</div>
+          <div class="ved-grid-3">
+            <div class="form-row">
+              <label for="ved-pt-brakes">Brake Kit (Fade Resistance)</label>
+              <select id="ved-pt-brakes" class="input-sm"></select>
+            </div>
+            <div class="form-row">
+              <label for="ved-pt-susp">Suspension Kit</label>
+              <select id="ved-pt-susp" class="input-sm"></select>
+            </div>
+            <div class="form-row">
+              <label for="ved-pt-weight">Weight Reduction</label>
+              <select id="ved-pt-weight" class="input-sm"></select>
+            </div>
           </div>
-          <div class="form-row">
-            <label for="ved-eng-fuel">Fuel / Powerplant Type</label>
-            <select id="ved-eng-fuel" class="input-sm">
-              <option value="gasoline">Gasoline (Spark)</option>
-              <option value="diesel">Diesel (Compression)</option>
-              <option value="turbine">Gas Turbine</option>
-              <option value="electric">Electric Drive</option>
-            </select>
-          </div>
-        </div>
-        <div class="ved-grid-2" style="margin-top:4px;">
-          <div class="form-row">
-            <label for="ved-eng-torque">Peak Torque (Nm)</label>
-            <input type="number" id="ved-eng-torque" class="input-sm" min="40" max="8000" step="10" />
-          </div>
-          <div class="form-row">
-            <label for="ved-eng-trpm">Torque Peak RPM</label>
-            <input type="number" id="ved-eng-trpm" class="input-sm" min="800" max="14000" step="100" />
-          </div>
-          <div class="form-row">
-            <label for="ved-eng-power">Peak Power (kW)</label>
-            <input type="number" id="ved-eng-power" class="input-sm" min="15" max="3500" step="5" />
-          </div>
-          <div class="form-row">
-            <label for="ved-eng-prpm">Power Peak RPM</label>
-            <input type="number" id="ved-eng-prpm" class="input-sm" min="1200" max="16000" step="100" />
+          <div class="ved-checks-wrap" style="margin-top:8px;">
+            <label class="checkbox-label" title="Increases crumple stiffness +45% and cuts occupant crash G load by 32%">
+              <input type="checkbox" id="ved-pt-rollcage" />
+              <span>Weld-In Roll Cage (+42kg, -32% Crash G)</span>
+            </label>
+            <label class="checkbox-label" title="Cuts frontal radiator/engine collision damage 55% and adds +22% ram push">
+              <input type="checkbox" id="ved-pt-bullbar" />
+              <span>Heavy Steel Bullbar (+38kg, Ram Shield)</span>
+            </label>
+            <label class="checkbox-label" title="Adds +4.0mm RHAe ballistic plating to front and side cabin armor">
+              <input type="checkbox" id="ved-pt-cabinarmor" />
+              <span>Hidden Cabin Armor (+95kg, +4mm RHAe)</span>
+            </label>
           </div>
         </div>
-        <div class="form-row-3" style="margin-top:4px;">
-          <div class="form-row">
-            <label for="ved-eng-idle">Idle RPM</label>
-            <input type="number" id="ved-eng-idle" class="input-sm" min="400" max="2500" step="20" />
+
+        <div class="input-group-box">
+          <div class="group-title">Base Chassis Dimensions &amp; Electronics</div>
+          <div class="ved-grid-4">
+            <div class="form-row">
+              <label for="ved-mass">Base Mass (kg)</label>
+              <input type="number" id="ved-mass" class="input-sm" min="80" max="120000" step="25" />
+            </div>
+            <div class="form-row">
+              <label for="ved-drag">Aero Drag (Cd)</label>
+              <input type="number" id="ved-drag" class="input-sm" min="0.16" max="1.4" step="0.02" />
+            </div>
+            <div class="form-row">
+              <label for="ved-wheel-r">Wheel Radius (m)</label>
+              <input type="number" id="ved-wheel-r" class="input-sm" min="0.18" max="0.95" step="0.01" />
+            </div>
+            <div class="form-row">
+              <label for="ved-brake-g">Base Brake (G)</label>
+              <input type="number" id="ved-brake-g" class="input-sm" min="0.25" max="1.55" step="0.05" />
+            </div>
+            <div class="form-row">
+              <label for="ved-len">Length (m)</label>
+              <input type="number" id="ved-len" class="input-sm" min="1.5" max="22" step="0.1" />
+            </div>
+            <div class="form-row">
+              <label for="ved-wid">Width (m)</label>
+              <input type="number" id="ved-wid" class="input-sm" min="0.5" max="5.5" step="0.05" />
+            </div>
+            <div class="form-row">
+              <label for="ved-cg">Base CG Height (m)</label>
+              <input type="number" id="ved-cg" class="input-sm" min="0.25" max="2.8" step="0.02" />
+            </div>
+            <div class="form-row">
+              <label for="ved-steer">Max Steer Angle (°)</label>
+              <input type="number" id="ved-steer" class="input-sm" min="14" max="55" step="1" />
+            </div>
           </div>
-          <div class="form-row">
-            <label for="ved-eng-stall">Stall RPM</label>
-            <input type="number" id="ved-eng-stall" class="input-sm" min="250" max="1800" step="20" />
-          </div>
-          <div class="form-row">
-            <label for="ved-eng-redline">Redline RPM</label>
-            <input type="number" id="ved-eng-redline" class="input-sm" min="1800" max="18000" step="100" />
+          <div class="ved-checks-wrap" style="margin-top:8px;">
+            <label class="checkbox-label"><input type="checkbox" id="ved-abs" /> <span>ABS</span></label>
+            <label class="checkbox-label"><input type="checkbox" id="ved-esc" /> <span>ESC</span></label>
+            <label class="checkbox-label"><input type="checkbox" id="ved-era" /> <span>Reactive Armor (ERA)</span></label>
           </div>
         </div>
       </div>
+    </div>
 
-      <div class="input-group-box">
-        <div class="group-title">Transmission, Gear Ratios &amp; Drivetrain</div>
-        <div class="form-row-3">
-          <div class="form-row">
-            <label for="ved-drive-type">Drivetrain Layout</label>
-            <select id="ved-drive-type" class="input-sm">
-              <option value="fwd">FWD (Front-Wheel Drive)</option>
-              <option value="rwd">RWD (Rear-Wheel Drive)</option>
-              <option value="awd">AWD (All-Wheel Drive)</option>
-              <option value="4wd">4WD (Transfer Case)</option>
-              <option value="tracked">Tracked Differential</option>
-              <option value="moto">Motorcycle (2-Wheel)</option>
-            </select>
-          </div>
-          <div class="form-row">
-            <label for="ved-trans-type">Transmission</label>
-            <select id="ved-trans-type" class="input-sm">
-              <option value="auto">Automatic (Torque Conv.)</option>
-              <option value="manual">Manual Clutch</option>
-              <option value="hydrostatic">Hydrostatic (Armored)</option>
-            </select>
-          </div>
-          <div class="form-row">
-            <label for="ved-trans-final">Final Drive Ratio</label>
-            <input type="number" id="ved-trans-final" class="input-sm" min="1.0" max="12.0" step="0.05" />
-          </div>
-        </div>
-        <div class="form-row-3" style="margin-top:4px;">
-          <div class="form-row" style="grid-column:span 2;">
-            <label for="ved-trans-ratios">Forward Gear Ratios (Comma-Separated)</label>
-            <input type="text" id="ved-trans-ratios" class="input-sm" placeholder="3.95, 2.38, 1.56, 1.18, 1.00, 0.80" />
-          </div>
-          <div class="form-row">
-            <label for="ved-trans-rev">Reverse Ratio</label>
-            <input type="number" id="ved-trans-rev" class="input-sm" min="0" max="18.0" step="0.05" />
-          </div>
-        </div>
-      </div>
-
-      <div class="input-group-box">
-        <div class="group-title">Chassis, Dimensions, Handling &amp; Armor</div>
-        <div class="ved-grid-2">
-          <div class="form-row">
-            <label for="ved-mass">Curb Mass (kg)</label>
-            <input type="number" id="ved-mass" class="input-sm" min="80" max="120000" step="20" />
-          </div>
-          <div class="form-row">
-            <label for="ved-drag">Aero Drag Cd</label>
-            <input type="number" id="ved-drag" class="input-sm" min="0.16" max="1.4" step="0.01" />
-          </div>
-          <div class="form-row">
-            <label for="ved-wheel-r">Wheel Radius (m)</label>
-            <input type="number" id="ved-wheel-r" class="input-sm" min="0.18" max="0.95" step="0.01" />
-          </div>
-          <div class="form-row">
-            <label for="ved-brake-g">Max Brake (G)</label>
-            <input type="number" id="ved-brake-g" class="input-sm" min="0.25" max="1.55" step="0.02" />
-          </div>
-        </div>
-        <div class="ved-grid-2" style="margin-top:4px;">
-          <div class="form-row">
-            <label for="ved-len">Length (m)</label>
-            <input type="number" id="ved-len" class="input-sm" min="1.5" max="22" step="0.05" />
-          </div>
-          <div class="form-row">
-            <label for="ved-wid">Width (m)</label>
-            <input type="number" id="ved-wid" class="input-sm" min="0.5" max="5.5" step="0.05" />
-          </div>
-          <div class="form-row">
-            <label for="ved-cg">CG Height (m)</label>
-            <input type="number" id="ved-cg" class="input-sm" min="0.25" max="2.8" step="0.02" />
-          </div>
-          <div class="form-row">
-            <label for="ved-steer">Max Steer (°)</label>
-            <input type="number" id="ved-steer" class="input-sm" min="14" max="55" step="1" />
-          </div>
-        </div>
-        <div style="display:flex; gap:14px; flex-wrap:wrap; margin-top:6px;">
-          <label class="checkbox-label" style="font-size:0.75rem;"><input type="checkbox" id="ved-abs" /> <span>ABS Brakes</span></label>
-          <label class="checkbox-label" style="font-size:0.75rem;"><input type="checkbox" id="ved-esc" /> <span>ESC Stability Control</span></label>
-          <label class="checkbox-label" style="font-size:0.75rem;"><input type="checkbox" id="ved-runflat" /> <span>Run-Flat Tires</span></label>
-          <label class="checkbox-label" style="font-size:0.75rem;"><input type="checkbox" id="ved-era" /> <span>ERA Armor Bricks</span></label>
-        </div>
-      </div>
-
-      <div style="display:flex; justify-content:flex-end; gap:8px;">
+    <div class="modal-footer" style="display:flex; justify-content:space-between; gap:8px;">
+      <button type="button" class="btn btn-sm" id="btn-ved-reset-preset">Reset to Stock</button>
+      <div style="display:flex; gap:8px;">
         <button type="button" class="btn btn-sm" id="btn-ved-cancel">Cancel</button>
-        <button type="button" class="btn btn-sm btn-primary" id="btn-ved-save">Save Custom Vehicle</button>
+        <button type="button" class="btn btn-sm btn-primary" id="btn-ved-save">Save Vehicle Build</button>
       </div>
     </div>
   </div>

@@ -682,8 +682,10 @@ export function stageExplosiveOrder(order = null, labelOverride = null) {
   if (Number.isFinite(Number(ord.glShots))) db.explosiveShot.glShots = Number(ord.glShots);
 
   if (!db.uiPanels) db.uiPanels = {};
-  db.uiPanels.ballistics = true;
-  db.uiPanels.vehicles = false;
+  if (!db.uiPanels.vehicles) {
+    db.uiPanels.ballistics = true;
+    db.uiPanels.vehicles = false;
+  }
   db.simMode = 'explosive';
 
   syncDockVisibility();

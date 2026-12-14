@@ -1019,8 +1019,10 @@ export function stageShotOrder(order = null, labelOverride = null) {
     shooter.firingSolution.applyHold = Boolean(ord.applyHold);
   }
   if (!db.uiPanels) db.uiPanels = {};
-  db.uiPanels.ballistics = true;
-  db.uiPanels.vehicles = false;
+  if (!db.uiPanels.vehicles) {
+    db.uiPanels.ballistics = true;
+    db.uiPanels.vehicles = false;
+  }
   db.simMode = 'full';
 
   syncDockVisibility();

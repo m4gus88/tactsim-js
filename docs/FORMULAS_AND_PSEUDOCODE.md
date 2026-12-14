@@ -649,43 +649,35 @@ coreTempC   = clamp(core + ((genW + sensibleW - evapCoolW) * dt) / thermalMass, 
 
 ## 10. Vehicle Dynamics, Crashes & Heavy Anti-Armor Ballistics
 
-### 10.1 Engine Torque, Shifting & Planar Slip-Circle Grip (`js/vehicles.js`)
+### 10.1 Engine Thermodynamics, Dyno, Drivetrain & Planar Slip-Circle Grip (`js/vehicle-powertrain.js`, `js/vehicles.js`)
 Sub-stepped at `h <= 0.05 s`:
 ```text
-// 1. Engine Torque & Drive Force
-// Piecewise WOT curve: idle -> peakTorque (sin ramp) -> peakPower (linear) -> redline (-24% drop) -> rev limiter
-F_drive = (T_eng * gearRatio * finalDrive * transEff * transHealth * converterMult) / wheelRadius
+// 0. Physical Engine Builder (optional per-vehicle `usePhysicalBuilder`)
+// Vd_m3 = (pi/4) * bore_m^2 * stroke_m * cylinders
+// redline <= (maxPistonSpeed_ms * 30) / stroke_m   (22.8 m/s cast, 27.8 m/s forged)
+// boostPsi spools toward targetBoost * spool(RPM) * load with lag tau = 1.15 * turbo_AR
+// T_gross = (BMEP_bar * 1e5 * Vd_m3) / (4*pi) * knockRetard * afrFactor
+// T_net   = clamp(T_gross - T_fmep + T_n2o, -engBrake, clutchCap * clutchTempMult)
 
-// 2. Dynamic Axle Load Transfer & Longitudinal Clamp
-W      = m * g * cos(slope)
-dLoad  = clamp(m * a_x_prev * (h_cg / wheelbase), -0.35*W, 0.35*W)
-Fz_F   = max(0.15*W, 0.52*W - dLoad);   Fz_R = max(0.15*W, 0.48*W + dLoad)
-Fx_F   = clamp(Fx_cmdF, -muMax*Fz_F, muMax*Fz_F)
-Fx_R   = clamp(Fx_cmdR, -muMax*Fz_R, muMax*Fz_R)
+// 1. Engine Torque & Drive Force (4WD Low-Range = 2.42x)
+F_drive = (T_net * gearRatio * finalDrive * lowRangeMult * transEff * transHealth * converterMult) / wheelRadius
 
-// 3. Lateral Slip Angles & Friction Circle (Drifting / Oversteer)
-vxSafe  = max(1.2, |vxFwd|)
-alpha_F = atan2(vyRight + 0.5*L_wb*yawRate, vxSafe) - (vxFwd >= -0.5 ? steerRad : -steerRad)
-alpha_R = atan2(vyRight - 0.5*L_wb*yawRate, vxSafe)
+// 2. Dynamic Axle Load Transfer, Tire Compound & Brake Thermal Fade
+W         = m * g * cos(slope)
+dLoad     = clamp(m * a_x_prev * (h_cg / wheelbase), -0.35*W, 0.35*W)
+muSurfEff = mu_surface * tireCompound[surface] * coldRubberPenalty(tempC < 5)
+brakeFade = brakeTempC > thermalCap ? clamp(1 - (brakeTempC - thermalCap)/360, 0.42, 1.0) : 1.0
+Fx_F      = clamp(Fx_cmdF, -muMax*Fz_F, muMax*Fz_F)
+Fx_R      = clamp(Fx_cmdR, -muMax*Fz_R, muMax*Fz_R)
 
-Fy_capF = sqrt(max(0, (muMax * Fz_F)^2 - (0.85 * Fx_F)^2))
-Fy_capR = sqrt(max(0, (muMax * Fz_R * (handbrake ? 0.32 : 1.0))^2 - (0.90 * Fx_R)^2))
-Fy_rawF = -11.8 * Fz_F * atan(alpha_F)
-Fy_rawR = -11.4 * Fz_R * (hasEsc ? 1.15 : 1.0) * atan(alpha_R)
-// If |Fy_raw| > Fy_cap, tire breaks traction and drops to Fy_cap * (muSlide / muPeak)
+// 3. Lateral Slip Angles, Differential, Suspension & Friction Circle
+Fy_capF = sqrt(max(0, (muMax * Fz_F * (1 - 0.5*slowDrag))^2 - (0.85 * Fx_F)^2))
+Fy_capR = sqrt(max(0, (muMax * Fz_R * (handbrake ? 0.32 : 1.0) * diffTraction)^2 - (0.90 * Fx_R)^2))
+Fy_rawF = -11.8 * Fz_F * cornerStiffMult * atan(alpha_F)
+Fy_rawR = -11.4 * Fz_R * (hasEsc ? 1.15 : 1.0) * cornerStiffMult * atan(alpha_R)
 
-// 4. Local-Frame Rigid Body Integration (with Coriolis coupling)
-sumFx = Fx_F + Fx_R - 0.5*rhoAir*Cd*A*vx*|vx| - sign(vx)*crr*W - m*g*sin(slope)
-sumFy = Fy_F + Fy_R
-sumMz = 0.5*L_wb*(Fy_F - Fy_R) + flatTirePullTorque + trackYawTorque - yawDamping
-vxFwd   += (sumFx / m + yawRate * vyRight) * h
-vyRight += (sumFy / m - yawRate * vxFwd) * h
-yawRate += (sumMz / Iz) * h
-
-// 5. Drift, Spinout & Rollover
-driftDeg = atan2(vyRight, max(0.5, |vxFwd|)) * 180 / pi   // Drifting: 10..55°, Spinout: >55°
-SSF      = trackWidth / (2 * cgHeight)
-if |a_y| / g > SSF * tripFactor and speed > 9.5: rolledOver = true
+// 4. Local-Frame Rigid Body Integration + SSF Rollover
+SSF = (trackWidth / (2 * cgHeight)) * suspSsfMult
 ```
 
 ### 10.2 Crash Impulse, Peak G & Occupant Trauma (`resolveVehicleImpactPhysics`)
