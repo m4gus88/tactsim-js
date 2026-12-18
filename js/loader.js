@@ -2,7 +2,49 @@ const svgCache = new Map();
 let customSilhouettesMap = {};
 let speciesFallbackMap = {};
 let vehicleFallbackMap = {};
+let customSilhouetteBaseUrl = null;
 const cacheClearListeners = new Set();
+
+function resolveDefaultSilhouetteBaseUrl() {
+  try {
+    return new URL('../assets/silhouettes/', import.meta.url).href;
+  } catch (_) {
+    return 'assets/silhouettes/';
+  }
+}
+
+function clearSilhouetteCaches() {
+  svgCache.clear();
+  cacheClearListeners.forEach((fn) => {
+    try { fn(); } catch (_) { /* ignore */ }
+  });
+}
+
+/**
+ * Set a custom base URL (e.g. `'/assets/tactsim/silhouettes/'`) for built-in SVG asset fetches.
+ * Pass null/empty to restore automatic resolution relative to `js/loader.js`.
+ */
+export function setAssetBaseUrl(baseUrl = null) {
+  const cleaned = typeof baseUrl === 'string' && baseUrl.trim()
+    ? (baseUrl.trim().endsWith('/') ? baseUrl.trim() : `${baseUrl.trim()}/`)
+    : null;
+  customSilhouetteBaseUrl = cleaned;
+  clearSilhouetteCaches();
+}
+
+export function getAssetBaseUrl() {
+  return customSilhouetteBaseUrl || resolveDefaultSilhouetteBaseUrl();
+}
+
+function resolveSilhouetteAssetUrl(relPath) {
+  const base = getAssetBaseUrl();
+  const cleanRel = String(relPath || '').replace(/^\/+/, '');
+  try {
+    return new URL(cleanRel, base).href;
+  } catch (_) {
+    return `${base}${cleanRel}`;
+  }
+}
 
 export function onSilhouetteRegistryChange(fn) {
   if (typeof fn === 'function') cacheClearListeners.add(fn);
@@ -202,7 +244,7 @@ export async function loadSilhouetteSvg(specOrPosture, aspect) {
 
   // 2. Try built-in asset or mapped base species fallback
   const tryFetchPrefix = async (pfx) => {
-    const url = 'assets/silhouettes/' + pfx + '-' + normAspect + '.svg';
+    const url = resolveSilhouetteAssetUrl(`${pfx}-${normAspect}.svg`);
     const res = await fetch(url);
     if (!res.ok) return null;
     const text = await res.text();
@@ -220,11 +262,22 @@ export async function loadSilhouetteSvg(specOrPosture, aspect) {
     }
   }
   if (markup === null) {
-    throw new Error('Failed to load silhouette: assets/silhouettes/' + key + '.svg');
+    throw new Error('Failed to load silhouette: ' + resolveSilhouetteAssetUrl(`${key}.svg`));
   }
 
   svgCache.set(key, markup);
   return markup;
+}
+
+/**
+ * Parse a loaded or custom target silhouette markup string into importable DOM nodes (`childrenNodes`)
+ * so callers can mount it into an SVG container without `innerHTML`.
+ */
+export function parseTargetSilhouetteNodes(innerMarkup) {
+  const wrapSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-150 -150 300 300"><g>${innerMarkup || ''}</g></svg>`;
+  const doc = new DOMParser().parseFromString(wrapSvg, 'image/svg+xml');
+  const group = doc.querySelector('g');
+  return group ? Array.from(group.childNodes) : [];
 }
 
 const VALID_VEHICLE_ASPECTS = new Set([
@@ -272,7 +325,7 @@ export async function loadVehicleSilhouetteSvg(svgClass, aspect = 'front') {
   }
 
   const fallbackCls = vehicleFallbackMap[cls] || cls;
-  const url = `assets/silhouettes/vehicles/${fallbackCls}-${normAspect}.svg`;
+  const url = resolveSilhouetteAssetUrl(`vehicles/${fallbackCls}-${normAspect}.svg`);
   const res = await fetch(url);
   if (!res.ok) {
     throw new Error('Failed to load vehicle silhouette: ' + url);

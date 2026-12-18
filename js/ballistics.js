@@ -516,7 +516,12 @@ function resolveExternalAerodynamics(ammo) {
   return { massKg, bcMetric, dragTable, sustainedThrust: false };
 }
 
-function prepareExternalShotContext({ shooter, weapon, ammo, geometry, environment }) {
+function prepareExternalShotContext({ shooter, weapon, ammo, geometry: rawGeom, environment: rawEnv }) {
+  const geometry = Object.assign({ rangeM: 100, elevationDeg: 0, azimuthDeg: 0, latitudeDeg: 35 }, rawGeom || {});
+  const environment = Object.assign(
+    { tempC: 15, pressureHpa: 1013.25, humidityPct: 50, windSpeedMs: 0, windDirDeg: 0, gravityG: 1.0 },
+    rawEnv || {}
+  );
   const archeryMode = isArcheryWeapon(weapon);
   const fixedMv = Number(ammo?.fixedMuzzleVelMs) || 0;
   const setup = !archeryMode && weapon

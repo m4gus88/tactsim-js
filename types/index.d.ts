@@ -1,0 +1,196 @@
+/**
+ * TypeScript declarations for `tactsim-engine` Browser-Game Simulation SDK.
+ */
+
+export type AnyRecord = Record<string, any>;
+
+// --- Silhouettes & Off-Screen SVG Evaluators ---
+export function setAssetBaseUrl(baseUrl?: string | null): void;
+export function getAssetBaseUrl(): string;
+export function loadSilhouetteSvg(specOrPosture?: string, aspect?: string): Promise<string>;
+export function loadVehicleSilhouetteSvg(
+  svgClass?: string,
+  aspect?: string
+): Promise<{ viewBox: string; markup: string; childrenNodes: Node[] }>;
+export function mountVehicleSvgSpec(svgEl: SVGElement | null, spec: AnyRecord): void;
+export function syncCustomSilhouettesRegistry(
+  silMap?: AnyRecord,
+  speciesFallbacks?: AnyRecord,
+  vehicleFallbacks?: AnyRecord
+): void;
+export function parseAndSanitizeUploadedSvg(
+  rawSvgText: string,
+  mode?: 'target' | 'vehicle'
+): { viewBox: string; markup: string; tagCount?: number };
+export function clearSilhouetteEvaluators(): void;
+export function getCachedSilhouetteEvaluator(pathPrefix?: string, aspect?: string): Promise<AnyRecord>;
+export function evaluateCachedSilhouetteHit(
+  evaluator: AnyRecord,
+  combatant: AnyRecord,
+  impactXCm: number,
+  impactYCm: number
+): {
+  hitZone: string;
+  hitLimb: string | null;
+  zoneProfile: AnyRecord | null;
+  anatomyHits: AnyRecord[];
+  impactXCm: number;
+  impactYCm: number;
+};
+export function getCachedVehicleEvaluator(svgClass?: string, aspect?: string): Promise<AnyRecord>;
+export function evaluateCachedVehicleHit(
+  evaluatorOrSvg: AnyRecord | SVGElement,
+  svgXCm: number,
+  svgYCm: number
+): {
+  hit: boolean;
+  armorZone: AnyRecord | null;
+  moduleHits: AnyRecord[];
+  seatHits: AnyRecord[];
+};
+
+// --- Ballistics, Explosives & Terminal ---
+export function simulateInternalBallistics(params: {
+  weapon: AnyRecord;
+  ammo: AnyRecord;
+  tempC?: number;
+}): AnyRecord;
+export function computeAtmosphere(tempC: number, pressureHpa: number, humidityPct: number): AnyRecord;
+export function solveExactBallisticHoldover(params: AnyRecord): AnyRecord;
+export function simulateExternalBallistics(params: {
+  shooter: AnyRecord;
+  weapon: AnyRecord;
+  ammo: AnyRecord;
+  geometry: AnyRecord;
+  environment?: AnyRecord;
+  shot?: AnyRecord;
+  rng?: () => number;
+}): AnyRecord;
+export function simulateBurstBallistics(params: AnyRecord): AnyRecord;
+export function computeBurstShotCount(
+  weapon: AnyRecord,
+  fireMode?: string,
+  customShotCount?: number,
+  burstWindowSec?: number
+): number;
+export function buildTissueStack(params: AnyRecord): AnyRecord[];
+export function simulateTerminalBallistics(params: AnyRecord): AnyRecord;
+export function combineBurstTerminalResults(
+  shotTerminals: AnyRecord[],
+  blastOutcome?: AnyRecord | null,
+  burnOutcome?: AnyRecord | null
+): AnyRecord;
+export function simulateGrenadeThrow(params: AnyRecord): AnyRecord;
+export function simulateGrenadeLaunch(params: AnyRecord): AnyRecord;
+export function evaluateBlastOnCombatant(params: AnyRecord): AnyRecord;
+export function evaluateIncendiaryOnCombatant(params: AnyRecord): AnyRecord;
+export function evaluateSightlineVisibility(params: AnyRecord): AnyRecord;
+export function collectRayMapEvents(params: AnyRecord): AnyRecord[];
+
+// --- Melee & Grappling ---
+export function getMeleeModeProfile(meleeWeapon: AnyRecord, attackMode?: string): AnyRecord;
+export function computeMeleeKinematics(params: AnyRecord): AnyRecord;
+export function computeMeleeProbabilities(params: AnyRecord): AnyRecord;
+export function resolveMeleeExchange(params: AnyRecord): AnyRecord;
+export function evaluateMeleeTerminal(params: AnyRecord): AnyRecord;
+
+// --- Medical, Burns, Hazards & Physiology ---
+export function createDefaultMedicalState(combatant?: AnyRecord | null): AnyRecord;
+export function normalizeMedicalState(rawMed: AnyRecord, combatant?: AnyRecord | null): AnyRecord;
+export function buildCombinedWoundSpec(params: {
+  victimSummary?: AnyRecord | null;
+  terminal?: AnyRecord | null;
+  hitZone?: string | null;
+  label?: string | null;
+}): AnyRecord;
+export function applyWoundSpecToCombatant(
+  combatant: AnyRecord,
+  spec: AnyRecord,
+  rawRoll?: number | null,
+  rng?: () => number,
+  clockSec?: number,
+  rawKdRoll?: number | null,
+  applyOpts?: AnyRecord | null
+): AnyRecord;
+export function stepCombatantPhysiology(
+  combatant: AnyRecord,
+  dtSec: number,
+  clockSec?: number,
+  activityCtx?: AnyRecord | null
+): AnyRecord;
+export function computeEffectiveCapabilities(combatant: AnyRecord, dbOrCarried?: AnyRecord | null): AnyRecord;
+export function buildEffectiveCombatant(combatant: AnyRecord, dbOrCarried?: AnyRecord | null): AnyRecord;
+export function applyMedicalTreatment(combatant: AnyRecord, treatmentKey: string, active?: boolean): AnyRecord;
+export function resolveSurvivalRoll(
+  combatant: AnyRecord,
+  careTier?: string,
+  rawRoll?: number | null,
+  rng?: () => number
+): AnyRecord;
+
+// --- Vehicles, Powertrain, Ordnance & Chase ---
+export function getVehicleArchetype(key: string): AnyRecord;
+export function getEffectiveVehicleSpec(vehicleOrKey: AnyRecord | string): AnyRecord;
+export function normalizeVehicleState(raw: AnyRecord, idx?: number): AnyRecord;
+export function stepVehiclePhysics(
+  rawVehicle: AnyRecord,
+  inputOpts?: AnyRecord,
+  env?: AnyRecord | null,
+  dtSec?: number
+): AnyRecord;
+export function resolveVehicleImpactPhysics(params: AnyRecord): AnyRecord;
+export function computeEngineTorqueNm(
+  engineSpec: AnyRecord,
+  rpm: number,
+  throttle?: number,
+  engineHealthPct?: number,
+  stalled?: boolean,
+  dynCtx?: AnyRecord | null
+): number;
+export function evaluateThermodynamicEngineAtRpm(
+  pt: AnyRecord,
+  rpm: number,
+  opts?: AnyRecord
+): AnyRecord;
+export function computeEffectivePowertrainSpec(
+  baseArch: AnyRecord,
+  rawCustomSpec?: AnyRecord | null,
+  env?: AnyRecord | null
+): AnyRecord;
+export function computeQuarterMilePerformance(
+  effSpec: AnyRecord,
+  curveSampleFn?: (engine: AnyRecord, rpm: number, throttle?: number) => number
+): {
+  zeroTo100Sec: number;
+  zeroTo60MphSec: number;
+  quarterMileSec: number;
+  quarterMileTrapKmh: number;
+  topSpeedKmh: number;
+  powerToWeightHpTonne: number;
+};
+export function buildBallisticsAdapterForVehicleWeapon(weaponKey: string, ammoKey?: string | null): AnyRecord;
+export function buildVehicleArmorProjectileFromShot(sourceAmmo: AnyRecord, impactVelocityMs: number): AnyRecord;
+export function evaluateVehicleArmorHit(params: AnyRecord): AnyRecord;
+export function resolveAndApplyVehicleHit(params: AnyRecord): AnyRecord;
+export function queryVehicleSvgHit(
+  svgEl: SVGElement | null,
+  x: number,
+  y: number
+): { hit: boolean; armorZone: AnyRecord | null; moduleHits: AnyRecord[]; seatHits: AnyRecord[] };
+
+// --- Data, Settings & Species ---
+export const DEFAULT_DATABASE: AnyRecord;
+export function normalizeGameSettings(raw: AnyRecord): AnyRecord;
+export function syncGameSettings(raw: AnyRecord): AnyRecord;
+export function getGameSettings(): AnyRecord;
+export function getSpeciesSpec(combatantOrKey: AnyRecord | string): AnyRecord;
+export function resolveSilhouetteKey(combatant: AnyRecord, overridePose?: string | null): AnyRecord;
+
+// --- Namespaced Sub-SDKs ---
+export const ballistics: AnyRecord;
+export const melee: AnyRecord;
+export const medical: AnyRecord;
+export const vehicles: AnyRecord;
+export const skills: AnyRecord;
+export const silhouettes: AnyRecord;
+export const data: AnyRecord;

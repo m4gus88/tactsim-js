@@ -55,7 +55,9 @@ tactsim-js/
 │   ├── modals.css                # Shared modal chrome, Data Manager, Medical, Inventory & Transfer modals
 │   └── skills.css                # Standalone skill-solver modal styling
 └── js/
-    ├── loader.js                 # Async loader for HTML partials + cached subdirectory SVG silhouette loader
+    ├── loader.js                 # Async loader for HTML partials + configurable-base-URL cached SVG silhouette loader
+    ├── silhouette-eval.js        # Off-screen `#svg-hit-scratch` target & vehicle SVG armor/anatomy hit evaluators
+    ├── sdk/                      # Browser-game ESM library barrels (index, ballistics, melee, medical, vehicles, skills, silhouettes, data)
     ├── species.js                # Species catalog (human + 6 animals + custom target registry), melee stance resolution & posture bounds
     ├── settings.js               # Global Realism & Difficulty multiplier catalog, presets & probability scalers (zero DOM)
     ├── notebook.js               # GM Notebook data normalization, search, category & timestamp helpers
@@ -118,6 +120,8 @@ tactsim-js/
     ├── ui/                       # Split UI modules (tracker, timeline, target-svg, terminal-panel, workbench-*, melee-panel, modals-*)
     ├── app.js                    # Slim startup shell, top-bar chrome & partial bootstrapper orchestrating js/app/*.js
     └── app/                      # Split controller modules (state, clock, workbench, workbench-combat, melee-panel, vehicles-panel, map-events, modals-char, modals-data, modals-magic, modals-notebook, modals-settings, silhouette-studio, modals-lockpicking, modals-hotwiring, modals-comms, modals-climbing, modals-swimming, modals-eod, modals-breaching, modals-tracking, modals-forensics, modals-firestarting, modals-hunting, modals-fishing, modals-gathering, modals-water-sourcing, modals-shelter, modals-navigation, modals-crafting, modals-negotiation, modals-deception, modals-coercion, modals-interrogation, modals-survival)
+├── package.json                  # Browser-game ES module package manifest (`tactsim-engine` subpath exports)
+└── types/                        # TypeScript declarations (`index.d.ts`) for all SDK entrypoints
 ```
 
 ## SVG Hit-Zone & Anatomy Contract (`assets/silhouettes/*.svg`)

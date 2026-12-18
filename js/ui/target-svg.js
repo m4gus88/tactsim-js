@@ -1,4 +1,10 @@
-import { loadSilhouetteSvg, onSilhouetteRegistryChange } from '../loader.js';
+import { loadSilhouetteSvg } from '../loader.js';
+import {
+  ZONE_PRIORITY,
+  silhouetteEvalCache,
+  getCachedSilhouetteEvaluator,
+  evaluateCachedSilhouetteHit
+} from '../silhouette-eval.js';
 import {
   HUMAN_STANCE_PRESETS,
   getSpeciesSpec,
@@ -12,19 +18,6 @@ import { TISSUE_PROPERTIES, parseZRangesAttr } from '../terminal.js';
 import { getCachedMeleeWeaponsRef } from './tracker.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-
-const ZONE_PRIORITY = [
-  'Head / Cranium',
-  'Neck',
-  'Thorax (Center Mass)',
-  'Thorax / Shoulders',
-  'Upper Thorax / Shoulders',
-  'Abdomen / Pelvis',
-  'Pelvis / Legs',
-  'Legs',
-  'Legs (Crouched)',
-  'Arms / Weapon'
-];
 
 const AIM_PRESET_ZONES = {
   center_mass: ['Thorax (Center Mass)', 'Thorax / Shoulders', 'Upper Thorax / Shoulders'],
@@ -1139,110 +1132,5 @@ export function renderWoundProfileSVG(terminal, hitZone, containerId = 'wound-pr
 }
 
 
-export const silhouetteEvalCache = new Map();
-onSilhouetteRegistryChange(() => silhouetteEvalCache.clear());
-
-function ensureHitScratchContainer() {
-  let box = document.getElementById('svg-hit-scratch');
-  if (!box) {
-    box = document.createElement('div');
-    box.id = 'svg-hit-scratch';
-    box.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;overflow:hidden;pointer-events:none;visibility:hidden;';
-    document.body.appendChild(box);
-  }
-  return box;
-}
-
-export async function getCachedSilhouetteEvaluator(pathPrefix, aspect) {
-  const normPrefix = (pathPrefix || 'human/standing').toLowerCase();
-  const key = normPrefix + '|' + (aspect || 'front');
-  if (silhouetteEvalCache.has(key)) {
-    return silhouetteEvalCache.get(key);
-  }
-
-  const innerSvg = await loadSilhouetteSvg(normPrefix, aspect || 'front');
-  const svgEl = document.createElementNS(SVG_NS, 'svg');
-  svgEl.setAttribute('viewBox', '-150 -150 300 300');
-  const g = createSvgEl('g', {}, svgEl);
-  g.innerHTML = innerSvg;
-  ensureHitScratchContainer().appendChild(svgEl);
-
-  const rawZoneShapes = Array.from(svgEl.querySelectorAll('[data-zone]'));
-  const zoneEntries = [];
-  for (const zone of ZONE_PRIORITY) {
-    for (const shape of rawZoneShapes) {
-      if (shape.getAttribute('data-zone') === zone && typeof shape.isPointInFill === 'function') {
-        zoneEntries.push({
-          zone,
-          limbKey: shape.getAttribute('data-limb') || null,
-          shape,
-          zoneProfile: {
-            depthCm: parseFloat(shape.getAttribute('data-depth-cm')),
-            skinCm: parseFloat(shape.getAttribute('data-skin-cm')),
-            fillTissue: shape.getAttribute('data-fill-tissue') || 'muscle'
-          }
-        });
-      }
-    }
-  }
-
-  const anatomyEntries = [];
-  const seenAnat = new Set();
-  for (const shape of svgEl.querySelectorAll('[data-layer="anatomy"] [data-organ]')) {
-    if (typeof shape.isPointInFill !== 'function') continue;
-    const organ = shape.getAttribute('data-organ');
-    const tissue = shape.getAttribute('data-tissue') || 'muscle';
-    const rawRanges = shape.getAttribute('data-z-ranges') || '';
-    const limbKey = shape.getAttribute('data-limb') || null;
-    const dkey = organ + '|' + tissue + '|' + rawRanges + '|' + (limbKey || '');
-    if (organ && !seenAnat.has(dkey)) {
-      seenAnat.add(dkey);
-      anatomyEntries.push({
-        shape,
-        organ,
-        tissue,
-        limbKey,
-        zRanges: parseZRangesAttr(rawRanges)
-      });
-    }
-  }
-
-  const entry = { svgEl, zoneEntries, anatomyEntries };
-  silhouetteEvalCache.set(key, entry);
-  return entry;
-}
-
-export function evaluateCachedSilhouetteHit(evaluator, combatant, impactXCm, impactYCm) {
-  if (!evaluator) return { hitZone: 'Miss', hitLimb: null, zoneProfile: null, anatomyHits: [], impactXCm, impactYCm };
-  const scale = getCombatantScale(combatant);
-  const pt = new DOMPoint(impactXCm / scale, -impactYCm / scale);
-  const ampSet = combatant?.medical?.amputatedLimbs?.length
-    ? new Set(combatant.medical.amputatedLimbs)
-    : null;
-
-  let hitZone = 'Miss';
-  let hitLimb = null;
-  let zoneProfile = null;
-  for (const entry of evaluator.zoneEntries) {
-    if (entry.limbKey && ampSet && ampSet.has(entry.limbKey)) continue;
-    if (entry.shape.isPointInFill(pt)) {
-      hitLimb = entry.limbKey || null;
-      hitZone = formatHitZoneLabel(entry.zone, hitLimb);
-      zoneProfile = entry.zoneProfile;
-      break;
-    }
-  }
-  if (hitZone === 'Miss') {
-    return { hitZone: 'Miss', hitLimb: null, zoneProfile: null, anatomyHits: [], impactXCm, impactYCm };
-  }
-
-  const anatomyHits = [];
-  for (const a of evaluator.anatomyEntries) {
-    if (a.limbKey && ampSet && ampSet.has(a.limbKey)) continue;
-    if (a.shape.isPointInFill(pt)) {
-      anatomyHits.push({ organ: a.organ, tissue: a.tissue, zRanges: a.zRanges, limbKey: a.limbKey || null });
-    }
-  }
-  return { hitZone, hitLimb, zoneProfile, anatomyHits, impactXCm, impactYCm };
-}
+export { silhouetteEvalCache, getCachedSilhouetteEvaluator, evaluateCachedSilhouetteHit };
 

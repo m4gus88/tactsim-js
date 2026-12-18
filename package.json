@@ -1,0 +1,61 @@
+{
+  "name": "tactsim-engine",
+  "version": "1.0.0",
+  "description": "Deterministic, physics-driven tactical ballistics, terminal trauma, melee/grappling, medical, vehicle powertrain/chassis, and survival simulation engine for browser games.",
+  "type": "module",
+  "main": "./js/sdk/index.js",
+  "module": "./js/sdk/index.js",
+  "types": "./types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./js/sdk/index.js"
+    },
+    "./ballistics": {
+      "types": "./types/index.d.ts",
+      "default": "./js/sdk/ballistics.js"
+    },
+    "./melee": {
+      "types": "./types/index.d.ts",
+      "default": "./js/sdk/melee.js"
+    },
+    "./medical": {
+      "types": "./types/index.d.ts",
+      "default": "./js/sdk/medical.js"
+    },
+    "./vehicles": {
+      "types": "./types/index.d.ts",
+      "default": "./js/sdk/vehicles.js"
+    },
+    "./skills": {
+      "types": "./types/index.d.ts",
+      "default": "./js/sdk/skills.js"
+    },
+    "./silhouettes": {
+      "types": "./types/index.d.ts",
+      "default": "./js/sdk/silhouettes.js"
+    },
+    "./data": {
+      "types": "./types/index.d.ts",
+      "default": "./js/sdk/data.js"
+    }
+  },
+  "files": [
+    "js/",
+    "assets/silhouettes/",
+    "types/",
+    "package.json",
+    "README.md",
+    "TECHNICAL.md"
+  ],
+  "keywords": [
+    "ballistics",
+    "terminal-ballistics",
+    "tactical",
+    "physics",
+    "vehicle-physics",
+    "melee",
+    "medical-simulation",
+    "browser-game"
+  ]
+}

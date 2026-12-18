@@ -37,6 +37,7 @@ Each guide walks through the workflow and links directly to its underlying math 
 ---
 
 ## Architecture & Developer Docs
+* **Use as a Browser-Game Library (`tactsim-engine`)**: Import simulation modules directly into Phaser / Three.js / Canvas / Vite browser projects via [`package.json`](package.json) subpath exports (`tactsim-engine`, `tactsim-engine/ballistics`, `tactsim-engine/melee`, `tactsim-engine/medical`, `tactsim-engine/vehicles`, `tactsim-engine/skills`, `tactsim-engine/silhouettes`, `tactsim-engine/data`) backed by [`js/sdk/`](js/sdk/index.js) and [`types/index.d.ts`](types/index.d.ts), with off-screen SVG silhouette & vehicle armor evaluators ([`js/silhouette-eval.js`](js/silhouette-eval.js)) and `setAssetBaseUrl()`.
 * [docs/FORMULAS_AND_PSEUDOCODE.md](docs/FORMULAS_AND_PSEUDOCODE.md) — Single-file, engine-agnostic formula & pseudocode reference for porting `tactsim-js` physics and solvers to video games or mods.
 * [TECHNICAL.md](TECHNICAL.md) — Complete mathematical & physics reference index (`docs/technical/`).
 * [GEMINI.md](GEMINI.md) — Project structure, zero-HTML-in-JS architecture, and SVG anatomy contracts.
