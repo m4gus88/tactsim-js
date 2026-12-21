@@ -1,6 +1,6 @@
 import { saveDatabase } from '../data.js';
 import { MELEE_PREP_PRESETS } from '../melee.js';
-import { MELEE_TECHNIQUES } from '../martial-arts.js';
+import { MELEE_TECHNIQUES, getStyleGuardLabel, getStyleGripLabel } from '../martial-arts.js';
 import { evaluateMeleeVisibility } from '../visibility.js';
 import { getCombatantMotionState, getCombatantTerrainProfile } from '../movement.js';
 import {
@@ -15,6 +15,7 @@ import {
   MELEE_LEAD_ACTIONS,
   MELEE_TARGET_REGIONS,
   MELEE_COMMITMENT_PRESETS,
+  setCombatantGuard,
   resolveDynamicMeleeExchange
 } from '../melee-exchange.js';
 import {
@@ -254,6 +255,53 @@ export function bindMeleePanelEvents() {
   bindField('ml-footwork', 'footworkIntent');
   bindField('ml-grapple-action', 'grappleAction');
 
+  // Guard & Grip persistence (instant GM update + optional 0.35s Encounter Clock shift)
+  const bindGuardGrip = (elId, isTarget, field) => {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    el.addEventListener('change', () => {
+      const mp = ensureMeleePanelState();
+      const char = db.combatants.find((c) => c.id === (isTarget ? mp.targetId : mp.actorId));
+      if (!char) return;
+      const { weapon } = resolveMeleeWeaponsForCombatant(db, char);
+      setCombatantGuard(char, {
+        guard: field === 'guard' ? el.value : null,
+        gripMode: field === 'gripMode' ? el.value : null,
+        weapon,
+        clockSec: db.clock || 0
+      });
+      saveDatabase(db);
+      refreshMeleePanelView();
+    });
+  };
+  bindGuardGrip('ml-actor-guard', false, 'guard');
+  bindGuardGrip('ml-actor-grip', false, 'gripMode');
+  bindGuardGrip('ml-target-guard', true, 'guard');
+  bindGuardGrip('ml-target-grip', true, 'gripMode');
+
+  document.getElementById('btn-ml-queue-guard')?.addEventListener('click', () => {
+    const mp = ensureMeleePanelState();
+    const actor = db.combatants.find((c) => c.id === mp.actorId);
+    if (!actor) return;
+    const { weapon } = resolveMeleeWeaponsForCombatant(db, actor);
+    const guardVal = document.getElementById('ml-actor-guard')?.value || actor.meleeState?.guard || 'neutral';
+    const gripVal = document.getElementById('ml-actor-grip')?.value || actor.meleeState?.gripMode || 'standard';
+    const gLbl = getStyleGuardLabel(guardVal, actor, weapon);
+    const grLbl = gripVal !== 'standard' ? ` / ${getStyleGripLabel(gripVal, actor, weapon)}` : '';
+    const prevSnap = appHooks.getCombatantOrderSnapshot(actor);
+    actor.actionQueue.push({
+      id: 'act_guard_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      label: `Shift Guard: ${gLbl}${grLbl}`,
+      duration: 0.35,
+      elapsed: 0.0,
+      domain: 'melee',
+      meleeGuardShift: { guard: guardVal, gripMode: gripVal }
+    });
+    appHooks.applyDecisionForQueuedOrder(actor, prevSnap);
+    persistAndRefresh();
+    refreshMeleePanelView();
+  });
+
   // Queue Setup (Plain-English Prep) on Encounter Clock
   document.getElementById('btn-ml-queue-prep')?.addEventListener('click', () => {
     const mp = ensureMeleePanelState();
@@ -352,6 +400,7 @@ export function bindMeleePanelEvents() {
       swingClock,
       commitment,
       telegraphOverride: Number.isFinite(order?.telegraph) ? order.telegraph : null,
+      targetRegion,
       aimXCm,
       aimYCm,
       responseMode,
@@ -614,7 +663,7 @@ export function bindMeleePanelEvents() {
     if (hasActiveResponse) {
       const respLbl = actKey === 'press_close'
         ? (fwKey === 'step_in' ? 'Step In / Circle' : fwKey === 'give_ground' ? 'Give Ground' : 'Hold Measure')
-        : (respKey === 'stop_hit' ? 'Stop-Hit / Counter' : respKey === 'crash_clinch' ? 'Crash Inside' : respKey === 'dodge' ? 'Slip / Evade' : respKey === 'shield' ? 'Shield Block' : 'Weapon Parry');
+        : (respKey === 'counter_strike' ? 'Counter-Strike (Opposition)' : respKey === 'stop_hit' ? 'Stop-Hit / Trade' : respKey === 'crash_clinch' ? 'Crash Inside' : respKey === 'dodge' ? 'Slip / Evade' : respKey === 'shield' ? 'Shield Block' : 'Weapon Parry');
       queueTargetMeleeDefenseInFront({
         actor,
         target,

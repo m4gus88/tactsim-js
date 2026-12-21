@@ -22,6 +22,12 @@ import {
 import {
   MELEE_TECHNIQUES,
   MELEE_DEF_TECHNIQUES,
+  MELEE_GUARDS,
+  MELEE_GRIP_MODES,
+  getAvailableGripsForWeapon,
+  getStyleGuardLabel,
+  getStyleGripLabel,
+  evaluateLineVsGuard,
   resolveWeaponForTechnique,
   getCombatantStyleModifiers
 } from './martial-arts.js';
@@ -34,15 +40,21 @@ export const MELEE_LEAD_ACTIONS = {
   strike: { key: 'strike', label: 'Strike (Swing / Thrust)', durationSec: 0.35, desc: 'Standard offensive attack at current measure.' },
   feint_strike: { key: 'feint_strike', label: 'Feint & Strike', durationSec: 0.55, desc: 'Deceptive draw (+0.22s wind-up) delaying opponent reaction.' },
   press_close: { key: 'press_close', label: 'Press & Close Distance', durationSec: 0.65, desc: 'Step forward ~0.75 m to force measure or close inside long reach.' },
-  beat_bind: { key: 'beat_bind', label: 'Beat / Bind Weapon', durationSec: 0.70, desc: 'Slap or tie up opponent guard to seize Initiative & Weapon Bind.' },
-  crash_clinch: { key: 'crash_clinch', label: 'Crash to Clinch / Grab', durationSec: 0.80, desc: 'Drive inside arm\'s length to initiate standing clinch & grappling.' }
+  beat_bind: { key: 'beat_bind', label: 'Beat / Bind / Hand-Trap', durationSec: 0.70, desc: 'Tie up opponent weapon or framing hands to seize Vor & enter Bind / Hand-Trap.' },
+  crash_clinch: { key: 'crash_clinch', label: 'Crash to Clinch / Grab', durationSec: 0.80, desc: 'Drive inside arm\'s length to initiate standing clinch & grappling.' },
+  bind_wind: { key: 'bind_wind', label: 'Bind: Wind & Drive (Winden / Suriage / Trap-Rip)', durationSec: 0.45, requiresContact: true, desc: 'Press leverage through the Bind/Trap to land a direct thrust or rip strike.' },
+  bind_disengage: { key: 'bind_disengage', label: 'Bind: Disengage / Level-Change (Durchwechseln)', durationSec: 0.45, requiresContact: true, desc: 'Punishes HARD pressure by slipping under/around the blade or shooting under high frames.' },
+  bind_wrap: { key: 'bind_wrap', label: 'Bind: Wrap / Double Around (Duplieren / Dao Wrap)', durationSec: 0.50, requiresContact: true, desc: 'Wraps around a rigid high parry/guard to strike the exposed side.' },
+  bind_slice: { key: 'bind_slice', label: 'Bind: Draw-Slice / Wrist Cut (Schnitt / Kote)', durationSec: 0.40, requiresContact: true, desc: 'Punishes SOFT withdrawal from contact by slicing hands, forearms, or centerline.' },
+  bind_clinch: { key: 'bind_clinch', label: 'Bind: Crash to Clinch (Ringen / Kumi-uchi / Plum)', durationSec: 0.55, requiresContact: true, desc: 'High-leverage transition straight from Blade Bind or Hand-Trap into Clinch.' }
 };
 
 export const MELEE_RESPONSES = {
-  parry: { key: 'parry', label: 'Weapon Parry' },
+  parry: { key: 'parry', label: 'Weapon / Arm Parry (May Enter Bind)' },
   shield: { key: 'shield', label: 'Shield Block' },
   dodge: { key: 'dodge', label: 'Slip / Evade' },
-  stop_hit: { key: 'stop_hit', label: 'Stop-Hit / Counter (Double Risk!)' },
+  counter_strike: { key: 'counter_strike', label: 'Counter-Strike / Opposition (Indes / Suriage / Slip-Cross)' },
+  stop_hit: { key: 'stop_hit', label: 'Stop-Hit / Trade (Double-Hit Risk!)' },
   crash_clinch: { key: 'crash_clinch', label: 'Crash Inside (Clinch)' },
   none: { key: 'none', label: 'No Defense / Caught' }
 };
@@ -64,6 +76,8 @@ export const MELEE_TARGET_REGIONS = {
   head: { key: 'head', label: 'Head / Face', xCm: 0, yCm: 71 },
   neck: { key: 'neck', label: 'Neck / Throat', xCm: 0, yCm: 57 },
   arm: { key: 'arm', label: 'Weapon Arm', xCm: 20, yCm: 28 },
+  hand_wrist: { key: 'hand_wrist', label: 'Weapon Hand / Wrist (Kote / Defang)', xCm: 22, yCm: 14 },
+  armor_gap: { key: 'armor_gap', label: 'Armor Gap (Visor / Throat / Armpit)', xCm: 0, yCm: 57 },
   pelvis: { key: 'pelvis', label: 'Abdomen / Groin', xCm: 0, yCm: 4 },
   leg: { key: 'leg', label: 'Lead Leg / Thigh', xCm: 10, yCm: -24 }
 };
@@ -74,6 +88,8 @@ export function normalizeCombatantMeleeState(char, clockSec = 0) {
     char.meleeState = {};
   }
   const ms = char.meleeState;
+  if (!ms.guard || !MELEE_GUARDS[ms.guard]) ms.guard = 'neutral';
+  if (!ms.gripMode || !MELEE_GRIP_MODES[ms.gripMode]) ms.gripMode = 'standard';
   const recent = Array.isArray(ms.recentDefenses)
     ? ms.recentDefenses.filter((t) => Number.isFinite(t) && (clockSec - t) >= -0.05 && (clockSec - t) <= 1.8)
     : [];
@@ -84,7 +100,45 @@ export function normalizeCombatantMeleeState(char, clockSec = 0) {
   if (ms.initiative && (ms.initiative.expiresAtSec ?? 0) <= clockSec) {
     ms.initiative = null;
   }
+  if (ms.contactState && ((ms.contactState.expiresAtSec ?? 0) <= clockSec || char.medical?.consciousness !== 'conscious')) {
+    ms.contactState = null;
+  }
   return ms;
+}
+
+export function setCombatantGuard(char, { guard = null, gripMode = null, weapon = null, clockSec = 0 } = {}) {
+  const ms = normalizeCombatantMeleeState(char, clockSec);
+  if (!ms) return null;
+  if (guard && MELEE_GUARDS[guard]) ms.guard = guard;
+  if (gripMode && MELEE_GRIP_MODES[gripMode]) {
+    const avail = weapon ? getAvailableGripsForWeapon(weapon) : Object.keys(MELEE_GRIP_MODES);
+    ms.gripMode = avail.includes(gripMode) ? gripMode : 'standard';
+  }
+  return ms;
+}
+
+export function establishMeleeContact({ charA, charB, mode = 'blade_bind', pressure = 'neutral', advantageId = null, clockSec = 0 } = {}) {
+  if (!charA || !charB) return null;
+  const msA = normalizeCombatantMeleeState(charA, clockSec);
+  const msB = normalizeCombatantMeleeState(charB, clockSec);
+  const exp = Math.round((clockSec + 4.5) * 100) / 100;
+  const press = (pressure === 'hard' || pressure === 'soft') ? pressure : 'neutral';
+  msA.contactState = { partnerId: charB.id, mode, pressure: press, advantageId, expiresAtSec: exp };
+  msB.contactState = { partnerId: charA.id, mode, pressure: press, advantageId, expiresAtSec: exp };
+  return msA.contactState;
+}
+
+export function clearMeleeContact(charA, charB = null) {
+  if (charA?.meleeState?.contactState) {
+    if (!charB || charA.meleeState.contactState.partnerId === charB.id) {
+      charA.meleeState.contactState = null;
+    }
+  }
+  if (charB?.meleeState?.contactState) {
+    if (!charA || charB.meleeState.contactState.partnerId === charA.id) {
+      charB.meleeState.contactState = null;
+    }
+  }
 }
 
 export function recordDefenseEvent(char, clockSec = 0) {
@@ -207,6 +261,8 @@ export function analyzeMeleeSituation({
   atkWeapon,
   defWeapon,
   attackMode = 'thrust',
+  swingClock = '1:30',
+  targetRegion = 'torso',
   footworkIntent = 'hold',
   techniqueKey = 'standard',
   defTechKey = 'standard_def'
@@ -218,6 +274,14 @@ export function analyzeMeleeSituation({
 
   const atkMs = normalizeCombatantMeleeState(attacker, clockSec);
   const defMs = normalizeCombatantMeleeState(defender, clockSec);
+  const atkGuard = atkMs?.guard || 'neutral';
+  const defGuard = defMs?.guard || 'neutral';
+  const atkAvailGrips = getAvailableGripsForWeapon(atkWeapon);
+  const defAvailGrips = getAvailableGripsForWeapon(defWeapon);
+  const atkGrip = atkAvailGrips.includes(atkMs?.gripMode) ? atkMs.gripMode : 'standard';
+  const defGrip = defAvailGrips.includes(defMs?.gripMode) ? defMs.gripMode : 'standard';
+  if (atkMs && atkMs.gripMode !== atkGrip) atkMs.gripMode = atkGrip;
+  if (defMs && defMs.gripMode !== defGrip) defMs.gripMode = defGrip;
 
   let distanceM = null;
   let ux = 1;
@@ -247,10 +311,12 @@ export function analyzeMeleeSituation({
     else arcKind = 'frontal';
   }
 
-  // Measure band classification
+  // Measure band classification (includes Extended / Langenort reach bonus)
+  const atkGuardSpec = MELEE_GUARDS[atkGuard] || MELEE_GUARDS.neutral;
+  const defGuardSpec = MELEE_GUARDS[defGuard] || MELEE_GUARDS.neutral;
   const reachMin = atkWeapon?.reachMinM ?? 0.2;
-  const reachMax = atkWeapon?.reachMaxM ?? 1.0;
-  const defReachMax = defWeapon?.reachMaxM ?? 1.0;
+  const reachMax = (atkWeapon?.reachMaxM ?? 1.0) + (atkGuardSpec.reachAddM || 0);
+  const defReachMax = (defWeapon?.reachMaxM ?? 1.0) + (defGuardSpec.reachAddM || 0);
   let measureBand = 'sweet_spot';
   let measureLabel = 'Sweet Spot';
   if (Number.isFinite(distanceM)) {
@@ -300,7 +366,17 @@ export function analyzeMeleeSituation({
   const defClinch = findCombatantClinch(clinches, defender?.id);
   const targetClinchedByOther = Boolean(defClinch && !sharedClinch);
 
-  // Initiative & Counter-Opening checks
+  // Mutual Blade Bind / Hand-Trap Contact State (clears if distance opens > 1.75 m)
+  let contactState = null;
+  if (atkMs?.contactState && atkMs.contactState.partnerId === defender?.id) {
+    if (Number.isFinite(distanceM) && distanceM > 1.75) {
+      clearMeleeContact(attacker, defender);
+    } else {
+      contactState = atkMs.contactState;
+    }
+  }
+
+  // Initiative & Counter-Opening checks (Vor / Nach / Indes)
   const atkCounter = atkMs?.counterOpening && (!atkMs.counterOpening.againstId || atkMs.counterOpening.againstId === defender?.id)
     ? atkMs.counterOpening
     : null;
@@ -309,11 +385,12 @@ export function analyzeMeleeSituation({
     : null;
   const atkHasInit = Boolean(atkMs?.initiative && (!atkMs.initiative.againstId || atkMs.initiative.againstId === defender?.id));
   const defHasInit = Boolean(defMs?.initiative && (!defMs.initiative.againstId || defMs.initiative.againstId === attacker?.id));
+  const tempoState = atkCounter ? 'counter' : (atkHasInit && !defHasInit) ? 'vor' : (defHasInit && !atkHasInit) ? 'nach' : 'neutral';
 
   // Entry intercept risk: attacker is outside own reach (or trying to close) inside defender's longer reach
   const entryInterceptRisk = Boolean(
     Number.isFinite(distanceM) &&
-    defReachMax > reachMax + 0.25 &&
+    (defReachMax > reachMax + 0.20 || (defGuard === 'extended_guard' && defReachMax >= reachMax)) &&
     distanceM > reachMax &&
     distanceM <= defReachMax + 0.65
   );
@@ -328,6 +405,24 @@ export function analyzeMeleeSituation({
   let parryBlocked = false;
   let shieldBlocked = false;
   const tags = [];
+
+  if (contactState) {
+    const modeLbl = contactState.mode === 'blade_bind' ? 'Blade Bind (Fühlen)' : 'Hand-Trap Contact';
+    const pressLbl = contactState.pressure === 'hard' ? 'HARD pressure' : contactState.pressure === 'soft' ? 'SOFT pressure' : 'Neutral pressure';
+    const advLbl = contactState.advantageId === attacker?.id ? `${attacker?.name} leverage` : contactState.advantageId === defender?.id ? `${defender?.name} leverage` : 'even leverage';
+    tags.push(`In ${modeLbl}: ${pressLbl} (${advLbl})`);
+  }
+
+  const lineVsGuard = evaluateLineVsGuard({ guardKey: defGuard, attackMode, swingClock, targetRegion });
+  if (defGuard !== 'neutral' && lineVsGuard.label) {
+    tags.push(`${getStyleGuardLabel(defGuard, defender, defWeapon)}: ${lineVsGuard.label}`);
+  }
+  if (atkGrip !== 'standard') {
+    tags.push(`${attacker?.name} Grip: ${getStyleGripLabel(atkGrip, attacker, atkWeapon)}`);
+  }
+  if (defGrip !== 'standard') {
+    tags.push(`${defender?.name} Grip: ${getStyleGripLabel(defGrip, defender, defWeapon)}`);
+  }
 
   if (arcKind === 'rear') {
     defReactAddSec += 0.26;
@@ -370,10 +465,14 @@ export function analyzeMeleeSituation({
     atkHitModPct += 10;
     defModPct -= 10;
     tags.push('Attacker Counter-Opening (-22% Wind-up, +10% Hit)');
-  } else if (atkHasInit && !defHasInit) {
-    atkHitModPct += 5;
-    defReactAddSec += 0.04;
-    tags.push('Attacker Holds Initiative (+5% Hit)');
+  } else if (tempoState === 'vor') {
+    atkHitModPct += 7;
+    defReactAddSec += 0.06;
+    tags.push('Attacker Holds Vor / Lead (+7% Hit, +0.06s Def Pressure)');
+  } else if (tempoState === 'nach') {
+    atkHitModPct -= 5;
+    atkWindupMult *= 1.12;
+    tags.push('Attacker in Nach / Back-Foot (-5% Hit, +12% Hesitation vs Vor)');
   }
 
   if (crowdedSwing && attackMode === 'swing') {
@@ -414,6 +513,13 @@ export function analyzeMeleeSituation({
     defCounter,
     atkHasInit,
     defHasInit,
+    tempoState,
+    atkGuard,
+    defGuard,
+    atkGrip,
+    defGrip,
+    contactState,
+    lineVsGuard,
     entryInterceptRisk,
     effectiveFootwork: effFootwork,
     tags,
@@ -426,16 +532,19 @@ export function analyzeMeleeSituation({
       dodgeModPct,
       defReactAddSec,
       parryBlocked,
-      shieldBlocked
+      shieldBlocked,
+      sharedClinch: Boolean(sharedClinch),
+      targetClinchedByOther
     }
   };
 }
 
 /**
  * Compute live contested d100 odds for non-strike tactical exchanges:
- * - press_close: Measure & Initiative contest (Reach + Agility/Speed + Melee Skill + Cornering)
- * - beat_bind: Weapon guard displacement contest (Skill + Strength + Parry Rating)
- * - crash_clinch: Clinch entry contest (Grapple Power + Distance + Cornering)
+ * - press_close: Measure & Initiative contest (Reach + Agility/Speed + Melee Skill + Guard + Cornering)
+ * - beat_bind: Weapon bind / hand-trap contest (Skill + Strength + Parry Rating + Guard/Grip)
+ * - crash_clinch: Clinch entry contest (Grapple Power + Distance + Guard + Cornering)
+ * - bind_*: Indes Bind / Hand-Trap follow-ups weighted by Hard vs Soft pressure & leverage
  */
 export function evaluateTacticalClashOdds({
   sit,
@@ -449,13 +558,59 @@ export function evaluateTacticalClashOdds({
 }) {
   const atkStyles = getCombatantStyleModifiers(effAtk);
   const defTechSpec = MELEE_DEF_TECHNIQUES[defTechKey] || MELEE_DEF_TECHNIQUES.standard_def;
-  if (leadAction === 'beat_bind') {
-    const atkScore = (effAtk?.meleeSkill ?? 5) * 6 + (effAtk?.strength ?? 5) * 4 + (atkWeapon?.parryRating ?? 0.5) * 18;
-    const defScore = (effDef?.meleeSkill ?? 5) * 6 + (effDef?.strength ?? 5) * 4 + (defWeapon?.parryRating ?? 0.5) * 18;
-    const pct = Math.round(clamp(52 + (atkScore - defScore) * 0.9 + (sit?.atkHasInit ? 8 : 0) + (sit?.atkCounter ? 10 : 0) + (atkStyles.bindBonusPct || 0), 12, 94));
+  const atkG = MELEE_GUARDS[sit?.atkGuard || 'neutral'] || MELEE_GUARDS.neutral;
+  const defG = MELEE_GUARDS[sit?.defGuard || 'neutral'] || MELEE_GUARDS.neutral;
+  const atkGrip = MELEE_GRIP_MODES[sit?.atkGrip || 'standard'] || MELEE_GRIP_MODES.standard;
+  const defGrip = MELEE_GRIP_MODES[sit?.defGrip || 'standard'] || MELEE_GRIP_MODES.standard;
+
+  if (leadAction && leadAction.startsWith('bind_')) {
+    const cs = sit?.contactState;
+    const isBlade = cs ? cs.mode === 'blade_bind' : Boolean(atkWeapon && atkWeapon.id !== 'mwpn_unarmed');
+    const atkScore = (effAtk?.meleeSkill ?? 5) * 5.5 + (effAtk?.strength ?? 5) * 3.5 + (atkG.bindModPct || 0) * 0.6 + (atkGrip.bindModPct || 0) * 0.6 + (atkStyles.bindBonusPct || 0);
+    const defScore = (effDef?.meleeSkill ?? 5) * 5.5 + (effDef?.strength ?? 5) * 3.5 + (defG.bindModPct || 0) * 0.6 + (defGrip.bindModPct || 0) * 0.6;
+    const press = cs?.pressure || 'neutral';
+    const hasLev = Boolean(cs && cs.advantageId === effAtk?.id);
+    let matchupBonus = 0;
+    let hint = '';
+    if (leadAction === 'bind_wind') {
+      matchupBonus = (hasLev ? 14 : 0) + (press === 'soft' ? 6 : 0);
+      hint = hasLev ? '+14% Leverage' : 'Contest Leverage';
+    } else if (leadAction === 'bind_disengage') {
+      matchupBonus = press === 'hard' ? 18 : press === 'soft' ? -6 : 4;
+      hint = press === 'hard' ? '+18% Beats Hard Pressure' : 'Slip Under';
+    } else if (leadAction === 'bind_wrap') {
+      matchupBonus = (sit?.defGuard === 'high_guard' || sit?.defGuard === 'hanging_guard') ? 16 : 6;
+      hint = (sit?.defGuard === 'high_guard' || sit?.defGuard === 'hanging_guard') ? '+16% Wraps High Cover' : 'Double Around';
+    } else if (leadAction === 'bind_slice') {
+      matchupBonus = press === 'soft' ? 18 : press === 'hard' ? -6 : 6;
+      hint = press === 'soft' ? '+18% Punishes Soft Bind' : 'Wrist / Arm Slice';
+    } else if (leadAction === 'bind_clinch') {
+      const pAtk = computeGrapplePower(effAtk);
+      const pDef = computeGrapplePower(effDef);
+      const pct = Math.round(clamp(62 + (pAtk - pDef) * 0.8 + (atkG.grappleEntryModPct || 0) - (defG.clinchDefBonusPct || 0) + (hasLev ? 10 : 0), 18, 94));
+      return {
+        pct,
+        label: `${isBlade ? 'Bind → Ringen Clinch' : 'Hand-Trap → Plum Clinch'}: ${pct}% Entry`,
+        contested: responseMode !== 'none'
+      };
+    }
+    const pct = Math.round(clamp(50 + (atkScore - defScore) * 0.75 + matchupBonus + (sit?.atkCounter ? 8 : 0), 14, 94));
+    const actShort = MELEE_LEAD_ACTIONS[leadAction]?.label || leadAction;
     return {
       pct,
-      label: `Weapon Bind Contest: ${pct}% Win (Skill + Str + Leverage)`,
+      label: `${actShort}: ${pct}% Win (${hint})`,
+      contested: responseMode !== 'none'
+    };
+  }
+
+  if (leadAction === 'beat_bind') {
+    const atkScore = (effAtk?.meleeSkill ?? 5) * 6 + (effAtk?.strength ?? 5) * 4 + (atkWeapon?.parryRating ?? 0.5) * 18 + (atkG.bindModPct || 0) + (atkGrip.bindModPct || 0);
+    const defScore = (effDef?.meleeSkill ?? 5) * 6 + (effDef?.strength ?? 5) * 4 + (defWeapon?.parryRating ?? 0.5) * 18 + (defG.bindModPct || 0) + (defGrip.bindModPct || 0);
+    const pct = Math.round(clamp(52 + (atkScore - defScore) * 0.9 + (sit?.atkHasInit ? 8 : 0) + (sit?.atkCounter ? 10 : 0) + (atkStyles.bindBonusPct || 0), 12, 94));
+    const isUnarmed = !atkWeapon || atkWeapon.id === 'mwpn_unarmed';
+    return {
+      pct,
+      label: `${isUnarmed ? 'Hand-Trap Contest' : 'Weapon Bind Contest'}: ${pct}% Win (Skill + Str + Guard/Grip Leverage)`,
       contested: responseMode !== 'none'
     };
   }
@@ -464,8 +619,8 @@ export function evaluateTacticalClashOdds({
     const pAtk = computeGrapplePower(effAtk);
     const pDef = computeGrapplePower(effDef);
     const distPen = Number.isFinite(sit?.distanceM) && sit.distanceM > 1.6 ? Math.round((sit.distanceM - 1.6) * 18) : 0;
-    const clinchDefPen = defTechSpec.clinchDefModPct || 0;
-    const pct = Math.round(clamp(54 + (pAtk - pDef) * 0.85 - distPen - clinchDefPen + (sit?.defenderCornered ? 15 : 0) + (sit?.atkHasInit ? 8 : 0), 8, 92));
+    const clinchDefPen = (defTechSpec.clinchDefModPct || 0) + (defG.clinchDefBonusPct || 0);
+    const pct = Math.round(clamp(54 + (pAtk - pDef) * 0.85 + (atkG.grappleEntryModPct || 0) - distPen - clinchDefPen + (sit?.defenderCornered ? 15 : 0) + (sit?.atkHasInit ? 8 : 0), 8, 92));
     return {
       pct,
       label: `Crash to Clinch: ${pct}% Entry (Power ${pAtk} vs ${pDef}${distPen > 0 ? ', -' + distPen + '% Dist' : ''})`,
@@ -474,8 +629,8 @@ export function evaluateTacticalClashOdds({
   }
 
   // press_close: Contested Measure & Initiative roll
-  const atkReach = atkWeapon?.reachMaxM ?? 0.9;
-  const defReach = defWeapon?.reachMaxM ?? 0.9;
+  const atkReach = (atkWeapon?.reachMaxM ?? 0.9) + (atkG.reachAddM || 0);
+  const defReach = (defWeapon?.reachMaxM ?? 0.9) + (defG.reachAddM || 0);
   const atkAgi = effAtk?.agility ?? 5;
   const defAgi = effDef?.agility ?? 5;
   const atkSkill = effAtk?.meleeSkill ?? effAtk?.skill ?? 5;
@@ -486,7 +641,7 @@ export function evaluateTacticalClashOdds({
   const reachTerm = (atkReach - defReach) * 14;
   const agiTerm = (atkAgi - defAgi) * 4.2 + (atkMoveMult - defMoveMult) * 18;
   const skillTerm = (atkSkill - defSkill) * 3.8;
-  const stylePress = Math.round((atkStyles.interceptBonusPct || 0) * 0.5);
+  const stylePress = Math.round(((atkStyles.interceptBonusPct || 0) + (atkG.interceptBonusPct || 0) - (defG.interceptBonusPct || 0)) * 0.5);
   const initTerm = sit?.atkCounter ? 12 : (sit?.atkHasInit ? 6 : (sit?.defHasInit ? -6 : 0));
   const fwTerm = sit?.defenderCornered ? 14 : (sit?.effectiveFootwork === 'give_ground' ? -8 : 0);
   const pct = responseMode === 'none'
@@ -497,10 +652,10 @@ export function evaluateTacticalClashOdds({
     ? 'Mutual Press (Initiative Clash)'
     : sit?.effectiveFootwork === 'give_ground'
       ? 'Press vs Give Ground'
-      : 'Press Measure & Initiative';
+      : 'Press Measure & Initiative (Vor)';
   return {
     pct,
-    label: `${clashMode}: ${pct}% Lead Wins Initiative (Reach + Agi + Skill${sit?.entryInterceptRisk ? ' • Entry Intercept Risk!' : ''})`,
+    label: `${clashMode}: ${pct}% Lead Seizes Vor (Reach + Agi + Skill + Guard${sit?.entryInterceptRisk ? ' • Entry Intercept Risk!' : ''})`,
     contested: responseMode !== 'none'
   };
 }
@@ -525,6 +680,7 @@ export function resolveDynamicMeleeExchange({
   swingClock = '1:30',
   commitment = 'balanced',
   telegraphOverride = null,
+  targetRegion = 'torso',
   aimXCm = 0,
   aimYCm = 33,
   responseMode = 'parry',
@@ -542,7 +698,12 @@ export function resolveDynamicMeleeExchange({
   const obstacles = db?.map?.obstacles || [];
   const techSpec = MELEE_TECHNIQUES[techniqueKey] || MELEE_TECHNIQUES.standard;
   const defTechSpec = MELEE_DEF_TECHNIQUES[defTechKey] || MELEE_DEF_TECHNIQUES.standard_def;
-  const effAtkWeapon = resolveWeaponForTechnique({ baseWeapon: atkWeapon, shield: atkShield, techniqueKey: techSpec.key });
+  const atkMsPre = normalizeCombatantMeleeState(attacker, clockSec);
+  const defMsPre = normalizeCombatantMeleeState(defender, clockSec);
+  const atkGripMode = atkMsPre?.gripMode || 'standard';
+  const defGripMode = defMsPre?.gripMode || 'standard';
+  const effAtkWeapon = resolveWeaponForTechnique({ baseWeapon: atkWeapon, shield: atkShield, techniqueKey: techSpec.key, gripMode: atkGripMode });
+  const effDefWeapon = resolveWeaponForTechnique({ baseWeapon: defWeapon, shield: defShield, techniqueKey: 'standard', gripMode: defGripMode });
   const effAtkMode = techSpec.attackModeLock || attackMode;
   const commitSpec = MELEE_COMMITMENT_PRESETS[commitment] || MELEE_COMMITMENT_PRESETS.balanced;
   const telegraph = Number.isFinite(telegraphOverride) ? clamp(telegraphOverride, 0, 1) : commitSpec.telegraph;
@@ -553,8 +714,10 @@ export function resolveDynamicMeleeExchange({
     attacker,
     defender,
     atkWeapon: effAtkWeapon,
-    defWeapon,
+    defWeapon: effDefWeapon,
     attackMode: effAtkMode,
+    swingClock,
+    targetRegion: targetRegion || techSpec.defaultRegion || 'torso',
     footworkIntent,
     techniqueKey: techSpec.key,
     defTechKey: defTechSpec.key
@@ -695,12 +858,13 @@ export function resolveDynamicMeleeExchange({
     };
   }
 
-  // --- 2. BEAT / BIND WEAPON ---
+  // --- 2. BEAT / BIND WEAPON / HAND-TRAP ---
   if (leadAction === 'beat_bind') {
-    const clash = evaluateTacticalClashOdds({ sit, effAtk, effDef, atkWeapon: effAtkWeapon, defWeapon, leadAction, responseMode, defTechKey: defTechSpec.key });
+    const clash = evaluateTacticalClashOdds({ sit, effAtk, effDef, atkWeapon: effAtkWeapon, defWeapon: effDefWeapon, leadAction, responseMode, defTechKey: defTechSpec.key });
     const bindPct = clash.pct;
     const roll = Number.isFinite(d100Atk) ? Math.round(d100Atk) : (Math.floor(rng() * 100) + 1);
     const won = responseMode === 'none' || roll <= bindPct;
+    const isBladeContact = Boolean(effAtkWeapon && effAtkWeapon.id !== 'mwpn_unarmed' && effDefWeapon && effDefWeapon.id !== 'mwpn_unarmed');
 
     if (won) {
       attacker.meleePrep = {
@@ -708,13 +872,23 @@ export function resolveDynamicMeleeExchange({
         targetId: defender.id,
         expiresAtClockSec: Math.round((clockSec + MELEE_PREP_PRESETS.bind.ttlSec) * 100) / 100
       };
+      const defStrDiff = (effDef?.strength ?? 5) - (effAtk?.strength ?? 5);
+      const pressure = defStrDiff >= 2 ? 'hard' : defStrDiff <= -2 ? 'soft' : (rng() < 0.5 ? 'hard' : 'soft');
+      establishMeleeContact({
+        charA: attacker,
+        charB: defender,
+        mode: isBladeContact ? 'blade_bind' : 'hand_trap',
+        pressure,
+        advantageId: attacker.id,
+        clockSec
+      });
       grantInitiative(attacker, defender.id, clockSec);
       const step = applyMapStep(attacker, sit.ux * 0.4, sit.uy * 0.4, obstacles);
       if (step.movedM > 0.05) moveNotes.push(`Stepped in ${step.movedM.toFixed(2)}m`);
       return {
         kind: 'beat_won',
         situation: sit,
-        summary: `WEAPON BIND WON (d100 ${roll} <= ${bindPct}%) — ${attacker.name} displaced ${defender.name}'s guard (-18% Parry / -12% Shield on next strike) & holds Initiative.`,
+        summary: `${isBladeContact ? 'BLADE BIND' : 'HAND-TRAP'} WON (d100 ${roll} <= ${bindPct}%) — ${attacker.name} controls contact (${pressure.toUpperCase()} pressure, -18% Parry) & holds Vor! Bind follow-ups unlocked.`,
         moveNotes,
         recommendSwap: false,
         enteredClinch: null,
@@ -722,6 +896,7 @@ export function resolveDynamicMeleeExchange({
         counterHit: null
       };
     }
+    clearMeleeContact(attacker, defender);
     if (sit.effectiveFootwork === 'step_in') {
       const cStep = applyCircleStep(defender, attacker, sit, { latM: 0.55, inM: 0.25 }, obstacles);
       if (cStep.movedM > 0.05) moveNotes.push(`${defender.name} circled offline ${cStep.movedM.toFixed(2)}m`);
@@ -736,6 +911,107 @@ export function resolveDynamicMeleeExchange({
       recommendSwap: true,
       enteredClinch: null,
       primaryHit: null,
+      counterHit: null
+    };
+  }
+
+  // --- 2B. INDES BIND / HAND-TRAP FOLLOW-UPS (Winden, Durchwechseln, Duplieren, Schnitt, Crash to Clinch) ---
+  if (leadAction && leadAction.startsWith('bind_')) {
+    const clash = evaluateTacticalClashOdds({ sit, effAtk, effDef, atkWeapon: effAtkWeapon, defWeapon: effDefWeapon, leadAction, responseMode, defTechKey: defTechSpec.key });
+    const roll = Number.isFinite(d100Atk) ? Math.round(d100Atk) : (Math.floor(rng() * 100) + 1);
+    const won = responseMode === 'none' || roll <= clash.pct;
+    clearMeleeContact(attacker, defender);
+
+    if (leadAction === 'bind_clinch') {
+      if (won) {
+        enteredClinch = createClinchBetween({ db, controllerId: attacker.id, targetId: defender.id, position: roll <= Math.round(clash.pct * 0.4) ? 'standing_dom' : 'standing_tieup' });
+        return {
+          kind: 'clinch_entered',
+          situation: sit,
+          summary: `BIND → CLINCH ENTRY (d100 ${roll} <= ${clash.pct}%) — ${attacker.name} crashed straight from contact into Clinch!`,
+          moveNotes: ['Transitioned directly from Bind/Hand-Trap into clinch spacing'],
+          recommendSwap: false,
+          enteredClinch,
+          primaryHit: null,
+          counterHit: null
+        };
+      }
+      grantCounterOpening(defender, attacker.id, clockSec, 'Counter-Opening (Stuffed Bind Clinch)');
+      return {
+        kind: 'clinch_stuffed',
+        situation: sit,
+        summary: `BIND CLINCH STUFFED (d100 ${roll} > ${clash.pct}%) — ${defender.name} cleared contact & gained Counter-Opening!`,
+        moveNotes,
+        recommendSwap: true,
+        enteredClinch: null,
+        primaryHit: null,
+        counterHit: null
+      };
+    }
+
+    if (!won) {
+      grantCounterOpening(defender, attacker.id, clockSec, 'Counter-Opening (Countered in Bind)');
+      return {
+        kind: 'bind_countered',
+        situation: sit,
+        summary: `BIND FOLLOW-UP READ & DEFEATED (d100 ${roll} > ${clash.pct}%) — ${defender.name} felt the motion (Fühlen) and seized Counter-Opening!`,
+        moveNotes,
+        recommendSwap: true,
+        enteredClinch: null,
+        primaryHit: null,
+        counterHit: null
+      };
+    }
+
+    // Won the Indes Bind follow-up -> immediate clean strike from contact!
+    const bindMode = (leadAction === 'bind_wind' || leadAction === 'bind_disengage') && effAtkWeapon?.thrust ? 'thrust' : (effAtkWeapon?.swing ? 'swing' : 'thrust');
+    const bindRegion = leadAction === 'bind_slice' ? 'hand_wrist' : (leadAction === 'bind_wrap' ? 'head' : 'torso');
+    const bindProbs = computeMeleeProbabilities({
+      attacker: effAtk,
+      defender: effDef,
+      atkWeapon: effAtkWeapon,
+      defWeapon: effDefWeapon,
+      defShield,
+      attackMode: bindMode,
+      swingClock,
+      targetRegion: bindRegion,
+      defenseMode: 'none',
+      telegraph: 0.12,
+      feint: false,
+      distanceM: Math.min(effAtkWeapon?.reachMaxM || 1.0, sit.distanceM ?? 0.9),
+      defCaps: effDef?._medCaps,
+      techniqueKey: techSpec.key,
+      defTechKey: defTechSpec.key,
+      atkGuard: sit.atkGuard,
+      defGuard: sit.defGuard,
+      atkGrip: sit.atkGrip,
+      defGrip: sit.defGrip,
+      visibility,
+      motion,
+      terrain,
+      exchangeContext: Object.assign({}, sit.exchangeContext, { atkHitModPct: (sit.exchangeContext.atkHitModPct || 0) + 18 })
+    });
+    const bindEx = resolveMeleeExchange({
+      probs: bindProbs,
+      aimXCm: bindRegion === 'hand_wrist' ? 22 : aimXCm,
+      aimYCm: bindRegion === 'hand_wrist' ? 14 : (bindRegion === 'head' ? 71 : aimYCm),
+      swingClock,
+      targetAspect: sit.aspect,
+      defShield,
+      d100Atk: Math.min(roll, bindProbs.hitChancePct),
+      d100Def: null,
+      rng
+    });
+    if (atkMsPre && atkGripMode === 'sheathed') atkMsPre.gripMode = 'standard';
+    grantInitiative(attacker, defender.id, clockSec);
+    return {
+      kind: 'strike_hit',
+      situation: sit,
+      summary: `INDES BIND EXECUTION! ${MELEE_LEAD_ACTIONS[leadAction]?.label} won (d100 ${roll} <= ${clash.pct}%) — ${bindEx.summary}`,
+      moveNotes,
+      recommendSwap: false,
+      enteredClinch: null,
+      primaryHit: { attacker, defender, weapon: effAtkWeapon, probs: bindProbs, exchange: bindEx },
       counterHit: null
     };
   }
@@ -795,15 +1071,22 @@ export function resolveDynamicMeleeExchange({
     : null;
 
   // For Stop-Hit or Defender Crash-Inside, defender sacrifices active parry/dodge!
-  const effectiveDefMode = (responseMode === 'stop_hit' || responseMode === 'crash_clinch') ? 'none' : responseMode;
+  // For Counter-Strike / Opposition (Indes / Suriage / Slip-Counter), compute base opposition defense first!
+  const effectiveDefMode = (responseMode === 'stop_hit' || responseMode === 'crash_clinch')
+    ? 'none'
+    : (responseMode === 'counter_strike'
+        ? ((!effDefWeapon || effDefWeapon.id === 'mwpn_unarmed') ? 'dodge' : 'parry')
+        : responseMode);
 
   const probs = computeMeleeProbabilities({
     attacker: effAtk,
     defender: effDef,
     atkWeapon: effAtkWeapon,
-    defWeapon,
+    defWeapon: effDefWeapon,
     defShield,
     attackMode: effAtkMode,
+    swingClock,
+    targetRegion: targetRegion || techSpec.defaultRegion || 'torso',
     defenseMode: effectiveDefMode,
     telegraph,
     feint,
@@ -813,19 +1096,162 @@ export function resolveDynamicMeleeExchange({
     defRecovery,
     techniqueKey: techSpec.key,
     defTechKey: defTechSpec.key,
+    atkGuard: sit.atkGuard,
+    defGuard: sit.defGuard,
+    atkGrip: sit.atkGrip,
+    defGrip: sit.defGrip,
     visibility,
     motion,
     terrain,
     exchangeContext: sit.exchangeContext
   });
 
-  // Consume attacker's prep & counter-opening upon striking
+  // Consume attacker's prep & counter-opening upon striking, and auto-draw if sheathed
   attacker.meleePrep = null;
-  if (attacker.meleeState) attacker.meleeState.counterOpening = null;
+  if (attacker.meleeState) {
+    attacker.meleeState.counterOpening = null;
+    if (attacker.meleeState.gripMode === 'sheathed') attacker.meleeState.gripMode = 'standard';
+  }
+  clearMeleeContact(attacker, defender);
 
   // Record defense load for multi-fighter overload tracking
   if (responseMode !== 'none' && probs.reachStatus !== 'out_of_reach') {
     recordDefenseEvent(defender, clockSec);
+    if (defender.meleeState?.gripMode === 'sheathed' && (responseMode === 'parry' || responseMode === 'counter_strike')) {
+      defender.meleeState.gripMode = 'standard';
+    }
+  }
+
+  // --- 4A-0. SINGLE-TEMPO COUNTER-STRIKE / OPPOSITION (HEMA Meisterhau / Kenjutsu Suriage / Boxing Slip-Cross) ---
+  if (responseMode === 'counter_strike' && probs.reachStatus !== 'out_of_reach' && effDefWeapon) {
+    const defG = MELEE_GUARDS[sit.defGuard || 'neutral'] || MELEE_GUARDS.neutral;
+    const defStyles = getCombatantStyleModifiers(effDef);
+    const oppBonus = (defG.oppositionModPct || 0) + (defTechSpec.oppositionModPct || 0) + (defStyles.oppositionBonusPct || 0) - 6;
+    const oppPct = Math.round(clamp((probs.defenseChancePct || 25) + oppBonus, 8, 90));
+    const cleanOppPct = Math.round(clamp(oppPct * 0.56, 5, oppPct - 4));
+    const defCounterProbs = computeMeleeProbabilities({
+      attacker: effDef,
+      defender: effAtk,
+      atkWeapon: effDefWeapon,
+      defWeapon: effAtkWeapon,
+      defShield: null,
+      attackMode: effDefWeapon.thrust ? 'thrust' : 'swing',
+      swingClock: '1:30',
+      targetRegion: 'torso',
+      defenseMode: 'none',
+      telegraph: 0.15,
+      feint: false,
+      distanceM: sit.distanceM,
+      defCaps: effAtk?._medCaps,
+      atkGuard: sit.defGuard,
+      defGuard: sit.atkGuard,
+      atkGrip: sit.defGrip,
+      defGrip: sit.atkGrip,
+      visibility,
+      motion,
+      terrain,
+      exchangeContext: {
+        atkHitModPct: (sit.defCounter ? 10 : 4) + Math.round((defG.oppositionModPct || 0) * 0.5),
+        atkWindupMult: sit.defCounter ? 0.78 : 0.90
+      }
+    });
+
+    const rollAtk = Number.isFinite(d100Atk) ? Math.round(d100Atk) : (Math.floor(rng() * 100) + 1);
+    const rollDef = Number.isFinite(d100Def) ? Math.round(d100Def) : (Math.floor(rng() * 100) + 1);
+    const atkWouldHit = rollAtk <= probs.hitChancePct;
+
+    if (!atkWouldHit) {
+      // Attacker whiffed -> defender's counter-strike rolls freely!
+      const defEx = resolveMeleeExchange({ probs: defCounterProbs, aimXCm: 0, aimYCm: 33, swingClock: '1:30', targetAspect: 'front', defShield: null, d100Atk: rollDef, d100Def: null, rng });
+      const defHit = defEx.outcome === 'clean_hit' || defEx.outcome === 'deflected_hit';
+      grantInitiative(defender, attacker.id, clockSec);
+      return {
+        kind: defHit ? 'stop_hit_interrupt' : 'exchange_missed',
+        situation: sit,
+        summary: defHit
+          ? `OPPOSITION COUNTER LANDED! ${attacker.name} missed (d100 ${rollAtk}) and ${defender.name} struck cleanly in one tempo!`
+          : `MUTUAL MISS — ${attacker.name} missed and ${defender.name}'s opposition counter fell wide.`,
+        moveNotes,
+        recommendSwap: true,
+        enteredClinch: null,
+        primaryHit: null,
+        counterHit: defHit ? { attacker: defender, defender: attacker, weapon: effDefWeapon, probs: defCounterProbs, exchange: defEx } : null
+      };
+    }
+
+    if (rollDef <= cleanOppPct) {
+      // Clean Single-Tempo Opposition (Indes / Meisterhau / Suriage / Slip-Cross)!
+      const defEx = resolveMeleeExchange({ probs: defCounterProbs, aimXCm: 0, aimYCm: 33, swingClock: '1:30', targetAspect: 'front', defShield: null, d100Atk: Math.min(rollDef, defCounterProbs.hitChancePct), d100Def: null, rng });
+      if (sit.effectiveFootwork === 'step_in' || defTechSpec.autoStepOffline) {
+        const st = applyCircleStep(defender, attacker, sit, { latM: 0.55, inM: 0.25 }, obstacles);
+        if (st.movedM > 0.05) moveNotes.push(`${defender.name} cut offline ${st.movedM.toFixed(2)}m in opposition`);
+      }
+      grantInitiative(defender, attacker.id, clockSec);
+      return {
+        kind: 'opposition_counter',
+        situation: sit,
+        summary: `SINGLE-TEMPO OPPOSITION (INDES)! ${defender.name} deflected/slipped (d100 ${rollDef} <= ${cleanOppPct}%) and landed a clean counter-strike in one motion!`,
+        moveNotes,
+        recommendSwap: true,
+        enteredClinch: null,
+        primaryHit: null,
+        counterHit: { attacker: defender, defender: attacker, weapon: effDefWeapon, probs: defCounterProbs, exchange: defEx }
+      };
+    }
+
+    if (rollDef <= oppPct) {
+      // Partial Opposition -> Locks into Mutual Blade Bind / Hand-Trap!
+      const isBladeContact = Boolean(effAtkWeapon && effAtkWeapon.id !== 'mwpn_unarmed' && effDefWeapon && effDefWeapon.id !== 'mwpn_unarmed');
+      const press = telegraph >= 0.65 || (effAtk?.strength ?? 5) > (effDef?.strength ?? 5) + 1 ? 'hard' : 'soft';
+      establishMeleeContact({
+        charA: attacker,
+        charB: defender,
+        mode: isBladeContact ? 'blade_bind' : 'hand_trap',
+        pressure: press,
+        advantageId: defender.id,
+        clockSec
+      });
+      grantInitiative(defender, attacker.id, clockSec);
+      return {
+        kind: 'opposition_bind',
+        situation: sit,
+        summary: `OPPOSITION LOCKED INTO ${isBladeContact ? 'BLADE BIND' : 'HAND-TRAP'} (d100 ${rollDef} <= ${oppPct}%) — Both strikes arrested! ${press.toUpperCase()} pressure; Bind follow-ups unlocked.`,
+        moveNotes,
+        recommendSwap: true,
+        enteredClinch: null,
+        primaryHit: null,
+        counterHit: null
+      };
+    }
+
+    // Failed Opposition -> Primary strike lands! Check if fast counter still causes a Double-Hit!
+    const atkEx = resolveMeleeExchange({ probs, aimXCm, aimYCm, swingClock, targetAspect: sit.aspect, defShield, d100Atk: rollAtk, d100Def: 100, rng });
+    const defArrival = defCounterProbs.kinematics.windupSec + probs.reactDelaySec * 0.50 + (defG.counterArrivalAddSec || 0);
+    const atkArrival = probs.kinematics.windupSec;
+    if (defArrival <= atkArrival + 0.10 && rollDef <= Math.min(92, defCounterProbs.hitChancePct)) {
+      const defEx = resolveMeleeExchange({ probs: defCounterProbs, aimXCm: 0, aimYCm: 33, swingClock: '1:30', targetAspect: 'front', defShield: null, d100Atk: rollDef, d100Def: null, rng });
+      return {
+        kind: 'double_hit',
+        situation: sit,
+        summary: `OPPOSITION BROKE INTO DOUBLE HIT (Def ${rollDef} > ${oppPct}%) — Both ${attacker.name} and ${defender.name} struck home!`,
+        moveNotes,
+        recommendSwap: true,
+        enteredClinch: null,
+        primaryHit: { attacker, defender, weapon: effAtkWeapon, probs, exchange: atkEx },
+        counterHit: { attacker: defender, defender: attacker, weapon: effDefWeapon, probs: defCounterProbs, exchange: defEx }
+      };
+    }
+    grantInitiative(attacker, defender.id, clockSec);
+    return {
+      kind: 'strike_hit',
+      situation: sit,
+      summary: `OPPOSITION FAILED (Def ${rollDef} > ${oppPct}%) — ${atkEx.summary}`,
+      moveNotes,
+      recommendSwap: false,
+      enteredClinch: null,
+      primaryHit: { attacker, defender, weapon: effAtkWeapon, probs, exchange: atkEx },
+      counterHit: null
+    };
   }
 
   // --- 4A. DEFENDER STOP-HIT / COUNTER (Simultaneous Timing & Double-Hit!) ---
@@ -851,8 +1277,9 @@ export function resolveDynamicMeleeExchange({
       }
     });
 
+    const defGStop = MELEE_GUARDS[sit.defGuard || 'neutral'] || MELEE_GUARDS.neutral;
     const atkArrival = probs.kinematics.windupSec;
-    const defArrival = defCounterProbs.kinematics.windupSec + probs.reactDelaySec * 0.55;
+    const defArrival = defCounterProbs.kinematics.windupSec + probs.reactDelaySec * 0.55 + (defGStop.counterArrivalAddSec || 0);
     const atkEx = resolveMeleeExchange({
       probs,
       aimXCm,
@@ -1026,6 +1453,19 @@ export function resolveDynamicMeleeExchange({
       } else if (sit.effectiveFootwork === 'step_in') {
         const st = applyCircleStep(defender, attacker, sit, { latM: 0.55, inM: 0.35 }, obstacles);
         if (st.movedM > 0.05) moveNotes.push(`${defender.name} stepped in & circled ${st.movedM.toFixed(2)}m`);
+      }
+      if (exchange.outcome === 'parried' && sit.effectiveFootwork !== 'give_ground' && (!Number.isFinite(sit.distanceM) || sit.distanceM <= 1.65)) {
+        const isBladeContact = Boolean(effAtkWeapon && effAtkWeapon.id !== 'mwpn_unarmed' && effDefWeapon && effDefWeapon.id !== 'mwpn_unarmed');
+        const press = telegraph >= 0.65 || (effAtk?.strength ?? 5) > (effDef?.strength ?? 5) + 1 ? 'hard' : 'soft';
+        establishMeleeContact({
+          charA: attacker,
+          charB: defender,
+          mode: isBladeContact ? 'blade_bind' : 'hand_trap',
+          pressure: press,
+          advantageId: defender.id,
+          clockSec
+        });
+        moveNotes.push(`Entered ${isBladeContact ? 'Blade Bind' : 'Hand-Trap'} (${press} pressure)`);
       }
       grantCounterOpening(defender, attacker.id, clockSec, exchange.outcome === 'parried' ? 'Counter-Opening (Clean Parry)' : 'Counter-Opening (Shield Block)');
       recommendSwap = true;

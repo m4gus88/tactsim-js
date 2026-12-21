@@ -10,7 +10,7 @@ import {
   resolveMeleeExchange,
   MELEE_PREP_PRESETS
 } from '../melee.js';
-import { normalizeCombatantMeleeState } from '../melee-exchange.js';
+import { normalizeCombatantMeleeState, setCombatantGuard } from '../melee-exchange.js';
 import { stepActiveClinches } from '../grappling.js';
 import { stepVehiclesOnClock } from './vehicles-panel.js';
 import {
@@ -596,6 +596,17 @@ export function advanceClock(deltaSeconds, opts = {}) {
             const exTarget = db.combatants.find((t) => t.id === current.extinguishTargetId);
             if (exTarget) stopActiveBurnOnCombatant(exTarget);
             evDetail = exTarget ? `Extinguished burns on ${exTarget.name}` : 'Burns extinguished';
+          } else if (current.meleeGuardShift) {
+            char.aimState = null;
+            const wpn = (db.meleeWeapons || []).find((w) => w.id === char.meleeWeaponId) || null;
+            setCombatantGuard(char, {
+              guard: current.meleeGuardShift.guard || null,
+              gripMode: current.meleeGuardShift.gripMode || null,
+              weapon: wpn,
+              clockSec: db.clock
+            });
+            meleeCompleted = true;
+            evDetail = `Shifted to ${current.label.replace(/^Shift Guard:\s*/i, '')}`;
           } else if (current.meleePrepType) {
             char.aimState = null;
             const preset = MELEE_PREP_PRESETS[current.meleePrepType];

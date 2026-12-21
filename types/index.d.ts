@@ -88,6 +88,15 @@ export function evaluateSightlineVisibility(params: AnyRecord): AnyRecord;
 export function collectRayMapEvents(params: AnyRecord): AnyRecord[];
 
 // --- Melee & Grappling ---
+export const MELEE_GUARDS: AnyRecord;
+export const MELEE_GRIP_MODES: AnyRecord;
+export function getAvailableGripsForWeapon(weapon: AnyRecord): string[];
+export function getStyleGuardLabel(guardKey: string, combatant?: AnyRecord | null, weapon?: AnyRecord | null): string;
+export function getStyleGripLabel(gripKey: string, combatant?: AnyRecord | null, weapon?: AnyRecord | null): string;
+export function evaluateLineVsGuard(params?: AnyRecord): AnyRecord;
+export function setCombatantGuard(char: AnyRecord, opts?: AnyRecord): AnyRecord;
+export function establishMeleeContact(opts?: AnyRecord): AnyRecord;
+export function clearMeleeContact(charA: AnyRecord, charB?: AnyRecord | null): void;
 export function getMeleeModeProfile(meleeWeapon: AnyRecord, attackMode?: string): AnyRecord;
 export function computeMeleeKinematics(params: AnyRecord): AnyRecord;
 export function computeMeleeProbabilities(params: AnyRecord): AnyRecord;

@@ -50,6 +50,7 @@
       <span class="badge ml-badge" id="ml-measure-badge">Sweet Spot</span>
       <span class="badge ml-badge" id="ml-arc-badge">Frontal</span>
       <span class="badge ml-badge" id="ml-init-badge">Neutral Tempo</span>
+      <span class="badge ml-badge ml-contact-badge hidden" id="ml-contact-badge">In Bind</span>
     </div>
     <div class="ml-sit-tags" id="ml-situation-tags"></div>
   </div>
@@ -66,6 +67,17 @@
         <div class="ml-card-head">
           <strong id="ml-actor-card-title">Lead Fighter</strong>
           <span class="muted-text ml-weapon-tag" id="ml-actor-weapon-tag">—</span>
+        </div>
+        <div class="ml-guard-row">
+          <div class="shot-param-field">
+            <label for="ml-actor-guard">Guard / Stance</label>
+            <select id="ml-actor-guard" class="input-sm" title="Persistent biomechanical stance/guard (auto-labeled for combatant's Martial Art style)"></select>
+          </div>
+          <div class="shot-param-field" id="ml-actor-grip-wrap">
+            <label for="ml-actor-grip">Grip Mode</label>
+            <select id="ml-actor-grip" class="input-sm" title="Persistent weapon grip (Half-Sword / Soete / Choked Haft, Mordhau / Icepick, Sheathed Draw)"></select>
+          </div>
+          <button type="button" class="btn btn-tiny btn-accent-outline ml-guard-qbtn" id="btn-ml-queue-guard" title="Queue Guard / Grip Shift (0.35s) on the Encounter Clock">Q 0.35s</button>
         </div>
         <div class="form-row">
           <label for="ml-lead-action">Action</label>
@@ -126,6 +138,16 @@
         <div class="ml-card-head">
           <strong id="ml-target-card-title">Responding Fighter</strong>
           <span class="muted-text ml-weapon-tag" id="ml-target-weapon-tag">—</span>
+        </div>
+        <div class="ml-guard-row ml-guard-row-2">
+          <div class="shot-param-field">
+            <label for="ml-target-guard">Guard / Stance</label>
+            <select id="ml-target-guard" class="input-sm" title="Responder's active persistent guard (determines covered vs open strike lines)"></select>
+          </div>
+          <div class="shot-param-field" id="ml-target-grip-wrap">
+            <label for="ml-target-grip">Grip Mode</label>
+            <select id="ml-target-grip" class="input-sm" title="Responder's active weapon grip (Half-Sword / Soete adds +14% Parry &amp; +18% Bind)"></select>
+          </div>
         </div>
         <div class="form-row">
           <label for="ml-response-mode">Response</label>
@@ -259,6 +281,10 @@
           <button type="button" class="btn btn-tiny" data-gact="joint_lock">Arm Lock</button>
           <button type="button" class="btn btn-tiny" data-gact="armbar_kimura" title="BJJ Armbar / Kimura">Armbar</button>
           <button type="button" class="btn btn-tiny" data-gact="heel_hook" title="BJJ Heel Hook (Leg Break)">Heel Hook</button>
+          <button type="button" class="btn btn-tiny" data-gact="hilt_pommel_strike" title="Pommel / Tsuka-ate / Weapon Butt Strike inside clinch">Pommel/Hilt</button>
+          <button type="button" class="btn btn-tiny" data-gact="weapon_hook_throw" title="Crossguard / Half-Sword / Polearm Hook Trip">Weapon Hook</button>
+          <button type="button" class="btn btn-tiny" data-gact="weapon_lever_lock" title="Schwerthebel Weapon-Lever Arm Lock">Lever Lock</button>
+          <button type="button" class="btn btn-tiny" data-gact="backup_dagger_gap" title="Rondel Dagger / Tanto Armor-Gap Finish">Gap Dagger</button>
           <button type="button" class="btn btn-tiny" data-gact="disarm">Disarm</button>
           <button type="button" class="btn btn-tiny" data-gact="break_free">Break Free</button>
         </div>

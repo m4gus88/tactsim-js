@@ -15,6 +15,9 @@ import { getSpeciesSpec, getLostLimbStats } from './species.js';
 import {
   MELEE_TECHNIQUES,
   MELEE_DEF_TECHNIQUES,
+  MELEE_GUARDS,
+  MELEE_GRIP_MODES,
+  evaluateLineVsGuard,
   getCombatantStyleModifiers
 } from './martial-arts.js';
 
@@ -123,10 +126,13 @@ export function computeMeleeKinematics({
   attacker,
   meleeWeapon,
   attackMode = 'thrust',
+  swingClock = '1:30',
   telegraph = 0.35,
   feint = false,
   prepType = null,
   techniqueKey = 'standard',
+  guardKey = null,
+  gripMode = null,
   motion = null,
   terrain = null
 }) {
@@ -134,6 +140,13 @@ export function computeMeleeKinematics({
   if (!modeProfile || !meleeWeapon) return null;
   const techSpec = MELEE_TECHNIQUES[techniqueKey] || MELEE_TECHNIQUES.standard;
   const styleMods = getCombatantStyleModifiers(attacker);
+  const effGuardKey = guardKey || attacker?.meleeState?.guard || 'neutral';
+  const effGripKey = gripMode || attacker?.meleeState?.gripMode || 'standard';
+  const guardSpec = MELEE_GUARDS[effGuardKey] || MELEE_GUARDS.neutral;
+  const gripSpec = MELEE_GRIP_MODES[effGripKey] || MELEE_GRIP_MODES.standard;
+  const isHighClock = swingClock === '12:00' || swingClock === '1:30' || swingClock === '10:30';
+  const isLowClock = swingClock === '4:30' || swingClock === '6:00' || swingClock === '7:30';
+  const isShortBlade = meleeWeapon?.category === 'blade_short';
 
   const str = clamp(Number.isFinite(attacker?.strength) ? attacker.strength : 5, 1, 10);
   const agi = clamp(Number.isFinite(attacker?.agility) ? attacker.agility : 5, 1, 10);
@@ -209,7 +222,13 @@ export function computeMeleeKinematics({
   const fatPowMult = atkFatigue && Number.isFinite(atkFatigue.meleePowerMult) ? atkFatigue.meleePowerMult : 1.0;
   const fatRecovMult = atkFatigue && Number.isFinite(atkFatigue.meleeRecovMult) ? atkFatigue.meleeRecovMult : 1.0;
 
-  velocityMs = Math.round((velocityMs * agiVelMult * postureMult * Math.sqrt(Math.max(0.4, terPowMult * fatPowMult)) * (techSpec?.velMult || 1.0) + chargeBoostMs) * 100) / 100;
+  const guardVelMult = modeProfile.mode === 'swing'
+    ? (isHighClock ? (guardSpec.highCutVelMult || 1.0) : isLowClock ? (guardSpec.lowCutVelMult || 1.0) : (guardSpec.swingVelMult || 1.0))
+    : 1.0;
+  const gripVelMult = (effGripKey !== 'standard' && techSpec.key !== 'hema_halfsword' && techSpec.key !== 'hema_mordhau')
+    ? (modeProfile.mode === 'thrust' ? (gripSpec.thrustVelMult || 1.0) : (isShortBlade ? 1.0 : (gripSpec.swingVelMult || 1.0)))
+    : 1.0;
+  velocityMs = Math.round((velocityMs * agiVelMult * postureMult * Math.sqrt(Math.max(0.4, terPowMult * fatPowMult)) * (techSpec?.velMult || 1.0) * guardVelMult * gripVelMult + chargeBoostMs) * 100) / 100;
   effectiveMassKg = Math.round(effectiveMassKg * 100) / 100;
 
   const kineticEnergyJ = Math.round(0.5 * effectiveMassKg * velocityMs * velocityMs * 10) / 10;
@@ -222,9 +241,15 @@ export function computeMeleeKinematics({
   const windupEncMult = 1 / clamp(0.60 + 0.40 * moveEncMult, 0.55, 1.0);
   const feintAddSec = canFeint ? 0.22 : 0.0;
   const techWindMult = techSpec?.windupMult || 1.0;
+  const guardWindMult = modeProfile.mode === 'thrust'
+    ? (guardSpec.thrustWindupMult || 1.0)
+    : (isHighClock ? (guardSpec.highCutWindupMult || 1.0) : 1.0);
+  const gripWindMult = (effGripKey !== 'standard' && techSpec.key !== 'hema_halfsword' && techSpec.key !== 'hema_mordhau')
+    ? (gripSpec.windupMult || 1.0)
+    : 1.0;
   const styleWindMult = (techSpec?.kind === 'unarmed_punch' ? styleMods.windupPunchMult : 1.0) * (modeProfile.mode === 'thrust' ? styleMods.thrustWindupMult : 1.0);
   const prepWindEff = prepSpec ? (1 - (1 - prepSpec.windupMult) * (1 + (styleMods.prepBonusPct || 0) / 100)) : 1.0;
-  const baseWindup = (0.12 + inertiaDelay + 0.42 * tel) * speedSkillMult * windupAgiMult * windupEncMult * terWindMult * (1 + (fatRecovMult - 1) * 0.45) * prepWindEff * techWindMult * styleWindMult;
+  const baseWindup = (0.12 + inertiaDelay + 0.42 * tel) * speedSkillMult * windupAgiMult * windupEncMult * terWindMult * (1 + (fatRecovMult - 1) * 0.45) * prepWindEff * techWindMult * guardWindMult * gripWindMult * styleWindMult;
   const windupSec = Math.round(clamp(baseWindup + feintAddSec, 0.14, 1.45) * 100) / 100;
 
   // Baseline guard-recovery time after contact (scaled further by miss/parry overshoot)
@@ -240,9 +265,10 @@ export function computeMeleeKinematics({
   // Aim dispersion radius (1 sigma in cm on target plane)
   const baseSigmaCm = clamp(10.5 - 0.85 * mSkill, 1.8, 10.0);
   const dispPrepMult = prepSpec ? prepSpec.dispersionMult : 1.0;
+  const gripDispMult = (effGripKey !== 'standard' && techSpec.key !== 'hema_halfsword') ? (gripSpec.dispMult || 1.0) : 1.0;
   const moveDispMult = atkMotion?.active && atkMotion.speedMs > 0.15 ? (1 + 0.07 * Math.min(8, atkMotion.speedMs)) : 1.0;
   const terDispMult = 1 + Math.max(0, 1 - terPowMult) * 1.1;
-  const dispersionCm = Math.round(baseSigmaCm * dispPrepMult * (techSpec?.dispMult || 1.0) * moveDispMult * terDispMult * (1 + 0.48 * tel + (attacker?.posture === 'Prone' ? 0.35 : 0)) * 10) / 10;
+  const dispersionCm = Math.round(baseSigmaCm * dispPrepMult * (techSpec?.dispMult || 1.0) * gripDispMult * moveDispMult * terDispMult * (1 + 0.48 * tel + (attacker?.posture === 'Prone' ? 0.35 : 0)) * 10) / 10;
 
   return {
     attackMode: modeProfile.mode,
@@ -252,6 +278,8 @@ export function computeMeleeKinematics({
     feintActive: canFeint,
     prepType: prepSpec ? prepSpec.key : null,
     techniqueKey: techSpec?.key || 'standard',
+    guardKey: effGuardKey,
+    gripMode: effGripKey,
     terrainPowerMult: terPowMult,
     velocityMs,
     effectiveMassKg,
@@ -298,6 +326,8 @@ export function computeMeleeProbabilities({
   defWeapon = null,
   defShield = null,
   attackMode = 'thrust',
+  swingClock = '1:30',
+  targetRegion = 'torso',
   defenseMode = 'parry',
   telegraph = 0.35,
   feint = false,
@@ -307,6 +337,10 @@ export function computeMeleeProbabilities({
   defRecovery = null,
   techniqueKey = 'standard',
   defTechKey = 'standard_def',
+  atkGuard = null,
+  defGuard = null,
+  atkGrip = null,
+  defGrip = null,
   visibility = null,
   motion = null,
   terrain = null,
@@ -317,14 +351,25 @@ export function computeMeleeProbabilities({
   const defTechSpec = MELEE_DEF_TECHNIQUES[defTechKey] || MELEE_DEF_TECHNIQUES.standard_def;
   const atkStyleMods = getCombatantStyleModifiers(attacker);
   const defStyleMods = getCombatantStyleModifiers(defender);
+  const effAtkGuard = atkGuard || attacker?.meleeState?.guard || 'neutral';
+  const effDefGuard = defGuard || defender?.meleeState?.guard || 'neutral';
+  const effAtkGrip = atkGrip || attacker?.meleeState?.gripMode || 'standard';
+  const effDefGrip = defGrip || defender?.meleeState?.gripMode || 'standard';
+  const atkGuardSpec = MELEE_GUARDS[effAtkGuard] || MELEE_GUARDS.neutral;
+  const atkGripSpec = MELEE_GRIP_MODES[effAtkGrip] || MELEE_GRIP_MODES.standard;
+  const defGripSpec = MELEE_GRIP_MODES[effDefGrip] || MELEE_GRIP_MODES.standard;
+
   const kin = computeMeleeKinematics({
     attacker,
     meleeWeapon: atkWeapon,
     attackMode,
+    swingClock,
     telegraph,
     feint,
     prepType: prepSpec ? prepSpec.key : null,
     techniqueKey: techSpec.key,
+    guardKey: effAtkGuard,
+    gripMode: effAtkGrip,
     motion,
     terrain
   });
@@ -353,9 +398,14 @@ export function computeMeleeProbabilities({
   let reachStatus = 'in_reach';
   let reachModPct = 0;
   const effReachMaxM = atkWeapon
-    ? (atkWeapon.reachMaxM || 1.0) + (kin.attackMode === 'thrust' ? atkStyleMods.thrustReachBonusM : 0)
+    ? (atkWeapon.reachMaxM || 1.0) + (kin.attackMode === 'thrust' ? atkStyleMods.thrustReachBonusM : 0) + (atkGuardSpec.reachAddM || 0)
     : 1.0;
-  const effTooCloseMit = Math.max(prepSpec ? prepSpec.tooCloseMitigation : 0, techSpec.tooCloseMitigation || 0, atkStyleMods.tooCloseMitigation || 0);
+  const effTooCloseMit = Math.max(
+    prepSpec ? prepSpec.tooCloseMitigation : 0,
+    techSpec.tooCloseMitigation || 0,
+    atkGripSpec.tooCloseMitigation || 0,
+    atkStyleMods.tooCloseMitigation || 0
+  );
   if (Number.isFinite(distanceM) && atkWeapon) {
     if (distanceM > effReachMaxM + 0.05) {
       reachStatus = 'out_of_reach';
@@ -422,6 +472,42 @@ export function computeMeleeProbabilities({
   const techHitMod = techSpec.hitModPct || 0;
   const techExactMod = (techSpec.exactModPct || 0) + (kin.damageType === 'cut' ? (atkStyleMods.exactCutBonusPct || 0) : 0);
 
+  // Guard, Grip & Line-vs-Guard geometric modifiers
+  const guardAtkHitMod = (kin.attackMode === 'thrust' ? (atkGuardSpec.thrustHitModPct || 0) : (atkGuardSpec.swingHitModPct || 0))
+    + (kin.feintActive ? (atkGuardSpec.feintBonusPct || 0) : 0);
+  const guardAtkExactMod = kin.attackMode === 'thrust' ? (atkGuardSpec.thrustExactModPct || 0) : 0;
+  const gripAtkHitMod = (effAtkGrip !== 'standard' && techSpec.key !== 'hema_halfsword')
+    ? (kin.attackMode === 'thrust' || effAtkGrip === 'sheathed' ? (atkGripSpec.thrustHitModPct || 0) : 0)
+    : 0;
+  const gripAtkExactMod = (effAtkGrip !== 'standard' && techSpec.key !== 'hema_halfsword')
+    ? (kin.attackMode === 'thrust' || effAtkGrip === 'sheathed' ? (atkGripSpec.thrustExactModPct || 0) : 0)
+    : 0;
+  const lvg = evaluateLineVsGuard({
+    guardKey: effDefGuard,
+    attackMode: kin.attackMode,
+    swingClock,
+    targetRegion
+  });
+  const techBreaksDefGuard = Array.isArray(techSpec.breaksGuards) && techSpec.breaksGuards.includes(effDefGuard);
+  const lvgDefMod = techBreaksDefGuard ? Math.min(0, lvg.defModPct) - 8 : lvg.defModPct;
+  const lvgHitMod = techBreaksDefGuard ? Math.max(0, lvg.hitModPct) + 5 : lvg.hitModPct;
+
+  // Sub-target precision: Armor Gap (Visor/Throat/Armpit) & Weapon Hand/Wrist sniping
+  let regionHitMod = 0;
+  let regionExactMod = 0;
+  const targetPinnedOrDown = isDefUnconscious || isDefParalyzed || isDefStunned || defender?.posture === 'Prone' || Boolean(ctx.targetClinchedByOther || ctx.sharedClinch);
+  if (targetRegion === 'armor_gap') {
+    if (targetPinnedOrDown) {
+      regionHitMod = 14;
+      regionExactMod = 10;
+    } else {
+      regionHitMod = -16;
+    }
+  } else if (targetRegion === 'hand_wrist') {
+    regionHitMod = techSpec.disarmRiskBonus ? -2 : -8;
+    regionExactMod = techSpec.disarmRiskBonus ? 8 : 0;
+  }
+
   // Target Vulnerability Bonuses (hitting a stunned, unconscious, paralyzed, or undefended opponent)
   let targetVulnHitMod = 0;
   let targetVulnExactMod = 0;
@@ -466,9 +552,9 @@ export function computeMeleeProbabilities({
     }
   }
 
-  const rawHitPct = 42 + atkSkill * 5.4 - telegraphHitPen + reachModPct + postureAtkMod + (kin.feintActive ? 4 : 0) + prepHitBonus + techHitMod + ctxAtkHitMod + targetVulnHitMod - crowdedPen - visHitPenPct - defMoveAtkPen + atkTerHitMod + atkFatHitMod;
+  const rawHitPct = 42 + atkSkill * 5.4 - telegraphHitPen + reachModPct + postureAtkMod + (kin.feintActive ? 4 : 0) + prepHitBonus + techHitMod + guardAtkHitMod + gripAtkHitMod + lvgHitMod + regionHitMod + ctxAtkHitMod + targetVulnHitMod - crowdedPen - visHitPenPct - defMoveAtkPen + atkTerHitMod + atkFatHitMod;
   const hitChancePct = reachStatus === 'out_of_reach' ? 0 : Math.round(clamp(rawHitPct, 5, hitMaxCap));
-  const exactRatio = clamp(0.48 + atkSkill * 0.035 - (telegraphHitPen > 0 ? kin.telegraph * 0.10 : 0) + (prepExactBonus + techExactMod + ctxExactMod + targetVulnExactMod) * 0.008 - visExactPenPct * 0.006 - defMoveAtkPen * 0.008 + atkTerHitMod * 0.005, 0.22, 0.90);
+  const exactRatio = clamp(0.48 + atkSkill * 0.035 - (telegraphHitPen > 0 ? kin.telegraph * 0.10 : 0) + (prepExactBonus + techExactMod + guardAtkExactMod + gripAtkExactMod + regionExactMod + ctxExactMod + targetVulnExactMod) * 0.008 - visExactPenPct * 0.006 - defMoveAtkPen * 0.008 + atkTerHitMod * 0.005, 0.22, 0.90);
   const exactPct = hitChancePct <= 0 ? 0 : Math.max(3, Math.round(clamp(hitChancePct * exactRatio, 3, hitChancePct)));
 
   let feintPenaltySec = 0;
@@ -476,6 +562,7 @@ export function computeMeleeProbabilities({
     feintPenaltySec = clamp(0.08 + 0.03 * (atkSkill - defSkill), 0.04, 0.28);
   }
   const prepReactAdd = prepSpec ? prepSpec.defReactAddSec : 0;
+  const surpriseReactAdd = (atkGuardSpec.surpriseReactAddSec || 0) + (atkGripSpec.surpriseReactAddSec || 0);
   const recKind = defRecovery && defRecovery.active ? (defRecovery.kind || 'contact') : null;
   const recReactAdd = recKind === 'whiff' ? 0.14 : recKind === 'parried' ? 0.08 : recKind === 'contact' ? 0.05 : 0;
   const visReactAdd = Math.round(defVisImpair * 0.28 * 100) / 100;
@@ -491,7 +578,7 @@ export function computeMeleeProbabilities({
   const reactAgiShift = (5 - defAgi) * 0.012;
   const ctxReactAdd = Number.isFinite(ctx.defReactAddSec) ? ctx.defReactAddSec : 0;
   const reactDelaySec = clamp(
-    0.40 - 0.018 * defSkill + reactAgiShift + reactPhysAdd + feintPenaltySec + prepReactAdd + recReactAdd + visReactAdd + terReactAdd + ctxReactAdd,
+    0.40 - 0.018 * defSkill + reactAgiShift + reactPhysAdd + feintPenaltySec + prepReactAdd + surpriseReactAdd + recReactAdd + visReactAdd + terReactAdd + ctxReactAdd,
     0.16,
     1.15
   );
@@ -524,7 +611,7 @@ export function computeMeleeProbabilities({
       const styleDodge = defStyleMods.dodgeBonusPct || 0;
       const techDodgePen = techSpec.dodgePenPct || 0;
       const dtDodgeMod = (defTechSpec.defModPct || 0) + (defTechSpec.dodgeModPct || 0);
-      const baseDodge = 18 + defSkill * 4.2 + (defAgi - 5) * 3.8 + (defStr - 5) * 1.0 + skillDiff * 2.8 + (reactFactor - 0.5) * 44 + defMoveDodgeBonus + defTerBaseMod + defFatModPct + ctxDefModAll + ctxDodgeMod + styleDodge + dtDodgeMod - techDodgePen - defTerDodgePen - encumbrancePen - mobilityPen - recoveryPenPct - visDefPenPct;
+      const baseDodge = 18 + defSkill * 4.2 + (defAgi - 5) * 3.8 + (defStr - 5) * 1.0 + skillDiff * 2.8 + (reactFactor - 0.5) * 44 + defMoveDodgeBonus + defTerBaseMod + defFatModPct + ctxDefModAll + ctxDodgeMod + Math.round(lvgDefMod * 0.4) + styleDodge + dtDodgeMod - techDodgePen - defTerDodgePen - encumbrancePen - mobilityPen - recoveryPenPct - visDefPenPct;
       defenseChancePct = Math.round(clamp(baseDodge, 4, 92));
       const cleanMult = (recKind === 'whiff' ? 0.52 : 0.62) - (prepSpec ? prepSpec.cleanMarginPenPct * 0.005 : 0) - defVisImpair * 0.14;
       cleanDefPct = Math.round(defenseChancePct * clamp(cleanMult, 0.32, 0.72));
@@ -536,7 +623,7 @@ export function computeMeleeProbabilities({
       const dtShMod = (defTechSpec.defModPct || 0) + (defTechSpec.shieldModPct || 0);
       recoveryPenPct = recKind === 'whiff' ? 15 : recKind === 'parried' ? 8 : recKind === 'contact' ? 6 : 0;
       visDefPenPct = Math.round(defVisImpair * 24) - Math.round(defOpticFovMod * 0.5);
-      const baseBlock = 26 + defSkill * 4.4 + shieldBonus + skillDiff * 2.5 + (reactFactor - 0.5) * 40 + defTerBaseMod + defFatModPct + ctxDefModAll + dtShMod - armPen - pronePen - prepShPen - recoveryPenPct - visDefPenPct;
+      const baseBlock = 26 + defSkill * 4.4 + shieldBonus + skillDiff * 2.5 + (reactFactor - 0.5) * 40 + defTerBaseMod + defFatModPct + ctxDefModAll + Math.round(lvgDefMod * 0.6) + dtShMod - armPen - pronePen - prepShPen - recoveryPenPct - visDefPenPct;
       defenseChancePct = Math.round(clamp(baseBlock, 6, 95));
       const cleanMult = (recKind === 'whiff' ? 0.60 : 0.72) - (prepSpec ? prepSpec.cleanMarginPenPct * 0.005 : 0) - defVisImpair * 0.10;
       cleanDefPct = Math.round(defenseChancePct * clamp(cleanMult, 0.38, 0.76));
@@ -547,9 +634,11 @@ export function computeMeleeProbabilities({
       const reachDiffPen = atkWeapon && defWeapon ? clamp((atkWeapon.reachMaxM - defWeapon.reachMaxM) * 8, -10, 14) : 6;
       const prepParPen = ((prepSpec && prepSpec.parryPenPct > 0 ? Math.max(6, prepSpec.parryPenPct + skillLeverage) : 0) + (techSpec.parryPenPct || 0));
       const dtParMod = (defTechSpec.defModPct || 0) + (defTechSpec.parryModPct || 0);
+      const gripParMod = defGripSpec.parryModPct || 0;
+      const extInsidePen = (effDefGuard === 'extended_guard' && Number.isFinite(distanceM) && defWeapon && distanceM < (defWeapon.reachMinM || 0.35) + 0.15) ? 8 : 0;
       recoveryPenPct = recKind === 'whiff' ? 34 : recKind === 'parried' ? 20 : recKind === 'contact' ? 14 : 0;
       visDefPenPct = Math.round(defVisImpair * 42) - defOpticFovMod;
-      const baseParry = 14 + defSkill * 4.8 + pRating * 26 + skillDiff * 3.2 + (reactFactor - 0.5) * 42 + defTerBaseMod + defFatModPct + ctxDefModAll + dtParMod - reachDiffPen - armPen - pronePen - prepParPen - recoveryPenPct - visDefPenPct;
+      const baseParry = 14 + defSkill * 4.8 + pRating * 26 + skillDiff * 3.2 + (reactFactor - 0.5) * 42 + defTerBaseMod + defFatModPct + ctxDefModAll + lvgDefMod + gripParMod + dtParMod - reachDiffPen - extInsidePen - armPen - pronePen - prepParPen - recoveryPenPct - visDefPenPct;
       defenseChancePct = Math.round(clamp(baseParry, 4, 90));
       const cleanMult = (recKind === 'whiff' ? 0.48 : 0.60) - (prepSpec ? prepSpec.cleanMarginPenPct * 0.006 : 0) - defVisImpair * 0.15;
       cleanDefPct = Math.round(defenseChancePct * clamp(cleanMult, 0.30, 0.68));
@@ -612,7 +701,18 @@ export function computeMeleeProbabilities({
     reactMarginSec: Math.round(reactMarginSec * 100) / 100,
     feintPenaltySec: Math.round(feintPenaltySec * 100) / 100,
     defenseChancePct,
-    cleanDefPct
+    cleanDefPct,
+    atkGuard: effAtkGuard,
+    defGuard: effDefGuard,
+    atkGrip: effAtkGrip,
+    defGrip: effDefGrip,
+    targetRegion,
+    lineVsGuard: {
+      matched: techBreaksDefGuard ? 'guard_broken' : lvg.matched,
+      defModPct: lvgDefMod,
+      hitModPct: lvgHitMod,
+      label: techBreaksDefGuard ? `Guard Broken (${techSpec.shortLabel})` : lvg.label
+    }
   };
 }
 
@@ -786,7 +886,9 @@ export function evaluateMeleeTerminal({
   helmetId = 'none',
   defShield = null,
   techniqueKey = null,
-  defTechKey = 'standard_def'
+  defTechKey = 'standard_def',
+  targetRegion = null,
+  gripMode = null
 }) {
   if (!kinematics || !exchange) return null;
 
@@ -950,9 +1052,14 @@ export function evaluateMeleeTerminal({
 
   const modeProf = kinematics.modeProfile;
   const dmgType = kinematics.damageType;
+  const effGripKey = gripMode || kinematics.gripMode || 'standard';
+  const effGripSpec = MELEE_GRIP_MODES[effGripKey] || MELEE_GRIP_MODES.standard;
+  const isShortBlade = atkWeapon?.category === 'blade_short';
+  const isArmorGapTargeted = targetRegion === 'armor_gap' && dmgType === 'pierce';
   if (activeArmor) {
     if (dmgType === 'blunt') {
-      const crushMult = techSpec?.bluntArmorCrushMult || 1.0;
+      const gripCrush = (!isShortBlade && effGripSpec.bluntArmorCrushMult > 1) ? effGripSpec.bluntArmorCrushMult : 1.0;
+      const crushMult = Math.max(techSpec?.bluntArmorCrushMult || 1.0, gripCrush);
       const effDamp = clamp((activeArmor.bluntDamping ?? 0.25) / crushMult, 0.08, 0.92);
       const dampedE = remainingEnergyJ * (1 - effDamp) * (crushMult > 1 ? 1.15 : 1.0);
       const dampedImp = remainingImpulseNs * (1 - effDamp) * (crushMult > 1 ? 1.15 : 1.0);
@@ -1016,10 +1123,12 @@ export function evaluateMeleeTerminal({
         armorResult = { label: activeArmor.label, penetrated: true, energyAbsorbedJ: Math.round(cutThreshold * 0.65) };
       }
     } else if (dmgType === 'pierce') {
-      // Narrow sharp tips concentrate stress and bypass soft weaves like Kevlar; Half-Sword armor-gap thrust halves effective plate/mail barrier!
+      // Narrow sharp tips concentrate stress and bypass soft weaves like Kevlar; Half-Sword/Soete or explicit Armor-Gap thrust bypasses rigid plate shell via visor/throat/armpit!
       const tipMm2 = Math.max(2.0, modeProf.tipAreaMm2 || 6.0);
       const tipFactor = clamp((tipMm2 / 7.5), 0.35, 1.45) * (activeArmor.pierceTipFactor ?? 1.0);
-      const gapScale = 1 / Math.max(1.0, techSpec?.armorGapPierceMult || 1.0);
+      const baseGapMult = Math.max(techSpec?.armorGapPierceMult || 1.0, effGripSpec?.armorGapPierceMult || 1.0);
+      const effectiveGapMult = isArmorGapTargeted ? Math.max(baseGapMult, 2.6) : baseGapMult;
+      const gapScale = 1 / Math.max(1.0, effectiveGapMult);
       const pierceThreshold = (activeArmor.pierceDefeatJ ?? 50) * tipFactor * gapScale;
       if (remainingEnergyJ <= pierceThreshold) {
         const bleedJ = remainingEnergyJ * (1 - (activeArmor.bluntDamping ?? 0.25)) * 0.65;
@@ -1330,6 +1439,12 @@ export function evaluateMeleeTerminal({
   });
   if ((prognosis?.knockdownPct || 0) >= 35 && !trauma.flags.some((f) => f.includes('Knockdown'))) {
     trauma.flags.push(`Knockdown Risk (${prognosis.knockdownPct}%)`);
+  }
+  if (isArmorGapTargeted && armorResult?.penetrated) {
+    trauma.flags.push('Armor Gap Bypassed (Visor / Throat / Gusset)');
+  }
+  if ((targetRegion === 'hand_wrist' || techSpec?.disarmRiskBonus) && effEnergyJ >= 22 && (!armorResult || armorResult.penetrated || resolvedType === 'blunt')) {
+    trauma.flags.push('Weapon Hand / Grip Disrupted (Disarm Risk)');
   }
 
   if (prognosis) {

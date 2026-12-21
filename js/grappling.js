@@ -12,7 +12,12 @@ import {
   applyWoundSpecToCombatant,
   triggerCombatantAdrenaline
 } from './medical.js';
-import { getCombatantStyleModifiers, normalizeMartialArtsList } from './martial-arts.js';
+import {
+  MELEE_GRIP_MODES,
+  MELEE_GUARDS,
+  getCombatantStyleModifiers,
+  normalizeMartialArtsList
+} from './martial-arts.js';
 
 function clamp(v, min, max) {
   return Math.min(max, Math.max(min, v));
@@ -201,6 +206,34 @@ export const GRAPPLE_ACTIONS = {
     exertion: 1.2,
     desc: 'Wrench weapon from target hand (major bonus if weapon arm is already pinned).'
   },
+  hilt_pommel_strike: {
+    key: 'hilt_pommel_strike',
+    label: 'Hilt / Pommel / Butt Strike (Knaufschlag / Tsuka-ate)',
+    durationSec: 0.65,
+    exertion: 0.95,
+    desc: 'Drive pommel, tsuka hilt, or weapon butt into face/visor inside clinch (works with long weapons).'
+  },
+  weapon_hook_throw: {
+    key: 'weapon_hook_throw',
+    label: 'Weapon-Lever Hook / Trip (Crossguard / Haft Throw)',
+    durationSec: 1.2,
+    exertion: 1.45,
+    desc: 'Hook neck or leg with crossguard, haft, or half-sword shaft to dump target Prone (+14% in Choked/Half-Sword grip).'
+  },
+  weapon_lever_lock: {
+    key: 'weapon_lever_lock',
+    label: 'Weapon-Lever Arm Lock (Schwerthebel)',
+    durationSec: 1.35,
+    exertion: 1.30,
+    desc: 'Trap opponent arm against your blade or shaft to lock shoulder/elbow even from Standing Tie-Up (+12% in Choked grip).'
+  },
+  backup_dagger_gap: {
+    key: 'backup_dagger_gap',
+    label: 'Armor-Gap Dagger / Tanto Finish (Rondel / Yoroi-doshi)',
+    durationSec: 0.95,
+    exertion: 1.0,
+    desc: 'From Dominant Clinch or Ground Control, drive a backup dagger/tanto or half-sword point straight into visor, throat, or armpit armor gaps.'
+  },
   break_free: {
     key: 'break_free',
     label: 'Break Free & Create Space',
@@ -352,7 +385,9 @@ export function computeGrapplePower(char, { isAssistedCount = 0 } = {}) {
   // Mass leverage scales roughly with sqrt(mass / 78) so heavier bodies matter without breaking skill
   const massFactor = Math.sqrt(massKg / 78);
   const styleMult = getCombatantStyleModifiers(char).grapplePowerMult || 1.0;
-  let score = (str * 4.4 + skill * 5.0 + agi * 1.6) * (0.72 + 0.28 * massFactor) * styleMult;
+  const gripMult = (MELEE_GRIP_MODES[char?.meleeState?.gripMode || 'standard']?.grapplePowerMult) || 1.0;
+  const guardMult = char?.meleeState?.guard === 'coiled_guard' ? 1.06 : 1.0;
+  let score = (str * 4.4 + skill * 5.0 + agi * 1.6) * (0.72 + 0.28 * massFactor) * styleMult * gripMult * guardMult;
 
   if (med.consciousness && med.consciousness !== 'conscious') score *= 0.15;
   if (med.armsDisabled || (!sp.isAnimal && lost.lostArms.length >= 1)) score *= 0.58;
@@ -391,8 +426,31 @@ export function evaluateGrappleAction({ clinch, actor, opponent, actionKey = 'ad
   }
 
   // Action gating checks
-  if ((actionKey === 'takedown' || actionKey === 'double_leg' || actionKey === 'hip_throw') && posSpec.grounded) {
+  const actorWpn = (db?.meleeWeapons || []).find((w) => w.id === actor?.meleeWeaponId) || null;
+  const actorHasWeapon = Boolean(actorWpn && actorWpn.id !== 'mwpn_unarmed' && actorWpn.category !== 'unarmed');
+  const actorGrip = actor?.meleeState?.gripMode || 'standard';
+  const isLongLeverageWpn = Boolean(actorHasWeapon && ['blade_long', 'spear_polearm', 'axe_chopper', 'blunt_2h'].includes(actorWpn.category));
+
+  if ((actionKey === 'takedown' || actionKey === 'double_leg' || actionKey === 'hip_throw' || actionKey === 'weapon_hook_throw') && posSpec.grounded) {
     return { allowed: false, reason: 'Already on the ground — use Advance Position, Strike, or Submission.', successPct: 0, action: actSpec };
+  }
+  if (actionKey === 'hilt_pommel_strike') {
+    if (!actorHasWeapon) return { allowed: false, reason: 'Requires an equipped weapon (sword hilt, polearm butt, etc.).', successPct: 0, action: actSpec };
+    if (clinch?.weaponControl === 'pinned' && clinch.pinnedCombatantId === actor?.id) {
+      return { allowed: false, reason: 'Weapon arm is PINNED (2-on-1) — free weapon arm first.', successPct: 0, action: actSpec };
+    }
+  }
+  if (actionKey === 'weapon_hook_throw' || actionKey === 'weapon_lever_lock') {
+    if (!isLongLeverageWpn) return { allowed: false, reason: 'Requires a Longsword, Katana, Polearm, or 2H Weapon for shaft/crossguard leverage.', successPct: 0, action: actSpec };
+    if (clinch?.weaponControl === 'pinned' && clinch.pinnedCombatantId === actor?.id) {
+      return { allowed: false, reason: 'Weapon arm is PINNED (2-on-1) — free weapon arm first.', successPct: 0, action: actSpec };
+    }
+  }
+  if (actionKey === 'backup_dagger_gap') {
+    const oppDown = opponent?.posture === 'Prone' || posSpec.grounded;
+    if (!actorHasControl || (posSpec.tier < 1 && !oppDown)) {
+      return { allowed: false, reason: 'Armor-Gap Dagger Finish requires Dominant Clinch, Ground Control, or a Prone target.', successPct: 0, action: actSpec };
+    }
   }
   if (actionKey === 'blood_choke' && (!actorHasControl || !posSpec.chokeAllowed)) {
     return { allowed: false, reason: 'Blood Choke requires Back Clinch, Side Control, Mount, or Back Control.', successPct: 0, action: actSpec };
@@ -428,9 +486,17 @@ export function evaluateGrappleAction({ clinch, actor, opponent, actionKey = 'ad
     posMod += actorStyles.groundSweepBonusPct || 0;
   }
   if (actionKey === 'disarm') {
-    posMod += ((clinch?.weaponControl === 'pinned' && clinch.pinnedCombatantId === opponent?.id) ? 24 : -10) + (actorStyles.disarmBonusPct || 0);
-  } else if (actionKey === 'takedown' || actionKey === 'double_leg' || actionKey === 'hip_throw') {
-    posMod += (actorHasControl ? 6 : -8) + (actionKey === 'double_leg' ? 12 : 0);
+    const oppDisarmRes = MELEE_GRIP_MODES[opponent?.meleeState?.gripMode || 'standard']?.disarmResistPct || 0;
+    posMod += ((clinch?.weaponControl === 'pinned' && clinch.pinnedCombatantId === opponent?.id) ? 24 : -10) + (actorStyles.disarmBonusPct || 0) - oppDisarmRes;
+  } else if (actionKey === 'takedown' || actionKey === 'double_leg' || actionKey === 'hip_throw' || actionKey === 'weapon_hook_throw') {
+    const hookGripBonus = actionKey === 'weapon_hook_throw' && actorGrip === 'choked_grip' ? 14 : (actionKey === 'weapon_hook_throw' ? 4 : 0);
+    posMod += (actorHasControl ? 6 : -8) + (actionKey === 'double_leg' ? 12 : 0) + hookGripBonus;
+  } else if (actionKey === 'weapon_lever_lock') {
+    posMod += (actorGrip === 'choked_grip' ? 12 : 0) + (actorStyles.bindBonusPct || 0) * 0.5;
+  } else if (actionKey === 'hilt_pommel_strike') {
+    posMod += (actorHasControl ? posSpec.strikeBonusPct : -8) + (actorGrip === 'choked_grip' || actorGrip === 'reversed_grip' ? 10 : 4);
+  } else if (actionKey === 'backup_dagger_gap') {
+    posMod += (posSpec.grounded ? 14 : 6) + (actorGrip === 'choked_grip' ? 8 : 0);
   } else if (actionKey === 'blood_choke' || actionKey === 'joint_lock' || actionKey === 'guillotine') {
     posMod -= 6;
   } else if (actionKey === 'armbar_kimura' || actionKey === 'heel_hook') {
@@ -545,23 +611,23 @@ export function resolveGrappleAction({
     } else {
       summary = `${opponent.name} blocked the transition — remains ${GRAPPLE_POSITIONS[clinch.position].label} (d100 ${roll} > ${evalRes.successPct}%).`;
     }
-  } else if (actionKey === 'takedown' || actionKey === 'double_leg' || actionKey === 'hip_throw') {
+  } else if (actionKey === 'takedown' || actionKey === 'double_leg' || actionKey === 'hip_throw' || actionKey === 'weapon_hook_throw') {
     if (success) {
       clinch.controllerId = actor.id;
       clinch.targetId = opponent.id;
-      clinch.position = (actionKey === 'hip_throw' && decisive) ? 'ground_mount'
-        : actionKey === 'hip_throw' ? 'ground_side'
+      clinch.position = ((actionKey === 'hip_throw' || actionKey === 'weapon_hook_throw') && decisive) ? 'ground_mount'
+        : (actionKey === 'hip_throw' || actionKey === 'weapon_hook_throw') ? 'ground_side'
         : decisive ? 'ground_mount' : (clinch.position === 'standing_back' ? 'ground_back' : 'ground_side');
       clinch.activeHold = null;
       syncClinchPostures(clinch, db.combatants);
       const oppUkemi = getCombatantStyleModifiers(opponent).breakfallMult ?? 1.0;
-      const throwMult = actionKey === 'hip_throw' ? 1.65 : 1.0;
+      const throwMult = actionKey === 'hip_throw' ? 1.65 : actionKey === 'weapon_hook_throw' ? 1.25 : 1.0;
       const slamEnergyJ = Math.round((actor.massKg || 80) * 0.45 * (decisive ? 2.6 : 1.7) * throwMult * oppUkemi);
       const concAdd = Math.round((decisive ? 24 : 12) * throwMult * oppUkemi);
       const painAdd = Math.round((decisive ? 22 : 12) * throwMult * oppUkemi);
       traumaTargetId = opponent.id;
       traumaSpec = {
-        label: actionKey === 'hip_throw' ? 'Judo Hip Throw Slam (Ground Impact)' : (decisive ? 'Heavy Takedown Slam (Ground Impact)' : 'Takedown Dump (Ground Impact)'),
+        label: actionKey === 'hip_throw' ? 'Judo Hip Throw Slam (Ground Impact)' : actionKey === 'weapon_hook_throw' ? 'Weapon-Lever Hook / Crossguard Trip Slam' : (decisive ? 'Heavy Takedown Slam (Ground Impact)' : 'Takedown Dump (Ground Impact)'),
         hitZone: 'Thorax / Back (Ground Slam)',
         incapPct: Math.round((decisive ? 34 : 14) * throwMult * oppUkemi),
         unconsciousPct: Math.round((decisive ? 14 : 4) * throwMult * oppUkemi),
@@ -579,9 +645,116 @@ export function resolveGrappleAction({
         lethalCns: false,
         flags: ['Ground Slam (~' + slamEnergyJ + ' J)', 'Knocked Prone', ...(oppUkemi < 1 ? ['Ukemi Breakfall (-50%)'] : [])]
       };
-      summary = `${actor.name} ${actionKey === 'hip_throw' ? 'HIP-THREW' : actionKey === 'double_leg' ? 'DOUBLE-LEG DROPPED' : 'SLAMMED'} ${opponent.name} into ${GRAPPLE_POSITIONS[clinch.position].label} (d100 ${roll} <= ${evalRes.successPct}%) — target Prone!`;
+      summary = `${actor.name} ${actionKey === 'hip_throw' ? 'HIP-THREW' : actionKey === 'weapon_hook_throw' ? 'HOOK-TRIPPED' : actionKey === 'double_leg' ? 'DOUBLE-LEG DROPPED' : 'SLAMMED'} ${opponent.name} into ${GRAPPLE_POSITIONS[clinch.position].label} (d100 ${roll} <= ${evalRes.successPct}%) — target Prone!`;
     } else {
       summary = `${opponent.name} sprawled and stuffed the takedown (d100 ${roll} > ${evalRes.successPct}%).`;
+    }
+  } else if (actionKey === 'hilt_pommel_strike') {
+    if (success) {
+      const wpn = (db?.meleeWeapons || []).find((w) => w.id === actor?.meleeWeaponId) || null;
+      const str = clamp(Number.isFinite(actor.strength) ? actor.strength : 5, 1, 10);
+      const wMass = clamp(wpn?.massKg || 1.2, 0.4, 3.5);
+      const energyJ = Math.round((68 + wMass * 22) * (0.65 + 0.08 * str) * (decisive ? 1.35 : 1.0));
+      traumaTargetId = opponent.id;
+      traumaSpec = {
+        label: `Hilt / Pommel Strike (${wpn?.name || 'Weapon'})`,
+        hitZone: 'Head / Face (Pommel / Tsuka-ate)',
+        incapPct: decisive ? 56 : 28,
+        unconsciousPct: decisive ? 34 : 14,
+        knockdownPct: decisive ? 52 : 26,
+        incapCategory: 'cns',
+        bleedExtremityMlSec: 0,
+        bleedPackableMlSec: 0.4,
+        bleedInternalMlSec: 0,
+        pneumoAdd: 0,
+        cardiacAdd: 0,
+        concussionAdd: decisive ? 44 : 22,
+        painAdd: decisive ? 36 : 20,
+        paralyzed: false,
+        legsDisabled: false,
+        armsDisabled: false,
+        lethalCns: false,
+        flags: [`Pommel / Hilt Impact (~${energyJ} J)`, 'Visor / Face Shock']
+      };
+      summary = `${actor.name} drove a ${decisive ? 'CRUSHING ' : ''}POMMEL / HILT STRIKE into ${opponent.name}'s face/visor (d100 ${roll} <= ${evalRes.successPct}%)!`;
+    } else {
+      summary = `${opponent.name} framed off ${actor.name}'s hilt/pommel strike (d100 ${roll} > ${evalRes.successPct}%).`;
+    }
+  } else if (actionKey === 'weapon_lever_lock') {
+    if (success) {
+      const subMult = getCombatantStyleModifiers(actor).subClockMult || 1.0;
+      if (decisive) {
+        if (opponent.meleeWeaponId && opponent.meleeWeaponId !== 'mwpn_unarmed') {
+          opponent.meleeWeaponId = 'mwpn_unarmed';
+        }
+        clinch.weaponControl = 'free';
+        clinch.pinnedCombatantId = null;
+        traumaTargetId = opponent.id;
+        traumaSpec = {
+          label: 'Weapon-Lever Arm Lock (Schwerthebel Wrench)',
+          hitZone: 'Arms / Shoulder Joint',
+          incapPct: 64,
+          unconsciousPct: 6,
+          incapCategory: 'arm_fracture',
+          bleedExtremityMlSec: 0,
+          bleedPackableMlSec: 0,
+          bleedInternalMlSec: 0,
+          pneumoAdd: 0,
+          cardiacAdd: 0,
+          concussionAdd: 0,
+          painAdd: 46,
+          paralyzed: false,
+          legsDisabled: false,
+          armsDisabled: true,
+          lethalCns: false,
+          flags: ['Schwerthebel Arm Wrench — Disarmed & Arm Disabled']
+        };
+        summary = `${actor.name} WRENCHED A WEAPON-LEVER LOCK (Schwerthebel) on ${opponent.name} (d100 ${roll} <= ${evalRes.critPct}% Crit) — disarmed & arm disabled!`;
+      } else {
+        const thresh = Math.round(4.2 * subMult * 10) / 10;
+        clinch.weaponControl = 'pinned';
+        clinch.pinnedCombatantId = opponent.id;
+        clinch.activeHold = {
+          kind: 'joint_lock',
+          subLabel: 'Weapon-Lever Arm Lock (Schwerthebel)',
+          holderId: actor.id,
+          victimId: opponent.id,
+          elapsedSec: 1.0,
+          thresholdSec: thresh,
+          resolved: false
+        };
+        summary = `${actor.name} trapped ${opponent.name}'s arm in a WEAPON-LEVER LOCK (d100 ${roll} <= ${evalRes.successPct}%) — weapon pinned & break in ~${Math.max(0.5, thresh - 1.0).toFixed(1)}s!`;
+      }
+    } else {
+      summary = `${opponent.name} slipped clear of the blade/shaft lever (d100 ${roll} > ${evalRes.successPct}%).`;
+    }
+  } else if (actionKey === 'backup_dagger_gap') {
+    if (success) {
+      const str = clamp(Number.isFinite(actor.strength) ? actor.strength : 5, 1, 10);
+      const energyJ = Math.round(64 * (0.70 + 0.08 * str) * (decisive ? 1.35 : 1.0));
+      traumaTargetId = opponent.id;
+      traumaSpec = {
+        label: 'Armor-Gap Dagger / Tanto Thrust (Rondel / Yoroi-doshi)',
+        hitZone: decisive ? 'Neck / Visor Slit (Armor Gap)' : 'Axilla / Groin Gusset (Armor Gap)',
+        incapPct: decisive ? 86 : 62,
+        unconsciousPct: decisive ? 42 : 18,
+        incapCategory: decisive ? 'cns' : 'shock',
+        bleedExtremityMlSec: 0,
+        bleedPackableMlSec: decisive ? 8.5 : 5.0,
+        bleedInternalMlSec: decisive ? 11.0 : 6.2,
+        pneumoAdd: decisive ? 12 : 4,
+        cardiacAdd: 0,
+        concussionAdd: 0,
+        painAdd: decisive ? 56 : 38,
+        paralyzed: false,
+        legsDisabled: false,
+        armsDisabled: false,
+        lethalCns: false,
+        flags: [`Armor Gap Bypass (~${energyJ} J)`, 'Deep Arterial / Visor Penetration']
+      };
+      summary = `${actor.name} drove a ${decisive ? 'LETHAL ' : ''}DAGGER / TANTO INTO AN ARMOR GAP on ${opponent.name} (d100 ${roll} <= ${evalRes.successPct}%) — bypassed rigid plate!`;
+    } else {
+      summary = `${opponent.name} deflected the dagger away from armor gaps (d100 ${roll} > ${evalRes.successPct}%).`;
     }
   } else if (actionKey === 'blood_choke' || actionKey === 'guillotine') {
     if (success) {

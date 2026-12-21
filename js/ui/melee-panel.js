@@ -4,6 +4,11 @@ import {
   MARTIAL_ARTS_CATALOG,
   MELEE_TECHNIQUES,
   MELEE_DEF_TECHNIQUES,
+  MELEE_GUARDS,
+  MELEE_GRIP_MODES,
+  getAvailableGripsForWeapon,
+  getStyleGuardLabel,
+  getStyleGripLabel,
   evaluateTechniqueAccess,
   resolveWeaponForTechnique,
   normalizeMartialArtsList
@@ -75,6 +80,8 @@ const REGION_ZONE_PREFS = {
   head: ['Head / Cranium'],
   neck: ['Neck', 'Head / Cranium'],
   arm: ['Arms / Weapon', 'Thorax / Shoulders', 'Upper Thorax / Shoulders'],
+  hand_wrist: ['Arms / Weapon', 'Thorax / Shoulders', 'Upper Thorax / Shoulders'],
+  armor_gap: ['Neck', 'Head / Cranium', 'Thorax / Shoulders', 'Thorax (Center Mass)'],
   pelvis: ['Abdomen / Pelvis', 'Pelvis / Legs', 'Upper Thorax / Shoulders'],
   leg: ['Legs', 'Legs (Crouched)', 'Pelvis / Legs', 'Abdomen / Pelvis']
 };
@@ -205,7 +212,9 @@ export async function evaluateMeleeHitToTraumaCard({
     helmetId: effHelmetId,
     defShield,
     techniqueKey: probs.kinematics?.techniqueKey || 'standard',
-    defTechKey
+    defTechKey,
+    targetRegion,
+    gripMode: probs.atkGrip || probs.kinematics?.gripMode || 'standard'
   });
 
   const organs = [...new Set((hit.anatomyHits || []).map((a) => a.organ))];
@@ -362,7 +371,14 @@ export function renderMeleePanel({
 
       const { weapon } = resolveMeleeWeaponsForCombatant(db, c);
       const tags = [weapon ? weapon.name.split(' (')[0] : 'Unarmed'];
+      const cGuard = c.meleeState?.guard || 'neutral';
+      const cGrip = c.meleeState?.gripMode || 'standard';
+      if (cGuard !== 'neutral') tags.push(getStyleGuardLabel(cGuard, c, weapon).split(' (')[0]);
+      if (cGrip !== 'standard') tags.push(getStyleGripLabel(cGrip, c, weapon).split(' (')[0]);
       if (cl) tags.push('CLINCH');
+      if (c.meleeState?.contactState && (c.meleeState.contactState.expiresAtSec ?? 0) > (db.clock || 0)) {
+        tags.push(c.meleeState.contactState.mode === 'blade_bind' ? 'BIND' : 'TRAP');
+      }
       if (c.meleeState?.counterOpening && (c.meleeState.counterOpening.expiresAtSec ?? 0) > (db.clock || 0)) {
         tags.push('COUNTER!');
       }
@@ -436,7 +452,41 @@ export function renderMeleePanel({
   }
 
   const selTechSpec = MELEE_TECHNIQUES[s.techniqueKey || 'standard'] || MELEE_TECHNIQUES.standard;
-  const effAtkWeapon = resolveWeaponForTechnique({ baseWeapon: atkWeapon, shield: atkShield, techniqueKey: selTechSpec.key });
+  const actorGuardKey = actor?.meleeState?.guard || 'neutral';
+  const targetGuardKey = target?.meleeState?.guard || 'neutral';
+  const actorAvailGrips = getAvailableGripsForWeapon(atkWeapon);
+  const targetAvailGrips = getAvailableGripsForWeapon(defWeapon);
+  const actorGripKey = actorAvailGrips.includes(actor?.meleeState?.gripMode) ? actor.meleeState.gripMode : 'standard';
+  const targetGripKey = targetAvailGrips.includes(target?.meleeState?.gripMode) ? target.meleeState.gripMode : 'standard';
+
+  // Sync style-aware Guard & Grip dropdowns for both fighters
+  const populateGuardSelect = (elId, char, wpn, activeKey) => {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    el.replaceChildren();
+    Object.keys(MELEE_GUARDS).forEach((k) => {
+      el.add(new Option(getStyleGuardLabel(k, char, wpn), k));
+    });
+    if (document.activeElement !== el) el.value = activeKey || 'neutral';
+  };
+  const populateGripSelect = (elId, wrapId, char, wpn, availKeys, activeKey) => {
+    const el = document.getElementById(elId);
+    const wrap = document.getElementById(wrapId);
+    if (wrap) wrap.classList.toggle('hidden', availKeys.length <= 1);
+    if (!el) return;
+    el.replaceChildren();
+    availKeys.forEach((k) => {
+      el.add(new Option(getStyleGripLabel(k, char, wpn), k));
+    });
+    if (document.activeElement !== el) el.value = activeKey || 'standard';
+  };
+  populateGuardSelect('ml-actor-guard', actor, atkWeapon, actorGuardKey);
+  populateGripSelect('ml-actor-grip', 'ml-actor-grip-wrap', actor, atkWeapon, actorAvailGrips, actorGripKey);
+  populateGuardSelect('ml-target-guard', target, defWeapon, targetGuardKey);
+  populateGripSelect('ml-target-grip', 'ml-target-grip-wrap', target, defWeapon, targetAvailGrips, targetGripKey);
+
+  const effAtkWeapon = resolveWeaponForTechnique({ baseWeapon: atkWeapon, shield: atkShield, techniqueKey: selTechSpec.key, gripMode: actorGripKey });
+  const effDefWeapon = resolveWeaponForTechnique({ baseWeapon: defWeapon, shield: defShield, techniqueKey: 'standard', gripMode: targetGripKey });
 
   // Sync attack mode availability cleanly against technique lock or weapon capability
   const atkModeEl = document.getElementById('ml-attack-mode');
@@ -474,18 +524,36 @@ export function renderMeleePanel({
   const isStrikeAction = (s.leadAction || 'strike') === 'strike' || s.leadAction === 'feint_strike';
   document.getElementById('ml-strike-fields')?.classList.toggle('hidden', !isStrikeAction);
 
-  // Live tactical situation analysis (2D map arc, distance, walls, overload, crowding, clinch!)
+  // Live tactical situation analysis (2D map arc, distance, walls, overload, crowding, clinch, guard/grip & bind!)
   const sit = analyzeMeleeSituation({
     db,
     attacker: actor,
     defender: target,
     atkWeapon: effAtkWeapon,
-    defWeapon,
+    defWeapon: effDefWeapon,
     attackMode: s.attackMode || 'thrust',
+    swingClock: s.swingClock || '1:30',
+    targetRegion: s.targetRegion || 'torso',
     footworkIntent: s.footworkIntent || 'hold',
     techniqueKey: s.techniqueKey || 'standard',
     defTechKey: s.defTechKey || 'standard_def'
   });
+
+  // Enable/disable Bind/Hand-Trap actions cleanly based on live contactState
+  const leadActEl = document.getElementById('ml-lead-action');
+  if (leadActEl) {
+    const hasContact = Boolean(sit.contactState);
+    [...leadActEl.options].forEach((opt) => {
+      const sp = MELEE_LEAD_ACTIONS[opt.value];
+      if (!sp || !sp.requiresContact) return;
+      opt.disabled = !hasContact;
+      opt.textContent = hasContact ? sp.label : `${sp.label} [Requires Bind / Hand-Trap]`;
+    });
+    if (!hasContact && MELEE_LEAD_ACTIONS[s.leadAction]?.requiresContact) {
+      s.leadAction = 'strike';
+      leadActEl.value = 'strike';
+    }
+  }
 
   // Disable Give Ground option if defender is backed against a wall
   const fwEl = document.getElementById('ml-footwork');
@@ -542,22 +610,33 @@ export function renderMeleePanel({
   }
   const initEl = document.getElementById('ml-init-badge');
   if (initEl) {
-    initEl.title = 'Anyone can always act. Initiative (+5% Hit, Bind/Clinch edge) and Counter-Openings (-22% wind-up, +10% Hit, -10% enemy Def) are earned dynamically via Press, Bind, Hits, or Clean Parries/Slips.';
+    initEl.title = 'Vor (Lead): +7% Hit, +0.06s Def pressure. Nach (Back-Foot): -5% Hit, +12% hesitation unless using Counter-Strike/Opposition. Counter-Opening: -22% wind-up, +10% Hit, -10% enemy Def.';
     if (sit.atkCounter) {
-      initEl.textContent = `${actor?.name}: Counter-Opening!`;
+      initEl.textContent = `${actor?.name}: Counter-Opening (Indes)!`;
       initEl.style.color = '#3fb950';
     } else if (sit.defCounter) {
-      initEl.textContent = `${target?.name}: Counter-Opening!`;
+      initEl.textContent = `${target?.name}: Counter-Opening (Indes)!`;
       initEl.style.color = '#fde047';
-    } else if (sit.atkHasInit) {
-      initEl.textContent = `${actor?.name}: Initiative`;
+    } else if (sit.tempoState === 'vor') {
+      initEl.textContent = `${actor?.name}: Vor / Lead`;
       initEl.style.color = '#3fb950';
-    } else if (sit.defHasInit) {
-      initEl.textContent = `${target?.name}: Initiative`;
+    } else if (sit.tempoState === 'nach') {
+      initEl.textContent = `${actor?.name}: Nach (${target?.name} holds Vor)`;
       initEl.style.color = '#fde047';
     } else {
       initEl.textContent = 'Neutral Tempo (Anyone May Act)';
       initEl.style.color = '';
+    }
+  }
+
+  const contactEl = document.getElementById('ml-contact-badge');
+  if (contactEl) {
+    const cs = sit.contactState;
+    contactEl.classList.toggle('hidden', !cs);
+    if (cs) {
+      const mTxt = cs.mode === 'blade_bind' ? 'Blade Bind' : 'Hand-Trap';
+      const pTxt = String(cs.pressure || 'neutral').toUpperCase();
+      contactEl.textContent = `${mTxt} (${pTxt} Pressure)`;
     }
   }
 
@@ -576,13 +655,13 @@ export function renderMeleePanel({
   const aTitle = document.getElementById('ml-actor-card-title');
   if (aTitle) aTitle.textContent = actor ? actor.name : 'Lead Fighter';
   const aWpn = document.getElementById('ml-actor-weapon-tag');
-  if (aWpn) aWpn.textContent = atkWeapon ? `${atkWeapon.name} (${atkWeapon.reachMinM.toFixed(1)}–${atkWeapon.reachMaxM.toFixed(1)}m)` : 'Unarmed';
+  if (aWpn) aWpn.textContent = effAtkWeapon ? `${effAtkWeapon.name} (${effAtkWeapon.reachMinM.toFixed(1)}–${(effAtkWeapon.reachMaxM + (MELEE_GUARDS[actorGuardKey]?.reachAddM || 0)).toFixed(1)}m)` : 'Unarmed';
   const tTitle = document.getElementById('ml-target-card-title');
   if (tTitle) tTitle.textContent = target ? target.name : 'Opponent';
   const tWpn = document.getElementById('ml-target-weapon-tag');
   if (tWpn) {
-    const shTxt = defShield && defShield.id !== 'shd_none' && defWeapon?.grip !== '2h' ? ' + ' + defShield.name : '';
-    tWpn.textContent = (defWeapon ? defWeapon.name : 'Unarmed') + shTxt;
+    const shTxt = defShield && defShield.id !== 'shd_none' && effDefWeapon?.grip !== '2h' ? ' + ' + defShield.name : '';
+    tWpn.textContent = (effDefWeapon ? effDefWeapon.name : 'Unarmed') + shTxt;
   }
 
   const prepAlive = Boolean(actor?.meleePrep && (actor.meleePrep.expiresAtClockSec ?? 0) > (db.clock || 0));
@@ -615,15 +694,22 @@ export function renderMeleePanel({
   const defRecovery = defFirstAct?.meleeRecovery
     ? { active: true, kind: defFirstAct.meleeRecovery.kind || 'contact', remainingSec: Math.max(0, defFirstAct.duration - defFirstAct.elapsed) }
     : null;
+  const effPreviewDefMode = (s.responseMode === 'stop_hit' || s.responseMode === 'crash_clinch')
+    ? 'none'
+    : (s.responseMode === 'counter_strike'
+        ? ((!effDefWeapon || effDefWeapon.id === 'mwpn_unarmed') ? 'dodge' : 'parry')
+        : (s.responseMode || 'parry'));
   const probs = (actor && target && effAtkWeapon)
     ? computeMeleeProbabilities({
         attacker: effAtk,
         defender: effDef,
         atkWeapon: effAtkWeapon,
-        defWeapon,
+        defWeapon: effDefWeapon,
         defShield,
         attackMode: s.attackMode || 'thrust',
-        defenseMode: (s.responseMode === 'stop_hit' || s.responseMode === 'crash_clinch') ? 'none' : (s.responseMode || 'parry'),
+        swingClock: s.swingClock || '1:30',
+        targetRegion: s.targetRegion || 'torso',
+        defenseMode: effPreviewDefMode,
         telegraph: commitSpec.telegraph,
         feint: s.leadAction === 'feint_strike',
         distanceM: sit.distanceM,
@@ -632,6 +718,10 @@ export function renderMeleePanel({
         defRecovery,
         techniqueKey: s.techniqueKey || 'standard',
         defTechKey: s.defTechKey || 'standard_def',
+        atkGuard: actorGuardKey,
+        defGuard: targetGuardKey,
+        atkGrip: actorGripKey,
+        defGrip: targetGripKey,
         visibility: visInfo,
         motion: {
           atkMotion: getCombatantMotionState(actor, db),
@@ -658,7 +748,7 @@ export function renderMeleePanel({
         effAtk,
         effDef,
         atkWeapon: effAtkWeapon,
-        defWeapon,
+        defWeapon: effDefWeapon,
         leadAction: s.leadAction || 'press_close',
         responseMode: s.responseMode || 'parry',
         defTechKey: s.defTechKey || 'standard_def'
@@ -667,9 +757,18 @@ export function renderMeleePanel({
     } else if (probs) {
       const k = probs.kinematics;
       const respLbl = MELEE_RESPONSES[s.responseMode]?.label || 'Parry';
-      prevEl.textContent = (s.responseMode === 'stop_hit' || s.responseMode === 'crash_clinch')
-        ? `Hit ${probs.hitChancePct}% • ${respLbl} • Wind-up ${k.windupSec.toFixed(2)}s • ${Math.round(k.kineticEnergyJ)} J`
-        : `Hit ${probs.hitChancePct}% (Exact ${probs.exactPct}%) • ${respLbl} ${probs.defenseChancePct}% (Clean ${probs.cleanDefPct}%) • Wind-up ${k.windupSec.toFixed(2)}s • ${Math.round(k.kineticEnergyJ)} J`;
+      const lvgTag = probs.lineVsGuard?.label ? ` • ${probs.lineVsGuard.label}` : '';
+      if (s.responseMode === 'counter_strike') {
+        const defG = MELEE_GUARDS[targetGuardKey] || MELEE_GUARDS.neutral;
+        const dtSpec = MELEE_DEF_TECHNIQUES[s.defTechKey || 'standard_def'] || MELEE_DEF_TECHNIQUES.standard_def;
+        const oppPct = Math.min(90, Math.max(8, Math.round((probs.defenseChancePct || 25) + (defG.oppositionModPct || 0) + (dtSpec.oppositionModPct || 0) - 6)));
+        const cleanOpp = Math.min(oppPct - 4, Math.max(5, Math.round(oppPct * 0.56)));
+        prevEl.textContent = `Hit ${probs.hitChancePct}% • Opposition ${oppPct}% (Clean Counter ${cleanOpp}% / Bind ${oppPct - cleanOpp}%) • Wind-up ${k.windupSec.toFixed(2)}s • ${Math.round(k.kineticEnergyJ)} J${lvgTag}`;
+      } else {
+        prevEl.textContent = (s.responseMode === 'stop_hit' || s.responseMode === 'crash_clinch')
+          ? `Hit ${probs.hitChancePct}% • ${respLbl} • Wind-up ${k.windupSec.toFixed(2)}s • ${Math.round(k.kineticEnergyJ)} J${lvgTag}`
+          : `Hit ${probs.hitChancePct}% (Exact ${probs.exactPct}%) • ${respLbl} ${probs.defenseChancePct}% (Clean ${probs.cleanDefPct}%) • Wind-up ${k.windupSec.toFixed(2)}s • ${Math.round(k.kineticEnergyJ)} J${lvgTag}`;
+      }
     }
   }
   if (qBtn) {
@@ -686,7 +785,9 @@ export function renderMeleePanel({
           ? 'Press'
           : actKey === 'beat_bind'
             ? 'Bind'
-            : 'Clinch';
+            : actKey.startsWith('bind_')
+              ? 'Bind Move'
+              : 'Clinch';
     qBtn.textContent = `Queue ${shortAct} (${dur.toFixed(2)}s)`;
     qBtn.disabled = !actor || !target;
   }

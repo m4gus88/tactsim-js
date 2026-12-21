@@ -91,12 +91,501 @@ export const MARTIAL_ARTS_CATALOG = {
     key: 'kenjutsu',
     label: 'Kenjutsu / Flowing Cut',
     era: 'Historical',
-    summary: '+10% Setup prep speed, +8% Exact Cut edge precision & flowing recovery.',
+    summary: '+10% Setup prep speed, +8% Exact Cut edge precision, Debana/Suriage opposition & Iaido draw.',
     exactCutBonusPct: 8,
     prepBonusPct: 8,
+    oppositionBonusPct: 8,
     grapplePowerMult: 1.0
+  },
+  wushu_jian_dao: {
+    key: 'wushu_jian_dao',
+    label: 'Chinese Jian & Dao / Wushu',
+    era: 'Historical & Traditional',
+    summary: '+10% Sticking Bind (Nian/Zhan), +8% Exact Cut, +6% Footwork/Evade & flowing wraps.',
+    bindBonusPct: 10,
+    exactCutBonusPct: 8,
+    dodgeBonusPct: 6,
+    oppositionBonusPct: 6,
+    grapplePowerMult: 1.02
+  },
+  kali_escrima: {
+    key: 'kali_escrima',
+    label: 'Filipino Kali / Escrima',
+    era: 'Historical & Modern',
+    summary: 'Rapid short-blade/stick limb-sniping (Defang the Snake), +8% Disarm, 0.85x recovery.',
+    parryRecovMult: 0.85,
+    disarmBonusPct: 8,
+    bindBonusPct: 6,
+    grapplePowerMult: 1.02
   }
 };
+
+/**
+ * Universal Biomechanical Guard / Stance Catalog (zero DOM).
+ * Maps cleanly across HEMA (Huten), Japanese Kenjutsu (Go-Gyo), Chinese Jian/Dao,
+ * Rapier/Saber, Polearms, and Unarmed Striking/Wrestling via style-aware labels.
+ */
+export const MELEE_GUARDS = {
+  neutral: {
+    key: 'neutral',
+    label: 'Neutral / Ready',
+    aliases: {
+      hema_longsword: 'Neutral Ready',
+      kenjutsu: 'Shizentai (Neutral)',
+      wushu_jian_dao: 'Neutral Ready',
+      boxing: 'Orthodox / Balanced',
+      muay_thai: 'Balanced Thai'
+    },
+    summary: 'Balanced posture with no directional bias or exposed line.',
+    coveredLines: [],
+    coveredRegions: [],
+    coversThrust: false,
+    highCutWindupMult: 1.0,
+    highCutVelMult: 1.0,
+    lowCutVelMult: 1.0,
+    thrustWindupMult: 1.0,
+    thrustHitModPct: 0,
+    thrustExactModPct: 0,
+    swingVelMult: 1.0,
+    swingHitModPct: 0,
+    reachAddM: 0,
+    interceptBonusPct: 0,
+    bindModPct: 0,
+    oppositionModPct: 0,
+    counterArrivalAddSec: 0,
+    feintBonusPct: 0,
+    surpriseReactAddSec: 0,
+    clinchDefBonusPct: 0,
+    grappleEntryModPct: 0,
+    exposedLinePenPct: 0,
+    coveredLineBonusPct: 0,
+    weakLines: [],
+    weakRegions: []
+  },
+  high_guard: {
+    key: 'high_guard',
+    label: 'High / Overhead Guard',
+    aliases: {
+      hema_longsword: 'Vom Tag (Roof Guard)',
+      kenjutsu: 'Jodan-no-Kamae (High)',
+      wushu_jian_dao: 'High Overhead Guard',
+      boxing: 'High Shell / Peek-a-Boo',
+      muay_thai: 'High Guard Shell',
+      krav_combatives: 'High Cage Guard'
+    },
+    summary: 'Covers high head lines (+10% Parry/Block) and powers descending cuts (-12% wind-up, +8% vel); weaker vs low thrusts & leg/body attacks.',
+    coveredLines: ['12:00', '1:30', '10:30'],
+    coveredRegions: ['head', 'neck'],
+    coversThrust: false,
+    highCutWindupMult: 0.88,
+    highCutVelMult: 1.08,
+    lowCutVelMult: 0.94,
+    thrustWindupMult: 1.08,
+    thrustHitModPct: -4,
+    thrustExactModPct: -4,
+    swingVelMult: 1.04,
+    swingHitModPct: 4,
+    reachAddM: 0,
+    interceptBonusPct: 0,
+    bindModPct: 0,
+    oppositionModPct: 4,
+    counterArrivalAddSec: 0,
+    feintBonusPct: 0,
+    surpriseReactAddSec: 0,
+    clinchDefBonusPct: 0,
+    grappleEntryModPct: 0,
+    exposedLinePenPct: 8,
+    coveredLineBonusPct: 10,
+    weakLines: ['4:30', '6:00', '7:30'],
+    weakRegions: ['leg', 'pelvis']
+  },
+  mid_point: {
+    key: 'mid_point',
+    label: 'Mid / Centerline Point',
+    aliases: {
+      hema_longsword: 'Pflug (Plow)',
+      kenjutsu: 'Chudan-no-Kamae (Mid)',
+      wushu_jian_dao: 'Zhong Ping (Mid Point)',
+      fencing_rapier: 'Tierce / Quarte Guard',
+      spear_polearm: 'Centerline Ready',
+      boxing: 'Long Guard / Jab Lead',
+      muay_thai: 'Thai Long Guard'
+    },
+    summary: 'Dominates centerline thrusts (-10% wind-up, +5% hit, +8% exact) and mid lines (+9% Parry); vulnerable to heavy 12:00 overhead beats.',
+    coveredLines: ['3:00', '9:00', '4:30', '7:30'],
+    coveredRegions: ['torso', 'pelvis'],
+    coversThrust: true,
+    highCutWindupMult: 1.04,
+    highCutVelMult: 0.96,
+    lowCutVelMult: 1.0,
+    thrustWindupMult: 0.90,
+    thrustHitModPct: 5,
+    thrustExactModPct: 8,
+    swingVelMult: 0.98,
+    swingHitModPct: 0,
+    reachAddM: 0.04,
+    interceptBonusPct: 6,
+    bindModPct: 6,
+    oppositionModPct: 6,
+    counterArrivalAddSec: -0.02,
+    feintBonusPct: 0,
+    surpriseReactAddSec: 0,
+    clinchDefBonusPct: 0,
+    grappleEntryModPct: 0,
+    exposedLinePenPct: 6,
+    coveredLineBonusPct: 9,
+    weakLines: ['12:00'],
+    weakRegions: ['head']
+  },
+  hanging_guard: {
+    key: 'hanging_guard',
+    label: 'Hanging / High-Point',
+    aliases: {
+      hema_longsword: 'Ochs (Ox Guard)',
+      kenjutsu: 'Hasso / Kasumi (Hanging)',
+      wushu_jian_dao: 'Dao Wrap / Hanging',
+      fencing_rapier: 'Prime / High Hanging',
+      sword_shield: 'High Roof / Buckler Cover',
+      boxing: 'Philly Shell / Shoulder Roll',
+      muay_thai: 'Cross-Guard / Frame'
+    },
+    summary: 'Strong overhead cover (+12% Parry vs high cuts) & opposition counter-thrusts (+8% Opposition); lower swing speed & open low lines.',
+    coveredLines: ['12:00', '1:30', '10:30'],
+    coveredRegions: ['head', 'neck', 'arm', 'hand_wrist'],
+    coversThrust: false,
+    highCutWindupMult: 0.98,
+    highCutVelMult: 0.94,
+    lowCutVelMult: 0.90,
+    thrustWindupMult: 0.92,
+    thrustHitModPct: 4,
+    thrustExactModPct: 6,
+    swingVelMult: 0.92,
+    swingHitModPct: 0,
+    reachAddM: 0,
+    interceptBonusPct: 0,
+    bindModPct: 8,
+    oppositionModPct: 10,
+    counterArrivalAddSec: -0.04,
+    feintBonusPct: 0,
+    surpriseReactAddSec: 0,
+    clinchDefBonusPct: 0,
+    grappleEntryModPct: 0,
+    exposedLinePenPct: 8,
+    coveredLineBonusPct: 12,
+    weakLines: ['4:30', '6:00', '7:30'],
+    weakRegions: ['leg', 'pelvis']
+  },
+  low_guard: {
+    key: 'low_guard',
+    label: 'Low / Counter Bait',
+    aliases: {
+      hema_longsword: 'Alber (Fool\'s Guard)',
+      kenjutsu: 'Gedan-no-Kamae (Low)',
+      wushu_jian_dao: 'Low Crane / Trailing',
+      fencing_rapier: 'Low Invitation',
+      boxing: 'Low-Hand Sniper / Bait',
+      muay_thai: 'Low Bait Stance'
+    },
+    summary: 'Invites head attacks (-8% passive high cover) to gain lightning counter-timing (-0.08s), +10% Bind/Beat & rising strikes.',
+    coveredLines: ['4:30', '6:00', '7:30'],
+    coveredRegions: ['leg', 'pelvis'],
+    coversThrust: false,
+    highCutWindupMult: 1.08,
+    highCutVelMult: 0.95,
+    lowCutVelMult: 1.07,
+    thrustWindupMult: 0.96,
+    thrustHitModPct: 2,
+    thrustExactModPct: 4,
+    swingVelMult: 1.02,
+    swingHitModPct: 2,
+    reachAddM: 0,
+    interceptBonusPct: 4,
+    bindModPct: 10,
+    oppositionModPct: 10,
+    counterArrivalAddSec: -0.08,
+    feintBonusPct: 4,
+    surpriseReactAddSec: 0.02,
+    clinchDefBonusPct: 6,
+    grappleEntryModPct: 6,
+    exposedLinePenPct: 8,
+    coveredLineBonusPct: 10,
+    weakLines: ['12:00', '1:30', '10:30'],
+    weakRegions: ['head', 'neck']
+  },
+  coiled_guard: {
+    key: 'coiled_guard',
+    label: 'Coiled / Concealed',
+    aliases: {
+      hema_longsword: 'Nebenhut (Side Guard)',
+      kenjutsu: 'Waki-gamae (Side / Concealed)',
+      wushu_jian_dao: 'Coiled Dragon / Hidden',
+      judo_wrestling: 'Low Wrestling Shoot Stance',
+      bjj: 'Low Shoot / Sprawl Stance',
+      boxing: 'Bladed Counter Stance'
+    },
+    summary: 'Hides weapon/attack vector (+10% Feint/surprise, +10% velocity) and primes Wrestling sprawl/shoots (+12% Clinch Def/Entry); exposes lead leg.',
+    coveredLines: [],
+    coveredRegions: [],
+    coversThrust: false,
+    highCutWindupMult: 0.96,
+    highCutVelMult: 1.08,
+    lowCutVelMult: 1.08,
+    thrustWindupMult: 0.94,
+    thrustHitModPct: 4,
+    thrustExactModPct: 2,
+    swingVelMult: 1.10,
+    swingHitModPct: 4,
+    reachAddM: 0,
+    interceptBonusPct: 0,
+    bindModPct: -4,
+    oppositionModPct: 4,
+    counterArrivalAddSec: -0.04,
+    feintBonusPct: 10,
+    surpriseReactAddSec: 0.06,
+    clinchDefBonusPct: 12,
+    grappleEntryModPct: 12,
+    exposedLinePenPct: 10,
+    coveredLineBonusPct: 0,
+    weakLines: ['4:30', '7:30'],
+    weakRegions: ['leg']
+  },
+  extended_guard: {
+    key: 'extended_guard',
+    label: 'Extended Point / Threat',
+    aliases: {
+      hema_longsword: 'Langenort (Longpoint)',
+      kenjutsu: 'Seigan (Extended Center)',
+      fencing_rapier: 'Point-in-Line (Extended)',
+      spear_polearm: 'Couched / Extended Point',
+      muay_thai: 'Stiff-Arm Frame / Teep',
+      boxing: 'Extended Probe Frame'
+    },
+    summary: '+0.15m threat reach & +12% Entry Intercept / Measure control; weaker close bind leverage (-8%) & vulnerable if pressed inside.',
+    coveredLines: ['3:00', '9:00'],
+    coveredRegions: ['torso'],
+    coversThrust: true,
+    highCutWindupMult: 1.10,
+    highCutVelMult: 0.90,
+    lowCutVelMult: 0.92,
+    thrustWindupMult: 0.88,
+    thrustHitModPct: 6,
+    thrustExactModPct: 8,
+    swingVelMult: 0.88,
+    swingHitModPct: -4,
+    reachAddM: 0.15,
+    interceptBonusPct: 12,
+    bindModPct: -8,
+    oppositionModPct: 6,
+    counterArrivalAddSec: -0.05,
+    feintBonusPct: -4,
+    surpriseReactAddSec: 0,
+    clinchDefBonusPct: 4,
+    grappleEntryModPct: -6,
+    exposedLinePenPct: 8,
+    coveredLineBonusPct: 8,
+    weakLines: ['12:00', '1:30', '10:30'],
+    weakRegions: ['arm', 'hand_wrist']
+  }
+};
+
+/**
+ * Orthogonal Persistent Weapon Grip Modes (zero DOM).
+ * Works across HEMA (Half-Sword / Mordhau), Kenjutsu (Soete / Iai Sheathed),
+ * Polearms (Choked Haft / Butt-End), and Daggers (Icepick / Concealed).
+ */
+export const MELEE_GRIP_MODES = {
+  standard: {
+    key: 'standard',
+    label: 'Standard Grip',
+    aliases: {},
+    allowedCats: null,
+    summary: 'Normal hilt/shaft grip for full reach and balanced mechanics.',
+    reachMaxScale: 1.0,
+    reachMinOverrideM: null,
+    tooCloseMitigation: 0,
+    parryModPct: 0,
+    bindModPct: 0,
+    grapplePowerMult: 1.0,
+    thrustHitModPct: 0,
+    thrustExactModPct: 0,
+    thrustVelMult: 1.0,
+    swingVelMult: 1.0,
+    dispMult: 1.0,
+    windupMult: 1.0,
+    surpriseReactAddSec: 0,
+    armorGapPierceMult: 1.0,
+    bluntArmorCrushMult: 1.0,
+    overrideSwingBlunt: false,
+    disarmResistPct: 0,
+    autoDrawOnAction: false
+  },
+  choked_grip: {
+    key: 'choked_grip',
+    label: 'Half-Sword / Choked Grip',
+    aliases: {
+      hema_longsword: 'Half-Sword Grip',
+      kenjutsu: 'Soete (Braced Spine)',
+      spear_polearm: 'Choked Haft (Mid-Shaft)'
+    },
+    allowedCats: ['blade_long', 'spear_polearm', 'axe_chopper', 'blunt_2h'],
+    summary: 'Shortens reach (0.72x, 0.22m min), +14% Parry, +18% Bind, +12% Grapple leverage & armor-gap thrust precision; dampens wide swings.',
+    reachMaxScale: 0.72,
+    reachMinOverrideM: 0.22,
+    tooCloseMitigation: 1.0,
+    parryModPct: 14,
+    bindModPct: 18,
+    grapplePowerMult: 1.12,
+    thrustHitModPct: 7,
+    thrustExactModPct: 12,
+    thrustVelMult: 1.04,
+    swingVelMult: 0.72,
+    dispMult: 0.78,
+    windupMult: 0.90,
+    surpriseReactAddSec: 0,
+    armorGapPierceMult: 1.55,
+    bluntArmorCrushMult: 1.0,
+    overrideSwingBlunt: false,
+    disarmResistPct: 14,
+    autoDrawOnAction: false
+  },
+  reversed_grip: {
+    key: 'reversed_grip',
+    label: 'Mordhau / Reversed Grip',
+    aliases: {
+      hema_longsword: 'Mordhau (Reversed Hilt)',
+      spear_polearm: 'Butt-End Reversed',
+      blade_short: 'Icepick / Reverse Grip',
+      kali_escrima: 'Pakal / Icepick Grip'
+    },
+    allowedCats: ['blade_long', 'spear_polearm', 'blade_short'],
+    summary: 'Long weapons: blunt armor-crushing strikes (1.95x crush, -10% Parry). Short blades: icepick power thrust (+12% vel, +12% retention).',
+    reachMaxScale: 0.78,
+    reachMinOverrideM: 0.22,
+    tooCloseMitigation: 0.85,
+    parryModPct: -10,
+    bindModPct: -6,
+    grapplePowerMult: 1.04,
+    thrustHitModPct: 4,
+    thrustExactModPct: 4,
+    thrustVelMult: 1.12,
+    swingVelMult: 1.02,
+    dispMult: 0.92,
+    windupMult: 1.02,
+    surpriseReactAddSec: 0,
+    armorGapPierceMult: 1.0,
+    bluntArmorCrushMult: 1.95,
+    overrideSwingBlunt: true,
+    disarmResistPct: 12,
+    autoDrawOnAction: false
+  },
+  sheathed: {
+    key: 'sheathed',
+    label: 'Sheathed / Concealed Draw',
+    aliases: {
+      kenjutsu: 'Sheathed (Iai / Battō)',
+      wushu_jian_dao: 'Sheathed Quick-Draw',
+      krav_combatives: 'Concealed Draw'
+    },
+    allowedCats: ['blade_long', 'blade_short'],
+    summary: 'First draw-strike gains +12% surprise Hit, 0.78x wind-up & +0.10s enemy reaction delay (auto-draws to Standard); -25% Parry until drawn.',
+    reachMaxScale: 1.0,
+    reachMinOverrideM: null,
+    tooCloseMitigation: 0,
+    parryModPct: -25,
+    bindModPct: -20,
+    grapplePowerMult: 1.0,
+    thrustHitModPct: 12,
+    thrustExactModPct: 8,
+    thrustVelMult: 1.08,
+    swingVelMult: 1.12,
+    dispMult: 0.85,
+    windupMult: 0.78,
+    surpriseReactAddSec: 0.10,
+    armorGapPierceMult: 1.0,
+    bluntArmorCrushMult: 1.0,
+    overrideSwingBlunt: false,
+    disarmResistPct: 0,
+    autoDrawOnAction: true
+  }
+};
+
+export function getAvailableGripsForWeapon(weapon) {
+  const cat = weapon?.category || 'unarmed';
+  if (!weapon || weapon.id === 'mwpn_unarmed' || cat === 'unarmed' || weapon.era === 'natural') {
+    return ['standard'];
+  }
+  return Object.keys(MELEE_GRIP_MODES).filter((k) => {
+    const spec = MELEE_GRIP_MODES[k];
+    return !Array.isArray(spec.allowedCats) || spec.allowedCats.includes(cat);
+  });
+}
+
+export function getStyleGuardLabel(guardKey, combatant = null, weapon = null) {
+  const spec = MELEE_GUARDS[guardKey] || MELEE_GUARDS.neutral;
+  const styles = normalizeMartialArtsList(combatant?.martialArts);
+  for (const st of styles) {
+    if (spec.aliases?.[st]) return spec.aliases[st];
+  }
+  if (weapon?.category === 'spear_polearm' && spec.aliases?.spear_polearm) return spec.aliases.spear_polearm;
+  if ((!weapon || weapon.id === 'mwpn_unarmed' || weapon.category === 'unarmed') && spec.aliases?.boxing) {
+    return spec.aliases.boxing;
+  }
+  return spec.label;
+}
+
+export function getStyleGripLabel(gripKey, combatant = null, weapon = null) {
+  const spec = MELEE_GRIP_MODES[gripKey] || MELEE_GRIP_MODES.standard;
+  if (weapon?.category === 'blade_short' && spec.aliases?.blade_short) return spec.aliases.blade_short;
+  const styles = normalizeMartialArtsList(combatant?.martialArts);
+  for (const st of styles) {
+    if (spec.aliases?.[st]) return spec.aliases[st];
+  }
+  if (weapon?.category === 'spear_polearm' && spec.aliases?.spear_polearm) return spec.aliases.spear_polearm;
+  return spec.label;
+}
+
+/**
+ * Evaluate directional Line-vs-Guard geometric interaction between incoming strike
+ * (attackMode, swingClock, targetRegion) and defender's active persistent Guard.
+ */
+export function evaluateLineVsGuard({
+  guardKey = 'neutral',
+  attackMode = 'thrust',
+  swingClock = '1:30',
+  targetRegion = 'torso'
+} = {}) {
+  const g = MELEE_GUARDS[guardKey] || MELEE_GUARDS.neutral;
+  if (g.key === 'neutral') {
+    return { matched: 'neutral', defModPct: 0, hitModPct: 0, label: '' };
+  }
+  const isThrust = attackMode === 'thrust';
+  const coveredByLine = !isThrust && Array.isArray(g.coveredLines) && g.coveredLines.includes(swingClock);
+  const coveredByThrust = isThrust && Boolean(g.coversThrust) && (targetRegion === 'torso' || targetRegion === 'neck' || targetRegion === 'pelvis');
+  const coveredByRegion = Array.isArray(g.coveredRegions) && g.coveredRegions.includes(targetRegion);
+
+  if (coveredByLine || coveredByThrust || coveredByRegion) {
+    const bonus = g.coveredLineBonusPct || 9;
+    return {
+      matched: 'covered',
+      defModPct: bonus,
+      hitModPct: -3,
+      label: `Covered Line (+${bonus}% Def)`
+    };
+  }
+
+  const weakLine = !isThrust && Array.isArray(g.weakLines) && g.weakLines.includes(swingClock);
+  const weakRegion = Array.isArray(g.weakRegions) && g.weakRegions.includes(targetRegion);
+  if (weakLine || weakRegion) {
+    const pen = g.exposedLinePenPct || 8;
+    return {
+      matched: 'open',
+      defModPct: -pen,
+      hitModPct: 4,
+      label: `Open Line vs Guard (-${pen}% Def)`
+    };
+  }
+  return { matched: 'neutral', defModPct: 0, hitModPct: 0, label: '' };
+}
 
 /**
  * Normalize a combatant's `martialArts` array against the catalog.
@@ -371,29 +860,73 @@ export const MELEE_TECHNIQUES = {
   // --- Historical: Knightly / HEMA Longsword ---
   hema_zornhau: {
     key: 'hema_zornhau',
-    label: 'Master Strike (Zornhau Counter-Cut) [HEMA]',
+    label: 'Master Strike (Zornhau Counter-Cut) [HEMA / Kenjutsu]',
     shortLabel: 'Zornhau Master Cut',
     requiredStyles: ['hema_longsword', 'kenjutsu'],
     minSkill: 5,
     kind: 'armed',
     allowedWeaponCats: ['blade_long'],
     attackModeLock: 'swing',
+    defaultClock: '1:30',
     windupMult: 0.90,
     recovMult: 0.88,
     hitModPct: 8,
     exactModPct: 6,
     dispMult: 0.85,
-    parryPenPct: 12
+    parryPenPct: 12,
+    breaksGuards: ['high_guard', 'mid_point'],
+    oppositionBonusPct: 12
   },
-  hema_halfsword: {
-    key: 'hema_halfsword',
-    label: 'Half-Sword Armor-Gap Thrust [HEMA]',
-    shortLabel: 'Half-Sword Thrust',
+  hema_zwerchhau: {
+    key: 'hema_zwerchhau',
+    label: 'Zwerchhau (Thwart Cut vs High Guard) [HEMA]',
+    shortLabel: 'Zwerchhau',
     requiredStyles: ['hema_longsword'],
     minSkill: 4,
     kind: 'armed',
     allowedWeaponCats: ['blade_long'],
+    attackModeLock: 'swing',
+    defaultClock: '9:00',
+    defaultRegion: 'head',
+    windupMult: 0.86,
+    recovMult: 0.88,
+    hitModPct: 7,
+    exactModPct: 8,
+    dispMult: 0.84,
+    parryPenPct: 14,
+    breaksGuards: ['high_guard'],
+    oppositionBonusPct: 10
+  },
+  hema_krumphau: {
+    key: 'hema_krumphau',
+    label: 'Krumphau (Crooked Cut to Hands/Ochs) [HEMA]',
+    shortLabel: 'Krumphau',
+    requiredStyles: ['hema_longsword'],
+    minSkill: 4,
+    kind: 'armed',
+    allowedWeaponCats: ['blade_long'],
+    attackModeLock: 'swing',
+    defaultClock: '10:30',
+    defaultRegion: 'hand_wrist',
+    windupMult: 0.88,
+    recovMult: 0.90,
+    hitModPct: 9,
+    exactModPct: 10,
+    dispMult: 0.82,
+    parryPenPct: 15,
+    breaksGuards: ['hanging_guard', 'extended_guard'],
+    disarmRiskBonus: true
+  },
+  hema_halfsword: {
+    key: 'hema_halfsword',
+    label: 'Half-Sword / Soete Armor-Gap Thrust [HEMA / Kenjutsu]',
+    shortLabel: 'Half-Sword Thrust',
+    requiredStyles: ['hema_longsword', 'kenjutsu'],
+    minSkill: 4,
+    kind: 'armed',
+    allowedWeaponCats: ['blade_long'],
     attackModeLock: 'thrust',
+    defaultRegion: 'armor_gap',
     windupMult: 0.88,
     recovMult: 0.85,
     hitModPct: 7,
@@ -547,7 +1080,7 @@ export const MELEE_TECHNIQUES = {
     tooCloseMitigation: 1.0,
     overrideDamageType: 'blunt'
   },
-  // --- Historical: Kenjutsu ---
+  // --- Historical: Kenjutsu, Wushu & Kali ---
   ken_iaijutsu: {
     key: 'ken_iaijutsu',
     label: 'Flash Cut / Nukitsuke Draw [Kenjutsu]',
@@ -579,6 +1112,79 @@ export const MELEE_TECHNIQUES = {
     exactModPct: 10,
     dispMult: 0.84,
     velMult: 1.12
+  },
+  ken_tsuki: {
+    key: 'ken_tsuki',
+    label: 'Tsuki (Throat / Armor-Gap Thrust) [Kenjutsu]',
+    shortLabel: 'Tsuki Thrust',
+    requiredStyles: ['kenjutsu'],
+    minSkill: 3,
+    kind: 'armed',
+    allowedWeaponCats: ['blade_long', 'spear_polearm'],
+    attackModeLock: 'thrust',
+    defaultRegion: 'neck',
+    windupMult: 0.86,
+    recovMult: 0.88,
+    hitModPct: 6,
+    exactModPct: 12,
+    dispMult: 0.78,
+    armorGapPierceMult: 1.55
+  },
+  ken_kote: {
+    key: 'ken_kote',
+    label: 'Kote / Wrist-Snipe Cut (Disarm Risk) [Kenjutsu / Wushu / Kali]',
+    shortLabel: 'Kote Wrist Cut',
+    requiredStyles: ['kenjutsu', 'wushu_jian_dao', 'kali_escrima'],
+    minSkill: 3,
+    kind: 'armed',
+    allowedWeaponCats: ['blade_long', 'blade_short', 'blunt_1h'],
+    attackModeLock: 'swing',
+    defaultClock: '1:30',
+    defaultRegion: 'hand_wrist',
+    windupMult: 0.82,
+    recovMult: 0.84,
+    hitModPct: 10,
+    exactModPct: 10,
+    dispMult: 0.80,
+    parryPenPct: 10,
+    disarmRiskBonus: true
+  },
+  wushu_nian_cut: {
+    key: 'wushu_nian_cut',
+    label: 'Nian-Zhan Sticking Wrap & Slice [Chinese Jian / Dao]',
+    shortLabel: 'Nian-Zhan Wrap',
+    requiredStyles: ['wushu_jian_dao'],
+    minSkill: 3,
+    kind: 'armed',
+    allowedWeaponCats: ['blade_long', 'blade_short'],
+    attackModeLock: 'swing',
+    defaultClock: '3:00',
+    windupMult: 0.88,
+    recovMult: 0.85,
+    hitModPct: 7,
+    exactModPct: 10,
+    dispMult: 0.82,
+    parryPenPct: 18,
+    breaksGuards: ['mid_point', 'extended_guard']
+  },
+  kali_defang: {
+    key: 'kali_defang',
+    label: 'Defang the Snake (Limb-Sniping Check) [Kali / Escrima]',
+    shortLabel: 'Defang Limb Check',
+    requiredStyles: ['kali_escrima', 'krav_combatives'],
+    minSkill: 2,
+    kind: 'armed',
+    allowedWeaponCats: ['blade_short', 'blunt_1h'],
+    attackModeLock: 'swing',
+    defaultRegion: 'hand_wrist',
+    windupMult: 0.80,
+    recovMult: 0.82,
+    hitModPct: 10,
+    exactModPct: 12,
+    dispMult: 0.80,
+    parryPenPct: 12,
+    tooCloseMitigation: 1.0,
+    disarmRiskBonus: true
   }
 };
 
@@ -624,18 +1230,20 @@ export const MELEE_DEF_TECHNIQUES = {
   },
   def_hema_masterguard: {
     key: 'def_hema_masterguard',
-    label: 'Master Guard & Bind Counter [HEMA / Kenjutsu]',
-    requiredStyles: ['hema_longsword', 'kenjutsu'],
+    label: 'Master Guard & Bind Counter [HEMA / Kenjutsu / Wushu]',
+    requiredStyles: ['hema_longsword', 'kenjutsu', 'wushu_jian_dao'],
     minSkill: 4,
     parryModPct: 12,
+    oppositionModPct: 12,
     grantCounterOnAnyBlock: true
   },
   def_riposte_stance: {
     key: 'def_riposte_stance',
-    label: 'Coiled Parry-Riposte [Fencing]',
-    requiredStyles: ['fencing_rapier'],
+    label: 'Coiled Parry-Riposte [Fencing / Kali]',
+    requiredStyles: ['fencing_rapier', 'kali_escrima'],
     minSkill: 3,
     parryModPct: 10,
+    oppositionModPct: 10,
     grantCounterOnClean: true
   },
   def_shield_wall: {
@@ -646,6 +1254,16 @@ export const MELEE_DEF_TECHNIQUES = {
     requiresShield: true,
     shieldModPct: 14,
     widerFlankCoverDeg: 95
+  },
+  def_counter_opp: {
+    key: 'def_counter_opp',
+    label: 'Single-Tempo Opposition (Indes / Suriage / Slip-Cross) [Universal 4+]',
+    requiredStyles: [],
+    minSkill: 4,
+    parryModPct: 4,
+    dodgeModPct: 4,
+    oppositionModPct: 14,
+    grantCounterOnClean: true
   }
 };
 
@@ -694,14 +1312,12 @@ export function evaluateTechniqueAccess({ combatant, techSpec, atkWeapon = null,
 }
 
 /**
- * Resolve effective striking weapon object when executing a Technique
- * (e.g., Kick / Jab / Shield Bash overrides virtual mass/reach/damageType without mutating DB catalog).
+ * Resolve effective striking weapon object when executing a Technique and/or persistent Grip Mode
+ * (e.g., Half-Sword / Choked Haft, Mordhau / Reversed, Kick / Jab / Shield Bash).
  */
-export function resolveWeaponForTechnique({ baseWeapon, shield = null, techniqueKey = 'standard' }) {
+export function resolveWeaponForTechnique({ baseWeapon, shield = null, techniqueKey = 'standard', gripMode = 'standard' }) {
   const tech = MELEE_TECHNIQUES[techniqueKey] || MELEE_TECHNIQUES.standard;
-  if (!tech || tech.key === 'standard' || tech.kind === 'equipped') {
-    return baseWeapon;
-  }
+  const grip = MELEE_GRIP_MODES[gripMode] || MELEE_GRIP_MODES.standard;
 
   if (tech.kind === 'shield_bash' && shield && shield.id !== 'shd_none') {
     const shMass = Math.max(1.2, shield.massKg || 3.2);
@@ -738,11 +1354,44 @@ export function resolveWeaponForTechnique({ baseWeapon, shield = null, technique
     });
   }
 
-  // Armed martial technique modifying base weapon cleanly
+  if (!baseWeapon) return baseWeapon;
+  const availGrips = getAvailableGripsForWeapon(baseWeapon);
+  const activeGrip = availGrips.includes(grip.key) ? grip : MELEE_GRIP_MODES.standard;
+  const needsClone = (tech && tech.key !== 'standard' && tech.kind !== 'equipped') || activeGrip.key !== 'standard';
+  if (!needsClone) return baseWeapon;
+
   const cloned = Object.assign({}, baseWeapon);
-  if (Number.isFinite(tech.reachMaxAddM)) cloned.reachMaxM = Math.round(((baseWeapon.reachMaxM || 1.0) + tech.reachMaxAddM) * 100) / 100;
-  if (Number.isFinite(tech.reachMaxScale)) cloned.reachMaxM = Math.round(((baseWeapon.reachMaxM || 1.0) * tech.reachMaxScale) * 100) / 100;
-  if (Number.isFinite(tech.reachMinOverrideM)) cloned.reachMinM = Math.min(cloned.reachMaxM - 0.1, tech.reachMinOverrideM);
+  // Apply persistent Grip Mode first (if applicable to this weapon)
+  if (activeGrip.key !== 'standard') {
+    if (activeGrip.reachMaxScale && activeGrip.reachMaxScale !== 1.0) {
+      cloned.reachMaxM = Math.round(((cloned.reachMaxM || 1.0) * activeGrip.reachMaxScale) * 100) / 100;
+    }
+    if (Number.isFinite(activeGrip.reachMinOverrideM)) {
+      cloned.reachMinM = Math.min(Math.max(0.12, (cloned.reachMaxM || 0.6) - 0.1), activeGrip.reachMinOverrideM);
+    }
+    const isShortBlade = cloned.category === 'blade_short';
+    if (activeGrip.overrideSwingBlunt && !isShortBlade) {
+      cloned.swing = {
+        damageType: 'blunt',
+        edgeWidthMm: 34,
+        contactLenCm: 7.5,
+        bevelDeg: 170,
+        effMassRatio: baseWeapon.swing?.effMassRatio || 0.85,
+        extraBodyKg: (baseWeapon.swing?.extraBodyKg || 2.0) + 1.5
+      };
+    }
+  }
+
+  // Apply armed Technique modifiers cleanly (avoiding double-shrinking reach if already in choked/reversed grip)
+  if (Number.isFinite(tech.reachMaxAddM)) {
+    cloned.reachMaxM = Math.round(((cloned.reachMaxM || 1.0) + tech.reachMaxAddM) * 100) / 100;
+  }
+  if (Number.isFinite(tech.reachMaxScale) && activeGrip.key === 'standard') {
+    cloned.reachMaxM = Math.round(((cloned.reachMaxM || 1.0) * tech.reachMaxScale) * 100) / 100;
+  }
+  if (Number.isFinite(tech.reachMinOverrideM)) {
+    cloned.reachMinM = Math.min(Math.max(0.12, (cloned.reachMaxM || 0.6) - 0.1), tech.reachMinOverrideM);
+  }
   if (tech.overrideDamageType === 'blunt') {
     cloned.swing = {
       damageType: 'blunt',
@@ -781,7 +1430,8 @@ export function getCombatantStyleModifiers(combatant) {
     groundSweepBonusPct: 0,
     subClockMult: 1.0,
     breakfallMult: 1.0,
-    disarmBonusPct: 0
+    disarmBonusPct: 0,
+    oppositionBonusPct: 0
   };
   keys.forEach((k) => {
     const sp = MARTIAL_ARTS_CATALOG[k];
@@ -805,6 +1455,7 @@ export function getCombatantStyleModifiers(combatant) {
     if (sp.subClockMult) res.subClockMult = Math.min(res.subClockMult, sp.subClockMult);
     if (sp.breakfallMult) res.breakfallMult = Math.min(res.breakfallMult, sp.breakfallMult);
     if (sp.disarmBonusPct) res.disarmBonusPct += sp.disarmBonusPct;
+    if (sp.oppositionBonusPct) res.oppositionBonusPct += sp.oppositionBonusPct;
   });
   return res;
 }

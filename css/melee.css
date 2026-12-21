@@ -160,6 +160,30 @@
   gap: 6px;
 }
 
+.ml-guard-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 5px;
+  align-items: end;
+  padding-bottom: 5px;
+  border-bottom: 1px dashed var(--border-color);
+}
+
+.ml-guard-row-2 {
+  grid-template-columns: 1fr 1fr;
+}
+
+.ml-guard-qbtn {
+  height: 26px;
+  white-space: nowrap;
+}
+
+.ml-contact-badge {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc !important;
+}
+
 .ml-strike-only {
   display: flex;
   flex-direction: column;
