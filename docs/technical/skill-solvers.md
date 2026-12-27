@@ -50,6 +50,16 @@
 
 ---
 
+## 4c. Electronic Security Bypass — Alarms, Sensors & CCTV (`js/security-bypass.js`)
+* **Sensor Physics & Telemetry (`evaluateSecurityBypassScenario`)**: Evaluates 8 sensor classes (`pir_motion`, `dual_tech_mw`, `cctv_optical`, `cctv_thermal`, `mag_reed_contact`, `glass_break`, `laser_ir_beam`, `pressure_seismic`):
+  * *Thermal & Motion:* Effective thermal delta $\Delta T = |T_{\text{eff}} - T_{\text{amb}}|$ (thermal/glass baffle compresses $\Delta T$ by `0.18×`) and angular crossing rate $\omega = (v_{\text{cross}} / R)\cdot(180/\pi)\;^\circ/\text{s}$; `dual_tech_mw` ignores thermal baffles on its microwave Doppler channel.
+  * *CCTV Sweep Timing:* Crossing time $t_{\text{cross}} = W / v_{\text{cross}}$ vs. PTZ sweep gap $t_{\text{sweep}}$ (`sweepMarginSec`), ambient lighting/glare (`SEC_LIGHT_CONDITIONS`), and LWIR darkness immunity.
+  * *Load & Acoustic/Beam:* Pressure-mat ratio $r_{\text{load}} = m_{\text{total}} / m_{\text{thresh}}$ (pulling live body + inventory kg via `buildSecurityBypassPullFromScene()`), dual-band glass-break dampening, and unmapped invisible beam penalties (`-18%` until `mappedRecon`).
+* **Hard Electrical & Supervision Gates (`SEC_SUPERVISION_TIERS`, `SEC_BACKUP_POWER`)**: Blocks `video_loop_inject` on non-camera sensors or `encrypted_bus` without specialist decryption tooling; blocks `wiring_eol_bridge` on `single_eol`/`dual_eol_tamper` with bare improvised tools or on `encrypted_bus`; blocks mains `jam_power_cut` when `battery_ups` is fitted; penalizes RF jamming under `wireless_supervised` heartbeat jam-detection.
+* **Staged Recon & Alarm Partition (`applySecurityBypassRoll`)**: Safe `recon_probe` (`0.15×` alarm risk, trips only on `>= 96`) sets `mappedRecon = true` (`+14%` bypass bonus). Failed bypass rolls partition into close-call aborts vs. `alarmTriggered = true` (`local_siren`, `silent_dispatch`, `mantrap_lockdown`), plus schema-validated **Gemini AI Security Device Autofill** (`queryGeminiForSecurityBypass()` in `js/ai-fill.js`).
+
+---
+
 ## 5. Climbing, Rappelling, Rope Rigging & Fall Trauma (`js/climbing.js`)
 * **Biomechanics, Surface Friction & Tool Gating (`evaluateClimbingScenario`)**: Combines total suspended mass ($m_{\text{total}} = m_{\text{body}} + m_{\text{kit}}$), operator Strength/Agility/Endurance and live fatigue/wounds, surface friction (`CLIMB_SURFACE_PRESETS`), moisture/icing (`CLIMB_CONDITION_PRESETS`), hold density (`CLIMB_HOLD_PRESETS`), wind sway, and footwear/tools (`CLIMB_FOOTWEAR_PRESETS`: requiring `iceCapable` crampons/tools on `glacier_ice` and penalizing bare hands or one-arm climbs). Computes effective load ratio against operator **Physique** lift capacity and climb/rappel pace in `m/s` vs `heightM`.
 * **Belay Fall Factor, Anchor Pullout & Rope Rigging**: Evaluates `CLIMB_ROPE_PRESETS`, `CLIMB_BELAY_MODES` (`none_solo`, `top_rope`, `lead_pro`), and `ANCHOR_PRESETS` (`1.45x` redundant backup multiplier), computing potential drop distance, Fall Factor ($FF = h_{\text{fall}} / L_{\text{rope out}}$), peak arrest tension ($\text{kN}$) against dynamic/static stretch, and anchor safety factor (`pulloutMargin`), flagging `ropeShortfall` when `ropeLengthM < heightM`.

@@ -78,7 +78,7 @@ Planned standalone skill solvers for `tactsim-js`, each grounded in real-world p
 
 ## Implementation Checklist
 - [x] Hacking, Cyber Intrusion & Electronic Access
-- [ ] Electronic Security Bypass (Alarms, Sensors & CCTV)
+- [x] Electronic Security Bypass (Alarms, Sensors & CCTV)
 - [ ] Pickpocketing, Sleight of Hand & Concealment / Frisk
 - [ ] SCUBA, Free-Diving & Underwater Operations
 - [ ] Tailing, Urban Surveillance & Counter-Surveillance (SDR)

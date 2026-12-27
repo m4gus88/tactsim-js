@@ -53,6 +53,11 @@ export {
   renderHackingAiState
 } from './ui/modals-hacking.js';
 export {
+  readSecurityBypassModalInputs,
+  renderSecurityBypassModal,
+  renderSecurityBypassAiState
+} from './ui/modals-security-bypass.js';
+export {
   readClinicalModalInputs,
   renderClinicalModal,
   renderClinicalAiState

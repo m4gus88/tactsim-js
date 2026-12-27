@@ -15,7 +15,7 @@
 8. [Medical Physiology, Thermoregulation, Survival, Conditions & Hazards](#8-medical-physiology-thermoregulation-survival-conditions--hazards)
 9. [Visibility, Optics & Advected Smoke Plumes](#9-visibility-optics--advected-smoke-plumes)
 10. [Vehicle Dynamics, Crashes & Heavy Anti-Armor Ballistics](#10-vehicle-dynamics-crashes--heavy-anti-armor-ballistics)
-11. [Standalone Skill Solvers (All 25 Solvers + Appearance/Hygiene)](#11-standalone-skill-solvers-all-25-solvers--appearancehygiene)
+11. [Standalone Skill Solvers (All 26 Solvers + Appearance/Hygiene)](#11-standalone-skill-solvers-all-26-solvers--appearancehygiene)
 12. [Multi-Genre Rules, Low-G/Vacuum, Sci-Fi Shields, Magic & Mounts](#12-multi-genre-rules-low-gvacuum-sci-fi-shields-magic--mounts)
 
 ---
@@ -704,12 +704,12 @@ SSF = (trackWidth / (2 * cgHeight)) * suspSsfMult
 
 ---
 
-## 11. Standalone Skill Solvers (All 25 Solvers + Appearance/Hygiene)
+## 11. Standalone Skill Solvers (All 26 Solvers + Appearance/Hygiene)
 
 ### 11.1 Universal Architecture Pattern
-All 25 solvers share a zero-DOM functional pipeline that maps cleanly to any game or mod:
+All 26 solvers share a zero-DOM functional pipeline that maps cleanly to any game or mod:
 ```text
-// 3 reusable probability templates used across all 25 solvers:
+// 3 reusable probability templates used across all 26 solvers:
 // Template A (Time-Window x Skill Cap — lockpicking, hotwiring, detection):
 P_success = 100 * (1 - exp(-t_window / T_expected)) * (1 / (1 + exp(k * (diff - effSkill - offset))))
 
@@ -741,6 +741,10 @@ P_success = clamp(basePct + k * (effSkill - diffScore) + envMods, lo, hi)
    * *Hard Gates:* `air_gapped` restricts access to `physical_console`; `wireless_local` blocks `remote_wan`; `fido2_hw_key` blocks `phish_social`; `lateral_pivot` requires foothold (`progressPct >= 50%`).
    * *Entropy & KDF Hash Cracking:* Effective entropy $H_{\text{eff}} = \max(8, H_{\text{policy}} - 6\cdot\mathbb{1}_{\text{intel}})$, median guesses $2^{H_{\text{eff}}-1}$, throughput $R_{\text{eff}} = R_{\text{rig}} \cdot m_{\text{KDF}}$ (`MD5/NTLM 1.0`, `PBKDF2 1e-4`, `bcrypt/Argon2 1e-6`, `Secure Enclave 1e-9`), median crack time $t_{\text{crack}} = 2^{H_{\text{eff}}-1} / R_{\text{eff}}$ scored against time budget (`+16%` instant to `-34%` infeasible).
    * *Kill-Chain & SOC Trace:* `stepPct` advances `progressPct` (`0 → 50%` Foothold → `100%` Root/Admin) while noisy/failed attempts escalate `alertPct` (`* alertGainMult`) toward `lockoutActive` (`100%`); `cover_tracks` scrubs `-24..38%` alert.
+4c. **Electronic Security Bypass — Alarms, Sensors & CCTV (`js/security-bypass.js`):**
+   * *Physical Telemetry:* Thermal contrast $\Delta T = |T_{\text{eff}} - T_{\text{amb}}|$ (`0.18×` with thermal/glass baffle), angular crossing speed $\omega = (v/R)(180/\pi)\;^\circ/\text{s}$, PTZ sweep margin $t_{\text{sweep}} - W/v$, and pressure-mat load ratio $m_{\text{body+kit}} / m_{\text{thresh}}$.
+   * *Hard Gates:* Blocks `video_loop_inject` on non-cameras or `encrypted_bus` without specialist kit; blocks `wiring_eol_bridge` on EOL loops with bare tools or encrypted buses; blocks mains `jam_power_cut` when `battery_ups` is present; penalizes RF jamming on `wireless_supervised` heartbeat sensors.
+   * *Odds & Alarm Partition:* `chancePct = clamp(54 + 7.8*(effSkill - sensor.baseDiff) + methodMod + toolMod + physicsMod + (mappedRecon ? 14 : 0) - 15_underFire, 5, 97)`; failed attempts trip alarm when `roll > chancePct + (100 - chancePct)*(100 - failAlarmRiskPct)/100` (or `>= 95`, `>= 96` on safe recon).
 5. **Climbing, Rappelling, Rope Rigging & Fall Trauma (`js/climbing.js`):**
    * Load ratio vs physique lift cap; UIAA belay shock $F_{\text{shock}} = F_{\text{static}}(1 + \sqrt{1 + 2\,FF\,E_{\text{rope}}/F_{\text{static}}})$ vs rope/anchor kN rating; fast-rope friction heat; haul MA `1:1 / 3:1 / 5:1`.
    * *Fall Impact:* Air-dragged speed $v = 54\tanh(\sqrt{2gh}/54)$, breakfall (PLF) adds stopping distance, water stiffens at $v > 12\text{ m/s}$, $G = v^2/(2 g d_{\text{stop}})$ → generates `medical.js` trauma spec. Template C (`58 + 9.5*(eff - diff)`).

@@ -3124,6 +3124,127 @@ export async function queryGeminiForClinical({ apiKey, model = DEFAULT_AI_MODEL,
   };
 }
 
+/**
+ * Query Gemini to estimate real-world electronic security sensor type, circuit supervision,
+ * battery backup, alarm response mode, physical geometry/temperature, and recommended bypass
+ * method for any described alarm, motion sensor, camera, laser grid, or pressure/seismic detector.
+ */
+export async function queryGeminiForSecurityBypass({ apiKey, model = DEFAULT_AI_MODEL, query, fetchImpl = fetch }) {
+  const schema = {
+    type: 'OBJECT',
+    required: [
+      'targetName',
+      'sensorType',
+      'supervision',
+      'backupPower',
+      'alarmMode',
+      'method',
+      'ambientTempC',
+      'rangeM',
+      'crossingWidthM',
+      'crossingSpeedMs',
+      'sweepWindowSec',
+      'weightThresholdKg',
+      'lightCondition',
+      'notes'
+    ],
+    properties: {
+      targetName: { type: 'STRING', description: 'Concise descriptive name of the security sensor, camera, or alarm zone' },
+      sensorType: {
+        type: 'STRING',
+        enum: ['pir_motion', 'dual_tech_mw', 'cctv_optical', 'cctv_thermal', 'mag_reed_contact', 'glass_break', 'laser_ir_beam', 'pressure_seismic'],
+        description: 'Primary physical sensing mechanism'
+      },
+      supervision: {
+        type: 'STRING',
+        enum: ['unsupervised_nc', 'single_eol', 'dual_eol_tamper', 'wireless_supervised', 'encrypted_bus'],
+        description: 'Wiring supervision, RF heartbeat, or encrypted bus tier'
+      },
+      backupPower: {
+        type: 'STRING',
+        enum: ['mains_only', 'battery_ups'],
+        description: 'Whether the alarm/sensor survives a mains power breaker cut'
+      },
+      alarmMode: {
+        type: 'STRING',
+        enum: ['local_siren', 'silent_dispatch', 'mantrap_lockdown'],
+        description: 'Alarm response behavior when triggered'
+      },
+      method: {
+        type: 'STRING',
+        enum: ['recon_probe', 'stealth_traverse', 'sensor_mask_spoof', 'wiring_eol_bridge', 'video_loop_inject', 'jam_power_cut'],
+        description: 'Most realistic primary bypass approach'
+      },
+      ambientTempC: { type: 'NUMBER', description: 'Typical ambient temperature in Celsius (-40 to 55)' },
+      rangeM: { type: 'NUMBER', description: 'Typical sensor detection range or distance to operator in meters (0.5 to 250)' },
+      crossingWidthM: { type: 'NUMBER', description: 'Width of the covered zone to cross in meters (0.5 to 80)' },
+      crossingSpeedMs: { type: 'NUMBER', description: 'Typical operator crossing speed in m/s (0.05 to 8.0)' },
+      sweepWindowSec: { type: 'NUMBER', description: 'PTZ sweep blind window in seconds (0 if fixed sensor/camera)' },
+      weightThresholdKg: { type: 'NUMBER', description: 'Pressure mat load threshold in kg (1 to 150)' },
+      lightCondition: {
+        type: 'STRING',
+        enum: ['daylight_clear', 'dim_ir_led', 'bright_backlit_glare', 'pitch_dark_no_ir'],
+        description: 'Typical ambient lighting / glare state at the sensor zone'
+      },
+      notes: { type: 'STRING', description: 'Brief 1-2 sentence technical security assessment noting blind spots or tamper traps.' }
+    }
+  };
+
+  const systemText = [
+    'You are a physical security engineer and red-team penetration specialist populating an electronic security bypass calculator.',
+    'Given any described alarm sensor, CCTV camera, magnetic door contact, glass-break detector, laser tripgrid, or vault pressure/seismic sensor, estimate realistic physical parameters, wiring/bus supervision, battery UPS, alarm response, and recommended bypass approach.',
+    'Keep video_loop_inject strictly for cctv_optical or cctv_thermal; keep stealth_traverse away from mag_reed_contact and glass_break.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  const sensorType = cleanEnum(parsed?.sensorType, [
+    'pir_motion', 'dual_tech_mw', 'cctv_optical', 'cctv_thermal',
+    'mag_reed_contact', 'glass_break', 'laser_ir_beam', 'pressure_seismic'
+  ], 'pir_motion');
+  let method = cleanEnum(parsed?.method, [
+    'recon_probe', 'stealth_traverse', 'sensor_mask_spoof',
+    'wiring_eol_bridge', 'video_loop_inject', 'jam_power_cut'
+  ], 'recon_probe');
+  if (method === 'video_loop_inject' && sensorType !== 'cctv_optical' && sensorType !== 'cctv_thermal') {
+    method = 'sensor_mask_spoof';
+  }
+  if (method === 'stealth_traverse' && (sensorType === 'mag_reed_contact' || sensorType === 'glass_break')) {
+    method = 'sensor_mask_spoof';
+  }
+  const notes = String(parsed?.notes || '').trim().slice(0, 320);
+
+  return {
+    securityBypass: {
+      targetName: String(parsed?.targetName || cleanQuery).trim().slice(0, 96),
+      sensorType,
+      supervision: cleanEnum(parsed?.supervision, ['unsupervised_nc', 'single_eol', 'dual_eol_tamper', 'wireless_supervised', 'encrypted_bus'], 'single_eol'),
+      backupPower: cleanEnum(parsed?.backupPower, ['mains_only', 'battery_ups'], 'battery_ups'),
+      alarmMode: cleanEnum(parsed?.alarmMode, ['local_siren', 'silent_dispatch', 'mantrap_lockdown'], 'silent_dispatch'),
+      method,
+      ambientTempC: cleanNum(parsed?.ambientTempC, -40, 55, 20, 1),
+      rangeM: cleanNum(parsed?.rangeM, 0.5, 250, 8, 1),
+      crossingWidthM: cleanNum(parsed?.crossingWidthM, 0.5, 80, 4, 1),
+      crossingSpeedMs: cleanNum(parsed?.crossingSpeedMs, 0.05, 8.0, 0.4, 2),
+      sweepWindowSec: cleanNum(parsed?.sweepWindowSec, 0, 60, 0, 1),
+      weightThresholdKg: cleanNum(parsed?.weightThresholdKg, 1, 150, 20, 1),
+      lightCondition: cleanEnum(parsed?.lightCondition, ['daylight_clear', 'dim_ir_led', 'bright_backlit_glare', 'pitch_dark_no_ir'], 'dim_ir_led'),
+      notes
+    },
+    notes,
+    model: chosenModel
+  };
+}
+
+
 
 
 
