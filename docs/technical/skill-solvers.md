@@ -4,9 +4,15 @@
 
 ---
 
-## 1. Stealth, Visual Spotting & Noise Detection (`js/detection.js`)
+## 0. Generic Skill Check & Opposed Contest (`js/generic-skill.js`)
+* **Logistic Ad-Hoc Resolution (`evaluateGenericSkillCheck`, `resolveGenericSkillRoll`)**: Maps `effectiveSkill = clamp(scaleSkillValue(baseSkill - medPenalty), 1, 10)` against static `difficultyLevel` (`z = 0.48*(eff - diff) + 0.62`, `65%` at parity) or opposed `opponentSkill` (`z = 0.52*(eff - opp)`, `50%` at parity) via `100 / (1 + exp(-z))`, layering `GENERIC_PACING_MODS` (`-15%` to `+18%`), `GENERIC_TOOL_MODS` (`-18%` to `+18%`), and situational `%` modifiers (`±60%`) into `chancePct` (`[2..98]`), `critSuccessMax`, and `critFailMin`.
+
+---
+
+## 1. Stealth, Visual Spotting, Noise & Olfactory Detection (`js/detection.js`)
 * **Dual-Channel Visual Recognition (`computeVisualAtRange`)**: Combines visible-spectrum Beer–Lambert light/fog/concealment extinction (`AMBIENT_LIGHT_PRESETS`, `VISION_OPTIC_PRESETS`) and LWIR thermal contrast (`DET_THERMAL_STATE_PRESETS`, `irSigMult`, `irTrans`), Johnson-criterion angular clarity ($\text{mrad}$ scaled by day zoom and target silhouette area), movement contrast multipliers (`DET_PACE_PRESETS`), peripheral FOV arc weighting (`DET_ARC_PRESETS`), and stealth vs. perception hazard rate $\lambda_{\text{vis}}$ into window probability $P_{\text{spot}} = 1 - e^{-\lambda_{\text{vis}} t_{\text{obs}}}$ and mean recognition time $1/\lambda_{\text{vis}}$.
-* **Acoustic Attenuation & Masking (`computeAudioAtRange`)**: Propagates source sound levels $L_{1\text{m}}$ (or dynamic `footsteps` levels scaled by pace, ground surface, heavy gear rattle, and stealth skill) using spherical spreading $20\log_{10}(R)$, temperature/humidity-sensitive air absorption $\alpha_{\text{air}}(f) R$, foliage/wall insertion loss, and wind refraction (`DET_WIND_REL_PRESETS`), evaluating an independent ballistic Mach crack corridor when `hasMachCrack` is set. Compares earpro/TTS-adjusted received level against background noise floor (`SNR`) via a logistic detection curve, outputting hear chance, bearing error (`±deg`), max range, and unified `d100` roll-under verdict.
+* **Acoustic Attenuation & Masking (`computeAudioAtRange`)**: Propagates source sound levels $L_{1\text{m}}$ (or dynamic `footsteps` levels scaled by pace, ground surface, heavy gear rattle, and stealth skill) using spherical spreading $20\log_{10}(R)$, temperature/humidity-sensitive air absorption $\alpha_{\text{air}}(f) R$, foliage/wall insertion loss, and wind refraction (`DET_WIND_REL_PRESETS`), evaluating an independent ballistic Mach crack corridor when `hasMachCrack` is set. Compares earpro/TTS-adjusted received level against background noise floor (`SNR`) via a logistic detection curve, outputting hear chance, bearing error (`±deg`), and max range.
+* **Olfactory / Downwind Scent Channel (`computeOlfactoryAtRange`)**: Models species scent sensitivity (`canine 95 m`, `deer 75 m`, `human 1.5–5.5 m`) scaled by `SCENT_PROFILE_PRESETS` (`scent_masked 0.45×` to `heavy_sweat_blood 1.75×`, auto-derived from combatant `hygienePct`/`bloodstained`), wind alignment (`downwind 1.0`, `crosswind 0.45`, `upwind 0.08`), solid-wall blocking (`0.12×`), and perception skill, combining independently with visual and acoustic detection ($1 - (1-P_{\text{spot}})(1-P_{\text{hear}})(1-P_{\text{scent}})$).
 
 ---
 
@@ -86,7 +92,7 @@
 
 ## 10b. Clinical Medicine, Trauma Surgery & Skill-Gated Field First Aid (`js/clinical-medicine.js`)
 * **Field First Aid Skill Checks (`evaluateFieldTreatmentCheck`, `resolveFieldTreatmentRoll`)**: Maps every treatment in `TREATMENT_CATALOG` to baseline procedure difficulty (`1.8–5.8`), `selfAidPenPct`, `cannotSelfApply` (`cprDefib`), and kit multipliers (`FIELD_KIT_TIERS`), plus collapsed-vein IV penalties in ATLS Class III/IV shock. Resolves `roll <= chancePct` (`quality = 1.0`), `chancePct < roll <= chancePct + 18` (`quality = 0.55`, scaled inside `recomputeVitalsSnapshot()` and `stepCombatantPhysiology()` via `med.treatmentQuality`), and invasive critical fails (`>= 96`).
-* **Aid Station, Hospital Surgery & Internal Medicine (`evaluateClinicalScenario`, `resolveClinicalProcedureRoll`, `applyClinicalOutcomeToCombatant`)**: Supports both `mode: 'trauma'` (10 surgical procedures in `CLINICAL_PROCEDURES` against facility sterility, anesthesia, blood support, antibiotics, team size, **Medical Era**, and the **Lethal Triad**) and `mode: 'disease'` (16 profiles in `CLINICAL_DISEASE_PROFILES` linked to `CONDITION_CATALOG` in `js/conditions.js`, evaluating pharmacological match across `CLINICAL_THERAPY_TIERS`, `CLINICAL_DIAGNOSTIC_TIERS`, onset delay, dehydration, radiation Gy, untreated vs. treated mortality, and contagion advisories), committing repairs, condition cures/downgrades, antidote reversal, rehydration, or complications straight back to `combatant.medical`, plus dual-mode `queryGeminiForClinical()` in `js/ai-fill.js`.
+* **Aid Station, Hospital Surgery & Internal Medicine (`evaluateClinicalScenario`, `resolveClinicalProcedureRoll`, `applyClinicalOutcomeToCombatant`)**: Supports both `mode: 'trauma'` (10 surgical procedures in `CLINICAL_PROCEDURES` against facility sterility, anesthesia, blood support, antibiotics, team size, **Medical Era**, **Lethal Triad**, and unwashed/bloodstained skin-prep `postOpSepsisPct` elevation, scrubbing `bloodstained = false` and `hygienePct >= 75` upon clinical completion) and `mode: 'disease'` (16 profiles in `CLINICAL_DISEASE_PROFILES` linked to `CONDITION_CATALOG` in `js/conditions.js`, evaluating pharmacological match across `CLINICAL_THERAPY_TIERS`, `CLINICAL_DIAGNOSTIC_TIERS`, onset delay, dehydration, radiation Gy, untreated vs. treated mortality, and contagion advisories), committing repairs, condition cures/downgrades, antidote reversal, rehydration, or complications straight back to `combatant.medical`, plus dual-mode `queryGeminiForClinical()` in `js/ai-fill.js`.
 
 ---
 
@@ -97,7 +103,7 @@
 ---
 
 ## 12. Hunting, Snaring & Trapping (`js/hunting.js`)
-* **Scent Cone, Lethality & Traplines (`evaluateHuntingScenario`)**: Models downwind scent reach (`scentReachM`) across `HUNT_WIND_ANGLE_PRESETS`, ground-noise stalk vs. zero-motion stand ambush, `Broadhead` bleeding equivalence vs. ballistic shock KE and small-game overkill meat loss (`meatLossFrac`), and multi-trap binomial catch odds ($1 - (1-p)^N$) with quarry size-class trapping gates (`trapSizeBlocked`).
+* **Scent Cone, Lethality & Traplines (`evaluateHuntingScenario`)**: Models downwind scent reach (`scentReachM`) across `HUNT_WIND_ANGLE_PRESETS` and `SCENT_PROFILE_PRESETS` (`0.45×–1.75×`, auto-derived from hunter hygiene/bloodstains), ground-noise stalk vs. zero-motion stand ambush, `Broadhead` bleeding equivalence vs. ballistic shock KE and small-game overkill meat loss (`meatLossFrac`), and multi-trap binomial catch odds ($1 - (1-p)^N$) with quarry size-class trapping gates (`trapSizeBlocked`).
 * **Butcher Yield & Spoilage (`applyHuntingRoll`)**: Converts harvested `liveMassKg * edibleFrac` into edible weight (`kg`), total `kcal`, 300 g cooked portion reference (`kcal`, `waterMl`), exponential temperature spoilage windows (`rawSafeHours`), and smoked shelf-life (`smokedShelfDays`), plus `queryGeminiForHunting()`.
 
 ---
@@ -155,7 +161,12 @@
 ---
 
 ## 22. Interrogation & Intelligence Elicitation (`js/interrogation.js`)
-* **Erosion vs. Distortion (`evaluateInterrogationScenario`, `applyInterrogationRound`)**: Computes session `breakTalkPct` (boosted by `resistancePct` erosion and SUE `solid_dossier` proof) separately from conditional `trueIntelPct` (penalized by `harsh_coercion` × `uninformedFabricationRisk`), resolving dual `Break` + `Truth` `d100` rolls into **Verified True Intel** vs. **False Confession / Bad Intel**, plus `queryGeminiForInterrogation()`.
+* **Erosion vs. Distortion (`evaluateInterrogationScenario`, `applyInterrogationRound`)**: Computes session `breakTalkPct` (boosted by `resistancePct` erosion, `subjectSoiledDeprived` `+8%`, and SUE `solid_dossier` proof) separately from conditional `trueIntelPct` (penalized by `harsh_coercion` × `uninformedFabricationRisk` and `subjectSoiledDeprived` `-10%`), resolving dual `Break` + `Truth` `d100` rolls into **Verified True Intel** vs. **False Confession / Bad Intel**, plus `queryGeminiForInterrogation()`.
+
+---
+
+## 23. Personal Hygiene, Clothing Style, Appearance & Scent Engine (`js/appearance.js`)
+* **Single-Source Presentation & Derivation**: Stores `outfitStyle` (`OUTFIT_STYLE_PRESETS`) and `appearanceTrait` (`APPEARANCE_TRAIT_PRESETS`) on each combatant alongside live `medical.survival.hygienePct` (`0–100%`) and `bloodstained`. `resolveCombatantAppearance()` classifies live cleanliness (`HYGIENE_TIERS` with `hygieneSepsisMult` `1.0–1.45×`), while `deriveDeceptionPresentation()`, `deriveNegotiationPresentation()`, `deriveCoercionPresence()`, and `deriveScentProfile()` auto-populate attire/presence/odor selectors when pulling an operator into Deception, Negotiation, Coercion, Interrogation, Hunting, or Stealth/Detection.
 
 ---
 [← Medical & Visibility](medical-and-visibility.md) · [Technical Index](../../TECHNICAL.md)

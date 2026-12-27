@@ -37,6 +37,7 @@ import { BODY_ARMOR_PRESETS, HELMET_PRESETS, coversArrayToMode } from '../termin
 import { PPE_PROTECTION_PRESETS } from '../hazards.js';
 import { computePhysicalProfile } from '../physique.js';
 import { computeCombatantInventorySummary } from '../inventory.js';
+import { OUTFIT_STYLE_PRESETS, APPEARANCE_TRAIT_PRESETS, resolveCombatantAppearance } from '../appearance.js';
 import { MARTIAL_ARTS_CATALOG, normalizeMartialArtsList } from '../martial-arts.js';
 import { populateVisionOpticSelect } from './tracker.js';
 
@@ -393,6 +394,8 @@ function buildSheetHeroData(activeTab, formEl, db, currentItem) {
       const wCnt = currentItem.medical?.wounds?.length || 0;
       const cCnt = currentItem.medical?.conditions?.length || 0;
       metrics.push({ label: 'Status', val: wCnt > 0 || cCnt > 0 ? `${wCnt}W / ${cCnt}C` : 'Healthy' });
+      const ap = resolveCombatantAppearance(currentItem);
+      metrics.push({ label: 'Hygiene', val: `${ap.hygienePct}%${ap.bloodstained ? ' (Blood)' : ''}` });
     }
   } else if (activeTab === 'weapons') {
     const cat = str('weaponCategory', 'firearm');
@@ -723,6 +726,8 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   if (activeTab === 'characters') {
     const spSel = formEl.querySelector('[name="species"]');
     const stanceSel = formEl.querySelector('[name="stance"]');
+    const outfitSel = formEl.querySelector('[name="outfitStyle"]');
+    const appearSel = formEl.querySelector('[name="appearanceTrait"]');
     const wpnSel = formEl.querySelector('[name="weaponId"]');
     const ammoSel = formEl.querySelector('[name="ammoId"]');
     const meleeSel = formEl.querySelector('[name="meleeWeaponId"]');
@@ -740,6 +745,8 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
     const shieldPresetSel = formEl.querySelector('[name="energyShieldPreset"]');
     if (spSel) Object.entries(getAllSpeciesCatalog()).forEach(([k, s]) => spSel.add(new Option(s.label, k)));
     if (stanceSel) Object.entries(HUMAN_STANCE_PRESETS).forEach(([k, st]) => stanceSel.add(new Option(st.label, k)));
+    if (outfitSel) Object.values(OUTFIT_STYLE_PRESETS).forEach((o) => outfitSel.add(new Option(o.label, o.key)));
+    if (appearSel) Object.values(APPEARANCE_TRAIT_PRESETS).forEach((a) => appearSel.add(new Option(a.label, a.key)));
     if (wpnSel) {
       wpnSel.add(new Option('None (No Firearm)', ''));
       db.weapons.forEach((w) => wpnSel.add(new Option(w.name, w.id)));
@@ -819,7 +826,7 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
 
   const firstWeapon = db.weapons.at(0) || null;
   const defaults = {
-    characters: { name: '', species: 'human', stance: 'auto', weaponId: firstWeapon?.id ?? '', ammoId: db.ammo.at(0)?.id ?? '', ammoInMag: firstWeapon ? (Number.isFinite(firstWeapon.magCapacity) ? firstWeapon.magCapacity : 30) : '', meleeWeaponId: db.meleeWeapons?.find((m) => m.id !== 'mwpn_unarmed' && m.era !== 'natural')?.id || 'mwpn_unarmed', shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, luckMax: 0, isMook: false, mountId: '', zeroRangeM: 50, skill: 5, marksmanship: 5, archerySkill: 5, meleeSkill: 5, throwSkill: 5, magicSkill: 5, strength: 5, agility: 5, endurance: 5, muzzleDevice: 'none', weaponOptic: 'standard', stockMod: 'standard', gripMod: 'standard', underbarrel: 'none', glAmmoId: '', glRoundsLeft: 1, choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none', ppeGear: 'none', traitBloodless: false, traitPainless: false, traitNonBreathing: false, traitStunImmune: false, traitRegenPerHour: 0, energyShieldPreset: 'none' },
+    characters: { name: '', species: 'human', stance: 'auto', outfitStyle: 'work_field', appearanceTrait: 'unremarkable', weaponId: firstWeapon?.id ?? '', ammoId: db.ammo.at(0)?.id ?? '', ammoInMag: firstWeapon ? (Number.isFinite(firstWeapon.magCapacity) ? firstWeapon.magCapacity : 30) : '', meleeWeaponId: db.meleeWeapons?.find((m) => m.id !== 'mwpn_unarmed' && m.era !== 'natural')?.id || 'mwpn_unarmed', shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, luckMax: 0, isMook: false, mountId: '', zeroRangeM: 50, skill: 5, marksmanship: 5, archerySkill: 5, meleeSkill: 5, throwSkill: 5, magicSkill: 5, strength: 5, agility: 5, endurance: 5, muzzleDevice: 'none', weaponOptic: 'standard', stockMod: 'standard', gripMod: 'standard', underbarrel: 'none', glAmmoId: '', glRoundsLeft: 1, choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none', ppeGear: 'none', traitBloodless: false, traitPainless: false, traitNonBreathing: false, traitStunImmune: false, traitRegenPerHour: 0, energyShieldPreset: 'none' },
     weapons: { name: '', weaponCategory: 'firearm', energyWeaponType: 'none', isBlackPowder: false, hands: '', launcherCaliber: '40x46', bowProfile: 'recurve', drawWeightLbs: 70, drawLengthIn: 29, braceHeightIn: 6.5, bowEfficiency: 0.78, virtualMassGrains: 220, sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0, massKg: 3.8, cyclicRpm: 600, magCapacity: 30 },
     ammo: { name: '', materialTag: 'none', energyWeaponType: 'none', beamPowerKw: '', empYieldKj: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, pelletCount: 1, boreDiameterMm: 0, wadMassGrains: 0, patternModifier: 1.0, ballisticCoefficient: 0.505, dragModel: 'G1', bulletType: 'FMJ', tipAreaMm2: 14.0, bladeWidthMm: 26.0, caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
     meleeWeapons: { name: '', era: 'modern', grip: '1h', materialTag: 'none', massKg: 0.5, lengthM: 0.45, balancePct: 0.5, reachMinM: 0.25, reachMaxM: 1.25, parryRating: 0.65, swingDamageType: 'cut', swingContactLenCm: 8.5, thrustDamageType: 'pierce', thrustTipAreaMm2: 5.5 },

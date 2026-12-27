@@ -158,6 +158,7 @@ export function createDefaultInterrogationState() {
     evidence: p.evidence,
     interpreterBarrier: p.interpreterBarrier,
     subjectWounded: p.subjectWounded,
+    subjectSoiledDeprived: false,
     timeUrgent: p.timeUrgent,
     interrogatorSkill: 6,
     resistancePct: 100,
@@ -185,6 +186,7 @@ export function normalizeInterrogationState(raw) {
     evidence: INTERR_EVIDENCE_TIERS[raw.evidence] ? raw.evidence : def.evidence,
     interpreterBarrier: Boolean(raw.interpreterBarrier),
     subjectWounded: Boolean(raw.subjectWounded),
+    subjectSoiledDeprived: Boolean(raw.subjectSoiledDeprived),
     timeUrgent: Boolean(raw.timeUrgent),
     interrogatorSkill: num(raw.interrogatorSkill, def.interrogatorSkill, 1, 10),
     resistancePct: Math.round(num(raw.resistancePct, 100, 0, 100)),
@@ -203,15 +205,17 @@ export function evaluateInterrogationScenario(rawState) {
 
   const langPen = st.interpreterBarrier ? 12 : 0;
   const woundTalkShift = st.subjectWounded ? (app.isCoercive ? 12 : -6) : 0;
+  const hygieneTalkBoost = st.subjectSoiledDeprived ? 8 : 0;
+  const hygieneAccPen = st.subjectSoiledDeprived ? 10 : 0;
   const rushPen = st.timeUrgent && !app.isCoercive ? 10 : 0;
   const erosionBonus = Math.round((100 - st.resistancePct) * 0.35);
 
-  const rawBreak = 32 + st.interrogatorSkill * 4.6 + app.breakMod + evi.modPct + erosionBonus + woundTalkShift - sub.resMod - langPen - rushPen;
+  const rawBreak = 32 + st.interrogatorSkill * 4.6 + app.breakMod + evi.modPct + erosionBonus + woundTalkShift + hygieneTalkBoost - sub.resMod - langPen - rushPen;
   const breakTalkPct = Math.round(clamp(rawBreak, 5, 96));
 
   // Intel Accuracy when subject speaks: non-coercive + evidence = high accuracy; harsh pain + bystander = wild fabrication!
   const coercionDistort = Math.round(sub.uninformedFabricationRisk * app.falseConfMult * (st.subjectWounded && app.isCoercive ? 1.25 : 1.0));
-  const rawAcc = 56 + st.interrogatorSkill * 2.4 + app.accuracyBonus + evi.accMod - coercionDistort - (st.interpreterBarrier ? 10 : 0);
+  const rawAcc = 56 + st.interrogatorSkill * 2.4 + app.accuracyBonus + evi.accMod - coercionDistort - hygieneAccPen - (st.interpreterBarrier ? 10 : 0);
   const trueIntelPct = Math.round(clamp(rawAcc, 8, Math.min(97, sub.maxTrueKnowledgePct + 10)));
   const falseConfessionRiskPct = 100 - trueIntelPct;
   const netActionablePct = Math.round((breakTalkPct * trueIntelPct) / 100);

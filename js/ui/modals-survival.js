@@ -139,7 +139,8 @@ export function renderSurvivalModal(db, selectedCombatantId, onSelectCombatant) 
 
       nameEl.textContent = c.name || c.id;
       subEl.textContent = isDead ? 'DEAD / KIA' : (isUncon ? 'UNCONSCIOUS' : `${Math.round(c.massKg || 78)} kg • Skill ${Math.round(eff.effectiveSkill)}/${c.skill}`);
-      clothTd.textContent = `${clothSpec.clo.toFixed(2)} clo`;
+      clothTd.textContent = `${clothSpec.clo.toFixed(2)} clo • ${st.hygieneLabel} (${st.hygienePct}%)`;
+      setToneClass(clothTd, st.hygieneTone);
       kcalTd.textContent = `${st.kcalReserve} kcal (${st.hungerLabel})`;
       hydrTd.textContent = `${st.dehydrationPct.toFixed(1)}% (${st.thirstLabel})`;
       sleepTd.textContent = `${st.awakeHours.toFixed(1)}h / Debt ${st.sleepDebtHours.toFixed(1)}h (${st.sleepLabel})`;
@@ -167,7 +168,7 @@ export function renderSurvivalModal(db, selectedCombatantId, onSelectCombatant) 
     setText('surv-selected-title', cfg.applyToAll ? `Rest, Shelter Care & Clothing (Applying to All Alive)` : `Rest, Shelter Care & Clothing — ${selected.name}`);
     setText(
       'surv-selected-summary',
-      `${selected.name}: ${st.hungerLabel} (${st.kcalReserve} kcal) • ${st.thirstLabel} (${st.dehydrationPct.toFixed(1)}% deh) • Awake ${st.awakeHours.toFixed(1)}h (Debt ${st.sleepDebtHours.toFixed(1)}h) • Core ${st.coreTempC.toFixed(1)} °C, Wet ${st.wetnessPct}%, Frostbite ${st.frostbitePct}% • Eff. Skill ${Math.round(eff.effectiveSkill)}/${selected.skill}, Eff. Str ${eff.effectiveStrength.toFixed(1)}/${selected.strength}`
+      `${selected.name}: ${st.hungerLabel} (${st.kcalReserve} kcal) • ${st.thirstLabel} (${st.dehydrationPct.toFixed(1)}% deh) • Hygiene: ${st.hygieneLabel} (${st.hygienePct}%${st.bloodstained ? ', Bloodstained' : ''}) • Awake ${st.awakeHours.toFixed(1)}h (Debt ${st.sleepDebtHours.toFixed(1)}h) • Core ${st.coreTempC.toFixed(1)} °C, Wet ${st.wetnessPct}%, Frostbite ${st.frostbitePct}% • Eff. Skill ${Math.round(eff.effectiveSkill)}/${selected.skill}, Eff. Str ${eff.effectiveStrength.toFixed(1)}/${selected.strength}`
     );
   } else {
     setText('surv-selected-summary', 'No combatant selected.');

@@ -4,6 +4,9 @@
  * trust baseline, hardball walk-away risk, and multi-round concession/patience dynamics.
  */
 
+import { NEG_PRESENTATION_PRESETS } from './appearance.js';
+export { NEG_PRESENTATION_PRESETS };
+
 function clamp(val, min, max) {
   return Math.min(max, Math.max(min, val));
 }
@@ -176,6 +179,7 @@ export function createDefaultNegotiationState() {
     trust: p.trust,
     tactic: p.tactic,
     negotiatorSkill: 6,
+    presentation: 'neat_neutral',
     visiblyImpaired: false,
     ourCurrentOffer: p.ourOpening,
     theirCurrentOffer: p.theirOpening,
@@ -214,6 +218,7 @@ export function normalizeNegotiationState(raw) {
     trust: NEG_TRUST_PRESETS[raw.trust] ? raw.trust : def.trust,
     tactic: NEG_TACTIC_PRESETS[raw.tactic] ? raw.tactic : def.tactic,
     negotiatorSkill: num(raw.negotiatorSkill, def.negotiatorSkill, 1, 10),
+    presentation: NEG_PRESENTATION_PRESETS[raw.presentation] ? raw.presentation : def.presentation,
     visiblyImpaired: Boolean(raw.visiblyImpaired),
     ourCurrentOffer: num(raw.ourCurrentOffer, ourOpen, 0, 1e7),
     theirCurrentOffer: num(raw.theirCurrentOffer, theirOpen, 0, 1e7),
@@ -265,14 +270,15 @@ export function evaluateNegotiationScenario(rawState) {
     : Math.max(0, st.ourCurrentOffer - effTheirLimit) / Math.max(1, effTheirLimit);
   const extremeAnchorPen = anchorStretch > 0.35 ? Math.round(clamp((anchorStretch - 0.35) * 28, 0, 22)) : 0;
 
-  const rawRoundPct = 42 + st.negotiatorSkill * 4.8 + netLeverageMod + urg.modPct + tr.modPct + tac.modPct - impairPen - impassePen - extremeAnchorPen;
+  const pres = NEG_PRESENTATION_PRESETS[st.presentation] || NEG_PRESENTATION_PRESETS.neat_neutral;
+  const rawRoundPct = 42 + st.negotiatorSkill * 4.8 + netLeverageMod + urg.modPct + tr.modPct + tac.modPct + pres.modPct - impairPen - impassePen - extremeAnchorPen;
   const roundSuccessPct = (st.status === 'walked' || !hasZopa)
     ? (st.status === 'walked' ? 0 : Math.round(clamp(rawRoundPct, 4, 34)))
     : Math.round(clamp(rawRoundPct, 8, 96));
 
   // Walk-away snap probability on pushed failure / hardball
   const walkAwayRiskPct = Math.round(clamp(
-    8 + tr.walkRiskAdd + tac.walkRiskAdd + (theirB.powerScore > 0 ? 10 : 0) + (extremeAnchorPen * 0.8) + ((100 - st.patiencePct) * 0.35),
+    8 + tr.walkRiskAdd + tac.walkRiskAdd + pres.walkRiskAdd + (theirB.powerScore > 0 ? 10 : 0) + (extremeAnchorPen * 0.8) + ((100 - st.patiencePct) * 0.35),
     2,
     88
   ));

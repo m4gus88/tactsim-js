@@ -1,4 +1,5 @@
 import { computeEffectiveCapabilities } from '../medical.js';
+import { deriveNegotiationPresentation } from '../appearance.js';
 import {
   createDefaultNegotiationState,
   normalizeNegotiationState,
@@ -77,7 +78,7 @@ export function bindNegotiationModalEvents() {
   [
     'neg-name', 'neg-direction', 'neg-unit', 'neg-sweetener', 'neg-our-open',
     'neg-our-walk', 'neg-their-open', 'neg-their-walk', 'neg-our-batna',
-    'neg-their-batna', 'neg-urgency', 'neg-trust', 'neg-tactic', 'neg-skill',
+    'neg-their-batna', 'neg-urgency', 'neg-trust', 'neg-tactic', 'neg-skill', 'neg-presentation',
     'neg-our-curr', 'neg-their-curr', 'neg-impaired'
   ].forEach((id) => {
     document.getElementById(id)?.addEventListener('change', () => syncFromDom());
@@ -94,6 +95,7 @@ export function bindNegotiationModalEvents() {
 
     db.negotiationCalc = normalizeNegotiationState(Object.assign({}, db.negotiationCalc, {
       negotiatorSkill: Math.max(1, Math.min(10, Math.round(eff.effectiveSkill * 10) / 10)),
+      presentation: deriveNegotiationPresentation(op),
       visiblyImpaired: Boolean(impaired)
     }));
     renderWithNegotiator();

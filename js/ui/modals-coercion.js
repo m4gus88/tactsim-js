@@ -3,6 +3,7 @@ import {
   COERCION_MORALE_TIERS,
   COERCION_COMPLIANCE_COSTS,
   COERCION_ESCAPE_ROUTES,
+  COERCION_PRESENCE_PRESETS,
   COERCION_SCENARIO_PRESETS,
   normalizeCoercionState,
   evaluateCoercionScenario
@@ -27,6 +28,7 @@ function ensureCoercionSelectsPopulated() {
   fillSelectFromMap('crc-morale', COERCION_MORALE_TIERS);
   fillSelectFromMap('crc-cost', COERCION_COMPLIANCE_COSTS);
   fillSelectFromMap('crc-escape', COERCION_ESCAPE_ROUTES);
+  fillSelectFromMap('crc-presence', COERCION_PRESENCE_PRESETS);
   crcSelectsPopulated = true;
 }
 
@@ -82,7 +84,8 @@ export function readCoercionModalInputs(prevState = null, { presetChanged = fals
     targetWoundedShock: valChk('crc-target-wound', base.targetWoundedShock),
     targetArmed: valChk('crc-target-armed', base.targetArmed),
     enforcerSkill: valNum('crc-skill', base.enforcerSkill),
-    enforcerStrength: valNum('crc-strength', base.enforcerStrength)
+    enforcerStrength: valNum('crc-strength', base.enforcerStrength),
+    aggressorPresence: valStr('crc-presence', base.aggressorPresence)
   }));
 }
 
@@ -118,6 +121,7 @@ export function renderCoercionModal(rawState, operatorName = null) {
   setChk('crc-target-armed', st.targetArmed);
   setVal('crc-skill', st.enforcerSkill);
   setVal('crc-strength', st.enforcerStrength);
+  setVal('crc-presence', st.aggressorPresence);
 
   const badge = document.getElementById('crc-verdict-badge');
   if (badge) {

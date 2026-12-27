@@ -39,6 +39,7 @@ import {
   toggleLimbAmputation
 } from '../medical.js';
 import { resolveFieldTreatmentRoll } from '../clinical-medicine.js';
+import { deriveScentProfile } from '../appearance.js';
 import { classifyActionDomain, isAimActionItem } from '../inventory.js';
 import {
   DECISION_CONTEXT_PRESETS,
@@ -740,6 +741,7 @@ export function bindCharModalsEvents() {
       const mv = subj.moveQueue?.at(0);
       cur.pace = mv?.type === 'waypoint' ? (mv.pace === 'sprint' ? 'sprint' : mv.pace === 'tactical' ? 'tactical' : 'walk') : 'stationary';
       cur.heavyGearRattle = Boolean(subj.bodyArmor && subj.bodyArmor !== 'none' && subj.bodyArmor !== 'kevlar_iiia');
+      cur.subjectOdor = deriveScentProfile(subj);
       const subjLauncher = resolveCombatantLauncherSetup(subj, db.weapons);
       if (subj.muzzleDevice === 'suppressor') {
         cur.noiseSource = 'suppressed_super';

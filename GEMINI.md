@@ -29,7 +29,8 @@ tactsim-js/
 │   ├── melee.html                # Dedicated Melee & Close-Quarters Grappling dock panel (Standing Exchange & Clinch/Ground)
 │   ├── timeline.html             # Collapsible Action Timeline drawer + swimlane/chip templates
 │   └── modals/                   # Modular modal partials + skills/ standalone skill-solver modals + form <template>s
-│       ├── data-manager.html     # Data Manager modal (with Target/Vehicle Types, AI Autofill & global Delete All Data) & entity form <template>s
+│       ├── data-manager.html     # Full-screen Data Manager workbench (Character Sheet, Gear Jump Links, Target/Vehicle Types, AI Autofill & global Delete All Data) & entity form <template>s
+│       ├── ai-setup.html         # Full-scene AI Encounter & Vehicle Chase Setup modal (Gemini, with protected PC selection)
 │       ├── silhouette-studio.html # Interactive multi-angle SVG vector silhouette, organ anatomy & vehicle armor studio
 │       ├── settings.html         # Global Realism & Difficulty Settings modal (9 sliders, 4 presets, selective JSON transfer)
 │       ├── notebook.html         # GM Notebook modal (notes, categories, pins, clock timestamps & JSON export/import)
@@ -42,7 +43,7 @@ tactsim-js/
 │       ├── survival.html         # Survival Metabolism, Hydration, Sleep & Extreme Climate modal (with Gemini Nutrition Lookup)
 │       ├── atmosphere.html       # Environment & Atmosphere modal
 │       ├── magic.html            # Fantasy / Alchemy Spellcasting modal (gated by `enabledFeatures.fantasyRules`)
-│       └── skills/               # Standalone skill-solver modals (detection.html, lockpicking.html, hotwiring.html, comms.html, climbing.html, swimming.html, eod.html, breaching.html, tracking.html, forensics.html, firestarting.html, hunting.html, fishing.html, gathering.html, water-sourcing.html, shelter.html, navigation.html, crafting.html, negotiation.html, deception.html, coercion.html, interrogation.html)
+│       └── skills/               # Standalone skill-solver modals (generic-skill.html, detection.html, lockpicking.html, hotwiring.html, comms.html, hacking.html, clinical-medicine.html, climbing.html, swimming.html, eod.html, breaching.html, tracking.html, forensics.html, firestarting.html, hunting.html, fishing.html, gathering.html, water-sourcing.html, shelter.html, navigation.html, crafting.html, negotiation.html, deception.html, coercion.html, interrogation.html)
 ├── assets/
 │   └── silhouettes/              # Subdirectories by species (human/, canine/, feline/, boar/, bear/, deer/, horse/) with 8 directional SVGs per pose (shooter, melee-1h/2h/shield, crouched-melee, standing, prone, reared)
 ├── css/                          # Modular dark tactical stylesheets (#12161b bg, #1b2128 panels, #d99b38 amber)
@@ -78,10 +79,14 @@ tactsim-js/
     ├── melee-exchange.js         # Dynamic 2D map footwork, wall-cornering, multi-fighter flank/overload, Initiative & Stop-Hit/Double-Hit
     ├── grappling.js              # 1v1 & 2v1 clinch clusters, position ladder, 2-on-1 weapon pinning, takedowns & clock chokes/locks
     ├── burns.js                  # Stoll–Chianta/Henriques thermal burn dose, TBSA %, Parkland leak & Modified Baux solver
-    ├── detection.js              # Standalone Stealth / Spotting & Acoustic Detection solver
+    ├── generic-skill.js          # Standalone Generic Skill Check & Opposed Contest solver (logistic d100)
+    ├── appearance.js             # Personal Hygiene, Clothing Style, Grooming/Looks & Scent Profile engine (zero DOM)
+    ├── detection.js              # Standalone Stealth / Spotting, Acoustic & Downwind Olfactory Detection solver
     ├── lockpicking.js            # Standalone Lockpicking & Mechanical Bypass solver (with Gemini AI Lock Autofill)
     ├── hotwiring.js              # Standalone Vehicle Hotwiring & Electronic Ignition Bypass solver (with Gemini AI Vehicle Autofill)
     ├── comms.js                  # Standalone Radio Comms, Drone Links & EW Jamming / SIGINT DF solver (with Gemini AI Radio/Drone Autofill)
+    ├── hacking.js                # Standalone Hacking, Cyber Intrusion & KDF Hash Cracking solver (with Gemini AI Target Autofill)
+    ├── clinical-medicine.js      # Skill-gated Field First Aid, Aid Station / OR Trauma Surgery (10 procedures) & Disease/Internal Medicine (16 profiles) solver (with Gemini AI Case Autofill)
     ├── climbing.js               # Standalone Climbing, Rappelling, Rope Rigging & Direct Fall Trauma solver (with Gemini AI Route Autofill)
     ├── swimming.js               # Standalone Swimming, River Crossing & Cold-Water Survival solver (with Gemini AI Waterway Autofill)
     ├── eod.js                    # Standalone EOD, Booby-Trap Disarming & Explosive Rigging solver (with Gemini AI Ordnance Autofill + Blast/Map integration)

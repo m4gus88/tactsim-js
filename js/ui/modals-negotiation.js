@@ -4,6 +4,7 @@ import {
   NEG_URGENCY_PRESETS,
   NEG_TRUST_PRESETS,
   NEG_TACTIC_PRESETS,
+  NEG_PRESENTATION_PRESETS,
   NEG_SCENARIO_PRESETS,
   normalizeNegotiationState,
   evaluateNegotiationScenario
@@ -30,6 +31,7 @@ function ensureNegSelectsPopulated() {
   fillSelectFromMap('neg-urgency', NEG_URGENCY_PRESETS);
   fillSelectFromMap('neg-trust', NEG_TRUST_PRESETS);
   fillSelectFromMap('neg-tactic', NEG_TACTIC_PRESETS);
+  fillSelectFromMap('neg-presentation', NEG_PRESENTATION_PRESETS);
   negSelectsPopulated = true;
 }
 
@@ -95,6 +97,7 @@ export function readNegotiationModalInputs(prevState = null, { presetChanged = f
     trust: valStr('neg-trust', base.trust),
     tactic: valStr('neg-tactic', base.tactic),
     negotiatorSkill: valNum('neg-skill', base.negotiatorSkill),
+    presentation: valStr('neg-presentation', base.presentation),
     ourCurrentOffer: valNum('neg-our-curr', base.ourCurrentOffer),
     theirCurrentOffer: valNum('neg-their-curr', base.theirCurrentOffer),
     visiblyImpaired: valChk('neg-impaired', base.visiblyImpaired)
@@ -135,6 +138,7 @@ export function renderNegotiationModal(rawState, operatorName = null) {
   setVal('neg-trust', st.trust);
   setVal('neg-tactic', st.tactic);
   setVal('neg-skill', st.negotiatorSkill);
+  setVal('neg-presentation', st.presentation);
   setVal('neg-our-curr', st.ourCurrentOffer);
   setVal('neg-their-curr', st.theirCurrentOffer);
   setChk('neg-impaired', st.visiblyImpaired);

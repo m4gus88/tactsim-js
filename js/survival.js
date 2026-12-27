@@ -13,6 +13,7 @@ import {
   stepThermalBalanceSec
 } from './medical.js';
 import { addOrUpdateCondition, computeConditionsAggregate, stepConditionsOverHours } from './conditions.js';
+import { getHygieneTierFromValues } from './appearance.js';
 
 function clamp(val, min, max) {
   return Math.min(max, Math.max(min, val));
@@ -128,6 +129,8 @@ export function computeSurvivalStatusLabels(combatant) {
     thermalTone = 'warn';
   }
 
+  const hygSpec = getHygieneTierFromValues(s.hygienePct, s.bloodstained);
+
   return {
     kcalReserve: Math.round(s.kcalReserve),
     dehydrationPct: round1(s.dehydrationPct),
@@ -137,6 +140,10 @@ export function computeSurvivalStatusLabels(combatant) {
     coreTempC: round1(coreC),
     wetnessPct: Math.round(med.wetnessPct || 0),
     clothing: s.clothing,
+    hygienePct: Math.round(s.hygienePct ?? 90),
+    bloodstained: Boolean(s.bloodstained),
+    hygieneLabel: hygSpec.label,
+    hygieneTone: hygSpec.tone,
     hungerLabel, hungerTone,
     thirstLabel, thirstTone,
     sleepLabel, sleepTone,
@@ -257,7 +264,13 @@ export function stepCombatantSurvivalHours(combatant, {
       }
     }
 
-    // 6. Extended Rest Fatigue Clear & Wound Healing
+    // 6. Hygiene / Clothing Soiling Decay (sweat, march grit, armor heat)
+    const baseDirtPerHr = actSpec.isSleep ? 0.35 : actSpec.key === 'camp_rest' ? 0.75 : actSpec.key === 'patrol_march' ? 2.1 : 3.8;
+    const heatSweatMult = (environment?.tempC ?? 18) >= 27 ? 1.45 : 1.0;
+    const armorSweatMult = surv.clothing === 'heavy_armor_kit' ? 1.35 : 1.0;
+    surv.hygienePct = clamp((surv.hygienePct ?? 90) - baseDirtPerHr * heatSweatMult * armorSweatMult * dtH, 0, 100);
+
+    // 7. Extended Rest Fatigue Clear & Wound Healing
     if (med.fatigue) {
       med.fatigue.adrenalinePct = Math.max(0, (med.fatigue.adrenalinePct || 0) - 25 * dtH);
       med.fatigue.oxygenDebtPct = 0;
@@ -312,6 +325,7 @@ export function stepCombatantSurvivalHours(combatant, {
     const cleanMult = med.treatments?.deconWash ? 0.40 : (med.treatments?.hemostaticPacking ? 0.72 : 1.0);
     const hazMult = gs.hazardSeverityScale ?? 1.0;
     const dampMult = (med.wetnessPct || 0) >= 40 ? 1.25 : 1.0;
+    const hygieneSepsisMult = getHygieneTierFromValues(surv.hygienePct, surv.bloodstained).sepsisMult;
 
     med.wounds.forEach((w) => {
       if (w.healed) return;
@@ -325,7 +339,7 @@ export function stepCombatantSurvivalHours(combatant, {
       else if ((w.totalEnergyDepositedJ || 0) < 40 && (w.totalBleedMlSec || 0) < 0.25) contam = 0.35;
       if (w.cleansed) contam *= 0.45;
 
-      const addProg = hours * 3.8 * contam * cleanMult * dampMult * eraSpec.sepsisRiskMult * hazMult;
+      const addProg = hours * 3.8 * contam * cleanMult * dampMult * hygieneSepsisMult * eraSpec.sepsisRiskMult * hazMult;
       w.infectionProgress = round1(clamp((w.infectionProgress || 0) + addProg, 0, 260));
       if (w.infectionProgress > peakProg) peakProg = w.infectionProgress;
     });
@@ -429,6 +443,21 @@ export function dryAndWarmCombatant(combatant) {
   }
   if (med.survival) {
     med.survival.frostbitePct = Math.max(0, (med.survival.frostbitePct || 0) - 25);
+  }
+  recomputeVitalsSnapshot(med);
+  return med;
+}
+
+export function washAndGroomCombatant(combatant, { changeClothes = true } = {}) {
+  if (!combatant) return null;
+  combatant.medical = normalizeMedicalState(combatant.medical, combatant);
+  const med = combatant.medical;
+  const surv = normalizeSurvivalState(med.survival);
+  med.survival = surv;
+  surv.hygienePct = changeClothes ? 100 : Math.min(100, Math.round((surv.hygienePct ?? 50) + 55));
+  surv.bloodstained = false;
+  if (changeClothes) {
+    med.wetnessPct = 0;
   }
   recomputeVitalsSnapshot(med);
   return med;

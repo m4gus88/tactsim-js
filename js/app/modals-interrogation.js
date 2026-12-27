@@ -1,4 +1,5 @@
 import { computeEffectiveCapabilities } from '../medical.js';
+import { resolveCombatantAppearance } from '../appearance.js';
 import {
   createDefaultInterrogationState,
   normalizeInterrogationState,
@@ -79,7 +80,7 @@ export function bindInterrogationModalEvents() {
 
   [
     'int-name', 'int-approach', 'int-subject', 'int-evidence',
-    'int-interp', 'int-wounded', 'int-urgent', 'int-skill'
+    'int-interp', 'int-wounded', 'int-soiled', 'int-urgent', 'int-skill'
   ].forEach((id) => {
     document.getElementById(id)?.addEventListener('change', () => syncFromDom());
   });
@@ -90,16 +91,20 @@ export function bindInterrogationModalEvents() {
     if (!op) return;
     const eff = computeEffectiveCapabilities(op);
     let subjectWounded = db.interrogationCalc?.subjectWounded ?? false;
+    let subjectSoiledDeprived = db.interrogationCalc?.subjectSoiledDeprived ?? false;
     if (tgt && tgt.id !== op.id) {
       const shock = tgt.medical?.shockPct ?? 0;
       const pain = tgt.medical?.painLevel ?? 0;
       const bleed = tgt.medical?.bleedRateMlSec ?? 0;
       subjectWounded = shock >= 20 || pain >= 30 || bleed > 0.1 || (tgt.medical?.wounds || []).length > 0;
+      const tgtAp = resolveCombatantAppearance(tgt);
+      subjectSoiledDeprived = tgtAp.bloodstained || tgtAp.hygienePct < 45;
     }
 
     db.interrogationCalc = normalizeInterrogationState(Object.assign({}, db.interrogationCalc, {
       interrogatorSkill: Math.max(1, Math.min(10, Math.round(eff.effectiveSkill * 10) / 10)),
-      subjectWounded
+      subjectWounded,
+      subjectSoiledDeprived
     }));
     renderWithInterrogator();
     persistAndRefresh();

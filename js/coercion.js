@@ -4,6 +4,9 @@
  * compliance cost vs. fight-to-the-death escalation risk, and target wounds/morale.
  */
 
+import { COERCION_PRESENCE_PRESETS } from './appearance.js';
+export { COERCION_PRESENCE_PRESETS };
+
 function clamp(val, min, max) {
   return Math.min(max, Math.max(min, val));
 }
@@ -184,6 +187,7 @@ export function createDefaultCoercionState() {
     targetArmed: p.targetArmed,
     enforcerSkill: 6,
     enforcerStrength: 6,
+    aggressorPresence: 'unremarkable',
     lastRollOutcome: null
   };
 }
@@ -211,6 +215,7 @@ export function normalizeCoercionState(raw) {
     targetArmed: raw.targetArmed !== false,
     enforcerSkill: num(raw.enforcerSkill, def.enforcerSkill, 1, 10),
     enforcerStrength: num(raw.enforcerStrength, def.enforcerStrength, 1, 10),
+    aggressorPresence: COERCION_PRESENCE_PRESETS[raw.aggressorPresence] ? raw.aggressorPresence : def.aggressorPresence,
     lastRollOutcome: raw.lastRollOutcome || null
   };
 }
@@ -241,17 +246,18 @@ export function evaluateCoercionScenario(rawState) {
   const targetWoundBonus = st.targetWoundedShock ? 18 : 0;
   const armedResistPen = st.targetArmed ? -10 : 12;
 
-  const rawCred = 50 + pos.credMod + demoMod + ratioMod - distPen;
+  const pres = COERCION_PRESENCE_PRESETS[st.aggressorPresence] || COERCION_PRESENCE_PRESETS.unremarkable;
+  const rawCred = 50 + pos.credMod + demoMod + ratioMod + pres.modPct - distPen;
   const threatCredibilityPct = Math.round(clamp(rawCred, 8, 98));
 
   // Net compliance vs fight-back resolution
-  const rawComply = 38 + st.enforcerSkill * 4.2 + strMod + pos.credMod + ratioMod + demoMod + targetWoundBonus + armedResistPen + esc.complyBonus - mor.resMod - cost.diffMod - distPen;
+  const rawComply = 38 + st.enforcerSkill * 4.2 + strMod + pos.credMod + pres.modPct + ratioMod + demoMod + targetWoundBonus + armedResistPen + esc.complyBonus - mor.resMod - cost.diffMod - distPen;
   const complyPct = Math.round(clamp(rawComply, 4, 95));
 
   // Non-compliance splits between Panic Flight vs Violent Escalation Backfire!
   const remaining = Math.max(0, 100 - complyPct);
   const baseEscalationBias = clamp(
-    45 + cost.fightBackAdd + esc.fightBackAdd + (st.targetArmed ? 18 : -22) + (mor.resMod * 0.6) - (st.targetWoundedShock ? 12 : 0),
+    45 + cost.fightBackAdd + esc.fightBackAdd + pres.fightBackAdd + (st.targetArmed ? 18 : -22) + (mor.resMod * 0.6) - (st.targetWoundedShock ? 12 : 0),
     8,
     94
   );

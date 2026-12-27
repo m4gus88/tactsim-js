@@ -925,6 +925,8 @@ export function createDefaultClinicalState() {
     hasRetainedProjectile: true,
     hasWoundSepsis: false,
     hasCardiacDamage: false,
+    patientHygienePct: 90,
+    patientBloodstained: false,
     amputationLimbKey: 'left_leg',
     // Disease / Internal Medicine fields
     diseaseKey: 'bacterial_sepsis',
@@ -968,6 +970,8 @@ export function normalizeClinicalState(raw) {
     hasRetainedProjectile: Boolean(raw.hasRetainedProjectile),
     hasWoundSepsis: Boolean(raw.hasWoundSepsis),
     hasCardiacDamage: Boolean(raw.hasCardiacDamage),
+    patientHygienePct: Math.round(num(raw.patientHygienePct, 0, 100, 90)),
+    patientBloodstained: Boolean(raw.patientBloodstained),
     amputationLimbKey: String(raw.amputationLimbKey || 'left_leg'),
     diseaseKey: pick(raw.diseaseKey, CLINICAL_DISEASE_PROFILES, def.diseaseKey),
     diseaseSeverity: pick(raw.diseaseSeverity, CLINICAL_DISEASE_SEVERITIES, def.diseaseSeverity),
@@ -1065,6 +1069,8 @@ export function buildClinicalSnapshotFromCombatant(combatant, prevState = null) 
   const shockClass = Number(v.shockClass) || 0;
   const coreC = Number.isFinite(med.coreTempC) ? med.coreTempC : 37.0;
   const dehPct = Number(med.survival?.dehydrationPct) || 0;
+  const hygienePct = Number.isFinite(Number(med.survival?.hygienePct)) ? Math.round(Number(med.survival.hygienePct)) : 90;
+  const bloodstained = Boolean(med.survival?.bloodstained);
   const radGy = Number(med.radiationDoseGy) || 0;
   const endurance = Number.isFinite(combatant.endurance) ? combatant.endurance : 5;
 
@@ -1122,6 +1128,8 @@ export function buildClinicalSnapshotFromCombatant(combatant, prevState = null) 
     hasRetainedProjectile: hasRetained,
     hasWoundSepsis: hasSepsis,
     hasCardiacDamage: hasCardiac,
+    patientHygienePct: hygienePct,
+    patientBloodstained: bloodstained,
     diseaseKey: recDiseaseKey,
     diseaseSeverity: recDiseaseSev,
     therapyTier: detectedDisease ? recTherapy : base.therapyTier,
@@ -1359,6 +1367,14 @@ export function evaluateClinicalScenario(rawState) {
   if (st.hasRetainedProjectile && proc.key !== 'projectile_extraction') rawSepsis += 16 * abx.sepsisMult;
   if (st.burnTbsaPct >= 15) rawSepsis += st.burnTbsaPct * 0.45 * abx.sepsisMult;
   if (st.hasWoundSepsis && proc.key !== 'sepsis_abscess_debridement') rawSepsis += 30;
+  if (st.patientHygienePct < 40 || st.patientBloodstained) {
+    const dirtyAdd = (st.facilityTier === 'field_improvised' || st.facilityTier === 'aid_station') ? 10 : 5;
+    rawSepsis += dirtyAdd * Math.max(0.45, abx.sepsisMult);
+    factors.push(`Filthy/Soiled Field Prep +${Math.round(dirtyAdd * Math.max(0.45, abx.sepsisMult))}% Sepsis`);
+    if (st.facilityTier === 'field_improvised' || st.facilityTier === 'aid_station') {
+      warnings.push('Unwashed / bloodstained patient skin elevates post-op surgical site sepsis risk — irrigate & scrub field.');
+    }
+  }
   if (proc.isMajorSurgery) rawSepsis *= 1.35;
   const postOpSepsisPct = Math.round(clamp(rawSepsis, 1, 95));
 
@@ -1637,12 +1653,18 @@ export function applyClinicalOutcomeToCombatant(combatant, clinicalState, outcom
     appliedNotes.push(`+${res.bloodRestoredMl} mL volume`);
   }
 
-  // Active rewarming in clinical facilities (fixes hypothermia)
-  if (st.facilityTier !== 'field_improvised' && med.coreTempC < 36.6 && effMult > 0) {
-    const targetC = res.success ? 36.8 : 36.0;
-    med.coreTempC = round1(Math.max(med.coreTempC, targetC));
-    med.wetnessPct = 0;
-    appliedNotes.push(`Rewarmed → ${med.coreTempC.toFixed(1)}°C`);
+  // Active rewarming & sterile surgical prep in clinical facilities
+  if (st.facilityTier !== 'field_improvised' && effMult > 0) {
+    if (med.coreTempC < 36.6) {
+      const targetC = res.success ? 36.8 : 36.0;
+      med.coreTempC = round1(Math.max(med.coreTempC, targetC));
+      med.wetnessPct = 0;
+      appliedNotes.push(`Rewarmed → ${med.coreTempC.toFixed(1)}°C`);
+    }
+    if (res.success && med.survival) {
+      med.survival.bloodstained = false;
+      med.survival.hygienePct = Math.max(Number(med.survival.hygienePct) || 0, 75);
+    }
   }
 
   if (effMult > 0) {

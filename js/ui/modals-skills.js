@@ -13,6 +13,7 @@ import {
   DET_SURFACE_PRESETS,
   DET_NOISE_FLOOR_PRESETS,
   DET_WIND_REL_PRESETS,
+  SCENT_PROFILE_PRESETS,
   normalizeDetectionState,
   evaluateDetectionScenario
 } from '../detection.js';
@@ -62,6 +63,7 @@ function ensureDetectionSelectsPopulated() {
   fillSelectFromMap('det-surface', DET_SURFACE_PRESETS);
   fillSelectFromMap('det-noise-floor', DET_NOISE_FLOOR_PRESETS);
   fillSelectFromMap('det-wind-rel', DET_WIND_REL_PRESETS);
+  fillSelectFromMap('det-odor', SCENT_PROFILE_PRESETS);
   detectionSelectsPopulated = true;
 }
 
@@ -97,6 +99,7 @@ export function readDetectionModalInputs(prevState = null) {
     pace: valStr('det-pace', base.pace),
     camo: valStr('det-camo', base.camo),
     thermalState: valStr('det-thermal-state', base.thermalState),
+    subjectOdor: valStr('det-odor', base.subjectOdor),
     concealment: valStr('det-concealment', base.concealment),
     muzzleFlashSpike: Boolean(document.getElementById('det-flash-spike')?.checked),
     heavyGearRattle: Boolean(document.getElementById('det-heavy-gear')?.checked),
@@ -138,6 +141,7 @@ export function renderDetectionModal(detState) {
   setField('det-camo', s.camo);
   setField('det-thermal-state', s.thermalState);
   setField('det-concealment', s.concealment);
+  setField('det-odor', s.subjectOdor);
   setField('det-ambient-light', s.ambientLight);
   setField('det-visibility', s.visibilityM);
   setField('det-flash-spike', s.muzzleFlashSpike);
@@ -207,14 +211,19 @@ export function renderDetectionModal(detState) {
     combPctEl.style.color = out.combinedPct >= 65 ? '#ff6b6b' : out.combinedPct >= 25 ? '#fde047' : '#3fb950';
   }
   const combTitleEl = document.getElementById('det-out-comb-title');
-  if (combTitleEl) combTitleEl.textContent = out.verdictTitle;
+  if (combTitleEl) {
+    const scentNote = out.olfactory && out.olfactory.scentPct > 0
+      ? ` • Scent ${out.olfactory.scentPct}% (max ~${out.olfactory.maxRangeM} m)`
+      : '';
+    combTitleEl.textContent = out.verdictTitle + scentNote;
+  }
 
   const badgeEl = document.getElementById('det-verdict-badge');
   if (badgeEl) {
     badgeEl.textContent = out.verdictTitle;
     badgeEl.style.color = out.verdictKind === 'detected' || out.verdictKind === 'spotted'
       ? '#ff6b6b'
-      : out.verdictKind === 'heard' || out.verdictKind === 'marginal'
+      : out.verdictKind === 'heard' || out.verdictKind === 'scented' || out.verdictKind === 'marginal'
         ? '#fde047'
         : '#3fb950';
   }
@@ -223,9 +232,10 @@ export function renderDetectionModal(detState) {
   if (rollOutEl) {
     if (out.rollEvaluation) {
       rollOutEl.textContent = 'd100=' + out.rollEvaluation.roll + ' → ' + out.rollEvaluation.outcome;
-      rollOutEl.style.color = out.rollEvaluation.hitVis ? '#ff6b6b' : out.rollEvaluation.hitAud ? '#fde047' : '#3fb950';
+      rollOutEl.style.color = out.rollEvaluation.hitVis ? '#ff6b6b' : (out.rollEvaluation.hitAud || out.rollEvaluation.hitOlf) ? '#fde047' : '#3fb950';
     } else {
-      rollOutEl.textContent = 'Spot <= ' + vis.spotPct + '% | Hear <= ' + aud.hearPct + '% | Any <= ' + out.combinedPct + '%';
+      const scentPart = out.olfactory && out.olfactory.scentPct > 0 ? ' | Scent <= ' + out.olfactory.scentPct + '%' : '';
+      rollOutEl.textContent = 'Spot <= ' + vis.spotPct + '% | Hear <= ' + aud.hearPct + '%' + scentPart + ' | Any <= ' + out.combinedPct + '%';
       rollOutEl.style.color = '';
     }
   }

@@ -181,7 +181,9 @@ export function createDefaultSurvivalState() {
     awakeHours: 6,
     sleepDebtHours: 0,
     frostbitePct: 0,
-    clothing: 'combat_bdu'
+    clothing: 'combat_bdu',
+    hygienePct: 90,
+    bloodstained: false
   };
 }
 
@@ -195,7 +197,9 @@ export function normalizeSurvivalState(rawSurv) {
     awakeHours: Number.isFinite(Number(rawSurv.awakeHours)) ? clamp(Number(rawSurv.awakeHours), 0, 160) : def.awakeHours,
     sleepDebtHours: Number.isFinite(Number(rawSurv.sleepDebtHours)) ? clamp(Number(rawSurv.sleepDebtHours), 0, 96) : 0,
     frostbitePct: Number.isFinite(Number(rawSurv.frostbitePct)) ? clamp(Number(rawSurv.frostbitePct), 0, 100) : 0,
-    clothing: typeof rawSurv.clothing === 'string' && rawSurv.clothing ? rawSurv.clothing : def.clothing
+    clothing: typeof rawSurv.clothing === 'string' && rawSurv.clothing ? rawSurv.clothing : def.clothing,
+    hygienePct: Number.isFinite(Number(rawSurv.hygienePct)) ? clamp(Math.round(Number(rawSurv.hygienePct)), 0, 100) : def.hygienePct,
+    bloodstained: Boolean(rawSurv.bloodstained)
   };
 }
 
@@ -1287,6 +1291,11 @@ export function applyWoundSpecToCombatant(combatant, spec, rawRoll = null, rng =
   if (severedAny) {
     wCritSec = Number.isFinite(wCritSec) ? Math.min(wCritSec, 150) : 150;
   }
+  if (!traits.bloodless && wTotalBleed >= 0.3) {
+    med.survival = normalizeSurvivalState(med.survival);
+    med.survival.bloodstained = true;
+    med.survival.hygienePct = Math.max(0, Math.round((med.survival.hygienePct ?? 90) - clamp(12 + wTotalBleed * 4, 12, 36)));
+  }
 
   med.wounds.push({
     id: effSpec.id,
@@ -1922,6 +1931,10 @@ export function applyMedicalTreatment(combatant, treatmentKey, active = true, qu
       med.activeHazards = (med.activeHazards || []).filter((h) => h.kind !== 'chemical');
       med.radContaminated = false;
       med.wetnessPct = Math.max(med.wetnessPct || 0, 35);
+      if (med.survival) {
+        med.survival.bloodstained = false;
+        med.survival.hygienePct = Math.max(med.survival.hygienePct ?? 90, 68);
+      }
       med.conditions = removeConditionById(med.conditions, 'chem_ocular_irritation');
       (med.wounds || []).forEach((w) => { w.cleansed = true; w.infectionProgress = Math.max(0, (w.infectionProgress || 0) * 0.4); });
       const era = getMedicalEraSpec();

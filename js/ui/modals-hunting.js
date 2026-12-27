@@ -9,6 +9,7 @@ import {
   HUNT_WEAPON_PRESETS,
   HUNT_TRAP_PRESETS,
   HUNT_BAIT_PRESETS,
+  SCENT_PROFILE_PRESETS,
   normalizeHuntingState,
   evaluateHuntingScenario
 } from '../hunting.js';
@@ -37,6 +38,7 @@ function ensureHuntingSelectsPopulated() {
   fillSelectFromMap('hunt-weapon', HUNT_WEAPON_PRESETS, [{ value: 'custom', label: 'Pulled Combatant / Custom Weapon' }]);
   fillSelectFromMap('hunt-trap-type', HUNT_TRAP_PRESETS);
   fillSelectFromMap('hunt-bait', HUNT_BAIT_PRESETS);
+  fillSelectFromMap('hunt-scent-profile', SCENT_PROFILE_PRESETS);
   huntSelectsPopulated = true;
 }
 
@@ -118,7 +120,8 @@ export function readHuntingModalInputs(prevState = null, { presetChanged = false
     humidityPct: valNum('hunt-hum', base.humidityPct),
     windSpeedMs: valNum('hunt-wind', base.windSpeedMs),
     hasSharpKnife: valChk('hunt-knife', base.hasSharpKnife),
-    scentMasked: valChk('hunt-scent-mask', base.scentMasked)
+    scentMasked: valChk('hunt-scent-mask', base.scentMasked),
+    scentProfile: valStr('hunt-scent-profile', base.scentProfile)
   }));
 }
 
@@ -148,6 +151,7 @@ export function renderHuntingModal(rawState, operatorName = null) {
   setVal('hunt-window', st.timeWindow);
   setVal('hunt-wind-angle', st.windAngle);
   setVal('hunt-noise', st.groundNoise);
+  setVal('hunt-scent-profile', st.scentProfile);
   setVal('hunt-weapon', HUNT_WEAPON_PRESETS[st.weaponPreset] ? st.weaponPreset : 'custom');
   setVal('hunt-energy', st.weaponEnergyJ);
   setVal('hunt-eff-range', st.effRangeM);

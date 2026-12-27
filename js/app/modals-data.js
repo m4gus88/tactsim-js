@@ -60,7 +60,7 @@ import {
 } from './state.js';
 
 const DM_STRING_FIELDS = new Set([
-  'id', 'name', 'species', 'stance', 'weaponId', 'ammoId', 'glAmmoId', 'meleeWeaponId', 'shieldId',
+  'id', 'name', 'species', 'stance', 'outfitStyle', 'appearanceTrait', 'weaponId', 'ammoId', 'glAmmoId', 'meleeWeaponId', 'shieldId',
   'posture', 'twistDirection', 'muzzleDevice', 'weaponOptic', 'stockMod', 'gripMod', 'underbarrel',
   'choke', 'dragModel', 'propellantClass', 'bulletType', 'bodyArmor', 'helmet', 'visionOptic', 'ppeGear',
   'ambientLight', 'category', 'delivery', 'launcherCaliber', 'detonateOnImpact', 'era', 'grip', 'material',

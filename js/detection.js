@@ -6,6 +6,8 @@
  */
 
 import { AMBIENT_LIGHT_PRESETS, VISION_OPTIC_PRESETS } from './visibility.js';
+import { SCENT_PROFILE_PRESETS } from './appearance.js';
+export { SCENT_PROFILE_PRESETS };
 
 function clamp(val, min, max) {
   return Math.min(max, Math.max(min, val));
@@ -146,6 +148,7 @@ export function createDefaultDetectionState() {
     camo: 'neutral',
     thermalState: 'warm',
     concealment: 'open',
+    subjectOdor: 'clean_neutral',
     muzzleFlashSpike: false,
     heavyGearRattle: false,
     noiseSource: 'footsteps',
@@ -183,6 +186,7 @@ export function normalizeDetectionState(raw) {
     camo: DET_CAMO_PRESETS[raw.camo] ? raw.camo : def.camo,
     thermalState: DET_THERMAL_STATE_PRESETS[raw.thermalState] ? raw.thermalState : def.thermalState,
     concealment: DET_CONCEALMENT_PRESETS[raw.concealment] ? raw.concealment : def.concealment,
+    subjectOdor: SCENT_PROFILE_PRESETS[raw.subjectOdor] ? raw.subjectOdor : 'clean_neutral',
     muzzleFlashSpike: Boolean(raw.muzzleFlashSpike),
     heavyGearRattle: Boolean(raw.heavyGearRattle),
     noiseSource: DET_NOISE_SOURCE_PRESETS[raw.noiseSource] ? raw.noiseSource : def.noiseSource,
@@ -430,6 +434,27 @@ function findMaxEffectiveRangeM(evalFn, thresholdPct = 15, maxCapM = 3000) {
   return Math.round(lo);
 }
 
+function computeOlfactoryAtRange(s, rangeM) {
+  const odorSpec = SCENT_PROFILE_PRESETS[s.subjectOdor] || SCENT_PROFILE_PRESETS.clean_neutral;
+  const concSpec = DET_CONCEALMENT_PRESETS[s.concealment] || DET_CONCEALMENT_PRESETS.open;
+  const wallMult = s.concealment === 'solid_wall' ? 0.12 : 1.0;
+  const windMult = s.windRel === 'downwind' ? 1.0 : s.windRel === 'crosswind' ? 0.45 : 0.08;
+  // Base effective downwind scent detection range by observer species
+  const speciesBaseM = s.observerSpecies === 'canine'
+    ? 95
+    : s.observerSpecies === 'deer'
+      ? 75
+      : (odorSpec.scentMult >= 1.4 ? 5.5 : 1.5);
+  const effMaxM = Math.max(0, speciesBaseM * odorSpec.scentMult * windMult * wallMult * (0.8 + s.perceptionSkill * 0.04));
+  if (effMaxM < 1 || rangeM > effMaxM * 1.35) {
+    return { scentPct: 0, maxRangeM: Math.round(effMaxM) };
+  }
+  const ratio = rangeM / Math.max(1, effMaxM);
+  const rawP = 1 / (1 + Math.exp(3.4 * (ratio - 0.72)));
+  const scentPct = Math.round(clamp(rawP * 100 * clamp(0.75 + s.obsWindowSec * 0.04, 0.75, 1.15), 0, 96));
+  return { scentPct, maxRangeM: Math.round(effMaxM) };
+}
+
 /**
  * Evaluate full standalone Stealth, Visual Spotting & Acoustic Detection scenario.
  */
@@ -437,11 +462,12 @@ export function evaluateDetectionScenario(rawState) {
   const s = normalizeDetectionState(rawState);
   const vis = computeVisualAtRange(s, s.rangeM);
   const aud = computeAudioAtRange(s, s.rangeM);
+  const olf = computeOlfactoryAtRange(s, s.rangeM);
 
   const maxVisRangeM = findMaxEffectiveRangeM((r) => computeVisualAtRange(s, r).spotPct, 15, 2500);
   const maxAudioRangeM = findMaxEffectiveRangeM((r) => computeAudioAtRange(s, r).hearPct, 15, 3500);
 
-  const combinedPct = Math.round(clamp((1 - (1 - vis.spotPct / 100) * (1 - aud.hearPct / 100)) * 100, 0, 99));
+  const combinedPct = Math.round(clamp((1 - (1 - vis.spotPct / 100) * (1 - aud.hearPct / 100) * (1 - olf.scentPct / 100)) * 100, 0, 99));
 
   let verdictTitle = 'Stealth Holds (Undetected)';
   let verdictKind = 'hidden';
@@ -456,6 +482,9 @@ export function evaluateDetectionScenario(rawState) {
       ? 'Supersonic Crack / Muzzle Report Heard'
       : 'Heard Clearly — Suspicious Alert';
     verdictKind = 'heard';
+  } else if (olf.scentPct >= 50) {
+    verdictTitle = 'Scented Downwind (Olfactory Alert)';
+    verdictKind = 'scented';
   } else if (combinedPct >= 25) {
     verdictTitle = 'Marginal / Uncertain Signature';
     verdictKind = 'marginal';
@@ -466,6 +495,7 @@ export function evaluateDetectionScenario(rawState) {
     const r = s.d100Roll;
     const hitVis = r <= vis.spotPct;
     const hitAud = r <= aud.hearPct;
+    const hitOlf = r <= olf.scentPct;
     const hitAny = r <= combinedPct;
     let outcome = 'Undetected — Stealth Holds';
     if (hitVis && hitAud) {
@@ -476,6 +506,8 @@ export function evaluateDetectionScenario(rawState) {
       outcome = aud.bearingErrDeg
         ? `HEARD NOISE ONLY (±${aud.bearingErrDeg}° bearing — Visually Unseen)`
         : 'HEARD NOISE ONLY (Visually Unseen)';
+    } else if (hitOlf) {
+      outcome = `SCENTED DOWNWIND (Odor Detected — Visually Unseen)`;
     } else if (hitAny) {
       outcome = 'SUSPICIOUS CUE (Combined Threshold Triggered)';
     }
@@ -483,6 +515,7 @@ export function evaluateDetectionScenario(rawState) {
       roll: r,
       hitVis,
       hitAud,
+      hitOlf,
       hitAny,
       outcome
     };
@@ -492,6 +525,7 @@ export function evaluateDetectionScenario(rawState) {
     state: s,
     visual: Object.assign(vis, { maxRangeM: maxVisRangeM }),
     acoustic: Object.assign(aud, { maxRangeM: maxAudioRangeM }),
+    olfactory: olf,
     combinedPct,
     verdictTitle,
     verdictKind,

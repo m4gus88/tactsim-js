@@ -15,7 +15,7 @@
 8. [Medical Physiology, Thermoregulation, Survival, Conditions & Hazards](#8-medical-physiology-thermoregulation-survival-conditions--hazards)
 9. [Visibility, Optics & Advected Smoke Plumes](#9-visibility-optics--advected-smoke-plumes)
 10. [Vehicle Dynamics, Crashes & Heavy Anti-Armor Ballistics](#10-vehicle-dynamics-crashes--heavy-anti-armor-ballistics)
-11. [Standalone Skill Solvers (All 22 Solvers)](#11-standalone-skill-solvers-all-22-solvers)
+11. [Standalone Skill Solvers (All 25 Solvers + Appearance/Hygiene)](#11-standalone-skill-solvers-all-25-solvers--appearancehygiene)
 12. [Multi-Genre Rules, Low-G/Vacuum, Sci-Fi Shields, Magic & Mounts](#12-multi-genre-rules-low-gvacuum-sci-fi-shields-magic--mounts)
 
 ---
@@ -551,8 +551,8 @@ cleanDefPct = round(defPct * cleanMult)   // ~0.52-0.72 depending on mode & reco
 
 ## 8. Medical Physiology, Thermoregulation, Survival, Conditions & Hazards
 
-### 8.1 Compartmentalized Bleed, ATLS Vitals & Physiology Tick (`js/medical.js`)
-Every wound splits fluid loss into four treatable compartments: `bleedExtremity` (Tourniquet `0.05x`), `bleedPackable` (Hemostatic Packing `0.38x`), `bleedInternal` (unstoppable in field; requires surgery), and `burnFluidLoss` (Parkland plasma leak; countered by IV `14.0 mL/s`).
+### 8.1 Compartmentalized Bleed, ATLS Vitals, Partial Field Care & Physiology Tick (`js/medical.js`)
+Every wound splits fluid loss into four treatable compartments: `bleedExtremity` (Tourniquet `0.05x`), `bleedPackable` (Hemostatic Packing `0.38x`), `bleedInternal` (unstoppable in field; requires surgery), and `burnFluidLoss` (Parkland plasma leak; countered by IV `14.0 mL/s`). Skill-gated field treatments (§11.2 #10b) store `treatmentQuality[key]` (`1.0` full placement vs. `0.55` partial placement), linearly interpolating treatment efficacy (`1 - q*(1 - fullFactor)` for bleed/pneumo reduction, `q * 14.0 mL/s` for IV, `q * 8` for O2). Any bleeding wound (`totalBleedMlSec >= 0.3`) automatically sets `survival.bloodstained = true` and lowers `survival.hygienePct` (cleared via `deconWash` to `>= 68%` or `washAndGroomCombatant()` to `100%`).
 ```text
 // 1. Live Vitals Snapshot
 V_max      = 70 * max(4, massKg)                     // mL
@@ -621,6 +621,7 @@ coreTempC   = clamp(core + ((genW + sensibleW - evapCoolW) * dt) / thermalMass, 
   * Water: `base = 48*(massKg/78) mL/h` + sweat `(max(0, envT + 6*sun - 21)*12.5 + 0.58*actW)*sqrt(sweatMult)` + condition dehydration → adds to `dehydrationPct` (`0–15%`; unconscious `>=11.5%`, dead `>=14.2%`).
   * Sleep: awake `> 16 h` builds `sleepDebt += 0.65/h`; sleeping clears `awake -= 2.2*effSleep/h` and `debt -= 0.9*effSleep/h` (collapse at `>= 78 h` awake).
   * Frostbite: builds when wind-chilled air `< -2 °C` at `clamp((-T_wc - 2)*0.85*(1 + 1.4*wetFrac)*(1.1 - frostProtect), 0, 28) %/h`.
+  * Personal Hygiene & Delayed Sepsis (`js/appearance.js`, `js/survival.js`): `hygienePct` (`0–100%`) decays hourly from activity sweat, ambient heat (`> 22 °C`), and armor heat-trapping (`~0.25–2.2 %/h`). Hygiene tier scales delayed `wound_sepsis` infection buildup via `hygieneSepsisMult`: Clean (`>= 75%`, `1.0×`), Dusty/Sweaty (`45–74%`, `1.10×`), Grimy/Muddy (`20–44%`, `1.25×`), Filthy/Bloodstained (`< 20%` or `bloodstained`, `1.45×`).
 * **Conditions & Pharmacology (`js/conditions.js`):** Timed or chronic states scaled by severity (`mild 0.65`, `moderate 1.0`, `severe 1.50`), aggregating skill penalties, sway, reaction delay, pain masking (`opioid 0.30`, `stimulant 0.65`), HR/BP/`SpO2` shifts, fever (`+1.4..+1.9 °C`), and delayed crash transitions (`stimulant_amphet -> stimulant_crash`).
 * **Environmental Hazards (`js/hazards.js`):**
   * *Chemical Burns:* Coagulation acids use $\sqrt{t}$ (`sulfuric`, `HCl`); liquefaction alkalis/HF/WP/mustard scale linearly in $t$. Degree `1°..4°` at `rawDose >= 0.42 / 1.35 / 3.2`.
@@ -676,8 +677,11 @@ Fy_capR = sqrt(max(0, (muMax * Fz_R * (handbrake ? 0.32 : 1.0) * diffTraction)^2
 Fy_rawF = -11.8 * Fz_F * cornerStiffMult * atan(alpha_F)
 Fy_rawR = -11.4 * Fz_R * (hasEsc ? 1.15 : 1.0) * cornerStiffMult * atan(alpha_R)
 
-// 4. Local-Frame Rigid Body Integration + SSF Rollover
+// 4. Local-Frame Rigid Body Integration, Deferred Manual Checks & SSF Rollover
 SSF = (trackWidth / (2 * cgHeight)) * suspSsfMult
+// Routine lane-following requires zero rolls; high-risk turns, obstacle evasion, ram/PIT,
+// drifting, skids, or crash trauma (>= 6 G) surface via `inspectVehicleDriveCheck()` so
+// the GM/player enters a manual d100 (or clicks Random) instead of silent auto-rolling.
 ```
 
 ### 10.2 Crash Impulse, Peak G & Occupant Trauma (`resolveVehicleImpactPhysics`)
@@ -700,27 +704,32 @@ SSF = (trackWidth / (2 * cgHeight)) * suspSsfMult
 
 ---
 
-## 11. Standalone Skill Solvers (All 22 Solvers)
+## 11. Standalone Skill Solvers (All 25 Solvers + Appearance/Hygiene)
 
 ### 11.1 Universal Architecture Pattern
-All 22 solvers share a zero-DOM functional pipeline that maps cleanly to any game or mod:
+All 25 solvers share a zero-DOM functional pipeline that maps cleanly to any game or mod:
 ```text
-// 3 reusable probability templates used across all 22 solvers:
+// 3 reusable probability templates used across all 25 solvers:
 // Template A (Time-Window x Skill Cap — lockpicking, hotwiring, detection):
 P_success = 100 * (1 - exp(-t_window / T_expected)) * (1 / (1 + exp(k * (diff - effSkill - offset))))
 
-// Template B (Logistic Signal Margin — acoustics, RF comms/EW, SIGINT):
+// Template B (Logistic Signal Margin / Generic Skill — generic skill, acoustics, RF comms/EW, SIGINT):
 P_success = clamp(100 / (1 + exp(-k * (margin - midpoint))), 1, 99)
 
-// Template C (Linear Skill Margin + Multi-Band Partition — survival, fieldcraft, social):
+// Template C (Linear Skill Margin + Multi-Band Partition — survival, fieldcraft, clinical, hacking, social):
 P_success = clamp(basePct + k * (effSkill - diffScore) + envMods, lo, hi)
 // Partition d100 into: [1..crit] Decisive | [..P_success] Pass | [..band3] Partial/Snag | [..100] Fault/Hazard
 ```
 
-### 11.2 Tactical & Technical Solvers (1–8)
-1. **Stealth, Spotting & Acoustics (`js/detection.js`):**
+### 11.2 Tactical, Cyber & Technical Solvers (0–8)
+0. **Generic Skill Check & Opposed Contest (`js/generic-skill.js`):**
+   * Scales `effectiveSkill = clamp(scaleSkillValue(baseSkill - medPenalty), 1, 10)` from live combatant medical/fatigue impairment.
+   * *Static:* `z = 0.48 * (effectiveSkill - difficultyLevel) + 0.62` (`65%` at parity); *Opposed:* `z = 0.52 * (effectiveSkill - opponentSkill)` (`50%` at parity).
+   * `chancePct = clamp(100 / (1 + exp(-z)) + pacingMod + toolMod + customMod, 2, 98)` (`2%` if incapacitated); `critSuccessMax = max(2, round(0.15 * chancePct))`, `critFailMin = (chancePct >= 75 ? 97 : 96)`.
+1. **Stealth, Spotting, Acoustics & Olfactory Scent (`js/detection.js`):**
    * *Visual:* Beer–Lambert contrast $C_{\text{vis}} = C_{\text{camo}} e^{-(\tau_{\text{atm}}+\tau_{\text{light}})} T_{\text{vis}}$ (or LWIR thermal contrast), Johnson angular size $\theta_{\text{mrad}} = (\sqrt{A}/R)1000\cdot\text{zoom}^{0.78}$, hazard rate $\lambda_{\text{vis}} = 1.45\,\frac{\theta}{\theta+2.6}\,C^{1.15}\,\text{motion}^{0.72}\,\text{arc}\cdot\text{alert}\cdot\text{skillFac}$, $P_{\text{spot}} = 1 - e^{-\lambda t}$.
-   * *Audio:* $L_{\text{rx}} = L_{1\text{m}} - 20\log_{10} R - \alpha_{\text{air}} R - L_{\text{fol}} - L_{\text{wall}} - w_{\text{wind}}(R/100)$ + independent ballistic Mach crack ($L_{\text{mach0}} - 13.5\log_{10} d_{\text{miss}}$). Logistic on `SNR` (`k = 0.34, x0 = 3 dB`), multi-step binomial $1 - (1 - p)^n$; combined $1 - (1 - P_{\text{spot}})(1 - P_{\text{hear}})$.
+   * *Audio:* $L_{\text{rx}} = L_{1\text{m}} - 20\log_{10} R - \alpha_{\text{air}} R - L_{\text{fol}} - L_{\text{wall}} - w_{\text{wind}}(R/100)$ + independent ballistic Mach crack ($L_{\text{mach0}} - 13.5\log_{10} d_{\text{miss}}$). Logistic on `SNR` (`k = 0.34, x0 = 3 dB`), multi-step binomial $1 - (1 - p)^n$.
+   * *Olfactory / Scent (`computeOlfactoryAtRange`):* Effective reach $R_{\text{scent}} = R_{\text{species}} \cdot m_{\text{odor}} \cdot m_{\text{wind}} \cdot m_{\text{wall}} \cdot (0.8 + 0.04\,\text{perc})$, where $R_{\text{species}}$ is `95 m` (`canine`), `75 m` (`deer`), or `5.5 / 1.5 m` (`human`), $m_{\text{odor}} \in [0.45..1.75]$ (`SCENT_PROFILE_PRESETS`), $m_{\text{wind}} \in \{1.0\text{ downwind}, 0.45\text{ crosswind}, 0.08\text{ upwind}\}$, and $m_{\text{wall}} = 0.12$ for `solid_wall`. Logistic decay $P_{\text{scent}} = \text{clamp}(\frac{100}{1 + \exp(3.4(R/R_{\text{scent}} - 0.72))} \cdot \text{clamp}(0.75 + 0.04 t_{\text{obs}}, 0.75, 1.15), 0, 96)$; combined $1 - (1 - P_{\text{spot}})(1 - P_{\text{hear}})(1 - P_{\text{scent}})$.
 2. **Lockpicking & Covert Bypass (`js/lockpicking.js`):**
    * Hard mechanism-vs-method gates (`warded`, `lever`, `pin`, `wafer`, `dimple`, `disc`, `tubular`, `safe_dial`). Expected time scales by $(N_{\text{pins}}/5)^{1.15} e^{0.24(\text{diff}-\text{skill})}$, shortened by cumulative `progressPct` (`-72%`) and `falseSetActive` (`-14%`). Uses Template A (`k = 0.62`, anti-rake ceiling on security pins). 4-band `d100`: Open / False-Set Progress / Acoustic Slip (`+12 dB`, `-15%` prog) / Broken-Tip Jam.
 3. **Vehicle Hotwiring & Electronic Bypass (`js/hotwiring.js`):**
@@ -728,6 +737,10 @@ P_success = clamp(basePct + k * (effSkill - diffScore) + envMods, lo, hi)
 4. **Radio Comms, Drone Links & EW Jamming / SIGINT (`js/comms.js`):**
    * $P_{\text{rx}} = 10\log_{10}(1000 P_{\text{W}}) + G_{\text{tx}} + G_{\text{rx}} - L_{\text{body}} + 1.4(\text{sk}-5) - (\text{FSPL} + L_{2\text{ray}} + L_{\text{terr}} + L_{\text{weather}} + L_{\text{horizon}})$ with 4/3-Earth horizon $d_h = 4.12(\sqrt{h_1} + \sqrt{h_2})\text{ km}$ (HF skywave bypasses horizon).
    * *Jamming:* $J/S = P_{J,\text{rx}} - P_{\text{rx}}$ vs modulation resistance (`+17 dB` FHSS barrage / `+10 dB` spot); binary-searches burn-through distance. *Drone:* Video runs `10–15 dB` tighter; GNSS (`1575 MHz`) fails easily under GPS jamming → `RTH` vs `Drift/Crash`. *SIGINT/DF:* Template B on enemy SNR + $6.5\log_{10}(t_{\text{tx}})$, CEP $= 1000 d_{\text{sig}}\tan\theta_{\text{eff}}$.
+4b. **Hacking, Cyber Intrusion & Electronic Access (`js/hacking.js`):**
+   * *Hard Gates:* `air_gapped` restricts access to `physical_console`; `wireless_local` blocks `remote_wan`; `fido2_hw_key` blocks `phish_social`; `lateral_pivot` requires foothold (`progressPct >= 50%`).
+   * *Entropy & KDF Hash Cracking:* Effective entropy $H_{\text{eff}} = \max(8, H_{\text{policy}} - 6\cdot\mathbb{1}_{\text{intel}})$, median guesses $2^{H_{\text{eff}}-1}$, throughput $R_{\text{eff}} = R_{\text{rig}} \cdot m_{\text{KDF}}$ (`MD5/NTLM 1.0`, `PBKDF2 1e-4`, `bcrypt/Argon2 1e-6`, `Secure Enclave 1e-9`), median crack time $t_{\text{crack}} = 2^{H_{\text{eff}}-1} / R_{\text{eff}}$ scored against time budget (`+16%` instant to `-34%` infeasible).
+   * *Kill-Chain & SOC Trace:* `stepPct` advances `progressPct` (`0 → 50%` Foothold → `100%` Root/Admin) while noisy/failed attempts escalate `alertPct` (`* alertGainMult`) toward `lockoutActive` (`100%`); `cover_tracks` scrubs `-24..38%` alert.
 5. **Climbing, Rappelling, Rope Rigging & Fall Trauma (`js/climbing.js`):**
    * Load ratio vs physique lift cap; UIAA belay shock $F_{\text{shock}} = F_{\text{static}}(1 + \sqrt{1 + 2\,FF\,E_{\text{rope}}/F_{\text{static}}})$ vs rope/anchor kN rating; fast-rope friction heat; haul MA `1:1 / 3:1 / 5:1`.
    * *Fall Impact:* Air-dragged speed $v = 54\tanh(\sqrt{2gh}/54)$, breakfall (PLF) adds stopping distance, water stiffens at $v > 12\text{ m/s}$, $G = v^2/(2 g d_{\text{stop}})$ → generates `medical.js` trauma spec. Template C (`58 + 9.5*(eff - diff)`).
@@ -743,10 +756,14 @@ P_success = clamp(basePct + k * (effSkill - diffScore) + envMods, lo, hi)
    * Ground pressure $P = m_{\text{tot}} g f_{\text{gait}} / (1000 A_{\text{foot}})$ vs substrate $P_{\text{yield}}$ (`14–5000 kPa`); print & blood sign decay $S_0 e^{-\lambda t}$ (wind/rain/traffic); effective blood clotting time $t_{\text{eff}} = 60 t(1 + 0.025(T-18) + 0.008(50-\text{RH}))$. Template C (`followPct` + `forensicDetailPct`).
 10. **Crime-Scene Forensics & PMI (`js/forensics.js`):**
     * Plateau-shifted Henssge algor mortis $T_{\text{core}} = T_{\text{env}} + (37.2 - T_{\text{env}})e^{-\max(0, t-0.6)/\tau}$; rigor/livor stage tables; bloodstain angle $\theta = \arcsin(W/L)$; time & staging penalties. Template C (`findEvidencePct` + `reconstructPct`).
+10b. **Clinical Medicine, Trauma Surgery, Diseases & Skill-Gated Field First Aid (`js/clinical-medicine.js`):**
+    * *Skill-Gated Field First Aid (`evaluateFieldTreatmentCheck`):* `chancePct = clamp(62 + 8.5*(effSkill - procDiff) + kitMod + selfAidPen - underFirePen - darkPen - collapsedVeinPen, 5, 98)`; `roll <= chancePct` sets `treatmentQuality = 1.0`, `roll <= chancePct + 18` yields partial placement (`quality = 0.55`), invasive crit-fail (`>= 96`) adds minor bleed/pain.
+    * *Trauma & Surgery (`mode: 'trauma'`):* `chancePct = clamp(54 + 7.5*(effSkill - complexity) + facilityMod + teamMod - facilityGapPen + anesMod + shockBloodMod - hypoPen - lethalTriadPen + eraMod, 4, 97)` (`partialMax = chancePct + 16`), evaluating the **Lethal Triad** (`coreTempC < 35 && shockClass >= 3 && bleed >= 1.5 mL/s`), peri-operative `mortalityPct`, and `postOpSepsisPct` (elevated by `+10%` in field/aid-station or `+5%` in hospital when `patientHygienePct < 40` or `patientBloodstained`; successful clinical procedures scrub `bloodstained = false`, `hygienePct >= 75`).
+    * *Disease, Toxicology & Internal Medicine (`mode: 'disease'`):* 16 clinical profiles (`CLINICAL_DISEASE_PROFILES`) evaluating `therapyMatchMod` (`+24..32%` first-line match, `+8%` supportive adjunct, `-18%` mismatched therapy such as antibiotics vs. viral illness/venom), diagnostic certainty, endurance, dehydration, extreme fever/hypothermia, and delayed-care log decay (`onsetDelayHours`), comparing untreated vs. treated mortality and committing cures, severity downgrades, antidote reversal, or crisis escalation directly to `combatant.medical.conditions[]`.
 11. **Fire-Starting, Combustion & Smoke Signaling (`js/firestarting.js`):**
     * Moisture bypass & wind-stoking sweet spot (`0.8–3.6 m/s`); heat output $P_{\text{heat}}$, altitude boil $T_{\text{boil}} = 100 + 28.5\ln(P/1013.25)$, 1 L boil time, plume height / day smoke / night glow / NVG / IR / downwind scent detection ranges. Template C with cumulative `emberProgressPct`; feeds hearth heat into §8.2 thermal balance.
 12. **Hunting, Snaring & Trapping (`js/hunting.js`):**
-    * Downwind scent cone $d_{\text{scent}} = 110 \cdot \text{sense}\cdot(0.65+0.14 v)\cdot\text{leak}$; trapline binomial $1 - (1 - p)^{N}$; broadhead (`15x` cutting hemorrhage) vs ballistic energy & overkill meat loss; butcher yield & spoilage $165 e^{-0.118 T}\text{ hr}$. Active hunt multiplies `approachPct * killPct / 100`.
+    * Downwind scent cone $d_{\text{scent}} = 110 \cdot \text{sense}\cdot(0.65+0.14 v)\cdot\text{leak}\cdot m_{\text{scentProfile}}$ (`scent_masked 0.45×` to `heavy_sweat_blood 1.75×`, auto-derived via `deriveScentProfile()`); trapline binomial $1 - (1 - p)^{N}$; broadhead (`15x` cutting hemorrhage) vs ballistic energy & overkill meat loss; butcher yield & spoilage $165 e^{-0.118 T}\text{ hr}$. Active hunt multiplies `approachPct * killPct / 100`.
 13. **Fishing & Aquatic Trapping (`js/fishing.js`):**
     * Ectotherm water-temp curve (optimal `10–23 °C`), barometric bonus (`<= 1004 hPa`), turbidity vs spear/hook/trap optics, net kcal/hr, spoilage $82 e^{-0.135 T}\text{ hr}$. Dual `d100`: Catch (Template C) + Line Snap (`38*(F_fight/F_line - 1)`).
 14. **Botanical Foraging & Food Preservation (`js/gathering.js`):**
@@ -765,21 +782,22 @@ P_success = clamp(basePct + k * (effSkill - diffScore) + envMods, lo, hi)
       * *Gear Repair:* `50 + 4.8*sk + tool + sev + 14_jury`, permanent requires `minPermTier`, jury-rig carries `6–65%` stress re-break risk.
       * *Craft Project:* `48 + 5.0*sk + tool + str - 26_greenWood - 14_volatile`, deflagration/warp hazard on crit fail.
 
-### 11.4 Social & Behavioral Solvers (19–22)
+### 11.4 Social, Appearance & Behavioral Solvers (19–22 + `js/appearance.js`)
+* **Shared Appearance & Hygiene Derivation (`js/appearance.js`):** Combines `outfitStyle`, `appearanceTrait`, `hygienePct`, and `bloodstained` via `resolveCombatantAppearance()` to auto-populate Presentation, Presence, Soiled Detainee, and Scent Profile presets across Social, Hunting, and Stealth solvers.
 19. **Negotiation & Bargaining — BATNA / ZOPA (`js/negotiation.js`):**
     * Effective counterpart limit shifts by integrative `sweetenerValue`; `zopaSpan = ourLimit - effTheirLimit` (lower-better) or reversed. Negative ZOPA caps round success (`4–34%`) and drains patience `1.45x`.
-    * `roundPct = clamp(42 + 4.8*sk + 0.75*(ourBatna - theirBatna) + urg + trust + tactic - impair - impasse - extremeAnchor, 8, 96)`; target equilibrium inside ZOPA `leverageShare = clamp(0.50 + (netLev + urg + 4*(sk-5))/140, 0.15, 0.90)`. Multi-round concessions converge offers while draining `patiencePct` toward walk-away collapse.
+    * `roundPct = clamp(42 + 4.8*sk + 0.75*(ourBatna - theirBatna) + urg + trust + tactic + presMod - impair - impasse - extremeAnchor, 8, 96)` (`presMod` from `+8%` `polished_status` to `-14%` `filthy_battered`, also shifting `walkAwayRiskPct` by `-4..+10%`); target equilibrium inside ZOPA `leverageShare = clamp(0.50 + (netLev + urg + 4*(sk-5))/140, 0.15, 0.90)`. Multi-round concessions converge offers while draining `patiencePct` toward walk-away collapse.
 20. **Deception, Bluffing & Pretexting (`js/deception.js`):**
-    * Truth-default vs scrutiny baseline; **Forged Credential Trap** (`failsDigitalDb && checksDb` → `-28%` and disables soft-probe safety); physical tells softened to `0.40x` in poor light; **Cognitive Load** accumulates each round (`+4..38%`, `1.35x` if sleep-deprived) and penalizes `0.45*(cogLoad - 35)%` above `35%`.
-    * `passPct = clamp(36 + 4.8*sk + scrutiny + pretext + plaus + effProp + verify - tell - impair - cogPen, 4, 96)`. Strong sell (`<= 0.60*passPct`) or holding past Round 1 closes bluff; soft misses erode `coverIntegrityPct` (`-28..85%`) before blowing cover.
+    * Truth-default vs scrutiny baseline; **Forged Credential Trap** (`failsDigitalDb && checksDb` → `-28%` and disables soft-probe safety); physical tells softened to `0.40x` in poor light (auto-flagged when `bloodstained` or `hygienePct < 30`); **Cognitive Load** accumulates each round (`+4..38%`, `1.35x` if sleep-deprived) and penalizes `0.45*(cogLoad - 35)%` above `35%`.
+    * `passPct = clamp(36 + 4.8*sk + scrutiny + pretext + plaus + effProp + verify + presMod - tell - impair - cogPen, 4, 96)` (`presMod` from `+6%` `matched_clean` to `-24%` `filthy_bloodied`). Strong sell (`<= 0.60*passPct`) or holding past Round 1 closes bluff; soft misses erode `coverIntegrityPct` (`-28..85%`) before blowing cover.
 21. **Intimidation, Coercion & Surrender (`js/coercion.js`):**
     * Force ratio `clamp(14 * log2(ourCount / theirCount), -28, 32)`; lunge-only weapon distance decay beyond `5 m`; demonstrated shot `+12%`; target wounded `+18%`; target armed `-10%`.
-    * `complyPct = clamp(38 + 4.2*sk + strMod + posture + ratio + demo + wound + armed + escape - morale - cost - distPen, 4, 95)`.
-    * **Dynamic Non-Compliance Split (Golden Bridge vs. Cornered Shootout):** Remainder `100 - complyPct` splits via `escBias = clamp(45 + costFight + escFight + (armed ? 18 : -22) + 0.6*morale - 12_wounded, 8, 94)%` into `fightBackPct` vs `flightPct`. Single `d100` resolves **Comply**, **Panic Flight**, or **Violent Backfire**.
+    * `complyPct = clamp(38 + 4.2*sk + strMod + posture + presMod + ratio + demo + wound + armed + escape - morale - cost - distPen, 4, 95)` (`presMod` from `-8%` `disheveled_weak` to `+8%` `authority_uniform`/`imposing_scarred` and `+12%` `bloodied_menacing`).
+    * **Dynamic Non-Compliance Split (Golden Bridge vs. Cornered Shootout):** Remainder `100 - complyPct` splits via `escBias = clamp(45 + costFight + escFight + presFightAdd + (armed ? 18 : -22) + 0.6*morale - 12_wounded, 8, 94)%` into `fightBackPct` vs `flightPct`. Single `d100` resolves **Comply**, **Panic Flight**, or **Violent Backfire**.
 22. **Interrogation & Intelligence Elicitation — HIG / PEACE & SUE (`js/interrogation.js`):**
     * Decouples **making them talk** from **getting true intel**:
-      * `breakTalkPct = clamp(32 + 4.6*sk + approach + evidence + 0.35*(100 - resistancePct) + woundShift - subjectRes - langPen - rushPen, 5, 96)`.
-      * `trueIntelPct = clamp(56 + 2.4*sk + appAcc + eviAcc - round(uninformedFabRisk * falseConfMult * woundCoerciveMult) - 10_lang, 8, min(97, maxTrueKnowledge + 10))`.
+      * `breakTalkPct = clamp(32 + 4.6*sk + approach + evidence + 0.35*(100 - resistancePct) + woundShift + (soiled ? 8 : 0) - subjectRes - langPen - rushPen, 5, 96)`.
+      * `trueIntelPct = clamp(56 + 2.4*sk + appAcc + eviAcc - round(uninformedFabRisk * falseConfMult * woundCoerciveMult) - (soiled ? 10 : 0) - 10_lang, 8, min(97, maxTrueKnowledge + 10))`.
     * Dual `d100` (`breakRoll` + `truthRoll`): failed break erodes `resistancePct` by `resDropPerRound` (`1.2x` with SUE dossier); successful break + passed truth yields **Verified True Intel**, whereas failed truth yields a **False Confession / Fabricated Intel**.
 
 ---
@@ -803,7 +821,7 @@ P_success = clamp(basePct + k * (effSkill - diffScore) + envMods, lo, hi)
 5. **Sci-Fi Directed Energy, Energy Shields, Cyberware & Hover/Walker Drives (`js/scifi.js`, `js/burns.js`, `js/vehicles.js`):**
    * `interceptEnergyShield`: drains `incomingKj * (3.5 if emp | 1.55 if plasma | 1.0)` against `currentKj`, leaking `clamp(1 - currentKj / drain, 0, 1)` past collapse (`12 s` overload on EMP collapse).
    * `evaluateDirectedEnergyPropagation`: optical laser $T = e^{-0.55(\tau_{\text{env}} + 0.72\tau_{\text{smoke}})}$, zero gravity drop, spot heating → `evaluateBurnTerminal()`; `emp` drains shields `3.5×` and sets `empDisruptedSec` (`8–60 s`) disabling active cyberware (`reflex_booster`, `pain_editor`, `cybereye_optics`, `stabilizer_servos`, `bio_monitor`) and vehicle FCS (`scifi_hover_tank`, `scifi_walker_mech`).
-6. **Coupled Magic/Alchemy, Black-Powder & Mounted Cavalry (`js/magic.js`, `js/movement.js`, `js/melee.js`):**
-   * `resolveMagicCast`: rolls `d100 <= baseDiff + 6.5*(castSkill - 5) + modeBonus - 18*(scale - 1) - distPen`, draining anaerobic fatigue (`fatigue`), mL blood (`blood`), or Sanity (`sanity`) and invoking `evaluateBurnTerminal()`, `evaluateElectricShock()`, hypothermia shift, sepsis purge, bleed stabilization, or `arcane_ward`.
+6. **Freeform Coupled Magic, Black-Powder & Mounted Cavalry (`js/magic.js`, `js/movement.js`, `js/melee.js`):**
+   * `computeSpellCastProfile` / `resolveMagicCast`: range-agnostic casting with editable `casterSkill` (`1–10`, degraded by medical mental-focus penalty), `difficulty` (`1–10`), and `overchargeScale` (`0.5×–2.0×`): `chancePct = clamp(68 + 9*(effectiveSkill - difficulty) + mode.castBonusPct - 18*(scale - 1.0), 5, 98)`. Physical resource drain scales with `diffFactor = 0.35 + 0.13*difficulty` × `scale` (`fatigue`: `24*df*scale%` anaerobic + `9*df*scale%` aerobic; `blood`: `280*df*scale mL`; `sanity`: `9*df*scale%`; `reagent`: `0`), with `+18%` Concussion backlash on `roll >= 96`, leaving all spell effects to GM tools or custom projectiles/grenades.
    * `isBlackPowder`: adds high-humidity (`>= 74%`) / fog damp-powder misfire roll and spawns `22 s` white muzzle smoke into `db.map.smokeClouds`.
    * `mountId`: `syncMountedRiders()` couples rider/mount speed & movement (`unhorsed` if down), while mounted melee raises closing velocity boost up to `0.45 * min(14, v_close)` and `+10.5 kg` lance coupling mass.

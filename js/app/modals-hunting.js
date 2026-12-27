@@ -1,4 +1,5 @@
 import { computeEffectiveCapabilities } from '../medical.js';
+import { deriveScentProfile } from '../appearance.js';
 import { simulateInternalBallistics } from '../internal-ballistics.js';
 import {
   createDefaultHuntingState,
@@ -79,7 +80,7 @@ export function bindHuntingModalEvents() {
     'hunt-mode', 'hunt-name', 'hunt-quarry', 'hunt-biome', 'hunt-window',
     'hunt-wind-angle', 'hunt-noise', 'hunt-energy', 'hunt-eff-range', 'hunt-dist',
     'hunt-hunter-skill', 'hunt-shot-skill', 'hunt-trap-type', 'hunt-trap-count',
-    'hunt-soak', 'hunt-bait', 'hunt-temp', 'hunt-hum', 'hunt-wind',
+    'hunt-soak', 'hunt-bait', 'hunt-temp', 'hunt-hum', 'hunt-wind', 'hunt-scent-profile',
     'hunt-broadhead', 'hunt-knife', 'hunt-scent-mask'
   ].forEach((id) => {
     document.getElementById(id)?.addEventListener('change', () => syncFromDom());
@@ -133,6 +134,7 @@ export function bindHuntingModalEvents() {
       isBroadhead,
       hunterSkill: Math.max(1, Math.min(10, Math.round(eff.effectiveSkill * 10) / 10)),
       shotSkill: Math.max(1, Math.min(10, Math.round(shotSkill * 10) / 10)),
+      scentProfile: deriveScentProfile(op),
       hasSharpKnife: Boolean(hasKnife || db.huntingCalc?.hasSharpKnife)
     }));
     renderWithHunter();

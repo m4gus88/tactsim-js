@@ -1,4 +1,5 @@
 import { normalizeMedicalState } from './medical.js';
+import { OUTFIT_STYLE_PRESETS, APPEARANCE_TRAIT_PRESETS } from './appearance.js';
 import { normalizeGameSettings, syncGameSettings } from './settings.js';
 import {
   getSpeciesSpec,
@@ -218,6 +219,8 @@ function normalizeDatabase(parsed) {
       helmet: spSpec.isAnimal ? 'none' : (c.helmet || 'none'),
       visionOptic: spSpec.isAnimal ? 'none' : (c.visionOptic || 'none'),
       ppeGear: spSpec.isAnimal ? 'none' : (['none', 'half_respirator', 'gasmask', 'hazmat_scba', 'arc_insulated', 'eva_suit'].includes(c.ppeGear) ? c.ppeGear : 'none'),
+      outfitStyle: spSpec.isAnimal ? 'work_field' : (OUTFIT_STYLE_PRESETS[c.outfitStyle] ? c.outfitStyle : 'work_field'),
+      appearanceTrait: spSpec.isAnimal ? 'unremarkable' : (APPEARANCE_TRAIT_PRESETS[c.appearanceTrait] ? c.appearanceTrait : 'unremarkable'),
       isMook: Boolean(c.isMook),
       luckMax: Number.isFinite(Number(c.luckMax)) ? Math.min(10, Math.max(0, Math.round(Number(c.luckMax)))) : 0,
       luckPoints: (() => {

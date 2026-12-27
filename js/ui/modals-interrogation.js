@@ -74,6 +74,7 @@ export function readInterrogationModalInputs(prevState = null, { presetChanged =
     evidence: valStr('int-evidence', base.evidence),
     interpreterBarrier: valChk('int-interp', base.interpreterBarrier),
     subjectWounded: valChk('int-wounded', base.subjectWounded),
+    subjectSoiledDeprived: valChk('int-soiled', base.subjectSoiledDeprived),
     timeUrgent: valChk('int-urgent', base.timeUrgent),
     interrogatorSkill: valNum('int-skill', base.interrogatorSkill)
   }));
@@ -104,6 +105,7 @@ export function renderInterrogationModal(rawState, operatorName = null) {
   setVal('int-evidence', st.evidence);
   setChk('int-interp', st.interpreterBarrier);
   setChk('int-wounded', st.subjectWounded);
+  setChk('int-soiled', st.subjectSoiledDeprived);
   setChk('int-urgent', st.timeUrgent);
   setVal('int-skill', st.interrogatorSkill);
 

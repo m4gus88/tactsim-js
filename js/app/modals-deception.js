@@ -1,4 +1,5 @@
 import { computeEffectiveCapabilities } from '../medical.js';
+import { deriveDeceptionPresentation, resolveCombatantAppearance } from '../appearance.js';
 import {
   createDefaultDeceptionState,
   normalizeDeceptionState,
@@ -75,7 +76,7 @@ export function bindDeceptionModalEvents() {
 
   [
     'dec-name', 'dec-scrutiny', 'dec-pretext', 'dec-plausibility', 'dec-prop',
-    'dec-verify', 'dec-phys-tell', 'dec-poor-light', 'dec-skill',
+    'dec-verify', 'dec-phys-tell', 'dec-poor-light', 'dec-presentation', 'dec-skill',
     'dec-impaired', 'dec-sleep-dep'
   ].forEach((id) => {
     document.getElementById(id)?.addEventListener('change', () => syncFromDom());
@@ -90,11 +91,13 @@ export function bindDeceptionModalEvents() {
     const awakeH = op.medical?.survival?.awakeHours ?? 0;
     const impaired = shock >= 20 || bleed > 0.1 || (op.medical?.painLevel ?? 0) >= 35;
 
+    const ap = resolveCombatantAppearance(op);
     db.deceptionCalc = normalizeDeceptionState(Object.assign({}, db.deceptionCalc, {
       deceiverSkill: Math.max(1, Math.min(10, Math.round(eff.effectiveSkill * 10) / 10)),
+      presentation: deriveDeceptionPresentation(op),
       visiblyImpaired: Boolean(impaired),
       sleepDeprived: Number.isFinite(awakeH) && awakeH >= 24,
-      hasPhysicalTell: Boolean(db.deceptionCalc?.hasPhysicalTell || bleed > 0.1 || (op.medical?.wounds || []).length > 0)
+      hasPhysicalTell: Boolean(db.deceptionCalc?.hasPhysicalTell || ap.bloodstained || ap.hygienePct < 30 || bleed > 0.1 || (op.medical?.wounds || []).length > 0)
     }));
     renderWithSubject();
     persistAndRefresh();

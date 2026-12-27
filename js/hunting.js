@@ -3,6 +3,9 @@
  * Outputs harvested edible mass (kg), total & per-portion nutrition (kcal + mL water), and preservation windows.
  */
 
+import { SCENT_PROFILE_PRESETS } from './appearance.js';
+export { SCENT_PROFILE_PRESETS };
+
 function clamp(val, min, max) {
   return Math.min(max, Math.max(min, val));
 }
@@ -295,6 +298,7 @@ export function createDefaultHuntingState() {
     bait: p.bait,
     hasSharpKnife: p.hasSharpKnife,
     scentMasked: p.scentMasked,
+    scentProfile: p.scentMasked ? 'scent_masked' : 'clean_neutral',
     hunterSkill: 6,
     shotSkill: 6,
     hoursSpent: 0,
@@ -335,7 +339,10 @@ export function normalizeHuntingState(raw) {
     soakHours: num(raw.soakHours, def.soakHours, 2, 72),
     bait: HUNT_BAIT_PRESETS[raw.bait] ? raw.bait : def.bait,
     hasSharpKnife: raw.hasSharpKnife !== false,
-    scentMasked: Boolean(raw.scentMasked),
+    scentMasked: Boolean(raw.scentMasked) || raw.scentProfile === 'scent_masked',
+    scentProfile: SCENT_PROFILE_PRESETS[raw.scentProfile]
+      ? raw.scentProfile
+      : (raw.scentMasked ? 'scent_masked' : 'clean_neutral'),
     hunterSkill: num(raw.hunterSkill, def.hunterSkill, 1, 10),
     shotSkill: num(raw.shotSkill, def.shotSkill, 1, 10),
     hoursSpent: Math.max(0, round1(Number(raw.hoursSpent) || 0)),
@@ -358,7 +365,8 @@ export function evaluateHuntingScenario(rawState) {
   const baitSpec = HUNT_BAIT_PRESETS[st.bait];
 
   // 1. Scent Cone & Spooking (Downwind m)
-  const scentMaskMult = st.scentMasked ? 0.55 : 1.0;
+  const scentSpec = SCENT_PROFILE_PRESETS[st.scentProfile] || SCENT_PROFILE_PRESETS.clean_neutral;
+  const scentMaskMult = st.scentMasked ? Math.min(0.55, scentSpec.scentMult) : scentSpec.scentMult;
   const standHeightMult = st.mode === 'blind_ambush' ? 0.52 : 1.0;
   const windCarryFactor = clamp(0.65 + st.windSpeedMs * 0.14, 0.5, 2.3);
   const scentReachM = Math.round(110 * qSpec.scentSense * windCarryFactor * windSpec.leakFrac * scentMaskMult * standHeightMult);

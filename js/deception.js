@@ -4,6 +4,9 @@
  * credential/prop verification clashes, physical contradictions, and cognitive-load questioning decay.
  */
 
+import { DECEP_PRESENTATION_PRESETS } from './appearance.js';
+export { DECEP_PRESENTATION_PRESETS };
+
 function clamp(val, min, max) {
   return Math.min(max, Math.max(min, val));
 }
@@ -164,6 +167,7 @@ export function createDefaultDeceptionState() {
     verifyChannel: p.verifyChannel,
     hasPhysicalTell: p.hasPhysicalTell,
     poorLightCover: p.poorLightCover,
+    presentation: 'casual_neutral',
     deceiverSkill: 6,
     visiblyImpaired: false,
     sleepDeprived: false,
@@ -194,6 +198,7 @@ export function normalizeDeceptionState(raw) {
     verifyChannel: DECEP_VERIFY_PRESETS[raw.verifyChannel] ? raw.verifyChannel : def.verifyChannel,
     hasPhysicalTell: Boolean(raw.hasPhysicalTell),
     poorLightCover: Boolean(raw.poorLightCover),
+    presentation: DECEP_PRESENTATION_PRESETS[raw.presentation] ? raw.presentation : def.presentation,
     deceiverSkill: num(raw.deceiverSkill, def.deceiverSkill, 1, 10),
     visiblyImpaired: Boolean(raw.visiblyImpaired),
     sleepDeprived: Boolean(raw.sleepDeprived),
@@ -221,6 +226,8 @@ export function evaluateDeceptionScenario(rawState) {
   const rawTellPen = st.hasPhysicalTell ? 24 : 0;
   const effTellPen = st.poorLightCover ? Math.round(rawTellPen * 0.40) : rawTellPen;
   const impairPen = st.visiblyImpaired ? (st.poorLightCover ? 8 : 16) : 0;
+  const presSpec = DECEP_PRESENTATION_PRESETS[st.presentation] || DECEP_PRESENTATION_PRESETS.casual_neutral;
+  const presMod = (presSpec.modPct < 0 && st.poorLightCover) ? Math.round(presSpec.modPct * 0.55) : presSpec.modPct;
 
   // Cognitive-Load Memory Drift Penalty (escalates after > 35% cognitive load!)
   const nextProbeLoad = Math.round(clamp(
@@ -231,7 +238,7 @@ export function evaluateDeceptionScenario(rawState) {
   const cogPenalty = st.cogLoadPct > 35 ? Math.round((st.cogLoadPct - 35) * 0.45) : 0;
   const lightPropHideBonus = (st.poorLightCover && st.propQuality === 'forged_paper' && !ver.checksDb) ? 6 : 0;
 
-  const rawPassPct = 36 + st.deceiverSkill * 4.8 + scr.modPct + pre.modPct + pl.modPct + effectivePropMod + ver.modPct + lightPropHideBonus - effTellPen - impairPen - cogPenalty;
+  const rawPassPct = 36 + st.deceiverSkill * 4.8 + scr.modPct + pre.modPct + pl.modPct + effectivePropMod + ver.modPct + presMod + lightPropHideBonus - effTellPen - impairPen - cogPenalty;
   const passPct = st.status === 'blown' ? 0 : Math.round(clamp(rawPassPct, 4, 96));
 
   let hazardWarning = 'Cover story cohesive with physical details and scrutiny level.';

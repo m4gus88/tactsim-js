@@ -4,6 +4,7 @@ import {
   DECEP_PLAUSIBILITY_PRESETS,
   DECEP_PROP_PRESETS,
   DECEP_VERIFY_PRESETS,
+  DECEP_PRESENTATION_PRESETS,
   DECEP_SCENARIO_PRESETS,
   normalizeDeceptionState,
   evaluateDeceptionScenario
@@ -29,6 +30,7 @@ function ensureDecSelectsPopulated() {
   fillSelectFromMap('dec-plausibility', DECEP_PLAUSIBILITY_PRESETS);
   fillSelectFromMap('dec-prop', DECEP_PROP_PRESETS);
   fillSelectFromMap('dec-verify', DECEP_VERIFY_PRESETS);
+  fillSelectFromMap('dec-presentation', DECEP_PRESENTATION_PRESETS);
   decSelectsPopulated = true;
 }
 
@@ -81,6 +83,7 @@ export function readDeceptionModalInputs(prevState = null, { presetChanged = fal
     verifyChannel: valStr('dec-verify', base.verifyChannel),
     hasPhysicalTell: valChk('dec-phys-tell', base.hasPhysicalTell),
     poorLightCover: valChk('dec-poor-light', base.poorLightCover),
+    presentation: valStr('dec-presentation', base.presentation),
     deceiverSkill: valNum('dec-skill', base.deceiverSkill),
     visiblyImpaired: valChk('dec-impaired', base.visiblyImpaired),
     sleepDeprived: valChk('dec-sleep-dep', base.sleepDeprived)
@@ -114,6 +117,7 @@ export function renderDeceptionModal(rawState, operatorName = null) {
   setVal('dec-verify', st.verifyChannel);
   setChk('dec-phys-tell', st.hasPhysicalTell);
   setChk('dec-poor-light', st.poorLightCover);
+  setVal('dec-presentation', st.presentation);
   setVal('dec-skill', st.deceiverSkill);
   setChk('dec-impaired', st.visiblyImpaired);
   setChk('dec-sleep-dep', st.sleepDeprived);

@@ -7,6 +7,7 @@ import {
   applyNutritionIntakeToCombatant,
   applyRestHoursToCombatant,
   dryAndWarmCombatant,
+  washAndGroomCombatant,
   resetCombatantSurvival
 } from '../survival.js';
 import {
@@ -207,6 +208,15 @@ export function bindSurvivalModalEvents() {
     const targets = getTargetCombatants(cfg.applyToAll);
     targets.forEach((c) => dryAndWarmCombatant(c));
     setActionStatus(`Dried & warmed ${targets.length} combatant${targets.length === 1 ? '' : 's'}.`);
+    refreshSurvivalModalView();
+    persistAndRefresh();
+  });
+
+  document.getElementById('btn-surv-wash-groom')?.addEventListener('click', () => {
+    const cfg = readSurvivalConfigInputs(db.survivalConfig);
+    const targets = getTargetCombatants(cfg.applyToAll);
+    targets.forEach((c) => washAndGroomCombatant(c, { changeClothes: true }));
+    setActionStatus(`Washed & changed clothes for ${targets.length} combatant${targets.length === 1 ? '' : 's'} (Hygiene 100%).`);
     refreshSurvivalModalView();
     persistAndRefresh();
   });

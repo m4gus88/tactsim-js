@@ -1,4 +1,5 @@
 import { computeEffectiveCapabilities } from '../medical.js';
+import { deriveCoercionPresence } from '../appearance.js';
 import {
   createDefaultCoercionState,
   normalizeCoercionState,
@@ -80,7 +81,7 @@ export function bindCoercionModalEvents() {
   [
     'crc-name', 'crc-posture', 'crc-morale', 'crc-cost', 'crc-escape',
     'crc-our-cnt', 'crc-their-cnt', 'crc-dist', 'crc-demo-shot',
-    'crc-target-wound', 'crc-target-armed', 'crc-skill', 'crc-strength'
+    'crc-target-wound', 'crc-target-armed', 'crc-skill', 'crc-strength', 'crc-presence'
   ].forEach((id) => {
     document.getElementById(id)?.addEventListener('change', () => syncFromDom());
   });
@@ -122,7 +123,8 @@ export function bindCoercionModalEvents() {
       targetWoundedShock,
       targetArmed,
       enforcerSkill: Math.max(1, Math.min(10, Math.round(eff.effectiveSkill * 10) / 10)),
-      enforcerStrength: Math.max(1, Math.min(10, Math.round((eff.effectiveStrength ?? op.strength ?? 5) * 10) / 10))
+      enforcerStrength: Math.max(1, Math.min(10, Math.round((eff.effectiveStrength ?? op.strength ?? 5) * 10) / 10)),
+      aggressorPresence: deriveCoercionPresence(op)
     }));
     renderWithEnforcer();
     persistAndRefresh();
