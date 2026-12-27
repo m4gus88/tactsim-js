@@ -1,0 +1,89 @@
+<div class="modal-backdrop hidden" id="generic-skill-modal">
+  <div class="modal-window modal-sm">
+    <div class="modal-header">
+      <h3>Generic Skill Check</h3>
+      <button type="button" class="btn btn-sm" id="btn-close-generic-skill">✕</button>
+    </div>
+    <div class="modal-form-single">
+      <div class="muted-text" style="font-size:0.78rem; margin-bottom:8px;">
+        Quick tabletop <code>d100</code> probability solver for any ad-hoc RPG skill check or opposed contest using a smooth logistic curve (<code>65%</code> at Skill = Difficulty, <code>50%</code> in Opposed contests).
+      </div>
+
+      <div class="form-row">
+        <label for="gsk-label">Check Label (Optional)</label>
+        <input type="text" id="gsk-label" maxlength="60" placeholder="e.g. Pickpocket Guard, Calm Horse, Decipher Code" />
+      </div>
+
+      <div class="form-row">
+        <label for="gsk-mode">Check Type</label>
+        <select id="gsk-mode">
+          <option value="static">Static Difficulty (Skill vs Difficulty)</option>
+          <option value="opposed">Opposed Contest (Skill vs Opponent Skill)</option>
+        </select>
+      </div>
+
+      <div class="form-row">
+        <label for="gsk-combatant">Link Combatant Impairment (Optional)</label>
+        <select id="gsk-combatant"></select>
+      </div>
+
+      <div class="form-row">
+        <label for="gsk-skill">Skill Level (1–10)</label>
+        <div class="split-input">
+          <input type="number" id="gsk-skill" min="1" max="10" step="0.5" value="5" />
+          <span id="gsk-skill-eff" class="muted-text" style="min-width:110px; text-align:right; font-size:0.76rem;">Eff: 5.0</span>
+        </div>
+      </div>
+
+      <div class="form-row" id="gsk-diff-row">
+        <label for="gsk-difficulty">Difficulty Level (1–10)</label>
+        <div class="split-input">
+          <input type="number" id="gsk-difficulty" min="1" max="10" step="0.5" value="5" />
+          <span id="gsk-diff-tier" class="muted-text" style="min-width:130px; text-align:right; font-size:0.76rem;">Standard / Challenging</span>
+        </div>
+      </div>
+
+      <div class="form-row hidden" id="gsk-opp-row">
+        <label for="gsk-opp-skill">Opponent Skill (1–10)</label>
+        <input type="number" id="gsk-opp-skill" min="1" max="10" step="0.5" value="5" />
+      </div>
+
+      <div class="form-row-2">
+        <div class="form-row">
+          <label for="gsk-pacing">Time / Pacing</label>
+          <select id="gsk-pacing"></select>
+        </div>
+        <div class="form-row">
+          <label for="gsk-tools">Tools / Prep</label>
+          <select id="gsk-tools"></select>
+        </div>
+      </div>
+
+      <div class="form-row">
+        <label for="gsk-custom-mod">Situational Modifier (%)</label>
+        <input type="number" id="gsk-custom-mod" min="-60" max="60" step="5" value="0" />
+      </div>
+
+      <div class="info-callout" id="gsk-preview-box" style="margin-top:6px;">
+        <div class="info-callout-title" id="gsk-preview-title">65% Success Chance</div>
+        <div class="muted-text" id="gsk-preview-detail" style="font-size:0.76rem;"></div>
+      </div>
+
+      <div class="form-row" style="margin-top:6px;">
+        <label for="gsk-d100">Custom d100 Roll (Optional)</label>
+        <input type="number" id="gsk-d100" min="1" max="100" step="1" placeholder="Auto random roll" />
+      </div>
+
+      <div class="info-callout hidden" id="gsk-result-box" style="margin-top:6px;">
+        <div class="info-callout-title" id="gsk-result-title">—</div>
+        <div class="muted-text" id="gsk-result-detail" style="font-size:0.76rem;"></div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-gsk-roll">Roll Check</button>
+        <button type="button" class="btn btn-sm" id="btn-gsk-reset">Reset</button>
+        <button type="button" class="btn btn-sm" id="btn-done-generic-skill">Close</button>
+      </div>
+    </div>
+  </div>
+</div>

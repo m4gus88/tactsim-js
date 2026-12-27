@@ -140,6 +140,11 @@ export const MAGIC_COST_MODES: AnyRecord;
 export function getSpellDifficultyTierLabel(difficulty?: number): string;
 export function computeSpellCastProfile(params?: AnyRecord): AnyRecord;
 export function resolveMagicCast(params?: AnyRecord): AnyRecord;
+export const GENERIC_PACING_MODS: AnyRecord;
+export const GENERIC_TOOL_MODS: AnyRecord;
+export function getDifficultyTierLabel(difficulty?: number): string;
+export function evaluateGenericSkillCheck(params?: AnyRecord): AnyRecord;
+export function resolveGenericSkillRoll(params?: AnyRecord, rawRoll?: number | null, rng?: () => number): AnyRecord;
 
 // --- Vehicles, Powertrain, Ordnance & Chase ---
 export function getVehicleArchetype(key: string): AnyRecord;

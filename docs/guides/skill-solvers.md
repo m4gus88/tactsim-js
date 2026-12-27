@@ -6,6 +6,9 @@ All Skill Solvers live under **`Skill Solvers ▾`** on the top bar. Each solver
 
 ---
 
+## 0. Generic Skill Check & Opposed Contest (`Generic Skill Check`)
+* **Fast Ad-Hoc RPG Checks**: Enter any **Skill Level (`1–10`)** vs. **Difficulty Level (`1–10`)** (or switch to **Opposed Contest** to compare against an **Opponent Skill `1–10`**) for an instant logistic `d100` success chance (`65%` at Skill = Difficulty, `50%` at Opposed parity), Critical Success / Fumble thresholds, optional linked combatant medical/fatigue impairment, Pacing (`Rushed` to `Extended`), Tools (`Improvised` to `Workshop`), Situational `%` modifier, and Global Realism Settings (`skillEffectiveness`) scaling.
+
 ## 1. Stealth, Visual Spotting & Noise Detection (`Stealth / Spot`)
 * **Visual Spotting**: Models observation window (`s`), observer perception (`1–10`), alert state, species vision (`Human`, `Canine`, `Deer`), look angle (`Foveal` to `Blind Arc`), optics (`Unaided`, `NVG Gen 2+/3`, `Thermal`, `ENVG-B`, plus day scope zoom), target size/posture, movement contrast, camouflage, and intervening foliage, smoke (`Standard` vs `IR-Block`), or solid cover.
 * **Acoustic / Noise Detection**: Models source `dB SPL @ 1 m` across `Footsteps` (scaled by Pace, Surface, and heavy gear rattle), speech, bows, suppressed subsonic vs. supersonic gunfire (including ballistic **Supersonic Mach Crack Ambiguity**), launchers, and blasts against ambient noise floor, wind direction, air absorption, barrier loss, and earpro / post-blast ringing.

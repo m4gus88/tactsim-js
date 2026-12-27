@@ -2,6 +2,7 @@
  * All 22 Standalone Tactical, Fieldcraft, Survival & Social Skill Solvers SDK.
  */
 
+export * from '../generic-skill.js';
 export * from '../detection.js';
 export * from '../lockpicking.js';
 export * from '../hotwiring.js';

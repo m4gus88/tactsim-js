@@ -37,6 +37,7 @@ import { bindNotebookModalEvents } from './app/modals-notebook.js';
 import { bindSettingsModalEvents } from './app/modals-settings.js';
 import { bindMagicModalEvents } from './app/modals-magic.js';
 import { bindAiSetupModalEvents } from './app/modals-ai-setup.js';
+import { bindGenericSkillModalEvents } from './app/modals-generic-skill.js';
 
 function bindTopbarShellEvents() {
   document.getElementById('btn-toggle-tracker')?.addEventListener('click', () => togglePanel('tracker'));
@@ -135,6 +136,7 @@ async function init() {
         'partials/modals/atmosphere.html',
         'partials/modals/magic.html',
         'partials/modals/ai-setup.html',
+        'partials/modals/skills/generic-skill.html',
         'partials/modals/skills/detection.html',
         'partials/modals/skills/lockpicking.html',
         'partials/modals/skills/hotwiring.html',
@@ -201,6 +203,7 @@ async function init() {
   bindSettingsModalEvents();
   bindMagicModalEvents();
   bindAiSetupModalEvents();
+  bindGenericSkillModalEvents();
   syncEnvStateToDom();
   syncTargetControls();
   persistAndRefresh();
