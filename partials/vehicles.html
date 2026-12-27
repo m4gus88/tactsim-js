@@ -45,8 +45,8 @@
           <input type="checkbox" id="veh-cam-follow" checked />
           <span>Follow Active</span>
         </label>
-        <label class="veh-lbl" for="veh-drive-d100" title="Optional d100 roll for maneuvers/skids (<= Target % passes; blank = Auto)">d100</label>
-        <input type="number" id="veh-drive-d100" class="input-sm" min="1" max="100" step="1" placeholder="Auto" style="width:58px;" />
+        <label class="veh-lbl" for="veh-drive-d100" title="Optional pre-entered d100 roll for active vehicle (leave blank to be prompted whenever a roll is needed)">d100</label>
+        <input type="number" id="veh-drive-d100" class="input-sm" min="1" max="100" step="1" placeholder="Prompt" style="width:62px;" />
         <button type="button" class="btn btn-sm btn-accent-outline" id="btn-veh-step-2s" title="Step all vehicles and mounted crew 2.0 seconds forward">+2.0s Chase</button>
       </div>
       <div class="veh-tb-group">
@@ -126,6 +126,29 @@
         </span>
         <span class="veh-lbl" id="veh-map-ai-status"></span>
       </div>
+    </div>
+
+    <div class="veh-roll-banner hidden" id="veh-roll-banner">
+      <div class="veh-roll-info">
+        <span class="badge veh-roll-count" id="veh-roll-count">Roll 1/1</span>
+        <strong class="veh-roll-headline" id="veh-roll-headline">Roll Needed</strong>
+        <span class="veh-roll-detail" id="veh-roll-detail"></span>
+      </div>
+      <div class="veh-roll-actions">
+        <label class="veh-lbl" for="veh-pending-d100">d100</label>
+        <input type="number" id="veh-pending-d100" class="input-sm" min="1" max="100" step="1" placeholder="Random" style="width:66px;" />
+        <button type="button" class="btn btn-sm btn-primary" id="btn-veh-roll-resolve" title="Resolve using entered d100 (or random 1–100 if blank)">Resolve</button>
+        <button type="button" class="btn btn-sm btn-accent-outline" id="btn-veh-roll-random" title="Roll a random d100 now">🎲 Random</button>
+        <button type="button" class="btn btn-sm hidden" id="btn-veh-roll-all" title="Randomly resolve all remaining pending chase rolls">Roll All Random</button>
+      </div>
+    </div>
+
+    <div class="veh-roll-result-banner hidden" id="veh-roll-result-banner">
+      <div class="veh-roll-res-body">
+        <strong id="veh-roll-res-title">—</strong>
+        <span id="veh-roll-res-detail"></span>
+      </div>
+      <button type="button" class="btn btn-tiny" id="btn-veh-roll-res-dismiss" title="Dismiss roll result">✕</button>
     </div>
 
     <div class="veh-map-viewport" id="veh-map-viewport">

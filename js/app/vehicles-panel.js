@@ -36,6 +36,7 @@ import {
   setVehicleInstantDrift,
   computeDriverEffectiveness,
   triggerDriverTemporaryDistraction,
+  inspectVehicleDriveCheck,
   stepVehiclePhysics,
   attemptRestartEngine,
   resolveVehicleImpactPhysics
@@ -113,222 +114,341 @@ function getTargetVehicle() {
     || active;
 }
 
-function applyCrashTraumaToOccupants(vehicle, occupantEffG, crushLabel) {
-  if (!vehicle || occupantEffG < 6.0) return [];
-  const applied = [];
+function buildCrashSpecForOccupant(occupantEffG, crushLabel) {
   const severity = Math.min(1.0, (occupantEffG - 5.5) / 32);
-  vehicle.seats.forEach((seat) => {
+  return {
+    hitZone: 'Crash Deceleration Trauma',
+    label: `${crushLabel} (${occupantEffG.toFixed(1)} G)`,
+    flags: occupantEffG >= 18 ? ['Severe Crash Shock', 'Blunt Internal / Concussion'] : ['Crash Impact / Whiplash'],
+    bleedExtremityMlSec: 0,
+    bleedPackableMlSec: occupantEffG >= 22 ? severity * 2.5 : 0,
+    bleedInternalMlSec: occupantEffG >= 18 ? severity * 3.8 : 0,
+    burnFluidLossMlSec: 0,
+    burnTbsaPct: 0,
+    pneumoAdd: occupantEffG >= 26 ? 0.25 : 0,
+    cardiacAdd: 0,
+    concussionAdd: Math.round(severity * 42),
+    painAdd: Math.round(12 + severity * 45),
+    paralyzed: false,
+    legsDisabled: false,
+    armsDisabled: false,
+    lethalCns: false,
+    incapCategory: occupantEffG >= 20 ? 'shock' : 'stun',
+    incapPct: Math.round(Math.min(92, severity * 68)),
+    unconsciousPct: Math.round(Math.min(75, Math.max(0, (occupantEffG - 16) * 2.2)))
+  };
+}
+
+function queueCrashTraumaRolls(vehicle, occupantEffG, crushLabel) {
+  if (!vehicle || occupantEffG < 6.0) return [];
+  if (!Array.isArray(appState.pendingVehicleRolls)) appState.pendingVehicleRolls = [];
+  const queued = [];
+  const crashSpec = buildCrashSpecForOccupant(occupantEffG, crushLabel);
+  (vehicle.seats || []).forEach((seat) => {
     if (!seat.combatantId) return;
     const crew = (db.combatants || []).find((c) => c.id === seat.combatantId);
     if (!crew) return;
-    const crashSpec = {
-      hitZone: 'Crash Deceleration Trauma',
-      label: `${crushLabel} (${occupantEffG.toFixed(1)} G)`,
-      flags: occupantEffG >= 18 ? ['Severe Crash Shock', 'Blunt Internal / Concussion'] : ['Crash Impact / Whiplash'],
-      bleedExtremityMlSec: 0,
-      bleedPackableMlSec: occupantEffG >= 22 ? severity * 2.5 : 0,
-      bleedInternalMlSec: occupantEffG >= 18 ? severity * 3.8 : 0,
-      burnFluidLossMlSec: 0,
-      burnTbsaPct: 0,
-      pneumoAdd: occupantEffG >= 26 ? 0.25 : 0,
-      cardiacAdd: 0,
-      concussionAdd: Math.round(severity * 42),
-      painAdd: Math.round(12 + severity * 45),
-      paralyzed: false,
-      legsDisabled: false,
-      armsDisabled: false,
-      lethalCns: false,
-      incapCategory: occupantEffG >= 20 ? 'shock' : 'stun',
-      incapPct: Math.round(Math.min(92, severity * 68)),
-      unconsciousPct: Math.round(Math.min(75, Math.max(0, (occupantEffG - 16) * 2.2)))
+    const entry = {
+      id: 'vcrash_' + Date.now() + '_' + Math.floor(Math.random() * 10000),
+      kind: 'crash_trauma',
+      vehicleId: vehicle.id,
+      vehicleName: vehicle.name,
+      crewId: crew.id,
+      crewName: crew.name,
+      crushLabel,
+      occupantEffG,
+      targetPct: crashSpec.incapPct,
+      crashSpec: Object.assign({}, crashSpec)
     };
-    const res = applyWoundSpecToCombatant(crew, crashSpec, null, Math.random, db.clock);
-    applied.push({ name: crew.name, outcome: res?.rollResult?.outcome || crew.medical?.consciousness || 'conscious' });
+    appState.pendingVehicleRolls.push(entry);
+    queued.push({ name: crew.name, outcome: `Roll Needed (Incap ≤ ${crashSpec.incapPct}%)` });
   });
-  return applied;
+  return queued;
 }
 
-/**
- * Step every vehicle + mounted crew effects forward on the shared Encounter Clock (`dtSec`).
- */
-export function stepVehiclesOnClock(deltaSeconds) {
-  if (!Array.isArray(db.vehicles) || db.vehicles.length === 0 || deltaSeconds <= 0) return;
+function buildVehicleStepContext(rawV) {
   const vm = db.vehicleMap || {};
   const roadKey = vm.roadPreset || 'highway_sweep';
   const baseSurface = vm.surfaceKey || 'dry_asphalt';
-
-  const d100El = document.getElementById('veh-drive-d100');
-  const rawRollVal = d100El && d100El.value.trim() !== '' ? Number(d100El.value) : null;
-  const activeId = vm.selectedVehicleId || db.vehicles[0]?.id;
-  const activeFocusVeh = db.vehicles.find((v) => v.id === activeId) || db.vehicles[0];
-  const focusXM = activeFocusVeh?.pos?.xM || 0;
-  const focusYM = activeFocusVeh?.pos?.yM || 0;
-
-  const prevTraffic = Array.isArray(vm.traffic) ? vm.traffic.map((t) => ({ id: t.id, xM: t.xM, yM: t.yM })) : null;
   const mapSeed = vm.mapSeed || 'sector-01';
-  if (Array.isArray(vm.traffic) && vm.traffic.length > 0) {
-    vm.traffic = stepTrafficVehicles(vm.traffic, { roadKey, focusXM, focusYM, mapSeed, dtSec: deltaSeconds });
-  }
+  const drvSeat = (rawV.seats || []).find((s) => s.role === 'driver');
+  const drvChar = drvSeat?.combatantId ? (db.combatants || []).find((c) => c.id === drvSeat.combatantId) : null;
+  const drvCaps = drvChar ? computeEffectiveCapabilities(drvChar, db) : null;
+  const skillPen = drvChar && drvCaps ? Math.max(0, (drvChar.skill || 6) - drvCaps.effectiveSkill) : 0;
+  const drvConscious = drvChar ? ((drvChar.medical?.consciousness || 'conscious') === 'conscious' || drvChar.medical?.consciousness === 'stunned') : true;
+  const drvEff = computeDriverEffectiveness(rawV, {
+    driverSkill: rawV.driverSkill,
+    skillPenalty: skillPen,
+    driverConscious: drvConscious,
+    hasDriver: true
+  });
 
-  db.vehicles = db.vehicles.map((rawV) => {
-    const drvSeat = (rawV.seats || []).find((s) => s.role === 'driver');
-    const drvChar = drvSeat?.combatantId ? (db.combatants || []).find((c) => c.id === drvSeat.combatantId) : null;
-    const drvCaps = drvChar ? computeEffectiveCapabilities(drvChar, db) : null;
-    const skillPen = drvChar && drvCaps ? Math.max(0, (drvChar.skill || 6) - drvCaps.effectiveSkill) : 0;
-    const drvConscious = drvChar ? ((drvChar.medical?.consciousness || 'conscious') === 'conscious' || drvChar.medical?.consciousness === 'stunned') : true;
-    const drvEff = computeDriverEffectiveness(rawV, {
-      driverSkill: rawV.driverSkill,
-      skillPenalty: skillPen,
-      driverConscious: drvConscious,
-      hasDriver: true
-    });
+  const roadCheck = resolveVehicleRoadSurface(rawV, roadKey, baseSurface, vm.terrainZones || [], mapSeed);
+  const canEvade = rawV.control?.mode !== 'ram' && rawV.control?.mode !== 'manual';
+  const evasionObs = canEvade ? detectUpcomingObstacleEvasion(rawV, vm.obstacles || [], { lookAheadScale: drvEff.lookAheadScale }) : { evading: false, swerveSteer: null };
+  const evasionTrf = canEvade && !evasionObs.evading
+    ? detectUpcomingTrafficEvasion(rawV, vm.traffic || [], roadKey, mapSeed, { lookAheadScale: drvEff.lookAheadScale })
+    : { evading: false, swerveSteer: null };
+  const evasion = evasionObs.evading ? evasionObs : evasionTrf;
+  const useGuidance = vm.followRoad !== false && (rawV.control?.mode !== 'manual');
+  const roadSteerFn = (vehState, effCtx = drvEff) => {
+    const lScale = effCtx?.lookAheadScale ?? 1.0;
+    if (!effCtx?.waitingReaction && vehState.control?.mode !== 'ram' && vehState.control?.mode !== 'manual') {
+      const subEv = detectUpcomingObstacleEvasion(vehState, vm.obstacles || [], { lookAheadScale: lScale });
+      if (subEv.evading && subEv.swerveSteer !== null) return subEv.swerveSteer;
+      const trfEv = detectUpcomingTrafficEvasion(vehState, vm.traffic || [], roadKey, mapSeed, { lookAheadScale: lScale });
+      if (trfEv.evading && trfEv.swerveSteer !== null) return trfEv.swerveSteer;
+    }
+    return useGuidance ? resolveRoadGuidanceSteer(vehState, roadKey, mapSeed, { lookAheadScale: lScale }) : undefined;
+  };
 
-    const roadCheck = resolveVehicleRoadSurface(rawV, roadKey, baseSurface, vm.terrainZones || [], mapSeed);
-    const canEvade = rawV.control?.mode !== 'ram' && rawV.control?.mode !== 'manual';
-    const evasionObs = canEvade ? detectUpcomingObstacleEvasion(rawV, vm.obstacles || [], { lookAheadScale: drvEff.lookAheadScale }) : { evading: false, swerveSteer: null };
-    const evasionTrf = canEvade && !evasionObs.evading
-      ? detectUpcomingTrafficEvasion(rawV, vm.traffic || [], roadKey, mapSeed, { lookAheadScale: drvEff.lookAheadScale })
-      : { evading: false, swerveSteer: null };
-    const evasion = evasionObs.evading ? evasionObs : evasionTrf;
-    const useGuidance = vm.followRoad !== false && (rawV.control?.mode !== 'manual');
-    const roadSteerFn = (vehState, effCtx = drvEff) => {
-      const lScale = effCtx?.lookAheadScale ?? 1.0;
-      if (!effCtx?.waitingReaction && vehState.control?.mode !== 'ram' && vehState.control?.mode !== 'manual') {
-        const subEv = detectUpcomingObstacleEvasion(vehState, vm.obstacles || [], { lookAheadScale: lScale });
-        if (subEv.evading && subEv.swerveSteer !== null) return subEv.swerveSteer;
-        const trfEv = detectUpcomingTrafficEvasion(vehState, vm.traffic || [], roadKey, mapSeed, { lookAheadScale: lScale });
-        if (trfEv.evading && trfEv.swerveSteer !== null) return trfEv.swerveSteer;
-      }
-      return useGuidance ? resolveRoadGuidanceSteer(vehState, roadKey, mapSeed, { lookAheadScale: lScale }) : undefined;
-    };
-
-    let nextV = stepVehiclePhysics(rawV, {
+  return {
+    drvChar,
+    stepOpts: {
       surfaceKey: roadCheck.surfaceKey,
       allVehicles: db.vehicles,
       driverConscious: drvConscious,
       skillPenalty: skillPen,
       roadSteerFn,
       evadingObstacle: evasion.evading,
-      trippedCurb: roadCheck.hitGuardrail && Math.abs(rawV.telemetry?.latAccelG || 0) > 0.45,
-      d100Roll: rawV.id === activeId ? rawRollVal : null
-    }, db.environment, deltaSeconds);
+      trippedCurb: roadCheck.hitGuardrail && Math.abs(rawV.telemetry?.latAccelG || 0) > 0.45
+    }
+  };
+}
 
-    // Check swept + endpoint Chase Map barrier/obstacle collisions
-    const obsHit = detectVehicleObstacleCollision(nextV, vm.obstacles || [], rawV.pos);
-    if (obsHit && obsHit.obs && (nextV.telemetry?.speedMs || 0) > 1.5) {
-      const cdKey = `${nextV.id}:${obsHit.obs.id}`;
-      if ((vehObsCooldowns.get(cdKey) || -1) <= db.clock) {
-        vehObsCooldowns.set(cdKey, db.clock + 0.9);
-        const crash = resolveVehicleImpactPhysics({
-          vehicleA: nextV,
-          vehicleB: null,
-          barrierMassKg: obsHit.obs.massKg,
-          barrierStiffnessKNm: obsHit.obs.stiffnessKNm,
-          impactAngleDeg: obsHit.impactAngleDeg
-        });
-        nextV = crash.vehicleA;
-        const obs = obsHit.obs;
-        const obsDmg = Math.min(100, Math.round((crash.crushEnergyKj * 100) / Math.max(25, obs.massKg * 0.08)));
-        obs.integrityPct = Math.max(0, Math.round(obs.integrityPct - obsDmg));
-        if (obs.integrityPct <= 5) obs.destroyed = true;
-        const trauma = applyCrashTraumaToOccupants(nextV, crash.occupantEffectiveG_A, `${obs.label} Crash`);
-        const logEl = document.getElementById('veh-crash-log');
-        if (logEl) {
-          logEl.textContent = `${nextV.name} hit ${obs.label} @ ${crash.closingSpeedKmh} km/h: ${crash.peakG_A}G (${crash.occupantEffectiveG_A}G crew) • Barrier ${obs.integrityPct}%` +
-            (trauma.length ? ` • Crew: ${trauma.map((t) => `${t.name}:${t.outcome}`).join(', ')}` : '');
-        }
+function applyVehiclePostStepEffects(nextV, prevPos, prevTraffic, deltaSeconds) {
+  const vm = db.vehicleMap || {};
+  let outV = nextV;
+
+  // Check swept + endpoint Chase Map barrier/obstacle collisions
+  const obsHit = detectVehicleObstacleCollision(outV, vm.obstacles || [], prevPos);
+  if (obsHit && obsHit.obs && (outV.telemetry?.speedMs || 0) > 1.5) {
+    const cdKey = `${outV.id}:${obsHit.obs.id}`;
+    if ((vehObsCooldowns.get(cdKey) || -1) <= db.clock) {
+      vehObsCooldowns.set(cdKey, db.clock + 0.9);
+      const crash = resolveVehicleImpactPhysics({
+        vehicleA: outV,
+        vehicleB: null,
+        barrierMassKg: obsHit.obs.massKg,
+        barrierStiffnessKNm: obsHit.obs.stiffnessKNm,
+        impactAngleDeg: obsHit.impactAngleDeg
+      });
+      outV = crash.vehicleA;
+      const obs = obsHit.obs;
+      const obsDmg = Math.min(100, Math.round((crash.crushEnergyKj * 100) / Math.max(25, obs.massKg * 0.08)));
+      obs.integrityPct = Math.max(0, Math.round(obs.integrityPct - obsDmg));
+      if (obs.integrityPct <= 5) obs.destroyed = true;
+      const trauma = queueCrashTraumaRolls(outV, crash.occupantEffectiveG_A, `${obs.label} Crash`);
+      const logEl = document.getElementById('veh-crash-log');
+      if (logEl) {
+        logEl.textContent = `${outV.name} hit ${obs.label} @ ${crash.closingSpeedKmh} km/h: ${crash.peakG_A}G (${crash.occupantEffectiveG_A}G crew) • Barrier ${obs.integrityPct}%` +
+          (trauma.length ? ` • Crew: ${trauma.map((t) => `${t.name}: ${t.outcome}`).join(', ')}` : '');
       }
     }
+  }
 
-    // Check solid Chase Map Objects (trees, boulders, buildings, wrecks, barrels)
-    const objHit = detectVehicleChaseObjectCollision(nextV, vm.objects || [], rawV.pos);
-    if (objHit && objHit.obj && (nextV.telemetry?.speedMs || 0) > 1.5) {
-      const cdKey = `${nextV.id}:obj:${objHit.obj.id}`;
-      if ((vehObsCooldowns.get(cdKey) || -1) <= db.clock) {
-        vehObsCooldowns.set(cdKey, db.clock + 0.9);
-        const crash = resolveVehicleImpactPhysics({
-          vehicleA: nextV,
-          vehicleB: null,
-          barrierMassKg: objHit.obj.massKg,
-          barrierStiffnessKNm: objHit.obj.stiffnessKNm,
-          impactAngleDeg: objHit.impactAngleDeg
-        });
-        nextV = crash.vehicleA;
-        const cObj = objHit.obj;
-        const oDmg = Math.min(100, Math.round((crash.crushEnergyKj * 100) / Math.max(25, cObj.massKg * 0.08)));
-        cObj.integrityPct = Math.max(0, Math.round(cObj.integrityPct - oDmg));
-        if (cObj.integrityPct <= 5) cObj.destroyed = true;
-        const trauma = applyCrashTraumaToOccupants(nextV, crash.occupantEffectiveG_A, `${cObj.label} Impact`);
-        const logEl = document.getElementById('veh-crash-log');
-        if (logEl) {
-          logEl.textContent = `${nextV.name} struck ${cObj.label} @ ${crash.closingSpeedKmh} km/h: ${crash.peakG_A}G (${crash.occupantEffectiveG_A}G crew) • Obj ${cObj.integrityPct}%` +
-            (trauma.length ? ` • Crew: ${trauma.map((t) => `${t.name}:${t.outcome}`).join(', ')}` : '');
-        }
+  // Check solid Chase Map Objects (trees, boulders, buildings, wrecks, barrels)
+  const objHit = detectVehicleChaseObjectCollision(outV, vm.objects || [], prevPos);
+  if (objHit && objHit.obj && (outV.telemetry?.speedMs || 0) > 1.5) {
+    const cdKey = `${outV.id}:obj:${objHit.obj.id}`;
+    if ((vehObsCooldowns.get(cdKey) || -1) <= db.clock) {
+      vehObsCooldowns.set(cdKey, db.clock + 0.9);
+      const crash = resolveVehicleImpactPhysics({
+        vehicleA: outV,
+        vehicleB: null,
+        barrierMassKg: objHit.obj.massKg,
+        barrierStiffnessKNm: objHit.obj.stiffnessKNm,
+        impactAngleDeg: objHit.impactAngleDeg
+      });
+      outV = crash.vehicleA;
+      const cObj = objHit.obj;
+      const oDmg = Math.min(100, Math.round((crash.crushEnergyKj * 100) / Math.max(25, cObj.massKg * 0.08)));
+      cObj.integrityPct = Math.max(0, Math.round(cObj.integrityPct - oDmg));
+      if (cObj.integrityPct <= 5) cObj.destroyed = true;
+      const trauma = queueCrashTraumaRolls(outV, crash.occupantEffectiveG_A, `${cObj.label} Impact`);
+      const logEl = document.getElementById('veh-crash-log');
+      if (logEl) {
+        logEl.textContent = `${outV.name} struck ${cObj.label} @ ${crash.closingSpeedKmh} km/h: ${crash.peakG_A}G (${crash.occupantEffectiveG_A}G crew) • Obj ${cObj.integrityPct}%` +
+          (trauma.length ? ` • Crew: ${trauma.map((t) => `${t.name}: ${t.outcome}`).join(', ')}` : '');
       }
     }
+  }
 
-    // Check collisions against ambient moving Traffic cars
-    const trfHit = detectVehicleTrafficCollision(nextV, vm.traffic || [], rawV.pos, prevTraffic);
-    if (trfHit && trfHit.traffic && (nextV.telemetry?.speedMs || 0) > 1.5) {
-      const cdKey = `${nextV.id}:trf:${trfHit.traffic.id}`;
-      if ((vehObsCooldowns.get(cdKey) || -1) <= db.clock) {
-        vehObsCooldowns.set(cdKey, db.clock + 1.0);
-        const tCar = trfHit.traffic;
-        const tPseudo = normalizeVehicleState({
-          id: tCar.id,
-          name: tCar.label,
-          archetypeKey: tCar.archetypeKey,
-          pos: { xM: tCar.xM, yM: tCar.yM, facingDeg: tCar.facingDeg },
-          vel: { vxFwdMs: tCar.speedMs, vyRightMs: 0, yawRateDegS: 0 }
-        });
-        const crash = resolveVehicleImpactPhysics({
-          vehicleA: nextV,
-          vehicleB: tPseudo,
-          impactAngleDeg: trfHit.impactAngleDeg
-        });
-        nextV = crash.vehicleA;
-        const trfDmg = Math.min(100, Math.max(18, Math.round((crash.crushEnergyKj * 100) / Math.max(30, trfHit.arch.massKg * 0.06))));
-        tCar.integrityPct = Math.max(0, Math.round(tCar.integrityPct - trfDmg));
-        tCar.damaged = true;
-        tCar.speedMs = Math.max(0, crash.vehicleB?.vel?.vxFwdMs || tCar.speedMs * 0.4);
-        tCar.facingDeg = (tCar.facingDeg + (trfHit.impactAngleDeg < 25 ? 24 : 58)) % 360;
-        const trauma = applyCrashTraumaToOccupants(nextV, crash.occupantEffectiveG_A, `${tCar.label} Collision`);
-        const logEl = document.getElementById('veh-crash-log');
-        if (logEl) {
-          logEl.textContent = `${nextV.name} collided with ${tCar.label} @ ${crash.closingSpeedKmh} km/h: ${crash.peakG_A}G (${crash.occupantEffectiveG_A}G crew)` +
-            (trauma.length ? ` • Crew: ${trauma.map((t) => `${t.name}:${t.outcome}`).join(', ')}` : '');
-        }
+  // Check collisions against ambient moving Traffic cars
+  const trfHit = detectVehicleTrafficCollision(outV, vm.traffic || [], prevPos, prevTraffic);
+  if (trfHit && trfHit.traffic && (outV.telemetry?.speedMs || 0) > 1.5) {
+    const cdKey = `${outV.id}:trf:${trfHit.traffic.id}`;
+    if ((vehObsCooldowns.get(cdKey) || -1) <= db.clock) {
+      vehObsCooldowns.set(cdKey, db.clock + 1.0);
+      const tCar = trfHit.traffic;
+      const tPseudo = normalizeVehicleState({
+        id: tCar.id,
+        name: tCar.label,
+        archetypeKey: tCar.archetypeKey,
+        pos: { xM: tCar.xM, yM: tCar.yM, facingDeg: tCar.facingDeg },
+        vel: { vxFwdMs: tCar.speedMs, vyRightMs: 0, yawRateDegS: 0 }
+      });
+      const crash = resolveVehicleImpactPhysics({
+        vehicleA: outV,
+        vehicleB: tPseudo,
+        impactAngleDeg: trfHit.impactAngleDeg
+      });
+      outV = crash.vehicleA;
+      const trfDmg = Math.min(100, Math.max(18, Math.round((crash.crushEnergyKj * 100) / Math.max(30, trfHit.arch.massKg * 0.06))));
+      tCar.integrityPct = Math.max(0, Math.round(tCar.integrityPct - trfDmg));
+      tCar.damaged = true;
+      tCar.speedMs = Math.max(0, crash.vehicleB?.vel?.vxFwdMs || tCar.speedMs * 0.4);
+      tCar.facingDeg = (tCar.facingDeg + (trfHit.impactAngleDeg < 25 ? 24 : 58)) % 360;
+      const trauma = queueCrashTraumaRolls(outV, crash.occupantEffectiveG_A, `${tCar.label} Collision`);
+      const logEl = document.getElementById('veh-crash-log');
+      if (logEl) {
+        logEl.textContent = `${outV.name} collided with ${tCar.label} @ ${crash.closingSpeedKmh} km/h: ${crash.peakG_A}G (${crash.occupantEffectiveG_A}G crew)` +
+          (trauma.length ? ` • Crew: ${trauma.map((t) => `${t.name}: ${t.outcome}`).join(', ')}` : '');
       }
     }
+  }
 
-    // Advance turret reload timers & active cabin fire heat against mounted crew
-    nextV.mounts.forEach((m) => {
-      if (m.reloadRemainingSec > 0) {
-        const loaderSeat = nextV.seats.find((s) => s.role === 'loader') || nextV.seats.find((s) => s.role === 'gunner');
-        const loaderChar = loaderSeat?.combatantId ? (db.combatants || []).find((c) => c.id === loaderSeat.combatantId) : null;
-        const loadSpd = m.autoloader ? 1.0 : (loaderChar ? computeEffectiveCapabilities(loaderChar, db).actionSpeedMult : 1.0);
-        m.reloadRemainingSec = Math.max(0, m.reloadRemainingSec - deltaSeconds * loadSpd);
+  // Advance turret reload timers & active cabin fire heat against mounted crew
+  outV.mounts.forEach((m) => {
+    if (m.reloadRemainingSec > 0) {
+      const loaderSeat = outV.seats.find((s) => s.role === 'loader') || outV.seats.find((s) => s.role === 'gunner');
+      const loaderChar = loaderSeat?.combatantId ? (db.combatants || []).find((c) => c.id === loaderSeat.combatantId) : null;
+      const loadSpd = m.autoloader ? 1.0 : (loaderChar ? computeEffectiveCapabilities(loaderChar, db).actionSpeedMult : 1.0);
+      m.reloadRemainingSec = Math.max(0, m.reloadRemainingSec - deltaSeconds * loadSpd);
+    }
+  });
+
+  if (outV.modules?.onFire) {
+    outV.seats.forEach((s) => {
+      if (!s.combatantId) return;
+      const cr = (db.combatants || []).find((c) => c.id === s.combatantId);
+      if (cr && (cr.medical?.activeBurns || []).length === 0) {
+        startActiveBurnOnCombatant(cr, {
+          sourceId: `veh_fire_${outV.id}`,
+          label: `${outV.name} Cabin Fire`,
+          heatFluxKwM2: 32,
+          coverageMode: 'region',
+          zoneName: 'Thorax (Center Mass)'
+        }, db.clock);
       }
     });
+  }
 
-    if (nextV.modules?.onFire) {
-      nextV.seats.forEach((s) => {
-        if (!s.combatantId) return;
-        const cr = (db.combatants || []).find((c) => c.id === s.combatantId);
-        if (cr && (cr.medical?.activeBurns || []).length === 0) {
-          startActiveBurnOnCombatant(cr, {
-            sourceId: `veh_fire_${nextV.id}`,
-            label: `${nextV.name} Cabin Fire`,
-            heatFluxKwM2: 32,
-            coverageMode: 'region',
-            zoneName: 'Thorax (Center Mass)'
-          }, db.clock);
-        }
-      });
+  return outV;
+}
+
+/**
+ * Resolve the next pending vehicle chase roll (Driving Control Check or Crash Trauma)
+ * using either a GM-entered d100 or a random 1–100 roll.
+ */
+export function resolveNextPendingVehicleRoll({ customRoll = null, forceRandom = false, rng = Math.random } = {}) {
+  if (!Array.isArray(appState.pendingVehicleRolls) || appState.pendingVehicleRolls.length === 0) return null;
+  const item = appState.pendingVehicleRolls.shift();
+  const hasCustom = !forceRandom && Number.isFinite(Number(customRoll)) && customRoll !== null && customRoll !== '' && Number(customRoll) >= 1 && Number(customRoll) <= 100;
+  const roll = hasCustom ? Math.round(Number(customRoll)) : (Math.floor((rng || Math.random)() * 100) + 1);
+  const rollSrc = hasCustom ? 'Manual' : 'Random';
+
+  if (item.kind === 'drive_check') {
+    const idx = (db.vehicles || []).findIndex((v) => v.id === item.vehicleId);
+    if (idx < 0) return null;
+    const rawV = db.vehicles[idx];
+    const { stepOpts } = buildVehicleStepContext(rawV);
+    const stepped = stepVehiclePhysics(rawV, Object.assign({}, stepOpts, { d100Roll: roll }), db.environment, item.deltaSeconds || 1.0);
+    const finalV = applyVehiclePostStepEffects(stepped, rawV.pos, null, item.deltaSeconds || 1.0);
+    db.vehicles[idx] = finalV;
+    const chk = finalV.telemetry?.lastDriveCheck || {};
+    appState.lastVehicleRollResult = {
+      passed: Boolean(chk.passed),
+      title: `${finalV.name} (${item.driverName}) — ${item.dangerReason}: ${chk.passed ? 'PASSED' : 'FAILED'} (${rollSrc} d100 = ${roll} ${chk.passed ? '≤' : '>'} ${chk.targetPct ?? item.targetPct}%)`,
+      detail: chk.whyText || chk.reason || ''
+    };
+    return appState.lastVehicleRollResult;
+  }
+
+  if (item.kind === 'crash_trauma') {
+    const crew = (db.combatants || []).find((c) => c.id === item.crewId);
+    if (!crew) return null;
+    const res = applyWoundSpecToCombatant(crew, item.crashSpec, roll, rng || Math.random, db.clock);
+    const rr = res?.rollResult;
+    const effPct = rr?.effectiveIncapPct ?? item.targetPct ?? 0;
+    const stayedUp = rr ? !rr.incapacitated && roll > effPct : true;
+    appState.lastVehicleRollResult = {
+      passed: stayedUp,
+      title: `${crew.name} (${item.vehicleName}) — ${item.crushLabel}: ${rr ? rr.label : 'Resolved'} (${rollSrc} d100 = ${roll} vs ≤ ${effPct}% Incap)`,
+      detail: `${Number(item.occupantEffG || 0).toFixed(1)} G crew deceleration • Status: ${crew.medical?.consciousness || 'conscious'}`
+    };
+    return appState.lastVehicleRollResult;
+  }
+
+  return null;
+}
+
+/**
+ * Step every vehicle + mounted crew effects forward on the shared Encounter Clock (`dtSec`).
+ * Any vehicle requiring a driving control roll (or occupant needing a crash trauma roll)
+ * is queued in `appState.pendingVehicleRolls` instead of auto-rolling silently.
+ */
+export function stepVehiclesOnClock(deltaSeconds) {
+  if (!Array.isArray(db.vehicles) || db.vehicles.length === 0 || deltaSeconds <= 0) {
+    return { queuedCount: 0, queuedLabels: [] };
+  }
+  const vm = db.vehicleMap || {};
+  const roadKey = vm.roadPreset || 'highway_sweep';
+  const mapSeed = vm.mapSeed || 'sector-01';
+  if (!Array.isArray(appState.pendingVehicleRolls)) appState.pendingVehicleRolls = [];
+
+  const d100El = document.getElementById('veh-drive-d100');
+  const rawRollVal = d100El && d100El.value.trim() !== '' ? Number(d100El.value) : null;
+  let consumedPreRoll = false;
+  const activeId = vm.selectedVehicleId || db.vehicles[0]?.id;
+  const activeFocusVeh = db.vehicles.find((v) => v.id === activeId) || db.vehicles[0];
+  const focusXM = activeFocusVeh?.pos?.xM || 0;
+  const focusYM = activeFocusVeh?.pos?.yM || 0;
+
+  const prevTraffic = Array.isArray(vm.traffic) ? vm.traffic.map((t) => ({ id: t.id, xM: t.xM, yM: t.yM })) : null;
+  if (Array.isArray(vm.traffic) && vm.traffic.length > 0) {
+    vm.traffic = stepTrafficVehicles(vm.traffic, { roadKey, focusXM, focusYM, mapSeed, dtSec: deltaSeconds });
+  }
+
+  const beforeLen = appState.pendingVehicleRolls.length;
+  db.vehicles = db.vehicles.map((rawV) => {
+    // If this vehicle already has an unresolved drive check waiting, hold it until resolved
+    if (appState.pendingVehicleRolls.some((r) => r.kind === 'drive_check' && r.vehicleId === rawV.id)) {
+      return rawV;
     }
 
-    return nextV;
+    const { drvChar, stepOpts } = buildVehicleStepContext(rawV);
+    const preRoll = (rawV.id === activeId && Number.isFinite(rawRollVal) && rawRollVal >= 1 && rawRollVal <= 100) ? rawRollVal : null;
+    const inspect = inspectVehicleDriveCheck(rawV, Object.assign({}, stepOpts, { d100Roll: preRoll }));
+
+    if (inspect.triggered && inspect.pending) {
+      const heldV = normalizeVehicleState(rawV);
+      heldV.telemetry.lastDriveCheck = inspect;
+      appState.pendingVehicleRolls.push({
+        id: 'vroll_' + Date.now() + '_' + Math.floor(Math.random() * 10000),
+        kind: 'drive_check',
+        vehicleId: heldV.id,
+        vehicleName: heldV.name,
+        driverName: drvChar ? drvChar.name : 'Driver',
+        dangerReason: inspect.dangerReason,
+        targetPct: inspect.targetPct,
+        factors: inspect.factors || [],
+        deltaSeconds
+      });
+      return heldV;
+    }
+
+    if (preRoll !== null) consumedPreRoll = true;
+    const stepped = stepVehiclePhysics(rawV, Object.assign({}, stepOpts, { d100Roll: preRoll }), db.environment, deltaSeconds);
+    return applyVehiclePostStepEffects(stepped, rawV.pos, prevTraffic, deltaSeconds);
   });
+
+  if (consumedPreRoll && d100El) d100El.value = '';
+  const newlyQueued = appState.pendingVehicleRolls.slice(beforeLen);
+  return {
+    queuedCount: newlyQueued.length,
+    queuedLabels: newlyQueued.map((q) => q.kind === 'crash_trauma' ? `${q.crewName} (${q.crushLabel})` : `${q.vehicleName}: ${q.dangerReason}`)
+  };
 }
 
 export async function refreshVehiclesView() {
@@ -346,6 +466,9 @@ export async function refreshVehiclesView() {
     },
     onRemoveVehicle(vehId) {
       db.vehicles = (db.vehicles || []).filter((v) => v.id !== vehId);
+      if (Array.isArray(appState.pendingVehicleRolls)) {
+        appState.pendingVehicleRolls = appState.pendingVehicleRolls.filter((r) => r.vehicleId !== vehId);
+      }
       if (db.vehicleMap?.selectedVehicleId === vehId) {
         db.vehicleMap.selectedVehicleId = db.vehicles[0]?.id || null;
       }
@@ -502,6 +625,39 @@ export function bindVehiclesPanelEvents() {
   });
   document.getElementById('btn-veh-step-2s')?.addEventListener('click', () => {
     appHooks.advanceClock?.(2.0);
+  });
+
+  // Pending Vehicle Chase Roll Notice Controls (manual d100 or Random)
+  const commitPendingRoll = (forceRandom = false) => {
+    const inp = document.getElementById('veh-pending-d100');
+    const raw = inp && inp.value.trim() !== '' ? Number(inp.value) : null;
+    const res = resolveNextPendingVehicleRoll({ customRoll: raw, forceRandom });
+    if (inp) inp.value = '';
+    if (res) {
+      persistAndRefresh();
+      refreshVehiclesView();
+    }
+  };
+  document.getElementById('btn-veh-roll-resolve')?.addEventListener('click', () => commitPendingRoll(false));
+  document.getElementById('btn-veh-roll-random')?.addEventListener('click', () => commitPendingRoll(true));
+  document.getElementById('veh-pending-d100')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitPendingRoll(false);
+    }
+  });
+  document.getElementById('btn-veh-roll-all')?.addEventListener('click', () => {
+    while (Array.isArray(appState.pendingVehicleRolls) && appState.pendingVehicleRolls.length > 0) {
+      resolveNextPendingVehicleRoll({ forceRandom: true });
+    }
+    const inp = document.getElementById('veh-pending-d100');
+    if (inp) inp.value = '';
+    persistAndRefresh();
+    refreshVehiclesView();
+  });
+  document.getElementById('btn-veh-roll-res-dismiss')?.addEventListener('click', () => {
+    appState.lastVehicleRollResult = null;
+    refreshVehiclesView();
   });
 
   // Chase Map Tool Switch & Obstacle / Terrain / Object / Traffic Edit Controls
@@ -1277,10 +1433,10 @@ export function bindVehiclesPanelEvents() {
     const res = resolveVehicleImpactPhysics({ vehicleA: v, vehicleB: null, impactAngleDeg: 0 });
     const idx = db.vehicles.findIndex((x) => x.id === v.id);
     if (idx >= 0) db.vehicles[idx] = res.vehicleA;
-    const trauma = applyCrashTraumaToOccupants(res.vehicleA, res.occupantEffectiveG_A, 'Barrier Crash');
+    const trauma = queueCrashTraumaRolls(res.vehicleA, res.occupantEffectiveG_A, 'Barrier Crash');
     document.getElementById('veh-crash-log').textContent =
       `Crash @ ${res.closingSpeedKmh} km/h: ${res.peakG_A}G peak (${res.occupantEffectiveG_A}G crew) • Crush ${res.crushEnergyKj} kJ` +
-      (trauma.length ? ` • Crew: ${trauma.map((t) => `${t.name}:${t.outcome}`).join(', ')}` : '');
+      (trauma.length ? ` • Crew: ${trauma.map((t) => `${t.name}: ${t.outcome}`).join(', ')}` : '');
     persistAndRefresh();
     refreshVehiclesView();
   });
@@ -1295,8 +1451,8 @@ export function bindVehiclesPanelEvents() {
     const iB = db.vehicles.findIndex((x) => x.id === tgt.id);
     if (iA >= 0) db.vehicles[iA] = res.vehicleA;
     if (iB >= 0) db.vehicles[iB] = res.vehicleB;
-    applyCrashTraumaToOccupants(res.vehicleA, res.occupantEffectiveG_A, isPit ? 'PIT Impact' : 'Vehicle Ram');
-    applyCrashTraumaToOccupants(res.vehicleB, res.occupantEffectiveG_B, isPit ? 'PIT Spinout' : 'Rammed');
+    queueCrashTraumaRolls(res.vehicleA, res.occupantEffectiveG_A, isPit ? 'PIT Impact' : 'Vehicle Ram');
+    queueCrashTraumaRolls(res.vehicleB, res.occupantEffectiveG_B, isPit ? 'PIT Spinout' : 'Rammed');
     document.getElementById('veh-crash-log').textContent =
       `${isPit ? 'PIT' : 'Ram'} Δv ${res.closingSpeedKmh} km/h: Attacker ${res.peakG_A}G / Target ${res.peakG_B}G (Yaw ${res.vehicleB.vel.yawRateDegS}°/s)`;
     persistAndRefresh();

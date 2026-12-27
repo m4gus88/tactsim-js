@@ -70,7 +70,9 @@ export const appState = {
   vehAiKeyEdit: false,
   stagedWorkbenchOrder: null,
   stagedMeleeOrder: null,
-  pendingReadyOrders: []
+  pendingReadyOrders: [],
+  pendingVehicleRolls: [],
+  lastVehicleRollResult: null
 };
 
 export const appHooks = {};

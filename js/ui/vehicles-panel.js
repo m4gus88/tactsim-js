@@ -833,12 +833,13 @@ export async function renderVehiclesWorkspace(db, state, callbacks = {}) {
     const drvReadout = document.getElementById('veh-drive-readout');
     if (drvReadout) {
       const chk = active.telemetry?.lastDriveCheck;
-      drvReadout.classList.remove('is-passed', 'is-failed');
+      drvReadout.classList.remove('is-passed', 'is-failed', 'is-pending');
       if (chk) {
         drvReadout.textContent = `${chk.headline}\n${chk.whyText || chk.reason}`;
-        if (chk.triggered) drvReadout.classList.add(chk.passed ? 'is-passed' : 'is-failed');
+        if (chk.pending) drvReadout.classList.add('is-pending');
+        else if (chk.triggered) drvReadout.classList.add(chk.passed ? 'is-passed' : 'is-failed');
       } else {
-        drvReadout.textContent = 'Routine Grip — Ready to drive. Enter optional d100 or click +2.0s Chase.';
+        drvReadout.textContent = 'Routine Grip — Ready to drive. Advance time; you will be prompted whenever a roll is needed.';
       }
     }
 
@@ -1093,6 +1094,48 @@ export async function renderVehiclesWorkspace(db, state, callbacks = {}) {
     const ammoSel = document.getElementById('veh-ammo-select');
     if (wpnSel && ammoSel && ammoSel.options.length === 0) {
       syncVehicleAmmoDropdown(wpnSel.value || 'vw_m2hb_50');
+    }
+  }
+
+  renderPendingVehicleRollsUi(state);
+}
+
+export function renderPendingVehicleRollsUi(state) {
+  const banner = document.getElementById('veh-roll-banner');
+  const resBanner = document.getElementById('veh-roll-result-banner');
+  const queue = Array.isArray(state?.pendingVehicleRolls) ? state.pendingVehicleRolls : [];
+  const lastRes = state?.lastVehicleRollResult || null;
+
+  if (banner) {
+    banner.classList.toggle('hidden', queue.length === 0);
+    if (queue.length > 0) {
+      const cur = queue[0];
+      const countEl = document.getElementById('veh-roll-count');
+      const headEl = document.getElementById('veh-roll-headline');
+      const detEl = document.getElementById('veh-roll-detail');
+      const allBtn = document.getElementById('btn-veh-roll-all');
+      if (countEl) countEl.textContent = queue.length > 1 ? `Roll 1/${queue.length}` : 'Roll Needed';
+      if (allBtn) allBtn.classList.toggle('hidden', queue.length <= 1);
+      if (cur.kind === 'crash_trauma') {
+        if (headEl) headEl.textContent = `${cur.crewName} (${cur.vehicleName}) — ${cur.crushLabel} Trauma Roll`;
+        if (detEl) detEl.textContent = `Incap ≤ ${cur.targetPct}% • ${cur.occupantEffG.toFixed(1)} G crew impact (leave blank for Random d100)`;
+      } else {
+        if (headEl) headEl.textContent = `${cur.vehicleName} (${cur.driverName}) — ${cur.dangerReason}`;
+        const fTxt = Array.isArray(cur.factors) && cur.factors.length > 0 ? ` • ${cur.factors.join(', ')}` : '';
+        if (detEl) detEl.textContent = `Target ≤ ${cur.targetPct}%${fTxt}`;
+      }
+    }
+  }
+
+  if (resBanner) {
+    resBanner.classList.toggle('hidden', !lastRes);
+    resBanner.classList.remove('is-passed', 'is-failed');
+    if (lastRes) {
+      resBanner.classList.add(lastRes.passed ? 'is-passed' : 'is-failed');
+      const tEl = document.getElementById('veh-roll-res-title');
+      const dEl = document.getElementById('veh-roll-res-detail');
+      if (tEl) tEl.textContent = lastRes.title || '';
+      if (dEl) dEl.textContent = lastRes.detail || '';
     }
   }
 }

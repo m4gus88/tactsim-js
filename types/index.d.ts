@@ -145,6 +145,7 @@ export function resolveMagicCast(params?: AnyRecord): AnyRecord;
 export function getVehicleArchetype(key: string): AnyRecord;
 export function getEffectiveVehicleSpec(vehicleOrKey: AnyRecord | string): AnyRecord;
 export function normalizeVehicleState(raw: AnyRecord, idx?: number): AnyRecord;
+export function inspectVehicleDriveCheck(rawVehicle: AnyRecord, inputOpts?: AnyRecord): AnyRecord;
 export function stepVehiclePhysics(
   rawVehicle: AnyRecord,
   inputOpts?: AnyRecord,

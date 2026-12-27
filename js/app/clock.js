@@ -462,7 +462,7 @@ export function advanceClock(deltaSeconds, opts = {}) {
 
   stepIncendiaryPools(deltaSeconds);
   const clinchStepped = stepActiveClinches(db, deltaSeconds);
-  stepVehiclesOnClock(deltaSeconds);
+  const vehRollStep = stepVehiclesOnClock(deltaSeconds);
   if (Array.isArray(db.map?.smokeClouds)) {
     db.map.smokeClouds = stepSmokeClouds(db.map.smokeClouds, deltaSeconds);
   }
@@ -475,6 +475,16 @@ export function advanceClock(deltaSeconds, opts = {}) {
   const pushStepEvent = (ev) => {
     stepEvents.push(Object.assign({ clockSec: db.clock }, ev));
   };
+  if (vehRollStep && vehRollStep.queuedCount > 0) {
+    pushStepEvent({
+      charId: null,
+      charName: 'Vehicles',
+      track: 'action',
+      kind: 'vehicle_roll_needed',
+      label: `Chase Roll Needed (${vehRollStep.queuedCount})`,
+      detail: vehRollStep.queuedLabels.join(' • ')
+    });
+  }
 
   db.combatants.forEach((char) => {
     const caps = computeEffectiveCapabilities(char, db);

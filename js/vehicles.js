@@ -1757,6 +1757,7 @@ export function evaluateDrivingControlCheck(vehicle, {
   evadingObstacle = false,
   trippedCurb = false,
   d100Roll = null,
+  deferRoll = false,
   rng = Math.random
 } = {}) {
   const eff = driverEff || computeDriverEffectiveness(vehicle, { driverSkill: effectiveSkill + skillPenalty, skillPenalty });
@@ -1856,6 +1857,7 @@ export function evaluateDrivingControlCheck(vehicle, {
   if (!needsCheck) {
     return {
       triggered: false,
+      pending: false,
       passed: true,
       isAuto: true,
       roll: null,
@@ -1868,12 +1870,28 @@ export function evaluateDrivingControlCheck(vehicle, {
     };
   }
 
-  const hasCustom = Number.isFinite(Number(d100Roll)) && Number(d100Roll) >= 1 && Number(d100Roll) <= 100;
+  const hasCustom = Number.isFinite(Number(d100Roll)) && d100Roll !== null && d100Roll !== '' && Number(d100Roll) >= 1 && Number(d100Roll) <= 100;
+  if (deferRoll && !hasCustom) {
+    return {
+      triggered: true,
+      pending: true,
+      passed: null,
+      isAuto: false,
+      roll: null,
+      targetPct,
+      margin: null,
+      dangerReason,
+      headline: `ROLL NEEDED: ${dangerReason} (Target ≤ ${targetPct}%)`,
+      reason: `Awaiting d100 roll (${factors.join(', ')})`,
+      factors
+    };
+  }
   const roll = hasCustom ? Math.round(Number(d100Roll)) : (Math.floor((rng || Math.random)() * 100) + 1);
   const passed = roll <= targetPct;
   const margin = targetPct - roll;
   return {
     triggered: true,
+    pending: false,
     passed,
     isAuto: !hasCustom,
     roll,
@@ -1886,6 +1904,69 @@ export function evaluateDrivingControlCheck(vehicle, {
       : `Lost grip / over-cooked maneuver by ${Math.abs(margin)} (${factors.join(', ')})`,
     factors
   };
+}
+
+/**
+ * Non-mutating pre-step inspection: determines whether stepping `rawVehicle`
+ * requires a tabletop driving control d100 roll before advancing physics.
+ */
+export function inspectVehicleDriveCheck(rawVehicle, inputOpts = {}) {
+  const v = normalizeVehicleState(rawVehicle);
+  const arch = getEffectiveVehicleSpec(v);
+  const surface = SURFACE_TYPES[inputOpts.surfaceKey] || SURFACE_TYPES.dry_asphalt;
+  const driverSkill = clamp(Number.isFinite(inputOpts.driverSkill) ? inputOpts.driverSkill : v.driverSkill, 1, 10);
+  const allVehicles = Array.isArray(inputOpts.allVehicles) ? inputOpts.allVehicles : [];
+  const skillPenVal = Number(inputOpts.skillPenalty) || 0;
+  const effectiveSkill = clamp(driverSkill - skillPenVal, 1, 10);
+  const driverConscious = inputOpts.driverConscious !== false;
+  const hasDriver = inputOpts.hasDriver !== false;
+
+  if (!hasDriver || !driverConscious || v.telemetry.rolledOver) {
+    return {
+      triggered: false,
+      pending: false,
+      passed: !v.telemetry.rolledOver && hasDriver && driverConscious,
+      isAuto: true,
+      roll: null,
+      targetPct: 0,
+      margin: 0,
+      dangerReason: '',
+      headline: v.telemetry.rolledOver ? 'ROLLED OVER' : (!hasDriver ? 'UNMANNED VEHICLE' : 'DRIVER INCAPACITATED'),
+      reason: 'No active driving check required.',
+      factors: []
+    };
+  }
+
+  const eff = computeDriverEffectiveness(v, {
+    driverSkill,
+    skillPenalty: skillPenVal,
+    driverConscious,
+    hasDriver
+  });
+  const roadSteer = typeof inputOpts.roadSteerFn === 'function'
+    ? inputOpts.roadSteerFn(v, eff)
+    : inputOpts.roadSteerRatio;
+  const preBlown = v.modules.wheels.filter((w) => w.blown).length;
+  const previewPedal = computeManeuverIntentInputs(v, allVehicles, {
+    driverSkill: effectiveSkill,
+    driverEff: eff,
+    roadSteerRatio: roadSteer
+  });
+
+  return evaluateDrivingControlCheck(v, {
+    arch,
+    surface,
+    effectiveSkill,
+    skillPenalty: skillPenVal,
+    driverEff: eff,
+    steerCmd: previewPedal.steerRatio,
+    handbrake: previewPedal.handbrake,
+    blownCount: preBlown,
+    evadingObstacle: Boolean(inputOpts.evadingObstacle),
+    trippedCurb: Boolean(inputOpts.trippedCurb),
+    d100Roll: inputOpts.d100Roll ?? null,
+    deferRoll: true
+  });
 }
 
 /**
