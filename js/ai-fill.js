@@ -2871,3 +2871,116 @@ export async function queryGeminiForVehicleMap({
 }
 
 
+/**
+ * Query Gemini to estimate real-world cybersecurity architecture, network isolation,
+ * patch posture, MFA/auth defense, SOC monitoring tier, and password/KDF hashing
+ * for any described target system (e.g., "1998 hospital MRI workstation", "2024 AWS prod Kubernetes cluster", "HID Prox badge controller").
+ */
+export async function queryGeminiForHacking({ apiKey, model = DEFAULT_AI_MODEL, query, fetchImpl = fetch }) {
+  const schema = {
+    type: 'OBJECT',
+    required: [
+      'targetName',
+      'networkIsolation',
+      'patchLevel',
+      'authDefense',
+      'monitoringTier',
+      'passwordPolicy',
+      'hashKdf',
+      'accessVector',
+      'method',
+      'notes'
+    ],
+    properties: {
+      targetName: { type: 'STRING', description: 'Concise descriptive name of the target system or network' },
+      networkIsolation: {
+        type: 'STRING',
+        enum: ['internet_exposed', 'wireless_local', 'segmented_lan', 'air_gapped'],
+        description: 'Physical/logical network exposure tier'
+      },
+      patchLevel: {
+        type: 'STRING',
+        enum: ['legacy_eol', 'unpatched', 'standard_patched', 'hardened_zt'],
+        description: 'Operating system / firmware patching and hardening posture'
+      },
+      authDefense: {
+        type: 'STRING',
+        enum: ['none_default', 'password_only', 'sms_push_mfa', 'totp_app', 'fido2_hw_key'],
+        description: 'Authentication and multi-factor defense tier'
+      },
+      monitoringTier: {
+        type: 'STRING',
+        enum: ['none', 'basic_av_logs', 'edr_ids', 'soc_24x7', 'active_counter_trace'],
+        description: 'Telemetry, EDR/IDS, and SOC monitoring posture'
+      },
+      passwordPolicy: {
+        type: 'STRING',
+        enum: ['pin_4_6', 'common_dict', 'mixed_8', 'passphrase_12', 'random_high'],
+        description: 'Typical credential complexity and entropy tier'
+      },
+      hashKdf: {
+        type: 'STRING',
+        enum: ['fast_md5_ntlm', 'wpa2_pbkdf2', 'bcrypt_argon2', 'hw_secure_enclave'],
+        description: 'Password hash or hardware key derivation function'
+      },
+      accessVector: {
+        type: 'STRING',
+        enum: ['remote_wan', 'proximal_wireless', 'internal_lan', 'physical_console'],
+        description: 'Most realistic initial intrusion access vector'
+      },
+      method: {
+        type: 'STRING',
+        enum: ['cred_crack', 'exploit_cve', 'rfid_badge_clone', 'phish_social', 'usb_implant'],
+        description: 'Most realistic primary intrusion method for this target'
+      },
+      notes: { type: 'STRING', description: 'Brief 1-2 sentence infosec assessment noting key vulnerabilities or hard gates.' }
+    }
+  };
+
+  const systemText = [
+    'You are a senior penetration tester and cybersecurity architect populating a realistic tactical hacking & electronic access calculator.',
+    'Given any described computer, router, IoT device, access controller, smartphone, industrial PLC, corporate network, government SCIF, or sci-fi terminal, estimate realistic network isolation, patch posture, MFA/auth defense, SOC/EDR monitoring, password policy, KDF/hashing, and recommended access vector & method.',
+    'Ensure accessVector is physically compatible with networkIsolation (air_gapped must use physical_console; wireless_local must not use remote_wan).',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  const iso = cleanEnum(parsed?.networkIsolation, ['internet_exposed', 'wireless_local', 'segmented_lan', 'air_gapped'], 'segmented_lan');
+  let vec = cleanEnum(parsed?.accessVector, ['remote_wan', 'proximal_wireless', 'internal_lan', 'physical_console'], 'remote_wan');
+  if (iso === 'air_gapped') vec = 'physical_console';
+  else if (iso === 'wireless_local' && vec === 'remote_wan') vec = 'proximal_wireless';
+
+  let meth = cleanEnum(parsed?.method, ['cred_crack', 'exploit_cve', 'rfid_badge_clone', 'phish_social', 'usb_implant'], 'exploit_cve');
+  if (meth === 'usb_implant' && vec !== 'physical_console') meth = 'exploit_cve';
+  if (meth === 'rfid_badge_clone' && vec === 'remote_wan') meth = 'cred_crack';
+
+  const notes = String(parsed?.notes || '').trim();
+  return {
+    hacking: {
+      targetPreset: 'custom',
+      targetName: String(parsed?.targetName || cleanQuery).trim(),
+      networkIsolation: iso,
+      patchLevel: cleanEnum(parsed?.patchLevel, ['legacy_eol', 'unpatched', 'standard_patched', 'hardened_zt'], 'standard_patched'),
+      authDefense: cleanEnum(parsed?.authDefense, ['none_default', 'password_only', 'sms_push_mfa', 'totp_app', 'fido2_hw_key'], 'password_only'),
+      monitoringTier: cleanEnum(parsed?.monitoringTier, ['none', 'basic_av_logs', 'edr_ids', 'soc_24x7', 'active_counter_trace'], 'basic_av_logs'),
+      passwordPolicy: cleanEnum(parsed?.passwordPolicy, ['pin_4_6', 'common_dict', 'mixed_8', 'passphrase_12', 'random_high'], 'mixed_8'),
+      hashKdf: cleanEnum(parsed?.hashKdf, ['fast_md5_ntlm', 'wpa2_pbkdf2', 'bcrypt_argon2', 'hw_secure_enclave'], 'wpa2_pbkdf2'),
+      accessVector: vec,
+      method: meth,
+      notes
+    },
+    notes,
+    model: chosenModel
+  };
+}
+
+
+

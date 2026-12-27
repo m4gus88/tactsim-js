@@ -1,0 +1,170 @@
+<div class="modal-backdrop hidden" id="hacking-modal">
+  <div class="modal-window modal-detection">
+    <div class="modal-header">
+      <div class="inv-header-title">
+        <h3>Hacking, Cyber Intrusion &amp; Electronic Access</h3>
+        <span class="badge" id="hack-verdict-badge">Viable Vector</span>
+      </div>
+      <div class="det-header-tools">
+        <button type="button" class="btn btn-tiny" id="btn-hack-pull-op" title="Pull operator skill &amp; combat stress from the selected combatant">Pull Operator</button>
+        <button type="button" class="btn btn-tiny" id="btn-hack-reset-session" title="Clear intrusion progress, alert trace, and lockout while keeping target architecture">Reset Session</button>
+        <button type="button" class="btn btn-tiny" id="btn-hack-reset-all" title="Reset all target, tooling, and session fields to defaults">Reset All</button>
+        <button type="button" class="btn btn-sm" id="btn-close-hacking">✕</button>
+      </div>
+    </div>
+
+    <div class="det-modal-body">
+      <div class="dm-ai-box skill-ai-box" id="hack-ai-box">
+        <div class="dm-ai-header">
+          <span class="dm-ai-title">AI Target System Autofill (Gemini)</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="badge dm-ai-key-badge" id="hack-ai-key-status">API Key Needed</span>
+            <button type="button" class="btn btn-tiny" id="btn-hack-ai-settings">API Settings</button>
+          </div>
+        </div>
+        <div class="dm-ai-query-row">
+          <input type="text" id="hack-ai-query" placeholder="Describe target system (e.g., 2019 hotel RFID lock server, air-gapped refinery PLC, corporate VPN, police cruiser MDT)..." />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-hack-ai-fill">Autofill System</button>
+        </div>
+        <div class="dm-ai-settings hidden" id="hack-ai-settings">
+          <div class="dm-ai-settings-grid">
+            <input type="password" id="hack-ai-key-input" placeholder="Paste Gemini API key (shared with Data Manager, stored locally)..." autocomplete="off" />
+            <input type="text" id="hack-ai-model-input" list="hack-ai-model-list" value="gemini-2.5-flash" placeholder="Gemini Model ID" />
+            <datalist id="hack-ai-model-list">
+              <option value="gemini-2.5-flash"></option>
+              <option value="gemini-2.5-pro"></option>
+              <option value="gemini-2.5-flash-lite"></option>
+            </datalist>
+          </div>
+          <div class="dm-ai-settings-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-hack-ai-save-cfg">Save Settings</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-hack-ai-clear-cfg">Clear Key</button>
+            <span class="muted-text" style="font-size:0.72rem;">Shares the same local browser Gemini API key as Data Manager.</span>
+          </div>
+        </div>
+        <div class="dm-ai-status hidden" id="hack-ai-status"></div>
+      </div>
+
+      <div class="lock-progress-strip">
+        <div class="lock-prog-top">
+          <span class="lock-prog-label" id="hack-prog-label">—</span>
+          <span class="lock-prog-flags" id="hack-access-flags">Access: None</span>
+        </div>
+        <div class="lock-prog-track">
+          <div class="lock-prog-fill" id="hack-prog-fill" style="width: 0%;"></div>
+        </div>
+        <div class="lock-prog-top" style="margin-top:6px;">
+          <span class="lock-prog-label" id="hack-alert-label">SOC Alert / Trace: 0%</span>
+          <span class="lock-prog-flags" id="hack-alert-flags">Covert</span>
+        </div>
+        <div class="lock-prog-track">
+          <div class="lock-prog-fill" id="hack-alert-fill" style="width: 0%; background-color: #d9534f;"></div>
+        </div>
+        <div class="hw-vehicle-note muted-text" id="hack-system-note">—</div>
+      </div>
+
+      <div class="det-results-grid">
+        <div class="det-out-card">
+          <div class="det-out-title">Intrusion Odds &amp; Hard Gates</div>
+          <div class="det-out-primary" id="hack-out-pct">—</div>
+          <div class="det-out-sub" id="hack-out-step">Step: — min • Gain: —%</div>
+          <div class="det-out-detail" id="hack-out-factors">—</div>
+        </div>
+        <div class="det-out-card">
+          <div class="det-out-title">Hash Cracking &amp; SOC Trace</div>
+          <div class="det-out-primary" id="hack-out-crack">—</div>
+          <div class="det-out-sub" id="hack-out-detect">SOC Detect Risk: —% • Entropy: — bits</div>
+          <div class="det-out-detail" id="hack-out-method-desc">—</div>
+        </div>
+        <div class="det-out-card det-out-combined">
+          <div class="det-out-title">Execute Intrusion Step (d100)</div>
+          <div class="det-out-primary" id="hack-out-access">NO ACCESS</div>
+          <div class="det-out-sub" id="hack-out-gate">Ready — reach 50% for Foothold, 100% for Root</div>
+          <div class="det-roll-bar">
+            <input type="number" id="hack-d100-input" min="1" max="100" step="1" placeholder="d100" title="Optional manual d100 roll (leave blank for random)" />
+            <button type="button" class="btn btn-primary btn-tiny" id="btn-hack-roll">Execute Step</button>
+          </div>
+          <div class="det-out-detail" id="hack-out-roll-result">Roll &lt;= Intrusion % to advance kill-chain; failures spike SOC Alert / Trace %.</div>
+        </div>
+      </div>
+
+      <div class="det-inputs-grid">
+        <div class="input-group-box">
+          <div class="group-title">Target Architecture &amp; Defenses</div>
+          <div class="form-row">
+            <label for="hack-preset">Target Preset</label>
+            <select id="hack-preset"></select>
+          </div>
+          <div class="form-row">
+            <label for="hack-name">Target System Label</label>
+            <input type="text" id="hack-name" placeholder="e.g., Warehouse Office LAN" />
+          </div>
+          <div class="form-row">
+            <label for="hack-isolation">Network Isolation</label>
+            <select id="hack-isolation"></select>
+          </div>
+          <div class="form-row">
+            <label for="hack-patch">Patch &amp; Hardening Posture</label>
+            <select id="hack-patch"></select>
+          </div>
+          <div class="form-row">
+            <label for="hack-auth">Authentication / MFA</label>
+            <select id="hack-auth"></select>
+          </div>
+          <div class="form-row">
+            <label for="hack-monitoring">SOC / EDR / IDS Monitoring</label>
+            <select id="hack-monitoring"></select>
+          </div>
+          <div class="form-row">
+            <label for="hack-pass-policy">Password / Credential Entropy</label>
+            <select id="hack-pass-policy"></select>
+          </div>
+          <div class="form-row">
+            <label for="hack-kdf">Hash Algorithm / KDF</label>
+            <select id="hack-kdf"></select>
+          </div>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Operator, Vector &amp; Tooling</div>
+          <div class="form-row">
+            <label for="hack-vector">Access Vector</label>
+            <select id="hack-vector"></select>
+          </div>
+          <div class="form-row">
+            <label for="hack-method">Intrusion Method / Phase</label>
+            <select id="hack-method"></select>
+          </div>
+          <div class="form-row">
+            <label for="hack-rig">Compute Hardware Rig</label>
+            <select id="hack-rig"></select>
+          </div>
+          <div class="form-row">
+            <label for="hack-exploit">Exploit / Payload Maturity</label>
+            <select id="hack-exploit"></select>
+          </div>
+          <div class="form-row">
+            <label for="hack-skill">Operator Hacking Skill (1–10)</label>
+            <input type="number" id="hack-skill" min="1" max="10" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="hack-time-min">Available Time Budget (min)</label>
+            <input type="number" id="hack-time-min" min="1" max="1440" step="1" value="15" />
+          </div>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="hack-inside-intel" />
+            <span>Inside Intel / Targeted Wordlist / Schematics (+12%, -6 bits)</span>
+          </label>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="hack-under-fire" />
+            <span>Under Fire / Acute Combat Stress (-14%, +8% Trace)</span>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <div class="det-footer-actions">
+      <button type="button" class="btn btn-primary btn-sm" id="btn-done-hacking">Done</button>
+    </div>
+  </div>
+</div>

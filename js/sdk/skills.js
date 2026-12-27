@@ -7,6 +7,7 @@ export * from '../detection.js';
 export * from '../lockpicking.js';
 export * from '../hotwiring.js';
 export * from '../comms.js';
+export * from '../hacking.js';
 export * from '../climbing.js';
 export * from '../swimming.js';
 export * from '../eod.js';

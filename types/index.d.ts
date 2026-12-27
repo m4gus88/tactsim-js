@@ -145,6 +145,11 @@ export const GENERIC_TOOL_MODS: AnyRecord;
 export function getDifficultyTierLabel(difficulty?: number): string;
 export function evaluateGenericSkillCheck(params?: AnyRecord): AnyRecord;
 export function resolveGenericSkillRoll(params?: AnyRecord, rawRoll?: number | null, rng?: () => number): AnyRecord;
+export function createDefaultHackingState(): AnyRecord;
+export function normalizeHackingState(raw?: AnyRecord | null): AnyRecord;
+export function computeHashCrackMetrics(params?: AnyRecord): AnyRecord;
+export function evaluateHackingScenario(rawState?: AnyRecord | null): AnyRecord;
+export function applyHackingAttempt(rawState?: AnyRecord | null, rawRoll?: number | null, rng?: () => number): AnyRecord;
 
 // --- Vehicles, Powertrain, Ordnance & Chase ---
 export function getVehicleArchetype(key: string): AnyRecord;

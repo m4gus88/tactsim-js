@@ -60,6 +60,7 @@ export function applyGenreUiVisibility(settings = db.gameSettings) {
   document.getElementById('btn-toggle-vehicles')?.classList.toggle('hidden', !showVehicles);
   document.getElementById('btn-open-hotwiring')?.classList.toggle('hidden', !showVehicles);
   document.getElementById('btn-open-comms')?.classList.toggle('hidden', !showModernTech);
+  document.getElementById('btn-open-hacking')?.classList.toggle('hidden', !(showModernTech || showScifi));
   document.getElementById('btn-open-eod')?.classList.toggle('hidden', !showExplosives);
   document.getElementById('btn-sim-mode-explosive')?.classList.toggle('hidden', !showExplosives);
   document.getElementById('btn-open-magic')?.classList.toggle('hidden', !showFantasy);

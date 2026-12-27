@@ -48,6 +48,11 @@ export {
   renderCommsAiState
 } from './ui/modals-comms.js';
 export {
+  readHackingModalInputs,
+  renderHackingModal,
+  renderHackingAiState
+} from './ui/modals-hacking.js';
+export {
   readClimbingModalInputs,
   renderClimbingModal,
   renderClimbingAiState

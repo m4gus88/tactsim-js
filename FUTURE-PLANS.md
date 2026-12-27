@@ -68,10 +68,16 @@ Planned standalone skill solvers for `tactsim-js`, each grounded in real-world p
 * **Real-World Model:** Orbital & vacuum physics:
   * Thruster $\Delta v$ fuel budget (`m/s`), rotational inertia spin-arrest, spacesuit $\text{O}_2$ / $\text{CO}_2$ scrubber consumption vs. exertion, and compartment decompression decay $P(t) = P_0 e^{-t/\tau}$ from puncture area vs. cabin volume (integrating with `vacuum_ebullism` in `js/hazards.js` & `js/medical.js`).
 
+### 11. Clinical Medicine, Trauma Surgery & Skill-Gated Field First Aid (`Medical / Surgery`)
+* **Menu / Genre Gate:** `Skill Solvers ▾` + integrated directly into the **Combatant Medical Modal** (universal across all eras, scaled by active **Medical Era** from *Ancient/Medieval* to *Modern Trauma* and *Sci-Fi Medbay*).
+* **Real-World Model:** Evidence-based trauma care, surgical physiology & clinical skill checks:
+  * **Aid Station & Hospital / Surgery Procedures:** Pulls live wounds, retained projectiles, internal hemorrhage, ATLS shock class, TBSA burns, `coreTempC`, `SpO2`, and sepsis state directly from `js/medical.js`. Models damage-control surgery (internal cavity bleed ligation, bullet/fragment extraction, chest tube thoracostomy, open-fracture fixation, burn debridement & Parkland IV resuscitation, blood transfusion/typing, anesthesia/airway risk, and era-gated antisepsis/antibiotics), updating wound healing windows, surgical complications, and survival odds directly on the patient.
+  * **Skill-Gated Field First Aid (`Medical` Modal Upgrade):** Upgrades existing combatant field treatments (tourniquets, hemostatic wound packing, vented chest seals, nasopharyngeal airways, burn dressings, field splints, warming/cooling) so they require **Medic Skill (`1–10`)** `d100` checks modified by kit quality (`Improvised`, `IFAK`, `CLS / Aid Bag`), lighting, under-fire stress, and medic injury/tremor—with realistic partial/failed outcomes (residual bleed, delayed application time, or wasted supplies) instead of automatic guaranteed success.
+
 ---
 
 ## Implementation Checklist
-- [ ] Hacking, Cyber Intrusion & Electronic Access
+- [x] Hacking, Cyber Intrusion & Electronic Access
 - [ ] Electronic Security Bypass (Alarms, Sensors & CCTV)
 - [ ] Pickpocketing, Sleight of Hand & Concealment / Frisk
 - [ ] SCUBA, Free-Diving & Underwater Operations
@@ -81,3 +87,4 @@ Planned standalone skill solvers for `tactsim-js`, each grounded in real-world p
 - [ ] Animal Handling, Horsemanship & Mounted Control
 - [ ] Large-Scale Structural Demolition
 - [ ] Zero-G EVA & Hull Breach Repair
+- [ ] Clinical Medicine, Trauma Surgery & Skill-Gated Field First Aid
