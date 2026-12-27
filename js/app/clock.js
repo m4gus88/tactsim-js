@@ -31,8 +31,10 @@ import {
   getActionSpeedForItem,
   startActiveBurnOnCombatant,
   stopActiveBurnOnCombatant,
+  normalizeMedicalState,
   TREATMENT_CATALOG
 } from '../medical.js';
+import { resolveFieldTreatmentRoll } from '../clinical-medicine.js';
 import {
   isActionPausedByMovement,
   getCombatantMoveRemainingSec,
@@ -598,9 +600,41 @@ export function advanceClock(deltaSeconds, opts = {}) {
           } else if (current.treatmentKey) {
             char.aimState = null;
             const medTarget = db.combatants.find((t) => t.id === (current.medicalTargetId || char.id));
-            if (medTarget) applyMedicalTreatment(medTarget, current.treatmentKey, true);
-            const trLbl = TREATMENT_CATALOG?.[current.treatmentKey]?.label || current.label;
-            evDetail = medTarget ? `${trLbl} → ${medTarget.name}` : trLbl;
+            const trSpec = Array.isArray(TREATMENT_CATALOG) ? TREATMENT_CATALOG.find((t) => t.key === current.treatmentKey) : null;
+            const trLbl = trSpec?.label || current.label;
+            if (medTarget) {
+              medTarget.medical = normalizeMedicalState(medTarget.medical, medTarget);
+              if (current.fieldCheckConfig?.requireCheck) {
+                const fc = current.fieldCheckConfig;
+                const res = resolveFieldTreatmentRoll({
+                  treatmentKey: current.treatmentKey,
+                  providerSkill: fc.providerSkill,
+                  kitTier: fc.kitTier,
+                  isSelfAid: Boolean(fc.isSelfAid),
+                  underFire: Boolean(fc.underFire),
+                  poorLight: Boolean(fc.poorLight),
+                  providerImpairmentPenPct: fc.providerImpairmentPenPct || 0,
+                  patientShockClass: medTarget.medical?.vitals?.shockClass || 0
+                });
+                medTarget.medical.lastFieldCheckSummary = { outcome: res.outcome, summary: res.summary };
+                if (res.applied) {
+                  applyMedicalTreatment(medTarget, current.treatmentKey, true, res.quality);
+                  evDetail = `${trLbl} → ${medTarget.name} (${res.outcome === 'partial' ? 'Partial 55%' : 'Pass 100%'}, Roll ${res.roll} ≤ ${res.outcome === 'partial' ? res.partialMax : res.chancePct}%)`;
+                } else {
+                  if (res.complication) {
+                    medTarget.medical.bloodLossMl = Math.min(medTarget.medical.bloodVolumeMaxMl || 5460, (medTarget.medical.bloodLossMl || 0) + (res.complication.extraBloodLossMl || 0));
+                    medTarget.medical.painLoad = Math.min(100, (medTarget.medical.painLoad || 0) + (res.complication.extraPain || 0));
+                    medTarget.medical = normalizeMedicalState(medTarget.medical, medTarget);
+                  }
+                  evDetail = `${trLbl} → ${medTarget.name} FAILED (Roll ${res.roll} > ${res.partialMax}%)`;
+                }
+              } else {
+                applyMedicalTreatment(medTarget, current.treatmentKey, true, 1.0);
+                evDetail = `${trLbl} → ${medTarget.name}`;
+              }
+            } else {
+              evDetail = trLbl;
+            }
           } else if (current.extinguishTargetId) {
             char.aimState = null;
             const exTarget = db.combatants.find((t) => t.id === current.extinguishTargetId);

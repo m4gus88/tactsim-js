@@ -2983,4 +2983,147 @@ export async function queryGeminiForHacking({ apiKey, model = DEFAULT_AI_MODEL, 
 }
 
 
+/**
+ * Query Gemini to estimate realistic Aid Station / Hospital trauma surgery OR
+ * disease / toxicology / internal medicine parameters for any described clinical case.
+ */
+export async function queryGeminiForClinical({ apiKey, model = DEFAULT_AI_MODEL, query, fetchImpl = fetch }) {
+  const schema = {
+    type: 'OBJECT',
+    required: [
+      'mode',
+      'patientName',
+      'facilityTier',
+      'notes'
+    ],
+    properties: {
+      mode: { type: 'STRING', enum: ['trauma', 'disease'], description: 'Use "trauma" for injuries/bleeding/surgery, "disease" for illnesses, infections, poisons, overdoses, radiation, dehydration, asthma, or psych crises' },
+      patientName: { type: 'STRING', description: 'Short case title (e.g., "1890s Cholera Outbreak" or "Shrapnel Splenic Rupture")' },
+      facilityTier: {
+        type: 'STRING',
+        enum: ['field_improvised', 'aid_station', 'combat_hospital', 'level1_trauma_or', 'scifi_medbay']
+      },
+      teamSize: {
+        type: 'STRING',
+        enum: ['solo', 'assisted', 'trauma_team']
+      },
+      patientCoreTempC: { type: 'NUMBER', description: 'Patient core temp in C (28 to 41.5)' },
+      procedure: {
+        type: 'STRING',
+        enum: [
+          'damage_control_laparotomy',
+          'projectile_extraction',
+          'chest_tube_thoracostomy',
+          'vascular_repair_ligation',
+          'fracture_fixation',
+          'burn_debridement_parkland',
+          'trauma_resuscitation_blood',
+          'sepsis_abscess_debridement',
+          'emergency_amputation',
+          'neuro_craniotomy'
+        ]
+      },
+      anesthesia: {
+        type: 'STRING',
+        enum: ['none_restraint', 'medieval_opiate', 'local_block', 'ketamine_tiva', 'general_intubated']
+      },
+      bloodSupport: {
+        type: 'STRING',
+        enum: ['none', 'crystalloid_iv', 'whole_blood', 'massive_transfusion']
+      },
+      antibiotics: {
+        type: 'STRING',
+        enum: ['none', 'antiseptic_wash', 'broad_spectrum_iv', 'scifi_nanite_scrub']
+      },
+      patientShockClass: { type: 'INTEGER', description: 'ATLS shock class 0 to 4' },
+      internalBleedMlSec: { type: 'NUMBER' },
+      externalBleedMlSec: { type: 'NUMBER' },
+      pneumoSeverity: { type: 'NUMBER' },
+      burnTbsaPct: { type: 'NUMBER' },
+      hasRetainedProjectile: { type: 'BOOLEAN' },
+      hasWoundSepsis: { type: 'BOOLEAN' },
+      hasCardiacDamage: { type: 'BOOLEAN' },
+      diseaseKey: {
+        type: 'STRING',
+        enum: [
+          'bacterial_sepsis', 'viral_febrile', 'gi_dysentery', 'parasitic_malaria',
+          'toxin_envenomation', 'opioid_overdose', 'alcohol_withdrawal', 'nerve_chem_poison',
+          'co_cyanide_poison', 'ars_radiation', 'respiratory_asthma', 'decompression_sickness',
+          'frostbite_hypothermia', 'dehydration_starvation', 'neuro_migraine_chronic', 'psych_acute_crisis'
+        ]
+      },
+      diseaseSeverity: { type: 'STRING', enum: ['mild', 'moderate', 'severe', 'critical'] },
+      diagnosticTier: { type: 'STRING', enum: ['symptom_guess', 'clinical_exam', 'lab_imaging', 'molecular_scanner'] },
+      therapyTier: {
+        type: 'STRING',
+        enum: ['supportive_only', 'herbal_historical', 'iv_fluids_o2', 'broad_antibiotics', 'antiviral_antiparasitic', 'antidote_antivenom', 'hyperbaric_icu', 'scifi_panacea']
+      },
+      onsetDelayHours: { type: 'NUMBER' },
+      patientDehydrationPct: { type: 'NUMBER' },
+      patientRadiationGy: { type: 'NUMBER' },
+      notes: { type: 'STRING', description: 'Brief 1-2 sentence clinical triage and treatment priority note.' }
+    }
+  };
+
+  const systemText = [
+    'You are a board-certified trauma surgeon and infectious-disease / internal medicine specialist populating a clinical solver.',
+    'If the query describes physical wounds, bullets, shrapnel, fractures, burns, or surgery, set mode="trauma".',
+    'If the query describes infections, fever, cholera/dysentery, malaria, snake/spider venom, drug overdose, alcohol withdrawal, radiation sickness, CO/cyanide/nerve gas, asthma/anaphylaxis, decompression sickness, frostbite/heatstroke, dehydration, migraine, or panic, set mode="disease" and pick the matching diseaseKey and realistic therapyTier for the described era/facility.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  const notes = String(parsed?.notes || '').trim();
+  return {
+    clinical: {
+      mode: parsed?.mode === 'disease' ? 'disease' : 'trauma',
+      patientName: String(parsed?.patientName || cleanQuery).trim(),
+      procedure: cleanEnum(parsed?.procedure, [
+        'damage_control_laparotomy', 'projectile_extraction', 'chest_tube_thoracostomy',
+        'vascular_repair_ligation', 'fracture_fixation', 'burn_debridement_parkland',
+        'trauma_resuscitation_blood', 'sepsis_abscess_debridement', 'emergency_amputation', 'neuro_craniotomy'
+      ], 'damage_control_laparotomy'),
+      facilityTier: cleanEnum(parsed?.facilityTier, ['field_improvised', 'aid_station', 'combat_hospital', 'level1_trauma_or', 'scifi_medbay'], 'aid_station'),
+      anesthesia: cleanEnum(parsed?.anesthesia, ['none_restraint', 'medieval_opiate', 'local_block', 'ketamine_tiva', 'general_intubated'], 'ketamine_tiva'),
+      bloodSupport: cleanEnum(parsed?.bloodSupport, ['none', 'crystalloid_iv', 'whole_blood', 'massive_transfusion'], 'whole_blood'),
+      antibiotics: cleanEnum(parsed?.antibiotics, ['none', 'antiseptic_wash', 'broad_spectrum_iv', 'scifi_nanite_scrub'], 'broad_spectrum_iv'),
+      teamSize: cleanEnum(parsed?.teamSize, ['solo', 'assisted', 'trauma_team'], 'assisted'),
+      patientShockClass: Math.round(cleanNum(parsed?.patientShockClass, 0, 4, 2, 0)),
+      patientCoreTempC: cleanNum(parsed?.patientCoreTempC, 26, 42.0, 36.8, 1),
+      internalBleedMlSec: cleanNum(parsed?.internalBleedMlSec, 0, 50, 0, 1),
+      externalBleedMlSec: cleanNum(parsed?.externalBleedMlSec, 0, 40, 0, 1),
+      pneumoSeverity: cleanNum(parsed?.pneumoSeverity, 0, 1, 0, 2),
+      burnTbsaPct: cleanNum(parsed?.burnTbsaPct, 0, 95, 0, 1),
+      hasRetainedProjectile: Boolean(parsed?.hasRetainedProjectile),
+      hasWoundSepsis: Boolean(parsed?.hasWoundSepsis),
+      hasCardiacDamage: Boolean(parsed?.hasCardiacDamage),
+      diseaseKey: cleanEnum(parsed?.diseaseKey, [
+        'bacterial_sepsis', 'viral_febrile', 'gi_dysentery', 'parasitic_malaria',
+        'toxin_envenomation', 'opioid_overdose', 'alcohol_withdrawal', 'nerve_chem_poison',
+        'co_cyanide_poison', 'ars_radiation', 'respiratory_asthma', 'decompression_sickness',
+        'frostbite_hypothermia', 'dehydration_starvation', 'neuro_migraine_chronic', 'psych_acute_crisis'
+      ], 'bacterial_sepsis'),
+      diseaseSeverity: cleanEnum(parsed?.diseaseSeverity, ['mild', 'moderate', 'severe', 'critical'], 'moderate'),
+      diagnosticTier: cleanEnum(parsed?.diagnosticTier, ['symptom_guess', 'clinical_exam', 'lab_imaging', 'molecular_scanner'], 'clinical_exam'),
+      therapyTier: cleanEnum(parsed?.therapyTier, ['supportive_only', 'herbal_historical', 'iv_fluids_o2', 'broad_antibiotics', 'antiviral_antiparasitic', 'antidote_antivenom', 'hyperbaric_icu', 'scifi_panacea'], 'supportive_only'),
+      onsetDelayHours: cleanNum(parsed?.onsetDelayHours, 0, 720, 8, 1),
+      patientDehydrationPct: cleanNum(parsed?.patientDehydrationPct, 0, 15, 0, 1),
+      patientRadiationGy: cleanNum(parsed?.patientRadiationGy, 0, 30, 0, 2),
+      notes
+    },
+    notes,
+    model: chosenModel
+  };
+}
+
+
+
 

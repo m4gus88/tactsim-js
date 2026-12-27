@@ -53,6 +53,11 @@ export {
   renderHackingAiState
 } from './ui/modals-hacking.js';
 export {
+  readClinicalModalInputs,
+  renderClinicalModal,
+  renderClinicalAiState
+} from './ui/modals-clinical.js';
+export {
   readClimbingModalInputs,
   renderClimbingModal,
   renderClimbingAiState

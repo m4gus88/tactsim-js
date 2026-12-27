@@ -41,6 +41,7 @@ import { createDefaultLockpickingState, normalizeLockpickingState } from './lock
 import { normalizeHotwiringState } from './hotwiring.js';
 import { normalizeCommsState } from './comms.js';
 import { normalizeHackingState } from './hacking.js';
+import { normalizeClinicalState } from './clinical-medicine.js';
 import { normalizeClimbingState } from './climbing.js';
 import { normalizeSwimmingState } from './swimming.js';
 import { normalizeEodState } from './eod.js';
@@ -636,6 +637,7 @@ function normalizeDatabase(parsed) {
   merged.hotwiringCalc = normalizeHotwiringState(merged.hotwiringCalc);
   merged.commsCalc = normalizeCommsState(merged.commsCalc);
   merged.hackingCalc = normalizeHackingState(merged.hackingCalc);
+  merged.clinicalCalc = normalizeClinicalState(merged.clinicalCalc);
   merged.climbingCalc = normalizeClimbingState(merged.climbingCalc);
   merged.swimmingCalc = normalizeSwimmingState(merged.swimmingCalc);
   merged.eodCalc = normalizeEodState(merged.eodCalc);

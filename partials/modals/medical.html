@@ -263,18 +263,53 @@
       </template>
 
       <div class="med-split-grid">
-        <div class="input-group-box">
-          <div class="target-header" style="margin-bottom:8px;">
-            <h3>Treatments &amp; Interventions</h3>
-            <div style="display:flex; gap:4px; align-items:center;">
-              <label for="med-provider-select" style="font-size:0.74rem; color:var(--text-muted);">Provider</label>
+        <div class="input-group-box med-treatments-panel">
+          <div class="med-tr-header">
+            <div class="med-tr-header-top">
+              <h3>Field Treatments &amp; First Aid</h3>
+              <button type="button" class="btn btn-sm btn-accent-outline" id="btn-med-open-clinical" title="Open Aid Station &amp; Hospital Surgery Solver for this patient">Aid Station / Surgery →</button>
+            </div>
+            <div class="med-tr-provider-row">
+              <label for="med-provider-select">Provider</label>
               <select id="med-provider-select" class="input-sm"></select>
             </div>
           </div>
+
+          <div class="med-field-check-bar">
+            <div class="med-fc-row med-fc-top">
+              <label class="checkbox-label" title="Require d100 Medic Skill checks when applying or queueing field first aid">
+                <input type="checkbox" id="med-field-require-check" checked />
+                <span>Require Skill Check</span>
+              </label>
+              <div class="med-fc-inline">
+                <label for="med-field-skill">Medic Skill</label>
+                <input type="number" id="med-field-skill" class="input-sm" min="1" max="10" step="0.5" value="5" title="Medic first-aid skill (1–10; auto-synced from Provider, editable)" />
+              </div>
+              <div class="med-fc-inline">
+                <label for="med-field-d100">Roll</label>
+                <input type="number" id="med-field-d100" class="input-sm" min="1" max="100" step="1" placeholder="Auto d100" title="Optional manual d100 for next Field First Aid check (leave blank for random)" />
+              </div>
+            </div>
+            <div class="med-fc-row med-fc-kit-row">
+              <label for="med-field-kit">Medical Kit</label>
+              <select id="med-field-kit" class="input-sm" title="Available Field Medical Kit"></select>
+            </div>
+            <div class="med-fc-row med-fc-flags">
+              <label class="checkbox-label">
+                <input type="checkbox" id="med-field-under-fire" />
+                <span>Under Fire (-14%)</span>
+              </label>
+              <label class="checkbox-label">
+                <input type="checkbox" id="med-field-poor-light" />
+                <span>Dark / Poor Light (-10%)</span>
+              </label>
+            </div>
+          </div>
+          <div class="med-field-check-readout" id="med-field-check-readout">Field checks enabled — Pass ≤ Check % (100% efficacy), within +18% = Partial (55%), higher = Fail.</div>
           <div class="med-treatment-list" id="med-treatment-list"></div>
         </div>
 
-        <div class="input-group-box">
+        <div class="input-group-box med-wounds-panel">
           <h3>Applied Wounds &amp; Trauma</h3>
           <div class="med-wound-list" id="med-wound-list"></div>
         </div>

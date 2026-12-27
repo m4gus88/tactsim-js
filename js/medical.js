@@ -245,6 +245,8 @@ export function createDefaultMedicalState(combatant = null) {
     empDisruptedSec: 0,
     regenSuppressedSec: 0,
     _traits: resolveCombatantPhysiologyTraits(combatant),
+    treatmentQuality: {},
+    lastFieldCheckSummary: null,
     treatments: {
       tourniquet: false,
       hemostaticPacking: false,
@@ -337,6 +339,8 @@ export function normalizeMedicalState(rawMed, combatant = null) {
     empDisruptedSec: Number.isFinite(rawMed.empDisruptedSec) ? Math.max(0, rawMed.empDisruptedSec) : 0,
     regenSuppressedSec: Number.isFinite(rawMed.regenSuppressedSec) ? Math.max(0, rawMed.regenSuppressedSec) : 0,
     _traits: resolveCombatantPhysiologyTraits(combatant),
+    treatmentQuality: rawMed.treatmentQuality && typeof rawMed.treatmentQuality === 'object' ? Object.assign({}, rawMed.treatmentQuality) : {},
+    lastFieldCheckSummary: rawMed.lastFieldCheckSummary || null,
     treatments: {
       tourniquet: Boolean(rawTr.tourniquet),
       hemostaticPacking: Boolean(rawTr.hemostaticPacking),
@@ -952,10 +956,12 @@ export function recomputeVitalsSnapshot(med) {
   if (traits.bloodless) med.bloodLossMl = 0;
   if (traits.painless) med.painLoad = 0;
 
-  const extFactor = tr.tourniquet ? 0.05 : 1.0;
-  const packFactor = tr.naniteGel ? 0.28 : (tr.hemostaticPacking ? 0.38 : 1.0);
-  const intFactor = tr.naniteGel ? 0.28 : 1.0;
-  const stasisMult = tr.stasisBag ? 0.15 : 1.0;
+  const trQ = med.treatmentQuality || {};
+  const qOf = (k) => (tr[k] ? clamp(Number.isFinite(trQ[k]) ? trQ[k] : 1.0, 0.35, 1.0) : 0);
+  const extFactor = tr.tourniquet ? (1 - 0.95 * qOf('tourniquet')) : 1.0;
+  const packFactor = tr.naniteGel ? (1 - 0.72 * qOf('naniteGel')) : (tr.hemostaticPacking ? (1 - 0.62 * qOf('hemostaticPacking')) : 1.0);
+  const intFactor = tr.naniteGel ? (1 - 0.72 * qOf('naniteGel')) : 1.0;
+  const stasisMult = tr.stasisBag ? (1 - 0.85 * qOf('stasisBag')) : 1.0;
 
   const bloodFrac = clamp(1 - med.bloodLossMl / Math.max(1000, med.bloodVolumeMaxMl), 0, 1);
   const lossFrac = 1 - bloodFrac;
@@ -1040,8 +1046,8 @@ export function recomputeVitalsSnapshot(med) {
   }
 
   const mapMmHg = Math.round(dbpMmHg + (sbpMmHg - dbpMmHg) / 3);
-  const effPneumo = med.pneumoSeverity * (tr.chestSeal ? 0.35 : 1.0);
-  const o2Boost = tr.oxygen ? 0.08 : 0;
+  const effPneumo = med.pneumoSeverity * (tr.chestSeal ? (1 - 0.65 * qOf('chestSeal')) : 1.0);
+  const o2Boost = tr.oxygen ? (0.08 * qOf('oxygen')) : 0;
   const hypoperfPenalty = mapMmHg < 70 ? (70 - mapMmHg) * 0.25 : 0;
   const hypoTempSpo2Pen = coreTempC < 33.5 ? (33.5 - coreTempC) * 1.4 : 0;
   const nerveRespPen = (med.nerveToxLoad || 0) * (tr.atropineOxime ? 0.15 : 1.0) * 26;
@@ -1711,7 +1717,8 @@ export function stepCombatantPhysiology(combatant, dtSec, clockSec = 0, activity
     const careScale = gsStep?.medicalCareScale ?? 1.0;
     const deadScale = gsStep?.woundDeadliness ?? 1.0;
     const v = recomputeVitalsSnapshot(med);
-    const ivRate = (med.treatments.ivResuscitation ? 14.0 : 0.0) * careScale;
+    const ivQ = med.treatments.ivResuscitation ? clamp(Number.isFinite(med.treatmentQuality?.ivResuscitation) ? med.treatmentQuality.ivResuscitation : 1.0, 0.35, 1.0) : 0;
+    const ivRate = (med.treatments.ivResuscitation ? 14.0 * ivQ : 0.0) * careScale;
     const netLoss = (v.bleedRateMlSec - ivRate) * h;
     med.bloodLossMl = clamp(med.bloodLossMl + netLoss, 0, med.bloodVolumeMaxMl);
 
@@ -1898,13 +1905,19 @@ function applyTreatmentExtensionToWound(w, treatmentKey, active) {
   }
 }
 
-export function applyMedicalTreatment(combatant, treatmentKey, active = true) {
+export function applyMedicalTreatment(combatant, treatmentKey, active = true, quality = 1.0) {
   if (!combatant || !treatmentKey) return;
   combatant.medical = normalizeMedicalState(combatant.medical, combatant);
   const med = combatant.medical;
   if (Object.prototype.hasOwnProperty.call(med.treatments, treatmentKey)) {
     const nextState = Boolean(active);
     med.treatments[treatmentKey] = nextState;
+    if (!med.treatmentQuality || typeof med.treatmentQuality !== 'object') med.treatmentQuality = {};
+    if (nextState) {
+      med.treatmentQuality[treatmentKey] = clamp(Number.isFinite(Number(quality)) ? Number(quality) : 1.0, 0.35, 1.0);
+    } else {
+      delete med.treatmentQuality[treatmentKey];
+    }
     if (nextState && treatmentKey === 'deconWash') {
       med.activeHazards = (med.activeHazards || []).filter((h) => h.kind !== 'chemical');
       med.radContaminated = false;

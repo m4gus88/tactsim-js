@@ -150,6 +150,17 @@ export function normalizeHackingState(raw?: AnyRecord | null): AnyRecord;
 export function computeHashCrackMetrics(params?: AnyRecord): AnyRecord;
 export function evaluateHackingScenario(rawState?: AnyRecord | null): AnyRecord;
 export function applyHackingAttempt(rawState?: AnyRecord | null, rawRoll?: number | null, rng?: () => number): AnyRecord;
+export function evaluateFieldTreatmentCheck(params?: AnyRecord): AnyRecord;
+export function resolveFieldTreatmentRoll(params?: AnyRecord, rawRoll?: number | null, rng?: () => number): AnyRecord;
+export const CLINICAL_DISEASE_PROFILES: AnyRecord;
+export const CLINICAL_THERAPY_TIERS: AnyRecord;
+export const CLINICAL_DIAGNOSTIC_TIERS: AnyRecord;
+export function createDefaultClinicalState(): AnyRecord;
+export function normalizeClinicalState(raw?: AnyRecord | null): AnyRecord;
+export function buildClinicalSnapshotFromCombatant(combatant: AnyRecord, prevState?: AnyRecord | null): AnyRecord;
+export function evaluateClinicalScenario(rawState?: AnyRecord | null): AnyRecord;
+export function resolveClinicalProcedureRoll(rawState?: AnyRecord | null, rawRoll?: number | null, rng?: () => number): AnyRecord;
+export function applyClinicalOutcomeToCombatant(combatant: AnyRecord, clinicalState: AnyRecord, outcome?: AnyRecord | null): AnyRecord | null;
 
 // --- Vehicles, Powertrain, Ordnance & Chase ---
 export function getVehicleArchetype(key: string): AnyRecord;

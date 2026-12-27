@@ -87,4 +87,4 @@ Planned standalone skill solvers for `tactsim-js`, each grounded in real-world p
 - [ ] Animal Handling, Horsemanship & Mounted Control
 - [ ] Large-Scale Structural Demolition
 - [ ] Zero-G EVA & Hull Breach Repair
-- [ ] Clinical Medicine, Trauma Surgery & Skill-Gated Field First Aid
+- [x] Clinical Medicine, Trauma Surgery & Skill-Gated Field First Aid

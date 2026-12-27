@@ -84,6 +84,12 @@
 
 ---
 
+## 10b. Clinical Medicine, Trauma Surgery & Skill-Gated Field First Aid (`js/clinical-medicine.js`)
+* **Field First Aid Skill Checks (`evaluateFieldTreatmentCheck`, `resolveFieldTreatmentRoll`)**: Maps every treatment in `TREATMENT_CATALOG` to baseline procedure difficulty (`1.8–5.8`), `selfAidPenPct`, `cannotSelfApply` (`cprDefib`), and kit multipliers (`FIELD_KIT_TIERS`), plus collapsed-vein IV penalties in ATLS Class III/IV shock. Resolves `roll <= chancePct` (`quality = 1.0`), `chancePct < roll <= chancePct + 18` (`quality = 0.55`, scaled inside `recomputeVitalsSnapshot()` and `stepCombatantPhysiology()` via `med.treatmentQuality`), and invasive critical fails (`>= 96`).
+* **Aid Station, Hospital Surgery & Internal Medicine (`evaluateClinicalScenario`, `resolveClinicalProcedureRoll`, `applyClinicalOutcomeToCombatant`)**: Supports both `mode: 'trauma'` (10 surgical procedures in `CLINICAL_PROCEDURES` against facility sterility, anesthesia, blood support, antibiotics, team size, **Medical Era**, and the **Lethal Triad**) and `mode: 'disease'` (16 profiles in `CLINICAL_DISEASE_PROFILES` linked to `CONDITION_CATALOG` in `js/conditions.js`, evaluating pharmacological match across `CLINICAL_THERAPY_TIERS`, `CLINICAL_DIAGNOSTIC_TIERS`, onset delay, dehydration, radiation Gy, untreated vs. treated mortality, and contagion advisories), committing repairs, condition cures/downgrades, antidote reversal, rehydration, or complications straight back to `combatant.medical`, plus dual-mode `queryGeminiForClinical()` in `js/ai-fill.js`.
+
+---
+
 ## 11. Fire-Starting, Combustion & Smoke Signaling (`js/firestarting.js`)
 * **Ignition & Wind Physics (`evaluateFirestartingScenario`)**: Combines effective fuel moisture (`effMoisturePct` scaled by `splitHeartwood` `0.64×` and accelerants), wind stoking (`0.8–3.6 m/s`) vs. blowout chill, solar blocking, cold-hand dexterity loss (`< 35 °C`), altitude boiling temperature ($T_{\text{boil}} \approx 100 + 28.5\ln(P/1013.25)$), and staged `applyFirestartingRoll()` ember-to-flame progression with friction exertion cost.
 * **Signatures & Hearth Warming (`applyFireWarmthToCombatants`)**: Outputs daytime smoke plume height/tilt/visibility (`km`), night flame glow (`unaidedM`, `nvgM`), LWIR detection (`irDetectKm` masked by `dakota_hole` & forest canopy), and downwind scent reach (`scentDownwindM`), then feeds `shelterHeatW` cleanly into single-source `stepThermalBalanceSec()` (`js/medical.js`), plus `queryGeminiForFirestarting()`.

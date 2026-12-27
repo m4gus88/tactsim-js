@@ -20,6 +20,10 @@ import {
   computeAggregateWoundPrognosis,
   formatMedDuration
 } from '../medical.js';
+import {
+  FIELD_KIT_TIERS,
+  evaluateFieldTreatmentCheck
+} from '../clinical-medicine.js';
 
 let condSelectsPopulated = false;
 function ensureConditionSelectsPopulated() {
@@ -448,6 +452,12 @@ export function renderMedicalModal(db, combatantId, callbacks) {
     if (qExtBtn) qExtBtn.onclick = () => callbacks.onQueueExtinguish?.(char.id);
   }
 
+  const kitSel = document.getElementById('med-field-kit');
+  if (kitSel && kitSel.options.length === 0) {
+    Object.values(FIELD_KIT_TIERS).forEach((k) => kitSel.add(new Option(k.label, k.key)));
+    kitSel.value = 'basic_ifak';
+  }
+
   const provSel = document.getElementById('med-provider-select');
   if (provSel) {
     const prevVal = provSel.value;
@@ -467,6 +477,40 @@ export function renderMedicalModal(db, combatantId, callbacks) {
     }
   }
 
+  const activeProvId = provSel ? provSel.value : char.id;
+  const provChar = db.combatants.find((c) => c.id === activeProvId) || char;
+  const provCaps = provChar ? computeEffectiveCapabilities(provChar, db) : null;
+  const skillIn = document.getElementById('med-field-skill');
+  if (skillIn && document.activeElement !== skillIn && skillIn.dataset.syncedProvider !== activeProvId) {
+    const defaultSk = Math.min(10, Math.max(1, Math.round(((provCaps?.effectiveSkill ?? provChar?.skill ?? 5)) * 2) / 2));
+    skillIn.value = String(defaultSk);
+    skillIn.dataset.syncedProvider = activeProvId;
+  }
+  const requireCheck = Boolean(document.getElementById('med-field-require-check')?.checked ?? true);
+  const fieldSkill = parseFloat(skillIn?.value) || (provCaps?.effectiveSkill ?? 5);
+  const fieldKit = kitSel?.value || 'basic_ifak';
+  const fieldUnderFire = Boolean(document.getElementById('med-field-under-fire')?.checked);
+  const fieldPoorLight = Boolean(document.getElementById('med-field-poor-light')?.checked);
+  const isSelfAid = activeProvId === char.id;
+  const provImpPen = provCaps && provChar ? Math.max(0, Math.round(((provCaps.baseSkill || 5) - (provCaps.effectiveSkill || 5)) * 6)) : 0;
+
+  const fieldReadoutEl = document.getElementById('med-field-check-readout');
+  if (fieldReadoutEl) {
+    if (med.lastFieldCheckSummary) {
+      fieldReadoutEl.textContent = med.lastFieldCheckSummary.summary;
+      fieldReadoutEl.style.color = med.lastFieldCheckSummary.outcome === 'crit_success' || med.lastFieldCheckSummary.outcome === 'success'
+        ? '#3fb950'
+        : med.lastFieldCheckSummary.outcome === 'partial'
+          ? '#fde047'
+          : '#ff6b6b';
+    } else {
+      fieldReadoutEl.textContent = requireCheck
+        ? 'Field checks enabled — Pass ≤ Check % (100% efficacy), within +18% = Partial (55%), higher = Fail.'
+        : 'Field skill checks bypassed (GM free-apply mode — 100% efficacy).';
+      fieldReadoutEl.style.color = '';
+    }
+  }
+
   const trList = document.getElementById('med-treatment-list');
   const trTpl = document.getElementById('tpl-med-treatment');
   if (trList && trTpl) {
@@ -474,20 +518,68 @@ export function renderMedicalModal(db, combatantId, callbacks) {
     const curEra = getGameSettings().medicalEra || 'modern';
     TREATMENT_CATALOG.filter((t) => Boolean(med.treatments[t.key]) || isTreatmentAvailableInEra(t, curEra)).forEach((t) => {
       const isApplied = Boolean(med.treatments[t.key]);
+      const trQuality = isApplied ? (Number.isFinite(med.treatmentQuality?.[t.key]) ? med.treatmentQuality[t.key] : 1.0) : 0;
+      const isPartial = isApplied && trQuality < 0.85;
+      const checkEval = evaluateFieldTreatmentCheck({
+        treatmentKey: t.key,
+        providerSkill: fieldSkill,
+        kitTier: fieldKit,
+        isSelfAid,
+        underFire: fieldUnderFire,
+        poorLight: fieldPoorLight,
+        providerImpairmentPenPct: provImpPen,
+        patientShockClass: v.shockClass || 0
+      });
       const frag = trTpl.content.cloneNode(true);
-      frag.querySelector('.med-tr-name').textContent = t.label + (isApplied ? ' [ACTIVE]' : '');
-      frag.querySelector('.med-tr-desc').textContent = t.effectSummary;
+      const statusTag = isPartial
+        ? ` [PARTIAL ${Math.round(trQuality * 100)}%]`
+        : isApplied
+          ? ' [ACTIVE]'
+          : requireCheck
+            ? (checkEval.blockedReason ? ' [NO SELF]' : ` (${checkEval.chancePct}%)`)
+            : '';
+      frag.querySelector('.med-tr-name').textContent = t.label + statusTag;
+      frag.querySelector('.med-tr-desc').textContent = checkEval.blockedReason && !isApplied && requireCheck
+        ? checkEval.blockedReason
+        : t.effectSummary;
       const instBtn = frag.querySelector('.btn-tr-instant');
-      instBtn.textContent = isApplied ? 'Remove' : 'Apply Now';
-      instBtn.classList.toggle('btn-primary', isApplied);
-      instBtn.addEventListener('click', () => callbacks.onToggleTreatment?.(char.id, t.key, !isApplied));
+      instBtn.textContent = isPartial ? 'Tighten / Redo' : isApplied ? 'Remove' : (requireCheck ? `Apply (${checkEval.chancePct}%)` : 'Apply Now');
+      instBtn.classList.toggle('btn-primary', isApplied && !isPartial);
+      instBtn.disabled = !isApplied && requireCheck && Boolean(checkEval.blockedReason);
+      instBtn.addEventListener('click', () => {
+        if (isApplied && !isPartial) {
+          callbacks.onToggleTreatment?.(char.id, t.key, false);
+        } else {
+          callbacks.onToggleTreatment?.(char.id, t.key, true, {
+            requireCheck,
+            providerId: activeProvId,
+            providerSkill: fieldSkill,
+            kitTier: fieldKit,
+            isSelfAid,
+            underFire: fieldUnderFire,
+            poorLight: fieldPoorLight,
+            providerImpairmentPenPct: provImpPen,
+            patientShockClass: v.shockClass || 0
+          });
+        }
+      });
 
       const qBtn = frag.querySelector('.btn-tr-queue');
-      qBtn.textContent = 'Queue (' + t.durationSec.toFixed(0) + 's)';
-      qBtn.disabled = isApplied;
+      const adjDur = Math.max(1, Math.round(t.durationSec * (requireCheck ? checkEval.durationMult : 1.0)));
+      qBtn.textContent = 'Queue (' + adjDur + 's)';
+      qBtn.disabled = (isApplied && !isPartial) || (requireCheck && Boolean(checkEval.blockedReason));
       qBtn.addEventListener('click', () => {
         const provId = provSel ? provSel.value : char.id;
-        callbacks.onQueueTreatment?.(provId, char.id, t);
+        callbacks.onQueueTreatment?.(provId, char.id, Object.assign({}, t, { durationSec: adjDur }), {
+          requireCheck,
+          providerSkill: fieldSkill,
+          kitTier: fieldKit,
+          isSelfAid,
+          underFire: fieldUnderFire,
+          poorLight: fieldPoorLight,
+          providerImpairmentPenPct: provImpPen,
+          patientShockClass: v.shockClass || 0
+        });
       });
       trList.appendChild(frag);
     });

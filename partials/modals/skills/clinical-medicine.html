@@ -1,0 +1,238 @@
+<div class="modal-backdrop hidden" id="clinical-modal">
+  <div class="modal-window modal-detection">
+    <div class="modal-header">
+      <div class="inv-header-title">
+        <h3>Aid Station, Hospital Care &amp; Internal Medicine</h3>
+        <span class="badge" id="clin-verdict-badge">Moderate Risk</span>
+      </div>
+      <div class="det-header-tools">
+        <select id="clin-patient-select" class="input-sm" title="Select a combatant patient from the active scene"></select>
+        <button type="button" class="btn btn-tiny" id="btn-clin-pull-patient" title="Import live vitals, wounds, diseases, bleed, hypothermia, dehydration, and radiation from selected patient">Pull Patient</button>
+        <button type="button" class="btn btn-tiny" id="btn-clin-reset-all" title="Reset clinical solver to defaults">Reset All</button>
+        <button type="button" class="btn btn-sm" id="btn-close-clinical">✕</button>
+      </div>
+    </div>
+
+    <div class="det-modal-body">
+      <div class="mode-switch" style="margin-bottom:4px;">
+        <button type="button" class="toggle-btn active" id="btn-clin-mode-trauma">Trauma &amp; Surgery</button>
+        <button type="button" class="toggle-btn" id="btn-clin-mode-disease">Disease, Poison &amp; Conditions</button>
+      </div>
+
+      <div class="dm-ai-box skill-ai-box" id="clin-ai-box">
+        <div class="dm-ai-header">
+          <span class="dm-ai-title">AI Clinical Case Autofill (Gemini)</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="badge dm-ai-key-badge" id="clin-ai-key-status">API Key Needed</span>
+            <button type="button" class="btn btn-tiny" id="btn-clin-ai-settings">API Settings</button>
+          </div>
+        </div>
+        <div class="dm-ai-query-row">
+          <input type="text" id="clin-ai-query" placeholder="Describe injury OR illness (e.g., shrapnel liver bleed, 1890s cholera outbreak, cobra bite, opioid overdose, ARS fallout)..." />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-clin-ai-fill">Autofill Case</button>
+        </div>
+        <div class="dm-ai-settings hidden" id="clin-ai-settings">
+          <div class="dm-ai-settings-grid">
+            <input type="password" id="clin-ai-key-input" placeholder="Paste Gemini API key (shared with Data Manager, stored locally)..." autocomplete="off" />
+            <input type="text" id="clin-ai-model-input" list="clin-ai-model-list" value="gemini-2.5-flash" placeholder="Gemini Model ID" />
+            <datalist id="clin-ai-model-list">
+              <option value="gemini-2.5-flash"></option>
+              <option value="gemini-2.5-pro"></option>
+              <option value="gemini-2.5-flash-lite"></option>
+            </datalist>
+          </div>
+          <div class="dm-ai-settings-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-clin-ai-save-cfg">Save Settings</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-clin-ai-clear-cfg">Clear Key</button>
+            <span class="muted-text" style="font-size:0.72rem;">Shares the same local browser Gemini API key as Data Manager.</span>
+          </div>
+        </div>
+        <div class="dm-ai-status hidden" id="clin-ai-status"></div>
+      </div>
+
+      <div class="lock-progress-strip">
+        <div class="lock-prog-top">
+          <span class="lock-prog-label" id="clin-summary-label">—</span>
+          <span class="lock-prog-flags" id="clin-triad-flags">Stable Hemodynamics</span>
+        </div>
+        <div class="lock-prog-track">
+          <div class="lock-prog-fill" id="clin-odds-fill" style="width: 50%;"></div>
+        </div>
+        <div class="hw-vehicle-note muted-text" id="clin-case-note">—</div>
+      </div>
+
+      <div class="det-results-grid">
+        <div class="det-out-card">
+          <div class="det-out-title" id="clin-card1-title">Procedure Success &amp; Window</div>
+          <div class="det-out-primary" id="clin-out-pct">—</div>
+          <div class="det-out-sub" id="clin-out-time">Duration: — min • Recovery: —</div>
+          <div class="det-out-detail" id="clin-out-factors">—</div>
+        </div>
+        <div class="det-out-card">
+          <div class="det-out-title" id="clin-card2-title">Peri-Op Mortality &amp; Sepsis</div>
+          <div class="det-out-primary" id="clin-out-risk">—</div>
+          <div class="det-out-sub" id="clin-out-sepsis">Post-Op Sepsis: —% • Era: —</div>
+          <div class="det-out-detail" id="clin-out-warnings">—</div>
+        </div>
+        <div class="det-out-card det-out-combined">
+          <div class="det-out-title" id="clin-card3-title">Execute Treatment (d100)</div>
+          <div class="det-out-primary" id="clin-out-tier">READY</div>
+          <div class="det-out-sub" id="clin-out-band">Pass ≤ —% • Partial ≤ —%</div>
+          <div class="det-roll-bar">
+            <input type="number" id="clin-d100-input" min="1" max="100" step="1" placeholder="d100" title="Optional manual d100 roll (leave blank for random)" />
+            <button type="button" class="btn btn-primary btn-tiny" id="btn-clin-roll">Run Treatment</button>
+            <button type="button" class="btn btn-accent-outline btn-tiny" id="btn-clin-apply-patient" title="Apply this clinical/surgical outcome directly onto the selected patient's Medical sheet">Apply → Patient</button>
+          </div>
+          <div class="det-out-detail" id="clin-out-roll-result">Roll &lt;= Success % for full resolution; within partial window stabilizes the patient.</div>
+        </div>
+      </div>
+
+      <div class="det-inputs-grid">
+        <div class="input-group-box">
+          <div class="group-title" id="clin-left-group-title">Procedure, Facility &amp; Clinical Team</div>
+
+          <!-- Trauma-mode fields -->
+          <div id="clin-trauma-left-fields">
+            <div class="form-row">
+              <label for="clin-procedure">Surgical Procedure</label>
+              <select id="clin-procedure"></select>
+            </div>
+            <div class="form-row hidden" id="clin-amp-limb-row">
+              <label for="clin-amp-limb">Amputation Limb</label>
+              <select id="clin-amp-limb">
+                <option value="left_leg">Left Leg</option>
+                <option value="right_leg">Right Leg</option>
+                <option value="left_arm">Left Arm</option>
+                <option value="right_arm">Right Arm</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label for="clin-anesthesia">Anesthesia &amp; Airway</label>
+              <select id="clin-anesthesia"></select>
+            </div>
+            <div class="form-row">
+              <label for="clin-blood">Blood &amp; Fluid Support</label>
+              <select id="clin-blood"></select>
+            </div>
+            <div class="form-row">
+              <label for="clin-antibiotics">Antisepsis &amp; Antibiotics</label>
+              <select id="clin-antibiotics"></select>
+            </div>
+          </div>
+
+          <!-- Disease-mode fields -->
+          <div id="clin-disease-left-fields" class="hidden">
+            <div class="form-row">
+              <label for="clin-disease">Disease / Condition</label>
+              <select id="clin-disease"></select>
+            </div>
+            <div class="form-row">
+              <label for="clin-disease-sev">Clinical Stage / Severity</label>
+              <select id="clin-disease-sev"></select>
+            </div>
+            <div class="form-row">
+              <label for="clin-diagnostic">Diagnostics / Lab Work</label>
+              <select id="clin-diagnostic"></select>
+            </div>
+            <div class="form-row">
+              <label for="clin-therapy">Administered Therapy</label>
+              <select id="clin-therapy"></select>
+            </div>
+          </div>
+
+          <!-- Shared facility & team fields -->
+          <div class="form-row">
+            <label for="clin-facility">Facility Tier</label>
+            <select id="clin-facility"></select>
+          </div>
+          <div class="form-row">
+            <label for="clin-team">Clinical Team Size</label>
+            <select id="clin-team"></select>
+          </div>
+          <div class="form-row">
+            <label for="clin-skill">Lead Clinician / Surgeon Skill (1–10)</label>
+            <input type="number" id="clin-skill" min="1" max="10" step="0.5" value="6" />
+          </div>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Patient Clinical Presentation</div>
+          <div class="form-row">
+            <label for="clin-patient-name">Case / Patient Label</label>
+            <input type="text" id="clin-patient-name" placeholder="e.g., Alpha — Abdominal GSW or Cholera" />
+          </div>
+          <div class="form-row">
+            <label for="clin-temp">Patient Core Temp (°C)</label>
+            <input type="number" id="clin-temp" min="24" max="42.5" step="0.1" value="36.2" />
+          </div>
+
+          <!-- Trauma-mode patient fields -->
+          <div id="clin-trauma-right-fields">
+            <div class="form-row">
+              <label for="clin-shock">ATLS Shock Class (0–4)</label>
+              <select id="clin-shock">
+                <option value="0">Class 0 — Uninjured / Stable</option>
+                <option value="1">Class I — Compensated (&lt; 15% loss)</option>
+                <option value="2">Class II — Mild Shock (15–30% loss)</option>
+                <option value="3">Class III — Decompensating (30–40%)</option>
+                <option value="4">Class IV — Critical (&gt; 40% loss)</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label for="clin-int-bleed">Internal Cavity Bleed (mL/s)</label>
+              <input type="number" id="clin-int-bleed" min="0" max="60" step="0.5" value="4.5" />
+            </div>
+            <div class="form-row">
+              <label for="clin-ext-bleed">External / Arterial Bleed (mL/s)</label>
+              <input type="number" id="clin-ext-bleed" min="0" max="60" step="0.5" value="1.5" />
+            </div>
+            <div class="form-row">
+              <label for="clin-pneumo">Pneumothorax Severity (0–1.0)</label>
+              <input type="number" id="clin-pneumo" min="0" max="1" step="0.05" value="0" />
+            </div>
+            <div class="form-row">
+              <label for="clin-burn-tbsa">Thermal Burn TBSA (%)</label>
+              <input type="number" id="clin-burn-tbsa" min="0" max="95" step="1" value="0" />
+            </div>
+            <label class="checkbox-label det-chk-row">
+              <input type="checkbox" id="clin-retained" checked />
+              <span>Retained Bullet / Shrapnel / Foreign Debris</span>
+            </label>
+            <label class="checkbox-label det-chk-row">
+              <input type="checkbox" id="clin-sepsis" />
+              <span>Active Wound Sepsis / Systemic Infection</span>
+            </label>
+            <label class="checkbox-label det-chk-row">
+              <input type="checkbox" id="clin-cardiac" />
+              <span>Cardiac Tamponade / Myocardial Trauma</span>
+            </label>
+          </div>
+
+          <!-- Disease-mode patient fields -->
+          <div id="clin-disease-right-fields" class="hidden">
+            <div class="form-row">
+              <label for="clin-onset-hrs">Hours Since Onset / Delay</label>
+              <input type="number" id="clin-onset-hrs" min="0" max="720" step="1" value="8" />
+            </div>
+            <div class="form-row">
+              <label for="clin-endurance">Patient Endurance / Immunity (1–10)</label>
+              <input type="number" id="clin-endurance" min="1" max="10" step="0.5" value="5" />
+            </div>
+            <div class="form-row">
+              <label for="clin-dehydr">Patient Dehydration (%)</label>
+              <input type="number" id="clin-dehydr" min="0" max="15" step="0.5" value="2.0" />
+            </div>
+            <div class="form-row">
+              <label for="clin-rad-gy">Cumulative Radiation Dose (Gy)</label>
+              <input type="number" id="clin-rad-gy" min="0" max="30" step="0.25" value="0" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="det-footer-actions">
+      <button type="button" class="btn btn-primary btn-sm" id="btn-done-clinical">Done</button>
+    </div>
+  </div>
+</div>

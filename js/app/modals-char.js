@@ -38,6 +38,7 @@ import {
   stopActiveBurnOnCombatant,
   toggleLimbAmputation
 } from '../medical.js';
+import { resolveFieldTreatmentRoll } from '../clinical-medicine.js';
 import { classifyActionDomain, isAimActionItem } from '../inventory.js';
 import {
   DECISION_CONTEXT_PRESETS,
@@ -358,14 +359,46 @@ export function refreshMedicalModalView() {
       persistAndRefresh();
       drawMap();
     },
-    onToggleTreatment(charId, treatmentKey, active) {
+    onToggleTreatment(charId, treatmentKey, active, checkCtx = null) {
       const char = db.combatants.find((c) => c.id === charId);
       if (!char) return;
-      applyMedicalTreatment(char, treatmentKey, active);
+      if (active && checkCtx?.requireCheck) {
+        const rollIn = document.getElementById('med-field-d100');
+        const rawStr = (rollIn?.value || '').trim();
+        const parsedVal = rawStr === '' ? NaN : parseFloat(rawStr);
+        const explicitRoll = Number.isFinite(parsedVal) && parsedVal >= 1 && parsedVal <= 100 ? Math.round(parsedVal) : null;
+        const res = resolveFieldTreatmentRoll({
+          treatmentKey,
+          providerSkill: checkCtx.providerSkill,
+          kitTier: checkCtx.kitTier,
+          isSelfAid: checkCtx.isSelfAid,
+          underFire: checkCtx.underFire,
+          poorLight: checkCtx.poorLight,
+          providerImpairmentPenPct: checkCtx.providerImpairmentPenPct,
+          patientShockClass: checkCtx.patientShockClass
+        }, explicitRoll);
+        if (rollIn) rollIn.value = '';
+        char.medical = normalizeMedicalState(char.medical, char);
+        char.medical.lastFieldCheckSummary = {
+          outcome: res.outcome,
+          summary: res.summary
+        };
+        if (res.applied) {
+          applyMedicalTreatment(char, treatmentKey, true, res.quality);
+        } else if (res.complication) {
+          char.medical.bloodLossMl = Math.min(char.medical.bloodVolumeMaxMl, (char.medical.bloodLossMl || 0) + (res.complication.extraBloodLossMl || 0));
+          char.medical.painLoad = Math.min(100, (char.medical.painLoad || 0) + (res.complication.extraPain || 0));
+          char.medical = normalizeMedicalState(char.medical, char);
+        }
+      } else {
+        applyMedicalTreatment(char, treatmentKey, active, 1.0);
+        if (!active && char.medical) char.medical.lastFieldCheckSummary = null;
+      }
       persistAndRefresh();
+      refreshMedicalModalView();
       drawMap();
     },
-    onQueueTreatment(providerId, targetId, tSpec) {
+    onQueueTreatment(providerId, targetId, tSpec, checkCtx = null) {
       const provider = db.combatants.find((c) => c.id === providerId);
       const tgt = db.combatants.find((c) => c.id === targetId);
       if (!provider || !tgt || !tSpec) return;
@@ -378,7 +411,18 @@ export function refreshMedicalModalView() {
         elapsed: 0.0,
         domain: 'medical',
         treatmentKey: tSpec.key,
-        medicalTargetId: targetId
+        medicalTargetId: targetId,
+        fieldCheckConfig: checkCtx?.requireCheck
+          ? {
+              requireCheck: true,
+              providerSkill: checkCtx.providerSkill,
+              kitTier: checkCtx.kitTier,
+              isSelfAid: checkCtx.isSelfAid,
+              underFire: checkCtx.underFire,
+              poorLight: checkCtx.poorLight,
+              providerImpairmentPenPct: checkCtx.providerImpairmentPenPct
+            }
+          : null
       });
       applyDecisionForQueuedOrder(provider, prevSnap);
       persistAndRefresh();
@@ -722,6 +766,18 @@ export function bindCharModalsEvents() {
   });
   document.getElementById('btn-med-open-inv')?.addEventListener('click', () => switchCombatantModal('medModalCharId', 'medical-modal', openInventoryModal));
   document.getElementById('btn-med-open-physique')?.addEventListener('click', () => switchCombatantModal('medModalCharId', 'medical-modal', openPhysiqueModal));
+  document.getElementById('btn-med-open-clinical')?.addEventListener('click', () => {
+    const cid = appState.medModalCharId;
+    appState.medModalCharId = null;
+    document.getElementById('medical-modal')?.classList.add('hidden');
+    appHooks.openClinicalModalForCombatant?.(cid);
+  });
+  ['med-provider-select', 'med-field-require-check', 'med-field-skill', 'med-field-kit', 'med-field-under-fire', 'med-field-poor-light'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const ev = el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input';
+    el.addEventListener(ev, () => refreshMedicalModalView());
+  });
 
   document.getElementById('btn-close-inventory')?.addEventListener('click', () => {
     appState.invModalCharId = null;
