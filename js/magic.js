@@ -1,22 +1,18 @@
 /**
- * Realistic Fatigue / Blood / Sanity-Coupled Magic & Alchemy Engine (zero DOM).
- * Connects fantasy spells and alchemical brews directly to anaerobic/aerobic exertion,
- * voluntary bloodletting (ATLS volume loss), Sanity shock, burns, electrical shock,
- * and trauma stabilization in `js/medical.js`.
+ * Freeform Fatigue / Blood / Sanity-Coupled Magic & Channeling Engine (zero DOM).
+ * Resolves spellcasting checks from editable Caster Skill (1–10), Spell Difficulty (1–10),
+ * Overcharge Scale (0.5×–2.0×), and physical Fuel Channel (Stamina Fatigue, Blood Sacrifice,
+ * Sanity/Eldritch, or Prepared Reagent/Scroll), applying resource drain directly to the
+ * caster's medical/physiology state while leaving spell effects to GM tools or custom projectiles.
  */
 
 import {
   computeEffectiveCapabilities,
-  applyWoundSpecToCombatant,
-  buildWoundSpecFromOutcome,
   recomputeVitalsSnapshot,
   normalizeMedicalState
 } from './medical.js';
 import { applyExertionToMedicalState, triggerAdrenalineOnState } from './fatigue.js';
-import { evaluateBurnTerminal } from './burns.js';
-import { evaluateElectricShock, buildElectricWoundSpec } from './hazards.js';
 import { applySanityShock } from './stress.js';
-import { normalizeEnergyShield } from './scifi.js';
 
 function clamp(v, min, max) {
   return Math.min(max, Math.max(min, v));
@@ -48,215 +44,134 @@ export const MAGIC_COST_MODES = Object.freeze({
     castBonusPct: 12,
     potencyMult: 1.25
   },
-  alchemy_consumable: {
-    key: 'alchemy_consumable',
-    label: 'Prepared Alchemical Flask / Draught',
-    hint: 'Pre-brewed reagent dose — zero casting fatigue/blood/sanity cost',
-    castBonusPct: 22,
+  reagent: {
+    key: 'reagent',
+    label: 'Prepared Reagent / Scroll / Focus (No Drain)',
+    hint: 'Pre-charged focus or consumable reagent (+15% Cast, zero physical caster drain)',
+    castBonusPct: 15,
     potencyMult: 1.0
   }
 });
 
-export const SPELL_CATALOG = Object.freeze({
-  fireball: {
-    key: 'fireball',
-    name: 'Fireball / Ignition Detonation',
-    school: 'Evocation',
-    kind: 'attack_fire',
-    baseDifficultyPct: 58,
-    anaerobicCostPct: 36,
-    aerobicCostPct: 14,
-    bloodCostMl: 420,
-    sanityCostPct: 14,
-    heatFluxKwM2: 145,
-    exposureSec: 3.2,
-    radiusM: 4.5,
-    damageTags: ['fire', 'radiant'],
-    summary: 'Flash thermal deflagration engulfing target & nearby combatants (Stoll-Chianta burn + shock)'
-  },
-  arcane_bolt: {
-    key: 'arcane_bolt',
-    name: 'Arcane Force / Silver Lance',
-    school: 'Evocation',
-    kind: 'attack_kinetic',
-    baseDifficultyPct: 74,
-    anaerobicCostPct: 18,
-    aerobicCostPct: 6,
-    bloodCostMl: 220,
-    sanityCostPct: 7,
-    kineticEnergyJ: 1350,
-    damageTags: ['radiant', 'silver'],
-    summary: 'High-momentum kinetic bolt inflicting focused crush/blunt shock & knockdown'
-  },
-  lightning_arc: {
-    key: 'lightning_arc',
-    name: 'Lightning Bolt / Arc Discharge',
-    school: 'Storm',
-    kind: 'attack_electric',
-    baseDifficultyPct: 62,
-    anaerobicCostPct: 32,
-    aerobicCostPct: 12,
-    bloodCostMl: 360,
-    sanityCostPct: 12,
-    voltageV: 14500,
-    exposureSec: 0.45,
-    damageTags: ['emp', 'fire'],
-    summary: 'High-voltage discharge bypassing non-insulated armor (IEC tetany, cardiac/VFib & arc flash)'
-  },
-  frost_lance: {
-    key: 'frost_lance',
-    name: 'Hoarfrost / Cryo Spear',
-    school: 'Elemental',
-    kind: 'attack_cold',
-    baseDifficultyPct: 68,
-    anaerobicCostPct: 24,
-    aerobicCostPct: 9,
-    bloodCostMl: 260,
-    sanityCostPct: 9,
-    coreDropC: 2.8,
-    damageTags: ['salt'],
-    summary: 'Rapid localized hypothermia chill, frostbite shock & movement impairment'
-  },
-  mend_wounds: {
-    key: 'mend_wounds',
-    name: 'Mend Flesh / Coagulation Hymn',
-    school: 'Restoration',
-    kind: 'heal',
-    baseDifficultyPct: 70,
-    anaerobicCostPct: 26,
-    aerobicCostPct: 11,
-    bloodCostMl: 300,
-    sanityCostPct: 8,
-    summary: 'Reduces bleeding rates by 65%, eases pain, restores partial shock tolerance & stabilizes critical countdowns'
-  },
-  purify_toxin: {
-    key: 'purify_toxin',
-    name: 'Purify Blood & Antitoxin',
-    school: 'Restoration',
-    kind: 'purify',
-    baseDifficultyPct: 72,
-    anaerobicCostPct: 20,
-    aerobicCostPct: 8,
-    bloodCostMl: 240,
-    sanityCostPct: 6,
-    summary: 'Clears wound sepsis, toxic chemical/nerve loads, and non-chronic environmental poisonings'
-  },
-  arcane_ward: {
-    key: 'arcane_ward',
-    name: 'Aegis / Arcane Ward Barrier',
-    school: 'Abjuration',
-    kind: 'ward',
-    baseDifficultyPct: 76,
-    anaerobicCostPct: 24,
-    aerobicCostPct: 8,
-    bloodCostMl: 260,
-    sanityCostPct: 8,
-    wardKj: 3.5,
-    summary: 'Projects a shimmering personal forcefield barrier (3.5 kJ energy interception before armor)'
-  },
-  alchemist_fire: {
-    key: 'alchemist_fire',
-    name: "Alchemist's Fire Flask (Greek Fire)",
-    school: 'Alchemy',
-    kind: 'attack_fire',
-    baseDifficultyPct: 80,
-    anaerobicCostPct: 0,
-    aerobicCostPct: 0,
-    bloodCostMl: 0,
-    sanityCostPct: 0,
-    defaultCostMode: 'alchemy_consumable',
-    heatFluxKwM2: 88,
-    exposureSec: 5.5,
-    radiusM: 2.2,
-    damageTags: ['fire'],
-    summary: 'Adhesive oil fire flask that coats armor & continues burning unless smothered'
-  },
-  healing_draught: {
-    key: 'healing_draught',
-    name: 'Apothecary Healing / Tannin Draught',
-    school: 'Alchemy',
-    kind: 'heal',
-    baseDifficultyPct: 92,
-    anaerobicCostPct: 0,
-    aerobicCostPct: 0,
-    bloodCostMl: 0,
-    sanityCostPct: 0,
-    defaultCostMode: 'alchemy_consumable',
-    summary: 'Concentrated botanical coagulant & pain-relieving tonic (reduces active bleed & restores fluids)'
-  }
-});
+export function getSpellDifficultyTierLabel(difficulty = 5) {
+  const d = clamp(Number(difficulty) || 5, 1, 10);
+  if (d <= 2) return 'Cantrip / Trivial';
+  if (d <= 4) return 'Minor / Routine';
+  if (d <= 6) return 'Standard / Tactical';
+  if (d <= 8) return 'Hard / Complex';
+  if (d < 9.5) return 'Master / High Ritual';
+  return 'Extreme / Cataclysmic';
+}
 
 /**
- * Preview cast chance & exact physical cost before committing roll.
+ * Preview cast chance, effective skill (accounting for medical/fatigue focus impairment),
+ * overcharge potency multiplier, and exact physical caster cost before committing a roll.
  */
 export function computeSpellCastProfile({
   caster = null,
-  spellKey = 'fireball',
+  casterSkill = null,
+  difficulty = 5,
   costMode = 'fatigue',
   overchargeScale = 1.0,
-  rangeM = 15,
-  targetPenaltyPct = 0
+  spellLabel = ''
 } = {}) {
-  const spell = SPELL_CATALOG[spellKey] || SPELL_CATALOG.fireball;
-  const effCostModeKey = spell.defaultCostMode === 'alchemy_consumable' ? 'alchemy_consumable' : (MAGIC_COST_MODES[costMode] ? costMode : 'fatigue');
-  const mode = MAGIC_COST_MODES[effCostModeKey];
+  const mode = MAGIC_COST_MODES[costMode] || MAGIC_COST_MODES.fatigue;
+  const baseSkill = clamp(
+    Number.isFinite(Number(casterSkill)) && casterSkill !== null && casterSkill !== ''
+      ? Number(casterSkill)
+      : (Number.isFinite(caster?.magicSkill) ? caster.magicSkill : 5),
+    1,
+    10
+  );
+  const diff = clamp(Number.isFinite(Number(difficulty)) ? Number(difficulty) : 5, 1, 10);
   const scale = clamp(Number(overchargeScale) || 1.0, 0.5, 2.0);
-  const caps = caster ? computeEffectiveCapabilities(caster) : null;
-  const castSkill = caps
-    ? clamp((caps.effectiveMarksmanship * 0.55 + caps.effectiveSkill * 0.45), 1, 10)
-    : 5;
 
-  const distPen = spell.kind.startsWith('attack') ? clamp(Math.max(0, (Number(rangeM) || 0) - 12) * 0.45, 0, 28) : 0;
-  const skillDeltaPct = (castSkill - 5) * 6.5;
+  // Derive mental focus penalty (pain, concussion, hypoxia, fatigue, sleep, sanity) from caster medical state
+  const caps = caster ? computeEffectiveCapabilities(caster) : null;
+  const medPenalty = caps
+    ? Math.max(0, (caps.baseMarksmanship ?? 5) - (caps.effectiveMarksmanship ?? 5))
+    : 0;
+  const effectiveSkill = round1(clamp(baseSkill - medPenalty, 1, 10));
+
+  // Base 68% when effectiveSkill === difficulty at 1.0x scale; ±9% per skill/difficulty point, -18% per +1.0x overcharge
+  const skillDeltaPct = (effectiveSkill - diff) * 9.0;
   const chancePct = Math.round(clamp(
-    spell.baseDifficultyPct + skillDeltaPct + mode.castBonusPct - (scale - 1.0) * 18 - distPen - (Number(targetPenaltyPct) || 0),
+    68 + skillDeltaPct + mode.castBonusPct - (scale - 1.0) * 18,
     5,
     98
   ));
 
+  // Physical resource cost scales smoothly with spell difficulty (0.48x at Diff 1, 1.00x at Diff 5, 1.65x at Diff 10) * overcharge
+  const diffFactor = 0.35 + 0.13 * diff;
+  const anaerobicCostPct = mode.key === 'fatigue' ? Math.round(24 * diffFactor * scale) : 0;
+  const aerobicCostPct = mode.key === 'fatigue' ? Math.round(9 * diffFactor * scale) : 0;
+  const bloodCostMl = mode.key === 'blood' ? Math.round(280 * diffFactor * scale) : 0;
+  const sanityCostPct = mode.key === 'sanity' ? Math.round(9 * diffFactor * scale) : 0;
+
   const potency = round1(scale * mode.potencyMult);
+  const difficultyTier = getSpellDifficultyTierLabel(diff);
+  const cleanLabel = String(spellLabel || '').trim();
+
+  const summary = mode.key === 'reagent'
+    ? `${chancePct}% Cast • Prepared Reagent / Scroll (Zero Physical Drain) • Potency ${potency}×`
+    : mode.key === 'blood'
+      ? `${chancePct}% Cast • Costs ${bloodCostMl} mL Blood (+12% Pain) • Potency ${potency}×`
+      : mode.key === 'sanity'
+        ? `${chancePct}% Cast • Costs -${sanityCostPct}% Sanity • Potency ${potency}×`
+        : `${chancePct}% Cast • Costs ${anaerobicCostPct}% Anaerobic + ${aerobicCostPct}% Aerobic Fatigue • Potency ${potency}×`;
+
   return {
-    spell,
+    spellLabel: cleanLabel,
+    difficulty: round1(diff),
+    difficultyTier,
     costMode: mode,
+    overchargeScale: round1(scale),
     potency,
     chancePct,
-    castSkill: round1(castSkill),
-    anaerobicCostPct: effCostModeKey === 'fatigue' ? Math.round(spell.anaerobicCostPct * scale) : 0,
-    aerobicCostPct: effCostModeKey === 'fatigue' ? Math.round(spell.aerobicCostPct * scale) : 0,
-    bloodCostMl: effCostModeKey === 'blood' ? Math.round(spell.bloodCostMl * scale) : 0,
-    sanityCostPct: effCostModeKey === 'sanity' ? Math.round(spell.sanityCostPct * scale) : 0,
-    summary: effCostModeKey === 'alchemy_consumable'
-      ? `${chancePct}% Throw/Apply • Prepared Consumable`
-      : effCostModeKey === 'blood'
-        ? `${chancePct}% Cast • Costs ${Math.round(spell.bloodCostMl * scale)} mL Blood`
-        : effCostModeKey === 'sanity'
-          ? `${chancePct}% Cast • Costs -${Math.round(spell.sanityCostPct * scale)}% Sanity`
-          : `${chancePct}% Cast • Costs ${Math.round(spell.anaerobicCostPct * scale)}% Anaerobic + ${Math.round(spell.aerobicCostPct * scale)}% Fatigue`
+    baseSkill: round1(baseSkill),
+    effectiveSkill,
+    medPenalty: round1(medPenalty),
+    canAct: caps ? Boolean(caps.canAct) : true,
+    anaerobicCostPct,
+    aerobicCostPct,
+    bloodCostMl,
+    sanityCostPct,
+    summary
   };
 }
 
 /**
- * Execute a spell cast or alchemy application, draining physical caster resources
- * and resolving direct trauma, thermal burns, electrocution, healing, or wards on target(s).
+ * Execute a freeform spellcasting check, draining physical caster resources
+ * (Anaerobic/Aerobic Fatigue, Blood Loss, or Sanity) and returning cast success,
+ * margin, potency multiplier, and backlash status for the GM to resolve effects.
  */
 export function resolveMagicCast({
-  caster,
-  target = null,
-  spellKey = 'fireball',
+  caster = null,
+  casterSkill = null,
+  difficulty = 5,
   costMode = 'fatigue',
   overchargeScale = 1.0,
-  rangeM = 15,
+  spellLabel = '',
   rawRoll = null,
   clockSec = 0,
   rng = Math.random
 } = {}) {
-  const profile = computeSpellCastProfile({ caster, spellKey, costMode, overchargeScale, rangeM });
+  const profile = computeSpellCastProfile({
+    caster,
+    casterSkill,
+    difficulty,
+    costMode,
+    overchargeScale,
+    spellLabel
+  });
   const hasCustom = Number.isFinite(rawRoll) && rawRoll >= 1 && rawRoll <= 100;
   const roll = hasCustom ? Math.round(rawRoll) : (Math.floor(rng() * 100) + 1);
   const success = roll <= profile.chancePct;
+  const margin = profile.chancePct - roll;
+  const criticalSuccess = success && roll <= Math.max(5, Math.round(profile.chancePct * 0.2));
   const criticalFail = !success && roll >= 96;
 
-  // 1. Apply Caster Resource Cost
+  // Apply physical caster drain
   let casterNote = 'No caster resource drained';
   if (caster) {
     caster.medical = normalizeMedicalState(caster.medical, caster);
@@ -275,133 +190,34 @@ export function resolveMagicCast({
       recomputeVitalsSnapshot(caster.medical);
       casterNote = `${caster.name}: -${profile.bloodCostMl} mL Blood Sacrificed`;
     } else if (profile.costMode.key === 'sanity') {
-      const sanRes = applySanityShock(caster, { lossPct: profile.sanityCostPct, label: `Eldritch Cast: ${profile.spell.name}`, clockSec, rng });
+      const tag = profile.spellLabel ? `Eldritch Cast: ${profile.spellLabel}` : `Eldritch Cast (Diff ${profile.difficulty})`;
+      const sanRes = applySanityShock(caster, { lossPct: profile.sanityCostPct, label: tag, clockSec, rng });
       casterNote = `${caster.name}: -${profile.sanityCostPct}% Sanity (${sanRes?.sanityAfterPct ?? '?'}% left)`;
+    } else {
+      casterNote = `${caster.name}: Prepared Reagent / Scroll consumed (0 physical drain)`;
     }
     if (criticalFail) {
       caster.medical.concussionLoad = clamp(caster.medical.concussionLoad + 18, 0, 100);
+      recomputeVitalsSnapshot(caster.medical);
       casterNote += ' [BACKLASH +18% Concussion!]';
     }
   }
 
-  const recipient = target || caster;
-  let effectSummary = 'Spell fizzled without effect.';
-  let woundOutcome = null;
-
-  if (success && recipient) {
-    recipient.medical = normalizeMedicalState(recipient.medical, recipient);
-    const sp = profile.spell;
-    const pot = profile.potency;
-
-    if (sp.kind === 'attack_fire') {
-      const burnRes = evaluateBurnTerminal({
-        hitZone: 'Thorax (Center Mass)',
-        target: recipient,
-        heatFluxKwM2: Math.round((sp.heatFluxKwM2 || 110) * pot),
-        exposureSec: sp.exposureSec || 3.2,
-        coverageMode: 'aspect',
-        bodyArmorId: recipient.bodyArmor || 'none',
-        helmetId: recipient.helmet || 'none',
-        airwayExposed: true
-      });
-      if (burnRes) {
-        const wSpec = buildWoundSpecFromOutcome({
-          hitZone: 'Thorax (Center Mass)',
-          terminal: burnRes,
-          label: `${sp.name} (${Math.round(burnRes.burnTbsaPct)}% TBSA)`
-        });
-        woundOutcome = applyWoundSpecToCombatant(recipient, wSpec, null, rng, clockSec, null, { damageTags: sp.damageTags });
-        const degLabel = burnRes.trauma?.incapacitation || `${burnRes.burnDegree || 2}° Thermal Burn`;
-        effectSummary = `${recipient.name}: ${degLabel} (${burnRes.burnTbsaPct}% TBSA, ${burnRes.heatFluxKwM2} kW/m²)`;
-      }
-    } else if (sp.kind === 'attack_kinetic') {
-      const eJ = Math.round((sp.kineticEnergyJ || 1200) * pot);
-      const wSpec = {
-        hitZone: 'Thorax (Center Mass)',
-        label: sp.name,
-        flags: [`${sp.name} (${eJ} J)`],
-        bleedExtremityMlSec: 0.4,
-        bleedPackableMlSec: 0,
-        bleedInternalMlSec: round1(1.8 * pot),
-        painAdd: Math.round(clamp(22 * pot, 10, 60)),
-        concussionAdd: Math.round(clamp(16 * pot, 6, 45)),
-        knockdownPct: Math.min(92, Math.round(48 * pot)),
-        incapPct: Math.min(95, Math.round(42 * pot)),
-        unconsciousPct: Math.min(75, Math.round(16 * pot)),
-        criticalTimeSec: 420,
-        criticalTimeLabel: '7m',
-        damageTags: sp.damageTags
-      };
-      woundOutcome = applyWoundSpecToCombatant(recipient, wSpec, null, rng, clockSec, null, { damageTags: sp.damageTags });
-      effectSummary = `${recipient.name}: ${eJ} J force bolt (${woundOutcome?.rollResult?.label || 'Hit'})`;
-    } else if (sp.kind === 'attack_electric') {
-      const eRes = evaluateElectricShock({
-        voltageV: Math.round((sp.voltageV || 14000) * pot),
-        durationSec: sp.exposureSec || 0.45,
-        isAc: false,
-        target: recipient
-      });
-      const wSpec = buildElectricWoundSpec(eRes, rng);
-      woundOutcome = applyWoundSpecToCombatant(recipient, wSpec, null, rng, clockSec, null, { damageTags: sp.damageTags });
-      effectSummary = `${recipient.name}: ${eRes.currentMa} mA Arc (${eRes.zoneClass})`;
-    } else if (sp.kind === 'attack_cold') {
-      const dropC = round1((sp.coreDropC || 2.8) * pot);
-      recipient.medical.coreTempC = clamp((recipient.medical.coreTempC || 37) - dropC, 25, 42);
-      recipient.medical.painLoad = clamp(recipient.medical.painLoad + Math.round(18 * pot), 0, 100);
-      recomputeVitalsSnapshot(recipient.medical);
-      effectSummary = `${recipient.name}: Core Temp dropped -${dropC}°C (now ${recipient.medical.coreTempC.toFixed(1)}°C)`;
-    } else if (sp.kind === 'heal') {
-      const m = recipient.medical;
-      const factor = clamp(1 - 0.55 * pot, 0.15, 0.6);
-      m.wounds.forEach((w) => {
-        w.bleedExtremityMlSec = (w.bleedExtremityMlSec || 0) * factor;
-        w.bleedPackableMlSec = (w.bleedPackableMlSec || 0) * factor;
-        w.bleedInternalMlSec = (w.bleedInternalMlSec || 0) * factor;
-        w.burnFluidLossMlSec = (w.burnFluidLossMlSec || 0) * factor;
-        w.totalBleedMlSec = Math.round(((w.bleedExtremityMlSec || 0) + (w.bleedPackableMlSec || 0) + (w.bleedInternalMlSec || 0) + (w.burnFluidLossMlSec || 0)) * 100) / 100;
-        if (Number.isFinite(w.criticalRemainingSec)) w.criticalRemainingSec += Math.round(600 * pot);
-      });
-      m.bloodLossMl = Math.max(0, m.bloodLossMl - Math.round(450 * pot));
-      m.painLoad = Math.max(0, m.painLoad - Math.round(28 * pot));
-      m.concussionLoad = Math.max(0, m.concussionLoad - Math.round(18 * pot));
-      m.pneumoSeverity = Math.max(0, m.pneumoSeverity - 0.35 * pot);
-      if (m.consciousness === 'stunned' || (m.consciousness === 'unconscious' && m.bloodLossMl < m.bloodVolumeMaxMl * 0.25)) {
-        m.consciousness = 'conscious';
-        m.stunRemainingSec = 0;
-      }
-      recomputeVitalsSnapshot(m);
-      effectSummary = `${recipient.name}: Bleeding cut ${Math.round((1 - factor) * 100)}%, +${Math.round(450 * pot)}mL stabilized`;
-    } else if (sp.kind === 'purify') {
-      const m = recipient.medical;
-      m.nerveToxLoad = 0;
-      m.hypoxiaPoisonLoad = 0;
-      m.cardiacLoad = Math.max(0, (m.cardiacLoad || 0) * 0.25);
-      m.radContaminated = false;
-      m.conditions = (m.conditions || []).filter((c) => c.isChronic && c.conditionKey !== 'wound_sepsis');
-      recomputeVitalsSnapshot(m);
-      effectSummary = `${recipient.name}: Sepsis, toxins & non-chronic poisons purged`;
-    } else if (sp.kind === 'ward') {
-      const capKj = round1((sp.wardKj || 3.5) * pot);
-      recipient.energyShield = normalizeEnergyShield({
-        presetKey: 'combat_rig',
-        enabled: true,
-        capacityKj: capKj,
-        currentKj: capKj,
-        regenKjSec: round1(0.25 * pot),
-        regenDelaySec: 4.0
-      });
-      effectSummary = `${recipient.name}: Arcane Ward Active (${capKj} kJ barrier)`;
-    }
-  }
+  const labelPrefix = profile.spellLabel ? `${profile.spellLabel}: ` : '';
+  const effectSummary = success
+    ? `${labelPrefix}Cast resolved at ${profile.potency}× Potency (Margin +${margin}%${criticalSuccess ? ' — CRITICAL CAST!' : ''}). Apply effects via GM tools or launch custom projectile / grenade.`
+    : `${labelPrefix}Spell fizzled (Margin ${margin}%${criticalFail ? ' — ARCANE BACKLASH!' : ''}).`;
 
   return {
     success,
+    criticalSuccess,
     criticalFail,
     roll,
+    margin,
     chancePct: profile.chancePct,
+    potency: profile.potency,
     profile,
     casterNote,
-    effectSummary,
-    woundOutcome
+    effectSummary
   };
 }

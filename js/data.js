@@ -166,6 +166,7 @@ function normalizeDatabase(parsed) {
         ? (spSpec.isAnimal ? [] : normalizeMartialArtsList(c.martialArts))
         : (spSpec.isAnimal ? [] : normalizeMartialArtsList(DEFAULT_DATABASE.combatants.find((dc) => dc.id === c.id)?.martialArts || [])),
       throwSkill: Number.isFinite(c.throwSkill) ? c.throwSkill : (DEFAULT_DATABASE.combatants.find((dc) => dc.id === c.id)?.throwSkill ?? (spSpec.isAnimal ? (spSpec.defaultThrowSkill ?? 1) : (Number.isFinite(c.skill) ? c.skill : (spSpec.defaultThrowSkill ?? 5)))),
+      magicSkill: Number.isFinite(c.magicSkill) ? Math.min(10, Math.max(1, c.magicSkill)) : (DEFAULT_DATABASE.combatants.find((dc) => dc.id === c.id)?.magicSkill ?? 5),
       strength: Number.isFinite(c.strength) ? c.strength : spSpec.defaultStrength,
       agility: Number.isFinite(c.agility) ? c.agility : (DEFAULT_DATABASE.combatants.find((dc) => dc.id === c.id)?.agility ?? spSpec.defaultAgility ?? 5),
       endurance: Number.isFinite(c.endurance) ? Math.min(10, Math.max(1, c.endurance)) : (DEFAULT_DATABASE.combatants.find((dc) => dc.id === c.id)?.endurance ?? spSpec.defaultEndurance ?? 5),

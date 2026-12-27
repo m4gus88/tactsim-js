@@ -1,26 +1,35 @@
 <div class="modal-backdrop hidden" id="magic-modal">
   <div class="modal-window modal-sm">
     <div class="modal-header">
-      <h3>Magic, Arcana &amp; Alchemy</h3>
+      <h3>Magic &amp; Spellcasting</h3>
       <button type="button" class="btn btn-sm" id="btn-close-magic">✕</button>
     </div>
     <div class="modal-form-single">
       <div class="muted-text" style="font-size:0.78rem; margin-bottom:8px;">
-        Casts spells and alchemical brews coupled directly to <strong>Anaerobic Fatigue</strong>, <strong>Blood Sacrifice</strong>, or <strong>Sanity</strong>, feeding Stoll-Chianta burns, IEC electric shock, thermal drops, and ATLS medical states.
+        Resolves freeform spellcasting checks from <strong>Caster Skill</strong>, <strong>Spell Difficulty</strong>, and <strong>Overcharge</strong>, applying physical drain (<strong>Fatigue</strong>, <strong>Blood</strong>, or <strong>Sanity</strong>) to the caster. Apply spell effects with GM tools or fire a custom projectile / grenade once cast.
       </div>
       <div class="form-row">
-        <label for="magic-caster-select">Caster / Brewer</label>
+        <label for="magic-caster-select">Caster</label>
         <select id="magic-caster-select"></select>
       </div>
       <div class="form-row">
-        <label for="magic-target-select">Target / Recipient</label>
-        <select id="magic-target-select"></select>
+        <label for="magic-caster-skill">Caster Skill (1–10)</label>
+        <div class="split-input">
+          <input type="number" id="magic-caster-skill" min="1" max="10" step="0.5" value="5" />
+          <span id="magic-skill-eff" class="muted-text" style="min-width:110px; text-align:right; font-size:0.76rem;">Eff: 5.0</span>
+        </div>
       </div>
       <div class="form-row">
-        <label for="magic-spell-select">Spell / Formula</label>
-        <select id="magic-spell-select"></select>
+        <label for="magic-difficulty">Spell Difficulty (1–10)</label>
+        <div class="split-input">
+          <input type="number" id="magic-difficulty" min="1" max="10" step="0.5" value="5" />
+          <span id="magic-difficulty-tier" class="muted-text" style="min-width:130px; text-align:right; font-size:0.76rem;">Standard / Tactical</span>
+        </div>
       </div>
-      <div class="muted-text" id="magic-spell-summary" style="font-size:0.76rem; padding:4px 0 8px;"></div>
+      <div class="form-row">
+        <label for="magic-spell-note">Spell Note (Optional)</label>
+        <input type="text" id="magic-spell-note" maxlength="60" placeholder="e.g. Firebolt, Telekinesis, Ward" />
+      </div>
       <div class="form-row" id="magic-cost-mode-row">
         <label for="magic-cost-mode">Fuel / Cost Channel</label>
         <select id="magic-cost-mode"></select>
@@ -31,10 +40,6 @@
           <input type="range" id="magic-overcharge" min="0.5" max="2.0" step="0.1" value="1.0" />
           <span id="magic-overcharge-val" style="min-width:44px; text-align:right;">1.0×</span>
         </div>
-      </div>
-      <div class="form-row">
-        <label for="magic-range-m">Range (m)</label>
-        <input type="number" id="magic-range-m" min="0" max="250" step="1" value="15" />
       </div>
       <div class="form-row">
         <label for="magic-d100-roll">Custom d100 Roll (Optional)</label>
@@ -50,7 +55,7 @@
         <div id="magic-result-effect" style="font-size:0.80rem; margin-top:2px;"></div>
       </div>
       <div class="modal-actions">
-        <button type="button" class="btn btn-primary btn-sm" id="btn-cast-magic">Cast / Apply Effect</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-cast-magic">Cast Spell</button>
         <button type="button" class="btn btn-sm" id="btn-done-magic">Close</button>
       </div>
     </div>

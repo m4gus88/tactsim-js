@@ -136,6 +136,10 @@ export function resolveSurvivalRoll(
   rawRoll?: number | null,
   rng?: () => number
 ): AnyRecord;
+export const MAGIC_COST_MODES: AnyRecord;
+export function getSpellDifficultyTierLabel(difficulty?: number): string;
+export function computeSpellCastProfile(params?: AnyRecord): AnyRecord;
+export function resolveMagicCast(params?: AnyRecord): AnyRecord;
 
 // --- Vehicles, Powertrain, Ordnance & Chase ---
 export function getVehicleArchetype(key: string): AnyRecord;
