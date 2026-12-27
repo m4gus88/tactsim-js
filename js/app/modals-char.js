@@ -537,6 +537,17 @@ export function refreshInventoryModalView() {
       if (!char) return;
       char.inventory = normalizeInventoryList(char.inventory).filter((it) => it.id !== itemId);
       persistAndRefresh();
+    },
+    onEditEquipped(charId, targetTab, itemId) {
+      const char = db.combatants.find((c) => c.id === charId);
+      if (!char || !targetTab || !itemId) return;
+      appState.invModalCharId = null;
+      document.getElementById('inventory-modal')?.classList.add('hidden');
+      appHooks.openDataManagerAt?.(targetTab, itemId, {
+        kind: 'inventory',
+        combatantId: charId,
+        label: 'Inventory — ' + char.name
+      });
     }
   });
 }
@@ -782,6 +793,18 @@ export function bindCharModalsEvents() {
   document.getElementById('btn-close-inventory')?.addEventListener('click', () => {
     appState.invModalCharId = null;
     document.getElementById('inventory-modal')?.classList.add('hidden');
+  });
+  document.getElementById('btn-inv-open-sheet')?.addEventListener('click', () => {
+    const cid = appState.invModalCharId;
+    const char = db.combatants.find((c) => c.id === cid);
+    if (!cid || !char) return;
+    appState.invModalCharId = null;
+    document.getElementById('inventory-modal')?.classList.add('hidden');
+    appHooks.openDataManagerAt?.('characters', cid, {
+      kind: 'inventory',
+      combatantId: cid,
+      label: 'Inventory — ' + char.name
+    });
   });
   document.getElementById('btn-inv-open-physique')?.addEventListener('click', () => switchCombatantModal('invModalCharId', 'inventory-modal', openPhysiqueModal));
   document.getElementById('btn-inv-open-med')?.addEventListener('click', () => switchCombatantModal('invModalCharId', 'inventory-modal', openMedicalModal));

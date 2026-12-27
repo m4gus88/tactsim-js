@@ -552,7 +552,38 @@ function commitStagedAiAmmo() {
   return chosen.length;
 }
 
-export function refreshDataManager() {
+export const dmNavStack = [];
+
+function syncDmBackButton() {
+  const btn = document.getElementById('btn-dm-nav-back');
+  if (!btn) return;
+  const top = dmNavStack.at(-1) || null;
+  if (!top) {
+    btn.classList.add('hidden');
+    return;
+  }
+  btn.textContent = `← Back to ${top.label}`;
+  btn.classList.remove('hidden');
+}
+
+function openDataManagerAt(tab, itemId = null, returnEntry = null) {
+  if (returnEntry) dmNavStack.push(returnEntry);
+  const validTab = tab || 'characters';
+  const targetKey = validTab === 'characters' ? 'combatants' : validTab;
+  appState.dmActiveTab = validTab;
+  const col = db[targetKey] || [];
+  appState.dmSelectedId = itemId && col.some((x) => x.id === itemId)
+    ? itemId
+    : (col.at(0)?.id || null);
+  appState.dmStagedAmmo = [];
+  appState.dmAiStatus = { msg: '', kind: '' };
+  document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === appState.dmActiveTab));
+  refreshDataManager();
+  syncDmBackButton();
+  document.getElementById('data-modal')?.classList.remove('hidden');
+}
+
+function refreshDataManager() {
   renderDataManager(
     Object.assign({}, db, { characters: db.combatants }),
     appState.dmActiveTab,
@@ -600,6 +631,24 @@ export function refreshDataManager() {
       onEditConditions(charId) {
         document.getElementById('data-modal')?.classList.add('hidden');
         appHooks.openMedicalModal?.(charId);
+      },
+      onOpenCharSubModal(kind, charId) {
+        if (!charId) return;
+        document.getElementById('data-modal')?.classList.add('hidden');
+        if (kind === 'medical') appHooks.openMedicalModal?.(charId);
+        else if (kind === 'inventory') appHooks.openInventoryModal?.(charId);
+        else if (kind === 'physique') appHooks.openPhysiqueModal?.(charId);
+      },
+      onJumpToEntry(targetTab, targetId) {
+        const curKey = appState.dmActiveTab === 'characters' ? 'combatants' : appState.dmActiveTab;
+        const curItem = (db[curKey] || []).find((x) => x.id === appState.dmSelectedId) || null;
+        const curLabel = curItem ? (curItem.name || curItem.label || curItem.id) : (appState.dmActiveTab === 'characters' ? 'Characters' : appState.dmActiveTab);
+        openDataManagerAt(targetTab, targetId, {
+          kind: 'dm',
+          tab: appState.dmActiveTab,
+          id: appState.dmSelectedId,
+          label: curLabel
+        });
       },
       onSelectEntry(id) {
         appState.dmSelectedId = id;
@@ -725,23 +774,38 @@ export function refreshDataManager() {
     }
   );
   syncDataManagerAiUi();
+  syncDmBackButton();
 }
 
 
 export function bindDataModalsEvents() {
+  appHooks.openDataManagerAt = openDataManagerAt;
+
   document.getElementById('btn-open-data').addEventListener('click', () => {
-    appState.dmActiveTab = 'characters';
-    appState.dmSelectedId = db.combatants.at(0) ? db.combatants.at(0).id : null;
-    appState.dmStagedAmmo = [];
-    appState.dmAiStatus = { msg: '', kind: '' };
-    document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === appState.dmActiveTab));
-    refreshDataManager();
-    document.getElementById('data-modal').classList.remove('hidden');
+    dmNavStack.length = 0;
+    openDataManagerAt('characters', db.combatants.at(0)?.id || null, null);
+  });
+
+  document.getElementById('btn-dm-nav-back')?.addEventListener('click', () => {
+    const prev = dmNavStack.pop();
+    if (!prev) {
+      syncDmBackButton();
+      return;
+    }
+    if (prev.kind === 'inventory') {
+      document.getElementById('data-modal')?.classList.add('hidden');
+      syncDmBackButton();
+      appHooks.openInventoryModal?.(prev.combatantId);
+    } else {
+      openDataManagerAt(prev.tab, prev.id, null);
+    }
   });
 
   document.getElementById('btn-close-data').addEventListener('click', () => {
+    dmNavStack.length = 0;
     appState.dmStagedAmmo = [];
     appState.dmAiStatus = { msg: '', kind: '' };
+    syncDmBackButton();
     document.getElementById('data-modal').classList.add('hidden');
   });
 

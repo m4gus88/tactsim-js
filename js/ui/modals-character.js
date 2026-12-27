@@ -788,6 +788,31 @@ export function renderInventoryModal(db, combatantId, callbacks) {
           callbacks?.onChangeEquipped?.(char.id, eq.field, sel.value);
         });
       }
+      const editBtn = frag.querySelector('.inv-eq-edit');
+      if (editBtn) {
+        const fieldToTab = {
+          weaponId: 'weapons',
+          meleeWeaponId: 'meleeWeapons',
+          shieldId: 'shields',
+          bodyArmor: 'armors',
+          helmet: 'armors'
+        };
+        const targetTab = fieldToTab[eq.field] || null;
+        const targetList = targetTab ? (db[targetTab] || []) : [];
+        const canEdit = Boolean(targetTab && eq.itemId && targetList.some((x) => x.id === eq.itemId));
+        if (!targetTab) {
+          editBtn.classList.add('inv-eq-edit-spacer');
+          editBtn.disabled = true;
+          editBtn.textContent = '';
+          editBtn.title = 'Preset attachment';
+        } else {
+          editBtn.disabled = !canEdit;
+          editBtn.title = canEdit ? `Edit ${eq.slot} Data Sheet in Data Manager` : `No editable ${eq.slot} equipped`;
+          editBtn.addEventListener('click', () => {
+            if (canEdit) callbacks?.onEditEquipped?.(char.id, targetTab, eq.itemId);
+          });
+        }
+      }
       frag.querySelector('.inv-eq-mass').textContent = eq.massKg.toFixed(2) + ' kg';
       eqListEl.appendChild(frag);
     });

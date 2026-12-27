@@ -6,6 +6,7 @@
         <span class="badge" id="inv-modal-bw-badge">Body 78 kg</span>
       </div>
       <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+        <button type="button" class="btn btn-sm btn-accent-outline" id="btn-inv-open-sheet" title="Open this combatant's full Character Sheet in Data Manager">Character Sheet ↗</button>
         <button type="button" class="btn btn-sm" id="btn-inv-open-physique" title="Open Physical Profile for this combatant">Physique</button>
         <button type="button" class="btn btn-sm" id="btn-inv-open-med" title="Open Medical &amp; Fatigue for this combatant">Medical</button>
         <button type="button" class="btn btn-sm" id="btn-close-inventory">✕ Close</button>
@@ -64,6 +65,7 @@
   <div class="inv-eq-row">
     <span class="badge inv-eq-slot"></span>
     <select class="input-sm inv-eq-select"></select>
+    <button type="button" class="btn btn-tiny inv-eq-edit" title="Edit this item's Data Sheet in Data Manager">Edit ↗</button>
     <span class="inv-eq-mass"></span>
   </div>
 </template>

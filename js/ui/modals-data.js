@@ -36,6 +36,7 @@ import {
 import { BODY_ARMOR_PRESETS, HELMET_PRESETS, coversArrayToMode } from '../terminal.js';
 import { PPE_PROTECTION_PRESETS } from '../hazards.js';
 import { computePhysicalProfile } from '../physique.js';
+import { computeCombatantInventorySummary } from '../inventory.js';
 import { MARTIAL_ARTS_CATALOG, normalizeMartialArtsList } from '../martial-arts.js';
 import { populateVisionOpticSelect } from './tracker.js';
 
@@ -333,6 +334,148 @@ function syncConditionalFormVisibility(formEl, activeTab) {
   }
 }
 
+function resolveTargetCollection(db, tab) {
+  const key = tab === 'characters' ? 'combatants' : tab;
+  return Array.isArray(db?.[key]) ? db[key] : [];
+}
+
+function buildSheetHeroData(activeTab, formEl, db, currentItem) {
+  const str = (n, fb = '') => {
+    const el = formEl?.elements?.namedItem(n);
+    return el ? String(el.value ?? '').trim() : fb;
+  };
+  const num = (n, fb = 0) => {
+    const v = parseFloat(formEl?.elements?.namedItem(n)?.value);
+    return Number.isFinite(v) ? v : fb;
+  };
+  const selLabel = (n, fb = '—') => {
+    const el = formEl?.elements?.namedItem(n);
+    if (!el || el.tagName !== 'SELECT') return fb;
+    return el.options[el.selectedIndex]?.text || fb;
+  };
+
+  const title = str('name') || (currentItem ? (currentItem.name || currentItem.label || currentItem.id) : `New ${DM_TAB_LABELS[activeTab] || activeTab}`);
+  const targetKey = activeTab === 'characters' ? 'combatants' : activeTab;
+  const isProt = currentItem ? isProtectedDataEntry(targetKey, currentItem) : false;
+  const badge = currentItem ? (isProt ? `${DM_TAB_LABELS[activeTab]} • Core` : (DM_TAB_LABELS[activeTab] || activeTab)) : 'New Entry';
+  let sub = currentItem ? `ID: ${currentItem.id}` : 'Unsaved draft — review specs and click Save Entry';
+  const metrics = [];
+
+  if (activeTab === 'characters') {
+    const spKey = str('species', 'human');
+    const spSpec = getSpeciesSpec(spKey);
+    const hCm = num('heightCm', 175);
+    const mKg = num('massKg', 78);
+    const st = num('strength', 5);
+    const ag = num('agility', 5);
+    const en = num('endurance', 5);
+    const prof = computePhysicalProfile({
+      id: currentItem?.id || 'dm_hero',
+      name: title,
+      species: spKey,
+      massKg: mKg,
+      heightCm: hCm,
+      strength: st,
+      agility: ag,
+      endurance: en
+    }, 0);
+    const wpnName = spSpec.isAnimal ? selLabel('meleeWeaponId', 'Natural') : (str('weaponId') ? selLabel('weaponId', 'None') : selLabel('meleeWeaponId', 'Unarmed'));
+    sub = `${spSpec.label.split(' (')[0]} • ${str('posture', 'Standing')}${!spSpec.isAnimal ? ` • ${wpnName}` : ''}`;
+    metrics.push({ label: 'Body', val: `${Math.round(hCm)} cm / ${mKg} kg` });
+    metrics.push({ label: 'STR / AGI / END', val: `${st} / ${ag} / ${en}` });
+    if (prof) {
+      metrics.push({ label: 'Sprint', val: `${prof.baseline.speeds.sprintMs.toFixed(1)} m/s` });
+      metrics.push({ label: prof.isAnimal ? 'Drag Cap' : 'Carry / 2H Lift', val: prof.isAnimal ? `${prof.baseline.dragCapacityKg} kg` : `${prof.baseline.carryCapacityKg} / ${prof.baseline.twoHandLiftKg} kg` });
+    }
+    if (currentItem) {
+      const invSum = computeCombatantInventorySummary(currentItem, db);
+      metrics.push({ label: 'Carried Load', val: `${invSum.totalCarriedKg.toFixed(1)} kg` });
+      const wCnt = currentItem.medical?.wounds?.length || 0;
+      const cCnt = currentItem.medical?.conditions?.length || 0;
+      metrics.push({ label: 'Status', val: wCnt > 0 || cCnt > 0 ? `${wCnt}W / ${cCnt}C` : 'Healthy' });
+    }
+  } else if (activeTab === 'weapons') {
+    const cat = str('weaponCategory', 'firearm');
+    const isArch = cat === 'bow' || cat === 'crossbow';
+    sub = `${selLabel('weaponCategory', cat)} • ${selLabel('energyWeaponType', 'Kinetic')}`;
+    metrics.push({ label: 'Mass', val: `${num('massKg', 0).toFixed(2)} kg` });
+    metrics.push({ label: 'Accuracy', val: `${num('accuracyMoa', 0).toFixed(1)} MOA` });
+    if (isArch) {
+      metrics.push({ label: 'Draw', val: `${num('drawWeightLbs', 70)} lbs @ ${num('drawLengthIn', 29)}"` });
+      metrics.push({ label: 'Efficiency', val: `${Math.round(num('bowEfficiency', 0.78) * 100)}%` });
+    } else {
+      metrics.push({ label: 'Barrel', val: `${Math.round(num('barrelLengthMm', 0))} mm` });
+      const tw = num('barrelTwistInches', 0);
+      metrics.push({ label: 'Twist', val: tw > 0 ? `1:${tw}"` : 'Smoothbore' });
+    }
+    metrics.push({ label: 'Cyclic Rate', val: `${Math.round(num('cyclicRpm', 0))} RPM` });
+    metrics.push({ label: 'Mag Cap', val: `${Math.round(num('magCapacity', 0))} rds` });
+  } else if (activeTab === 'ammo') {
+    const bt = str('bulletType', 'FMJ');
+    const dm = str('dragModel', 'G1');
+    sub = `${selLabel('bulletType', bt)} • Drag ${dm} • ${selLabel('materialTag', 'Standard')}`;
+    metrics.push({ label: 'Proj Mass', val: `${num('massGrains', 0)} gr` });
+    metrics.push({ label: 'Diameter', val: `${num('diameterMm', 0).toFixed(2)} mm` });
+    metrics.push({ label: 'BC / Scale', val: `${num('ballisticCoefficient', 0).toFixed(3)}` });
+    const pCnt = Math.round(num('pelletCount', 1));
+    if (dm === 'ARROW' || ['Broadhead', 'Bodkin', 'FieldPoint'].includes(bt)) {
+      metrics.push({ label: 'Blade / Tip', val: `${num('bladeWidthMm', 0)} mm / ${num('tipAreaMm2', 0)} mm²` });
+    } else {
+      metrics.push({ label: 'Charge', val: `${num('propellantMassGrains', 0)} gr` });
+      metrics.push({ label: 'Payload', val: pCnt > 1 ? `${pCnt} pellets` : 'Single Proj' });
+    }
+  } else if (activeTab === 'meleeWeapons') {
+    sub = `${selLabel('era', 'Modern')} • ${selLabel('grip', '1H')} • ${selLabel('materialTag', 'Standard')}`;
+    metrics.push({ label: 'Mass', val: `${num('massKg', 0).toFixed(2)} kg` });
+    metrics.push({ label: 'Length', val: `${num('lengthM', 0).toFixed(2)} m` });
+    metrics.push({ label: 'Reach Band', val: `${num('reachMinM', 0).toFixed(2)}–${num('reachMaxM', 0).toFixed(2)} m` });
+    metrics.push({ label: 'Parry Rating', val: `${num('parryRating', 0).toFixed(2)}` });
+    metrics.push({ label: 'Swing / Thrust', val: `${str('swingDamageType', 'none')} / ${str('thrustDamageType', 'none')}` });
+  } else if (activeTab === 'shields') {
+    sub = `${selLabel('era', 'Modern')} Protective Shield`;
+    metrics.push({ label: 'Dimensions', val: `${Math.round(num('widthCm', 0))}×${Math.round(num('heightCm', 0))} cm` });
+    metrics.push({ label: 'Mass', val: `${num('massKg', 0).toFixed(1)} kg` });
+    metrics.push({ label: 'Parry Bonus', val: `+${Math.round(num('parryBonus', 0) * 100)}%` });
+    metrics.push({ label: 'Passive Cover', val: `${Math.round(num('passiveCoverFrac', 0) * 100)}%` });
+    metrics.push({ label: 'Cut / Pierce', val: `${Math.round(num('cutDefeatJ', 0))} / ${Math.round(num('pierceDefeatJ', 0))} J` });
+  } else if (activeTab === 'armors') {
+    sub = `${selLabel('slot', 'Body')} • ${selLabel('era', 'Modern')} • ${selLabel('coversMode', '')}`;
+    metrics.push({ label: 'Weight', val: `${num('massKg', 0).toFixed(1)} kg` });
+    metrics.push({ label: 'Thickness', val: `${num('thicknessMm', 0).toFixed(1)} mm` });
+    metrics.push({ label: 'Yield / Density', val: `${Math.round(num('ryieldMpa', 0))} MPa` });
+    metrics.push({ label: 'Cut / Pierce', val: `${Math.round(num('cutDefeatJ', 0))} / ${Math.round(num('pierceDefeatJ', 0))} J` });
+    metrics.push({ label: 'Flash Shield', val: `${Math.round(num('flashAtten', 0) * 100)}%` });
+  } else if (activeTab === 'explosives') {
+    sub = `${selLabel('category', 'Frag')} • ${selLabel('delivery', 'Thrown')}`;
+    metrics.push({ label: 'Total / Filler', val: `${Math.round(num('totalMassG', 0))} / ${Math.round(num('fillerMassG', 0))} g` });
+    metrics.push({ label: 'TNT Equiv', val: `${num('tntEquiv', 1).toFixed(2)} RE` });
+    metrics.push({ label: 'Fuse', val: `${num('fuseSec', 0).toFixed(1)} s` });
+    metrics.push({ label: 'Fragments', val: `${Math.round(num('fragCount', 0))}` });
+    metrics.push({ label: 'Gurney', val: `${Math.round(num('gurneyConstMs', 0))} m/s` });
+  } else if (activeTab === 'environments') {
+    sub = `${selLabel('ambientLight', 'Daylight')} Atmospheric Preset`;
+    metrics.push({ label: 'Temp', val: `${num('tempC', 15)} °C` });
+    metrics.push({ label: 'Pressure', val: `${num('pressureHpa', 1013)} hPa` });
+    metrics.push({ label: 'Humidity', val: `${Math.round(num('humidityPct', 50))}%` });
+    metrics.push({ label: 'Wind', val: `${num('windSpeedMs', 0)} m/s @ ${Math.round(num('windDirDeg', 0))}°` });
+    metrics.push({ label: 'Visibility', val: `${Math.round(num('visibilityM', 5000))} m` });
+  } else if (activeTab === 'customSpecies') {
+    sub = `${selLabel('isAnimal', 'Creature')} • Silhouette: ${selLabel('silhouetteBase', '')}`;
+    metrics.push({ label: 'Ref / Def Height', val: `${Math.round(num('refHeightCm', 0))} / ${Math.round(num('defaultHeightCm', 0))} cm` });
+    metrics.push({ label: 'Mass', val: `${num('defaultMassKg', 0)} kg` });
+    metrics.push({ label: 'STR / AGI / END', val: `${num('defaultStrength', 5)} / ${num('defaultAgility', 5)} / ${num('defaultEndurance', 5)}` });
+    metrics.push({ label: 'Sprint', val: `${num('sprintMs', 0)} m/s` });
+  } else if (activeTab === 'customVehicleArchetypes') {
+    sub = `${selLabel('category', 'Civilian')} • ${selLabel('driveType', 'FWD').toUpperCase()} • ${str('engLabel', 'Engine')}`;
+    metrics.push({ label: 'Curb Mass', val: `${Math.round(num('massKg', 0))} kg` });
+    metrics.push({ label: 'Torque', val: str('engTorqueStr', '—') });
+    metrics.push({ label: 'Power', val: str('engPowerStr', '—') });
+    metrics.push({ label: 'Armor (mm)', val: str('armorMmStr', '—') });
+  }
+
+  return { title, badge, sub, metrics };
+}
+
 export function renderDataManager(db, activeTab, selectedId, callbacks) {
   const listEl = document.getElementById('modal-entry-list');
   const formEl = document.getElementById('modal-entry-form');
@@ -504,21 +647,56 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
 
   const formTpl = document.getElementById('tpl-form-' + activeTab);
   const actionsTpl = document.getElementById('tpl-form-actions');
+  const heroTpl = document.getElementById('tpl-dm-sheet-hero');
+  const metricTpl = document.getElementById('tpl-dm-hero-metric');
 
-  const formToolbar = document.createElement('div');
-  formToolbar.className = 'dm-form-toolbar';
-  const formHeading = document.createElement('span');
-  formHeading.className = 'dm-form-heading';
-  formHeading.textContent = currentItem
-    ? `Editing: ${currentItem.name || currentItem.label || currentItem.id}`
-    : `New ${DM_TAB_LABELS[activeTab] || activeTab} Entry`;
-  const toggleSectionsBtn = document.createElement('button');
-  toggleSectionsBtn.type = 'button';
-  toggleSectionsBtn.id = 'btn-dm-toggle-form-sections';
-  toggleSectionsBtn.className = 'btn btn-sm dm-toggle-sections-btn';
-  formToolbar.append(formHeading, toggleSectionsBtn);
+  const heroFrag = heroTpl ? heroTpl.content.cloneNode(true) : null;
+  const heroEl = heroFrag?.querySelector('.dm-sheet-hero') || null;
+  const toggleSectionsBtn = heroEl?.querySelector('#btn-dm-toggle-form-sections') || null;
 
-  formEl.replaceChildren(formToolbar, formTpl.content.cloneNode(true), actionsTpl.content.cloneNode(true));
+  const sheetGrid = document.createElement('div');
+  sheetGrid.className = 'dm-sheet-grid ' + (activeTab === 'characters' ? 'is-character-sheet' : 'is-data-sheet');
+  sheetGrid.appendChild(formTpl.content.cloneNode(true));
+  sheetGrid.querySelectorAll('.dm-starter-bar, details.dm-form-section[data-section="silhouettes"], details.dm-form-section[data-section="crew_mounts"]').forEach((el) => {
+    el.classList.add('dm-span-full');
+  });
+
+  if (heroEl) {
+    formEl.replaceChildren(heroEl, sheetGrid, actionsTpl.content.cloneNode(true));
+  } else {
+    formEl.replaceChildren(sheetGrid, actionsTpl.content.cloneNode(true));
+  }
+
+  if (heroEl && activeTab === 'characters' && currentItem) {
+    const qLinks = heroEl.querySelector('.dm-hero-quick-links');
+    if (qLinks) {
+      qLinks.classList.remove('hidden');
+      qLinks.querySelectorAll('[data-char-modal]').forEach((btn) => {
+        btn.addEventListener('click', () => callbacks.onOpenCharSubModal?.(btn.dataset.charModal, currentItem.id));
+      });
+    }
+  }
+
+  const refreshSheetHero = () => {
+    if (!heroEl) return;
+    const hData = buildSheetHeroData(activeTab, formEl, db, currentItem);
+    const tEl = heroEl.querySelector('.dm-hero-title');
+    const bEl = heroEl.querySelector('.dm-hero-badge');
+    const sEl = heroEl.querySelector('.dm-hero-sub');
+    const mWrap = heroEl.querySelector('.dm-hero-metrics');
+    if (tEl) tEl.textContent = hData.title;
+    if (bEl) bEl.textContent = hData.badge;
+    if (sEl) sEl.textContent = hData.sub;
+    if (mWrap && metricTpl) {
+      mWrap.replaceChildren();
+      hData.metrics.forEach((m) => {
+        const mf = metricTpl.content.cloneNode(true);
+        mf.querySelector('.dm-hm-label').textContent = m.label;
+        mf.querySelector('.dm-hm-val').textContent = m.val;
+        mWrap.appendChild(mf);
+      });
+    }
+  };
 
   formEl.querySelectorAll('details.dm-form-section').forEach((sec) => {
     const secKey = sec.dataset.section || '';
@@ -532,7 +710,7 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
     });
   });
 
-  toggleSectionsBtn.addEventListener('click', () => {
+  toggleSectionsBtn?.addEventListener('click', () => {
     const sections = [...formEl.querySelectorAll('details.dm-form-section')].filter((s) => !s.classList.contains('hidden'));
     const openAll = sections.some((s) => !s.open);
     sections.forEach((s) => {
@@ -958,6 +1136,39 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
 
   syncDmSectionToggleButton(toggleSectionsBtn, formEl);
 
+  const syncJumpButtons = () => {
+    formEl.querySelectorAll('.dm-jump-btn[data-jump-tab][data-jump-field]').forEach((btn) => {
+      const targetTab = btn.dataset.jumpTab;
+      const fieldName = btn.dataset.jumpField;
+      const selEl = formEl.elements.namedItem(fieldName);
+      const val = selEl ? String(selEl.value || '') : '';
+      const exists = Boolean(val) && resolveTargetCollection(db, targetTab).some((it) => it.id === val);
+      btn.disabled = !exists;
+      btn.title = exists
+        ? `Open "${selEl.options?.[selEl.selectedIndex]?.text || val}" in ${DM_TAB_LABELS[targetTab] || targetTab}`
+        : `No editable ${DM_TAB_LABELS[targetTab] || targetTab} entry selected`;
+    });
+  };
+  formEl.querySelectorAll('.dm-jump-btn[data-jump-tab][data-jump-field]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetTab = btn.dataset.jumpTab;
+      const fieldName = btn.dataset.jumpField;
+      const selEl = formEl.elements.namedItem(fieldName);
+      const val = selEl ? String(selEl.value || '') : '';
+      if (!val) return;
+      if (resolveTargetCollection(db, targetTab).some((it) => it.id === val)) {
+        callbacks.onJumpToEntry?.(targetTab, val);
+      }
+    });
+  });
+  formEl.oninput = refreshSheetHero;
+  formEl.onchange = () => {
+    syncJumpButtons();
+    refreshSheetHero();
+  };
+  syncJumpButtons();
+  refreshSheetHero();
+
   formEl.onsubmit = (e) => {
     e.preventDefault();
     const fd = new FormData(formEl);
@@ -1064,6 +1275,7 @@ export function applyDataManagerFormValues(formEl, activeTab, source) {
   if (activeTab === 'characters') {
     formEl.elements.namedItem('strength')?.dispatchEvent(new Event('input'));
   }
+  formEl.dispatchEvent(new Event('change'));
 }
 
 export function renderDataManagerAiState({
