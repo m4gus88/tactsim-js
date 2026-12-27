@@ -1,0 +1,113 @@
+<div class="modal-backdrop hidden" id="ai-setup-modal">
+  <div class="modal-window modal-ai-setup">
+    <div class="modal-header">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <h3>AI Scene &amp; Encounter Setup</h3>
+        <span class="badge" id="ai-setup-settings-badge">Modern Realistic</span>
+      </div>
+      <div style="display:flex; align-items:center; gap:6px;">
+        <button type="button" class="btn btn-sm" id="btn-ai-setup-key-toggle" title="Configure shared Gemini API key &amp; model">API Key ▾</button>
+        <button type="button" class="btn btn-sm" id="btn-close-ai-setup">✕</button>
+      </div>
+    </div>
+
+    <div class="ai-setup-body">
+      <!-- Shared Gemini API Key Bar -->
+      <div class="ai-setup-key-bar hidden" id="ai-setup-key-bar">
+        <div class="form-row-2" style="align-items:end;">
+          <div class="form-row">
+            <label for="ai-setup-api-key">Gemini API Key (Shared Locally)</label>
+            <input type="password" id="ai-setup-api-key" class="input-sm" placeholder="AIza..." />
+          </div>
+          <div class="form-row">
+            <label for="ai-setup-model">Gemini Model</label>
+            <div style="display:flex; gap:6px;">
+              <input type="text" id="ai-setup-model" class="input-sm" value="gemini-2.5-flash" style="flex:1;" />
+              <button type="button" class="btn btn-sm btn-primary" id="btn-ai-setup-key-save">Save</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Protected Player Characters Selector -->
+      <div class="input-group-box">
+        <div class="target-header" style="margin-bottom:6px; flex-wrap:wrap; gap:6px;">
+          <div>
+            <strong style="font-size:0.84rem;">Protected Player Characters (PCs)</strong>
+            <div class="muted-text" style="font-size:0.73rem;">Checked combatants and all of their weapons, ammo, armor, inventory &amp; medical state will NOT be modified or deleted.</div>
+          </div>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn btn-tiny" id="btn-ai-setup-pc-all">Select All</button>
+            <button type="button" class="btn btn-tiny" id="btn-ai-setup-pc-none">Select None</button>
+          </div>
+        </div>
+        <div class="ai-setup-pc-grid" id="ai-setup-pc-list"></div>
+      </div>
+
+      <template id="tpl-ai-setup-pc-chip">
+        <label class="ai-setup-pc-chip">
+          <input type="checkbox" class="ai-setup-pc-cb" />
+          <div class="ai-setup-pc-info">
+            <strong class="ai-setup-pc-name"></strong>
+            <span class="ai-setup-pc-meta"></span>
+          </div>
+        </label>
+      </template>
+
+      <!-- Scene Description Prompt -->
+      <div class="form-row">
+        <label for="ai-setup-prompt">Describe the Scene / Encounter</label>
+        <textarea id="ai-setup-prompt" class="ai-setup-textarea" rows="4" placeholder="e.g. Rainy midnight ambush on a muddy medieval forest road: 3 crossbowmen in the trees, 2 brigands with longswords and heater shields behind a felled timber barricade, plus a massive dire-wolf monster prowling the flank. Or: Cyberpunk highway chase in heavy rain with a custom armored corporate interceptor SUV and two cyber-bikers pursuing through traffic."></textarea>
+      </div>
+
+      <!-- Scope & Safety Options -->
+      <div class="ai-setup-opts-grid">
+        <label class="checkbox-label">
+          <input type="checkbox" id="ai-setup-replace-npcs" checked />
+          <span>Replace existing non-PC combatants</span>
+        </label>
+        <label class="checkbox-label">
+          <input type="checkbox" id="ai-setup-position-pcs" checked />
+          <span>Position protected PCs on map (gear/stats untouched)</span>
+        </label>
+        <label class="checkbox-label">
+          <input type="checkbox" id="ai-setup-apply-env" checked />
+          <span>Apply Atmosphere &amp; Weather</span>
+        </label>
+        <label class="checkbox-label">
+          <input type="checkbox" id="ai-setup-replace-map" checked />
+          <span>Replace Map Cover, Terrain &amp; Objects</span>
+        </label>
+        <label class="checkbox-label">
+          <input type="checkbox" id="ai-setup-allow-custom" checked />
+          <span>Generate Custom Gear, Monsters &amp; Vehicles (+ SVGs)</span>
+        </label>
+        <label class="checkbox-label">
+          <input type="checkbox" id="ai-setup-reset-clock" checked />
+          <span>Reset Clock to T+ 0.0s &amp; Save GM Briefing Note</span>
+        </label>
+      </div>
+
+      <!-- Status & Structured Plan Preview -->
+      <div class="muted-text ai-setup-status" id="ai-setup-status">Ready. Select your Player Characters, describe the scene, and click Generate Scene Plan.</div>
+
+      <div class="info-callout hidden" id="ai-setup-preview-box">
+        <div class="target-header" style="margin-bottom:4px; gap:8px; flex-wrap:wrap;">
+          <div class="info-callout-title" id="ai-setup-prev-title" style="margin:0;">—</div>
+          <span class="badge" id="ai-setup-prev-mode">2D Combat</span>
+        </div>
+        <div id="ai-setup-prev-briefing" style="font-size:0.79rem; margin-bottom:6px;"></div>
+        <div class="ai-setup-prev-stats" id="ai-setup-prev-stats"></div>
+        <div class="ai-setup-prev-section" id="ai-setup-prev-npcs"></div>
+        <div class="ai-setup-prev-section hidden" id="ai-setup-prev-custom"></div>
+      </div>
+    </div>
+
+    <div class="modal-actions ai-setup-footer">
+      <button type="button" class="btn btn-accent-outline btn-sm" id="btn-ai-setup-generate">Generate Scene Plan</button>
+      <button type="button" class="btn btn-danger btn-sm hidden" id="btn-ai-setup-cancel">Cancel</button>
+      <button type="button" class="btn btn-primary btn-sm" id="btn-ai-setup-apply" disabled>Apply Scene to Workspace</button>
+      <button type="button" class="btn btn-sm" id="btn-done-ai-setup">Close</button>
+    </div>
+  </div>
+</div>
