@@ -58,6 +58,11 @@ export {
   renderSecurityBypassAiState
 } from './ui/modals-security-bypass.js';
 export {
+  readSleightModalInputs,
+  renderSleightModal,
+  renderSleightAiState
+} from './ui/modals-sleight.js';
+export {
   readClinicalModalInputs,
   renderClinicalModal,
   renderClinicalAiState

@@ -3244,6 +3244,105 @@ export async function queryGeminiForSecurityBypass({ apiKey, model = DEFAULT_AI_
   };
 }
 
+/**
+ * Query Gemini to estimate real-world Pickpocketing, Sleight of Hand, or Concealment / Frisk
+ * parameters (item geometry & metal content, pocket depth, target gaze window, clothing bulk,
+ * and search tier) from any described scene.
+ */
+export async function queryGeminiForSleight({ apiKey, model = DEFAULT_AI_MODEL, query, fetchImpl = fetch }) {
+  const schema = {
+    type: 'OBJECT',
+    required: [
+      'sceneName',
+      'mode',
+      'itemProfile',
+      'pocketLoc',
+      'attention',
+      'garmentLayer',
+      'searchTier',
+      'hasBumpDistraction',
+      'hasAccomplice',
+      'poorLightCover',
+      'decoyShielding',
+      'notes'
+    ],
+    properties: {
+      sceneName: { type: 'STRING', description: 'Short descriptive label for the sleight or smuggling scenario' },
+      mode: {
+        type: 'STRING',
+        enum: ['pickpocket', 'plant_item', 'palm_switch', 'conceal_search'],
+        description: 'Primary sleight or concealment mode'
+      },
+      itemProfile: {
+        type: 'STRING',
+        enum: ['tiny_coin_ring', 'nonmetal_tiny', 'small_wallet_keys', 'slim_metal_blade', 'ceramic_polymer_blade', 'compact_pistol', 'bulky_ledger_smg'],
+        description: 'Physical size, rigidity, and metallic content of the item'
+      },
+      pocketLoc: {
+        type: 'STRING',
+        enum: ['open_table_tray', 'loose_outer_pocket', 'snug_trouser_pocket', 'zippered_buttoned', 'inside_breast_pocket', 'strapped_holster_watch'],
+        description: 'Pocket depth, closure, or tabletop placement'
+      },
+      attention: {
+        type: 'STRING',
+        enum: ['distracted_crowd', 'engaged_talk', 'casual_walk', 'alert_suspicious', 'watching_hands'],
+        description: 'Target gaze diversion and attentional vigilance tier'
+      },
+      garmentLayer: {
+        type: 'STRING',
+        enum: ['light_summer', 'everyday_casual', 'jacket_cloak', 'heavy_overcoat_armor', 'deep_conceal_rig'],
+        description: 'Clothing bulk, tactile masking, or deep concealment rig'
+      },
+      searchTier: {
+        type: 'STRING',
+        enum: ['visual_glance', 'cursory_pat', 'thorough_frisk', 'metal_wand_arch', 'xray_millimeter', 'strip_cavity'],
+        description: 'Screening or search method (for conceal_search mode)'
+      },
+      hasBumpDistraction: { type: 'BOOLEAN', description: 'Whether a deliberate bump/jostle tactile distraction is used' },
+      hasAccomplice: { type: 'BOOLEAN', description: 'Whether an accomplice is diverting gaze or screening attention' },
+      poorLightCover: { type: 'BOOLEAN', description: 'Whether dim/low lighting helps mask hand motion or visual printing' },
+      decoyShielding: { type: 'BOOLEAN', description: 'Whether dense decoy electronics/clutter is used to mask X-ray/wand' },
+      notes: { type: 'STRING', description: 'Brief 1-2 sentence psychophysics or screening note.' }
+    }
+  };
+
+  const systemText = [
+    'You are a stage magician, physical security red-teamer, and tabletop RPG tactical advisor populating a realistic Pickpocketing, Sleight of Hand & Concealment/Frisk solver.',
+    'Given any described theft, planting, palming/drink-spiking, or weapon/contraband smuggling scene across any era (medieval, noir, modern, sci-fi), estimate the closest item profile (distinguishing metallic vs non-metallic/ceramic!), pocket depth, target attention window, clothing drape/tactile masking, and screening tier.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  const notes = String(parsed?.notes || '').trim().slice(0, 320);
+  return {
+    sleight: {
+      sceneName: String(parsed?.sceneName || cleanQuery).trim().slice(0, 96),
+      mode: cleanEnum(parsed?.mode, ['pickpocket', 'plant_item', 'palm_switch', 'conceal_search'], 'pickpocket'),
+      itemProfile: cleanEnum(parsed?.itemProfile, ['tiny_coin_ring', 'nonmetal_tiny', 'small_wallet_keys', 'slim_metal_blade', 'ceramic_polymer_blade', 'compact_pistol', 'bulky_ledger_smg'], 'small_wallet_keys'),
+      pocketLoc: cleanEnum(parsed?.pocketLoc, ['open_table_tray', 'loose_outer_pocket', 'snug_trouser_pocket', 'zippered_buttoned', 'inside_breast_pocket', 'strapped_holster_watch'], 'loose_outer_pocket'),
+      attention: cleanEnum(parsed?.attention, ['distracted_crowd', 'engaged_talk', 'casual_walk', 'alert_suspicious', 'watching_hands'], 'casual_walk'),
+      garmentLayer: cleanEnum(parsed?.garmentLayer, ['light_summer', 'everyday_casual', 'jacket_cloak', 'heavy_overcoat_armor', 'deep_conceal_rig'], 'everyday_casual'),
+      searchTier: cleanEnum(parsed?.searchTier, ['visual_glance', 'cursory_pat', 'thorough_frisk', 'metal_wand_arch', 'xray_millimeter', 'strip_cavity'], 'cursory_pat'),
+      hasBumpDistraction: Boolean(parsed?.hasBumpDistraction),
+      hasAccomplice: Boolean(parsed?.hasAccomplice),
+      poorLightCover: Boolean(parsed?.poorLightCover),
+      decoyShielding: Boolean(parsed?.decoyShielding),
+      notes
+    },
+    notes,
+    model: chosenModel
+  };
+}
+
+
 
 
 

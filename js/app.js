@@ -14,6 +14,7 @@ import { bindHotwiringModalEvents } from './app/modals-hotwiring.js';
 import { bindCommsModalEvents } from './app/modals-comms.js';
 import { bindHackingModalEvents } from './app/modals-hacking.js';
 import { bindSecurityBypassModalEvents } from './app/modals-security-bypass.js';
+import { bindSleightModalEvents } from './app/modals-sleight.js';
 import { bindClinicalModalEvents } from './app/modals-clinical.js';
 import { bindClimbingModalEvents } from './app/modals-climbing.js';
 import { bindSwimmingModalEvents } from './app/modals-swimming.js';
@@ -146,6 +147,7 @@ async function init() {
         'partials/modals/skills/comms.html',
         'partials/modals/skills/hacking.html',
         'partials/modals/skills/security-bypass.html',
+        'partials/modals/skills/sleight.html',
         'partials/modals/skills/clinical-medicine.html',
         'partials/modals/skills/climbing.html',
         'partials/modals/skills/swimming.html',
@@ -186,6 +188,7 @@ async function init() {
   bindCommsModalEvents();
   bindHackingModalEvents();
   bindSecurityBypassModalEvents();
+  bindSleightModalEvents();
   bindClinicalModalEvents();
   bindClimbingModalEvents();
   bindSwimmingModalEvents();
