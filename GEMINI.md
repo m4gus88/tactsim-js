@@ -43,7 +43,7 @@ tactsim-js/
 │       ├── survival.html         # Survival Metabolism, Hydration, Sleep & Extreme Climate modal (with Gemini Nutrition Lookup)
 │       ├── atmosphere.html       # Environment & Atmosphere modal
 │       ├── magic.html            # Fantasy / Alchemy Spellcasting modal (gated by `enabledFeatures.fantasyRules`)
-│       └── skills/               # Standalone skill-solver modals (generic-skill.html, detection.html, sleight.html, surveillance.html, lockpicking.html, hotwiring.html, comms.html, hacking.html, security-bypass.html, clinical-medicine.html, climbing.html, swimming.html, diving.html, eod.html, breaching.html, tracking.html, forensics.html, firestarting.html, hunting.html, fishing.html, gathering.html, water-sourcing.html, shelter.html, navigation.html, crafting.html, negotiation.html, deception.html, coercion.html, interrogation.html)
+│       └── skills/               # Standalone skill-solver modals (generic-skill.html, detection.html, sleight.html, surveillance.html, lockpicking.html, hotwiring.html, comms.html, hacking.html, security-bypass.html, clinical-medicine.html, climbing.html, swimming.html, diving.html, airborne.html, eod.html, breaching.html, tracking.html, forensics.html, firestarting.html, hunting.html, fishing.html, gathering.html, water-sourcing.html, shelter.html, navigation.html, crafting.html, negotiation.html, deception.html, coercion.html, interrogation.html)
 ├── assets/
 │   └── silhouettes/              # Subdirectories by species (human/, canine/, feline/, boar/, bear/, deer/, horse/) with 8 directional SVGs per pose (shooter, melee-1h/2h/shield, crouched-melee, standing, prone, reared)
 ├── css/                          # Modular dark tactical stylesheets (#12161b bg, #1b2128 panels, #d99b38 amber)
@@ -93,6 +93,7 @@ tactsim-js/
     ├── climbing.js               # Standalone Climbing, Rappelling, Rope Rigging & Direct Fall Trauma solver (with Gemini AI Route Autofill)
     ├── swimming.js               # Standalone Swimming, River Crossing & Cold-Water Survival solver (with Gemini AI Waterway Autofill)
     ├── diving.js                 # Standalone SCUBA, Free-Diving, Rebreather & Barotrauma solver (Boyle/Dalton/Henry + Medical DCS/AGE integration & Gemini AI Autofill)
+    ├── airborne.js               # Standalone Parachuting, HALO/HAHO, BASE & Paragliding solver (wing loading, wind drift, reserve cutaway & PLF trauma + Gemini AI Autofill)
     ├── eod.js                    # Standalone EOD, Booby-Trap Disarming & Explosive Rigging solver (with Gemini AI Ordnance Autofill + Blast/Map integration)
     ├── breaching.js              # Standalone Mechanical, Ballistic & Explosive Breaching solver (integrated with cover-damage.js & Gemini AI Barrier Autofill)
     ├── tracking.js               # Standalone Field Tracking, Ground Pressure (kPa), Substrate Decay & Bleed Trail solver (with Gemini AI Trail Autofill)

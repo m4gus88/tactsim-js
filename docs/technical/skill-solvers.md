@@ -98,6 +98,12 @@
 
 ---
 
+## 6c. Parachuting, HALO/HAHO, BASE & Paragliding (`js/airborne.js`)
+* **Wing Loading, Density & Glide Physics (`evaluateAirborneScenario`)**: Computes total suspended mass ($m_{\text{body}} + m_{\text{kit}} + m_{\text{rig}}$), wing loading $W_L = m_{\text{tot}} / A_{\text{canopy}}$ scaling sink & airspeed by $\sqrt{W_L / W_{L,\text{ref}}}$, altitude air density $\rho/\rho_0 = e^{-z/8500}$ (`freefallSinkMs = v0 / sqrt(rho/rho0)`), lapse cooling $T_{\text{exit}} = T_0 - 6.5(z/1000)$, hypoxia gating above `4,000 m` without $\text{O}_2$, multi-layer wind shear drift, glide reach (`km`), opening shock (`G`), and DZ `CEP95` (`±m`).
+* **Reserve Altitude Gate & PLF Fall Trauma (`resolveAirborneRoll`, `applyAirborneOutcomeToCombatant`)**: Requires `openAltM >= 220 m` (and `mode.hasReserve`) for main cutaway + reserve recovery; converts touchdown speeds into equivalent drop height $h_{\text{eq}} = (v_z^2 + k\,v_h^2)/(2g)$ passed directly into `evaluateFallImpact()` (`js/climbing.js`) and `applyWoundSpecToCombatant()` (`js/medical.js`), plus `queryGeminiForAirborne()` in `js/ai-fill.js`.
+
+---
+
 ## 7. EOD, Booby-Trap Disarming & Explosive Rigging (`js/eod.js`)
 * **Trigger Compatibility, Tremor & Diagnostics (`evaluateEodScenario`)**: Enforces real mechanical/electrical constraints across `EOD_TRIGGER_PRESETS` (`pull_tripwire`, `tension_release` snap-on-cut, `pressure_plate`, `pressure_release`, `mercury_tilt`, `rcied_rf`, `timer_chemical`, `command_demolition`) and `EOD_METHOD_PRESETS` (`visual_probe`, `pin_bypass`, `wire_cutters`, `remote_hook_line`, `multimeter_shunt`, `ecm_jammer`, `water_disruptor`, `crimp_prime`). Combines operator HR tremor (`> 105 bpm`), `coreTempC` shivering (`< 36.2 °C`), PPE glove dexterity penalties (`EOD_PPE_PRESETS`), wire tension (`N`), slip tolerance (`mm`), and hidden secondary anti-handling discovery (`diagnosticPct`).
 * **Blast Standoff, Misfire Trauma & Map Detonation (`buildEodExplosiveSpec`, `buildEodMisfireWoundSpec`)**: Delegates point-blank/standoff overpressure (`kPa`), Gurney fragment velocity (`m/s`), and BIP evacuation radii directly to `js/explosives.js` (`computeBlastOverpressureKpa`, `computeDetonationBlastRadii`, `computeGurneyVelocityMs`), attenuating lethal blast and close-range hand/arm trauma by `EOD_PPE_PRESETS` (`bomb_suit_shield` `0.28x` blast / `0.14x` frag), with live Tactical Map detonation and **Gemini AI Ordnance Autofill** (`queryGeminiForEod()` in `js/ai-fill.js`).

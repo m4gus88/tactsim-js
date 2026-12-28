@@ -20,6 +20,7 @@ import { bindClinicalModalEvents } from './app/modals-clinical.js';
 import { bindClimbingModalEvents } from './app/modals-climbing.js';
 import { bindSwimmingModalEvents } from './app/modals-swimming.js';
 import { bindDivingModalEvents } from './app/modals-diving.js';
+import { bindAirborneModalEvents } from './app/modals-airborne.js';
 import { bindEodModalEvents } from './app/modals-eod.js';
 import { bindBreachingModalEvents } from './app/modals-breaching.js';
 import { bindTrackingModalEvents } from './app/modals-tracking.js';
@@ -155,6 +156,7 @@ async function init() {
         'partials/modals/skills/climbing.html',
         'partials/modals/skills/swimming.html',
         'partials/modals/skills/diving.html',
+        'partials/modals/skills/airborne.html',
         'partials/modals/skills/eod.html',
         'partials/modals/skills/breaching.html',
         'partials/modals/skills/tracking.html',
@@ -198,6 +200,7 @@ async function init() {
   bindClimbingModalEvents();
   bindSwimmingModalEvents();
   bindDivingModalEvents();
+  bindAirborneModalEvents();
   bindEodModalEvents();
   bindBreachingModalEvents();
   bindTrackingModalEvents();

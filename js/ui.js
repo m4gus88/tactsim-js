@@ -88,6 +88,11 @@ export {
   renderDivingAiState
 } from './ui/modals-diving.js';
 export {
+  readAirborneModalInputs,
+  renderAirborneModal,
+  renderAirborneAiState
+} from './ui/modals-airborne.js';
+export {
   readEodModalInputs,
   renderEodModal,
   renderEodAiState

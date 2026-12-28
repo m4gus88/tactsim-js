@@ -202,6 +202,15 @@ export function buildDivingPullFromScene(prevState: AnyRecord | null, combatant:
 export function evaluateDivingScenario(rawState?: AnyRecord | null): AnyRecord;
 export function resolveDivingRoll(rawState?: AnyRecord | null, rawRoll?: number | null, rng?: () => number): AnyRecord;
 export function applyDivingOutcomeToCombatant(combatant: AnyRecord, rawState: AnyRecord, outcome?: AnyRecord | null): AnyRecord | null;
+export const AIR_MODES: AnyRecord;
+export const AIR_CANOPY_PRESETS: AnyRecord;
+export const AIR_SCENARIO_PRESETS: AnyRecord;
+export function createDefaultAirborneState(): AnyRecord;
+export function normalizeAirborneState(raw?: AnyRecord | null): AnyRecord;
+export function buildAirbornePullFromScene(prevState: AnyRecord | null, combatant: AnyRecord | null, db?: AnyRecord | null): AnyRecord;
+export function evaluateAirborneScenario(rawState?: AnyRecord | null): AnyRecord;
+export function resolveAirborneRoll(rawState?: AnyRecord | null, rawRoll?: number | null, rng?: () => number): AnyRecord;
+export function applyAirborneOutcomeToCombatant(combatant: AnyRecord, rawState: AnyRecord, outcome?: AnyRecord | null): AnyRecord | null;
 export function evaluateFieldTreatmentCheck(params?: AnyRecord): AnyRecord;
 export function resolveFieldTreatmentRoll(params?: AnyRecord, rawRoll?: number | null, rng?: () => number): AnyRecord;
 export const CLINICAL_DISEASE_PROFILES: AnyRecord;

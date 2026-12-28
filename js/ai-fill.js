@@ -3536,6 +3536,110 @@ export async function queryGeminiForSurveillance({ apiKey, model = DEFAULT_AI_MO
   };
 }
 
+/**
+ * Query Gemini to estimate realistic Parachuting, HALO/HAHO, Static-Line, BASE, or Paragliding
+ * drop parameters (mode, canopy, exit/opening altitude, wind, DZ size, O2, landing surface).
+ */
+export async function queryGeminiForAirborne({ apiKey, model = DEFAULT_AI_MODEL, query, fetchImpl = fetch }) {
+  const schema = {
+    type: 'OBJECT',
+    required: [
+      'sceneName',
+      'mode',
+      'canopy',
+      'exitAltM',
+      'openAltM',
+      'surfaceWindMs',
+      'windRel',
+      'groundTempC',
+      'dzSize',
+      'landingSurface',
+      'hasOxygenMask',
+      'nightJump',
+      'turbulentGusts',
+      'notes'
+    ],
+    properties: {
+      sceneName: { type: 'STRING', description: 'Short label for the airborne jump or flight' },
+      mode: {
+        type: 'STRING',
+        enum: ['static_line', 'halo_freefall', 'haho_infil', 'base_low_jump', 'paraglider_wing'],
+        description: 'Primary airborne jump or flight mode'
+      },
+      canopy: {
+        type: 'STRING',
+        enum: ['round_t10_ww2', 'round_t11_modern', 'ramair_mil_mc4', 'ramair_sport_fast', 'paraglider_wing_26', 'wingsuit_ramair'],
+        description: 'Canopy or wing architecture'
+      },
+      exitAltM: { type: 'NUMBER', description: 'Exit or launch altitude AGL in meters (40 to 12000)' },
+      openAltM: { type: 'NUMBER', description: 'Canopy deployment altitude AGL in meters (30 to exitAltM)' },
+      surfaceWindMs: { type: 'NUMBER', description: 'Surface wind speed in m/s (0 to 35)' },
+      windRel: {
+        type: 'STRING',
+        enum: ['tailwind', 'crosswind', 'headwind'],
+        description: 'Wind direction relative to flight path'
+      },
+      groundTempC: { type: 'NUMBER', description: 'Ground ambient temperature in Celsius (-40 to 50)' },
+      dzSize: {
+        type: 'STRING',
+        enum: ['open_field', 'clearing_tight', 'urban_rooftop', 'water_dz'],
+        description: 'Drop zone size and hazard category'
+      },
+      landingSurface: {
+        type: 'STRING',
+        enum: ['concrete_rock', 'soil_turf', 'mud_gravel', 'deep_snow_brush', 'shallow_water', 'deep_water'],
+        description: 'Ground impact substrate'
+      },
+      hasOxygenMask: { type: 'BOOLEAN', description: 'True if supplemental O2 mask is worn (typical above 4000 m)' },
+      nightJump: { type: 'BOOLEAN', description: 'True if jump takes place at night or low visibility' },
+      turbulentGusts: { type: 'BOOLEAN', description: 'True if gusty urban/mountain rotor turbulence is present' },
+      notes: { type: 'STRING', description: 'Brief 1-2 sentence jump-master assessment of wind drift, O2, or PLF hazards.' }
+    }
+  };
+
+  const systemText = [
+    'You are a military freefall jumpmaster and paragliding aerodynamics specialist populating a physics-based Airborne / Parachuting calculator.',
+    'Given any described paratrooper static-line drop, HALO/HAHO infiltration, wingsuit glide, skyscraper BASE jump, or mountain paraglider flight, estimate realistic exit/opening altitudes, canopy type, wind speed/direction, DZ size, landing surface, O2 mask, and turbulence.',
+    'Ensure openAltM <= exitAltM.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  const exitAltM = cleanNum(parsed?.exitAltM, 40, 12000, 3000, 0);
+  const openAltM = Math.min(exitAltM, cleanNum(parsed?.openAltM, 30, 12000, 900, 0));
+  const notes = String(parsed?.notes || '').trim().slice(0, 320);
+
+  return {
+    airborne: {
+      sceneName: String(parsed?.sceneName || cleanQuery).trim().slice(0, 96),
+      mode: cleanEnum(parsed?.mode, ['static_line', 'halo_freefall', 'haho_infil', 'base_low_jump', 'paraglider_wing'], 'halo_freefall'),
+      canopy: cleanEnum(parsed?.canopy, ['round_t10_ww2', 'round_t11_modern', 'ramair_mil_mc4', 'ramair_sport_fast', 'paraglider_wing_26', 'wingsuit_ramair'], 'ramair_mil_mc4'),
+      exitAltM,
+      openAltM,
+      surfaceWindMs: cleanNum(parsed?.surfaceWindMs, 0, 35, 5.5, 1),
+      windRel: cleanEnum(parsed?.windRel, ['tailwind', 'crosswind', 'headwind'], 'headwind'),
+      groundTempC: cleanNum(parsed?.groundTempC, -40, 50, 16, 1),
+      dzSize: cleanEnum(parsed?.dzSize, ['open_field', 'clearing_tight', 'urban_rooftop', 'water_dz'], 'open_field'),
+      landingSurface: cleanEnum(parsed?.landingSurface, ['concrete_rock', 'soil_turf', 'mud_gravel', 'deep_snow_brush', 'shallow_water', 'deep_water'], 'soil_turf'),
+      hasOxygenMask: Boolean(parsed?.hasOxygenMask),
+      nightJump: Boolean(parsed?.nightJump),
+      turbulentGusts: Boolean(parsed?.turbulentGusts),
+      notes
+    },
+    notes,
+    model: chosenModel
+  };
+}
+
+
 
 
 

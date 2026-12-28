@@ -49,6 +49,7 @@ import { normalizeClinicalState } from './clinical-medicine.js';
 import { normalizeClimbingState } from './climbing.js';
 import { normalizeSwimmingState } from './swimming.js';
 import { normalizeDivingState } from './diving.js';
+import { normalizeAirborneState } from './airborne.js';
 import { normalizeEodState } from './eod.js';
 import { normalizeBreachingState } from './breaching.js';
 import { normalizeTrackingState } from './tracking.js';
@@ -651,6 +652,7 @@ function normalizeDatabase(parsed) {
   merged.climbingCalc = normalizeClimbingState(merged.climbingCalc);
   merged.swimmingCalc = normalizeSwimmingState(merged.swimmingCalc);
   merged.divingCalc = normalizeDivingState(merged.divingCalc);
+  merged.airborneCalc = normalizeAirborneState(merged.airborneCalc);
   merged.eodCalc = normalizeEodState(merged.eodCalc);
   merged.breachingCalc = normalizeBreachingState(merged.breachingCalc);
   merged.trackingCalc = normalizeTrackingState(merged.trackingCalc);

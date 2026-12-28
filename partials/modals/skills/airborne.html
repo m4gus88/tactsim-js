@@ -1,0 +1,169 @@
+<div class="modal-backdrop hidden" id="airborne-modal">
+  <div class="modal-window modal-detection">
+    <div class="modal-header">
+      <div class="inv-header-title">
+        <h3>Parachuting, HALO/HAHO, BASE &amp; Paragliding</h3>
+        <span class="badge" id="air-verdict-badge">Clean Jump Profile</span>
+      </div>
+      <div class="det-header-tools">
+        <button type="button" class="btn btn-tiny" id="btn-air-pull-scene" title="Pull Jumper Skill, Agility, Strength, Body+Kit Mass &amp; live Atmosphere Wind/Temp/Light">Pull Jumper &amp; Weather</button>
+        <button type="button" class="btn btn-tiny" id="btn-air-apply-med" title="Apply altitude chill, hypoxia, or hard PLF / malfunction trauma to selected combatant">Apply → Medical</button>
+        <button type="button" class="btn btn-tiny" id="btn-air-reset" title="Reset airborne jump inputs to defaults">Reset</button>
+        <button type="button" class="btn btn-sm" id="btn-close-air">✕</button>
+      </div>
+    </div>
+
+    <div class="det-modal-body">
+      <div class="dm-ai-box skill-ai-box" id="air-ai-box">
+        <div class="dm-ai-header">
+          <span class="dm-ai-title">AI Airborne Drop Autofill (Gemini)</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="badge dm-ai-key-badge" id="air-ai-key-status">API Key Needed</span>
+            <button type="button" class="btn btn-tiny" id="btn-air-ai-settings">API Settings</button>
+          </div>
+        </div>
+        <div class="dm-ai-query-row">
+          <input type="text" id="air-ai-query" placeholder="Describe jump (e.g., WW2 Normandy night static-line drop, 8000 m HALO jump, alpine paraglider glide, 150 m BASE jump)..." />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-air-ai-fill">Autofill Jump</button>
+        </div>
+        <div class="dm-ai-settings hidden" id="air-ai-settings">
+          <div class="dm-ai-settings-grid">
+            <input type="password" id="air-ai-key-input" placeholder="Paste Gemini API key (shared with Data Manager, stored locally)..." autocomplete="off" />
+            <input type="text" id="air-ai-model-input" list="air-ai-model-list" value="gemini-2.5-flash" placeholder="Gemini Model ID" />
+            <datalist id="air-ai-model-list">
+              <option value="gemini-2.5-flash"></option>
+              <option value="gemini-2.5-pro"></option>
+              <option value="gemini-2.5-flash-lite"></option>
+            </datalist>
+          </div>
+          <div class="dm-ai-settings-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-air-ai-save-cfg">Save Settings</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-air-ai-clear-cfg">Clear Key</button>
+            <span class="muted-text" style="font-size:0.72rem;">Shares the same local browser Gemini API key as Data Manager.</span>
+          </div>
+        </div>
+        <div class="dm-ai-status hidden" id="air-ai-status"></div>
+      </div>
+
+      <div class="lock-progress-strip">
+        <div class="lock-prog-top">
+          <span class="lock-prog-label" id="air-scene-label">—</span>
+          <span class="lock-prog-flags" id="air-load-flags">Wing Load — kg/m²</span>
+        </div>
+        <div class="hw-vehicle-note muted-text" id="air-scene-note">—</div>
+      </div>
+
+      <div class="det-results-grid">
+        <div class="det-out-card">
+          <div class="det-out-title">Flight, Glide Reach &amp; Wind Drift</div>
+          <div class="det-out-primary" id="air-out-glide">—</div>
+          <div class="det-out-sub" id="air-out-drift">—</div>
+          <div class="det-out-detail" id="air-out-flight">—</div>
+        </div>
+        <div class="det-out-card">
+          <div class="det-out-title">Opening Shock, Reserve &amp; Touchdown</div>
+          <div class="det-out-primary" id="air-out-shock">—</div>
+          <div class="det-out-sub" id="air-out-touchdown">—</div>
+          <div class="det-out-detail" id="air-out-warnings">—</div>
+        </div>
+        <div class="det-out-card det-out-combined">
+          <div class="det-out-title">Resolve Jump &amp; Landing (d100)</div>
+          <div class="det-out-primary" id="air-out-pct">—</div>
+          <div class="det-out-sub" id="air-out-dz-pct">—</div>
+          <div class="det-roll-bar">
+            <input type="number" id="air-d100-input" min="1" max="100" step="1" placeholder="d100" title="Optional manual d100 roll (leave blank for random)" />
+            <button type="button" class="btn btn-primary btn-tiny" id="btn-air-roll">Resolve Jump</button>
+          </div>
+          <div class="det-out-detail" id="air-out-roll-result">Tests canopy malfunction/reserve cutaway, DZ miss distance (±m) &amp; PLF impact trauma.</div>
+        </div>
+      </div>
+
+      <div class="det-inputs-grid">
+        <div class="input-group-box">
+          <div class="group-title">Jump Profile, Canopy &amp; Altitudes</div>
+          <div class="form-row">
+            <label for="air-preset">Airborne Preset</label>
+            <select id="air-preset"></select>
+          </div>
+          <div class="form-row">
+            <label for="air-scene-name">Operation Label</label>
+            <input type="text" id="air-scene-name" placeholder="e.g., Night HALO Insertion" />
+          </div>
+          <div class="form-row">
+            <label for="air-mode">Jump / Flight Mode</label>
+            <select id="air-mode"></select>
+          </div>
+          <div class="form-row">
+            <label for="air-canopy">Canopy / Wing Type</label>
+            <select id="air-canopy"></select>
+          </div>
+          <div class="form-row">
+            <label for="air-exit-alt">Exit / Launch Altitude (m AGL)</label>
+            <input type="number" id="air-exit-alt" min="40" max="12000" step="50" value="7500" />
+          </div>
+          <div class="form-row">
+            <label for="air-open-alt">Canopy Opening Altitude (m AGL)</label>
+            <input type="number" id="air-open-alt" min="30" max="12000" step="25" value="900" />
+          </div>
+          <div class="form-row">
+            <label for="air-dz-size">Drop Zone Size / Hazards</label>
+            <select id="air-dz-size"></select>
+          </div>
+          <div class="form-row">
+            <label for="air-surface">Landing Surface</label>
+            <select id="air-surface"></select>
+          </div>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Jumper, Load &amp; Weather Conditions</div>
+          <div class="form-row">
+            <label for="air-skill">Jump / Canopy Skill (1–10)</label>
+            <input type="number" id="air-skill" min="1" max="10" step="0.5" value="6" />
+          </div>
+          <div class="form-row">
+            <label for="air-agility">Jumper Agility (PLF Roll, 1–10)</label>
+            <input type="number" id="air-agility" min="1" max="10" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="air-body-mass">Jumper Body Mass (kg)</label>
+            <input type="number" id="air-body-mass" min="35" max="180" step="1" value="78" />
+          </div>
+          <div class="form-row">
+            <label for="air-kit-mass">Combat Rucksack / Gear Mass (kg)</label>
+            <input type="number" id="air-kit-mass" min="0" max="90" step="1" value="18" />
+          </div>
+          <div class="form-row">
+            <label for="air-wind">Surface Wind Speed (m/s)</label>
+            <input type="number" id="air-wind" min="0" max="35" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="air-wind-rel">Wind Direction vs. Flight Path</label>
+            <select id="air-wind-rel"></select>
+          </div>
+          <div class="form-row">
+            <label for="air-ground-temp">Ground Air Temperature (°C)</label>
+            <input type="number" id="air-ground-temp" min="-40" max="50" step="1" value="18" />
+          </div>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="air-oxygen" checked />
+            <span>Bailout / Supplemental O2 Mask (Required &gt; 4,000 m!)</span>
+          </label>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="air-night" />
+            <span>Night Jump / Low Visibility (1.35× CEP, -10% Landing)</span>
+          </label>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="air-turbulence" />
+            <span>Gusty Winds / Lee-Side Rotor Turbulence (+2.8% Malf, -12% Land)</span>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <div class="det-footer-actions">
+      <span class="muted-text" id="air-med-feedback" style="margin-right:auto; font-size:0.76rem;"></span>
+      <button type="button" class="btn btn-primary btn-sm" id="btn-done-air">Done</button>
+    </div>
+  </div>
+</div>

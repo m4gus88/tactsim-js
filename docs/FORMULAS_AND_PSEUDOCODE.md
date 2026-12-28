@@ -15,7 +15,7 @@
 8. [Medical Physiology, Thermoregulation, Survival, Conditions & Hazards](#8-medical-physiology-thermoregulation-survival-conditions--hazards)
 9. [Visibility, Optics & Advected Smoke Plumes](#9-visibility-optics--advected-smoke-plumes)
 10. [Vehicle Dynamics, Crashes & Heavy Anti-Armor Ballistics](#10-vehicle-dynamics-crashes--heavy-anti-armor-ballistics)
-11. [Standalone Skill Solvers (All 29 Solvers + Appearance/Hygiene)](#11-standalone-skill-solvers-all-29-solvers--appearancehygiene)
+11. [Standalone Skill Solvers (All 30 Solvers + Appearance/Hygiene)](#11-standalone-skill-solvers-all-30-solvers--appearancehygiene)
 12. [Multi-Genre Rules, Low-G/Vacuum, Sci-Fi Shields, Magic & Mounts](#12-multi-genre-rules-low-gvacuum-sci-fi-shields-magic--mounts)
 
 ---
@@ -704,12 +704,12 @@ SSF = (trackWidth / (2 * cgHeight)) * suspSsfMult
 
 ---
 
-## 11. Standalone Skill Solvers (All 29 Solvers + Appearance/Hygiene)
+## 11. Standalone Skill Solvers (All 30 Solvers + Appearance/Hygiene)
 
 ### 11.1 Universal Architecture Pattern
-All 29 solvers share a zero-DOM functional pipeline that maps cleanly to any game or mod:
+All 30 solvers share a zero-DOM functional pipeline that maps cleanly to any game or mod:
 ```text
-// 3 reusable probability templates used across all 29 solvers:
+// 3 reusable probability templates used across all 30 solvers:
 // Template A (Time-Window x Skill Cap — lockpicking, hotwiring, detection):
 P_success = 100 * (1 - exp(-t_window / T_expected)) * (1 / (1 + exp(k * (diff - effSkill - offset))))
 
@@ -760,6 +760,9 @@ P_success = clamp(basePct + k * (effSkill - diffScore) + envMods, lo, hi)
 6b. **SCUBA, Free-Diving & Underwater Operations (`js/diving.js`):**
    * *Boyle / Dalton / Henry:* $P_{\text{ATA}} = P_{\text{surf}}/1013.25 + d/(10.0\text{ salt}\mid 10.3\text{ fresh})$; open-circuit gas burn $\dot{V} = \text{SAC}\cdot P_{\text{ATA}}\cdot m_{\text{exert}}\cdot m_{\text{cold}}$ (vs. depth-independent CCR metabolic $\text{O}_2$ burn + `180 min` scrubber cap); $\text{ppO}_2 = f_{\text{O}_2} P_{\text{ATA}}$ (hypoxia `< 0.16`, CNS $\text{O}_2$ seizure risk `>= 1.60 bar`); $\text{EAD}/\text{END} = ((f_{\text{N}_2}/0.79)P_{\text{ATA}} - 1)\cdot 10\text{ m}$ (narcosis onset `>= 29 m`, Bühlmann table `ndlMin`).
    * *Decompression, Barotrauma & Apnea:* Omitted deco stops + ascent `> 10 m/min` + altitude ratio drive `dcsRiskPct` (`dcs_bends` condition in `js/conditions.js`); breath-held SCUBA ascent lung expansion $P_{\text{ATA}}/P_{\text{surf}}$ drives `barotraumaRiskPct` (pneumothorax + AGE wound); `free_dive` checks apnea margin & hyperventilation Shallow-Water Blackout, committing cooling & trauma to `js/medical.js`.
+6c. **Parachuting, HALO/HAHO, BASE & Paragliding (`js/airborne.js`):**
+   * *Aerodynamics & Wind Drift:* Wing loading $W_L = (m_{\text{body}} + m_{\text{kit}} + m_{\text{rig}})/A$ scales sink/airspeed by $\sqrt{W_L/W_{L,\text{ref}}}$; freefall terminal speed scales by $1/\sqrt{e^{-z/8500}}$; exit temperature $T_0 - 6.5(z/1000)$ with hypoxia gate `> 4000 m` without $\text{O}_2$; canopy glide reach integrates ground speed $(v_{\text{air}} \pm v_{\text{wind,aloft}})$ over `openAltM / sinkMs`.
+   * *Reserve Gate & PLF Impact:* Cutaway + reserve requires `mode.hasReserve && openAltM >= 220 m`; touchdown vertical & horizontal speed maps to equivalent drop height $h_{\text{eq}} = (v_z^2 + k\,v_h^2)/(2g)$ evaluated via `evaluateFallImpact()` (`js/climbing.js`) and committed to `js/medical.js`.
 7. **EOD, Booby-Trap Disarming & Explosive Rigging (`js/eod.js`):**
    * Fine-motor score penalizes high HR (`>105`), shivering (`<36.2 °C`), fatigue, 1-arm, and bomb-suit dexterity (`-1.8`); tension-release wire hard-traps direct cuts; `diagnosticPct` unlocks anti-handling detection at `>= 45%`. Delegates blast/evac radii to Kinney–Graham (§5.2). Template C (`64 + 8.5*(FM - diff)`); snag tightens `triggerToleranceMm *= 0.72`; misfire emits blast/frag/hand-amputation `woundSpec`.
 8. **Mechanical, Ballistic & Explosive Breaching (`js/breaching.js`):**
