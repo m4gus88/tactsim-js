@@ -524,6 +524,27 @@ export const CONDITION_CATALOG = {
     spO2Drop: 38,
     coreTempShiftC: -1.6
   },
+  dcs_bends: {
+    key: 'dcs_bends',
+    label: 'Decompression Sickness ("The Bends" — Nitrogen Bubbles)',
+    shortLabel: 'DCS Bends',
+    category: 'environmental',
+    defaultChronic: false,
+    defaultHours: 24.0,
+    skillPen: 1.8,
+    marksmanshipPen: 2.2,
+    meleePen: 1.8,
+    throwPen: 1.8,
+    strLossFrac: 0.22,
+    agiLossFrac: 0.28,
+    speedLossFrac: 0.30,
+    swayAdd: 0.55,
+    reactAddSec: 0.22,
+    painAdd: 28,
+    hrAdd: 22,
+    bpAdd: -10,
+    spO2Drop: 10
+  },
   acute_panic: {
     key: 'acute_panic',
     label: 'Acute Panic / Horror Terror (Tremor & Dread)',

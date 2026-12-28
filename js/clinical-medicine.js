@@ -824,8 +824,8 @@ export const CLINICAL_DISEASE_PROFILES = Object.freeze({
   decompression_sickness: {
     key: 'decompression_sickness',
     label: 'Decompression Sickness / Vacuum Ebullism',
-    conditionKey: 'vacuum_ebullism',
-    linkedConditions: ['vacuum_ebullism'],
+    conditionKey: 'dcs_bends',
+    linkedConditions: ['dcs_bends', 'vacuum_ebullism'],
     pathogenClass: 'barotrauma',
     complexity: 7.0,
     baseMortalityPct: 24,
@@ -997,6 +997,7 @@ function detectDiseaseProfileFromMedical(med) {
     ['nerve_poisoning', 'nerve_chem_poison'],
     ['co_cyanide_hypoxia', 'co_cyanide_poison'],
     ['vacuum_ebullism', 'decompression_sickness'],
+    ['dcs_bends', 'decompression_sickness'],
     ['ars_cns', 'ars_radiation'],
     ['ars_gi', 'ars_radiation'],
     ['ars_hematopoietic', 'ars_radiation'],

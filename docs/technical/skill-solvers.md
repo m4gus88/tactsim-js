@@ -83,6 +83,15 @@
 
 ---
 
+## 6b. SCUBA, Free-Diving & Underwater Operations (`js/diving.js`)
+* **Gas Laws (`evaluateDivingScenario`, `computeNdlMinutes`)**:
+  * **Ambient Pressure & Gas Consumption (`Boyle`)**: $P_{\text{ATA}} = P_{\text{surf}}/1013.25 + d / (10.0\text{ salt} \mid 10.3\text{ fresh})$; open-circuit burn $\dot{V} = \text{SAC} \cdot P_{\text{ATA}} \cdot m_{\text{exert}} \cdot m_{\text{cold}}$ against cylinder volume (`L * bar`, `50 bar` reserve), vs. depth-independent metabolic $\text{O}_2$ burn + `180 min` scrubber cap on `combat_ccr`.
+  * **Partial Pressures (`Dalton`)**: $\text{ppO}_2 = f_{\text{O}_2}\cdot P_{\text{ATA}}$ (hypoxia `< 0.16`, elevated `> 1.40`, acute CNS convulsion `>= 1.60 bar`); Equivalent Air/Narcotic Depth $\text{EAD}/\text{END} = ((f_{\text{N}_2}/0.79)P_{\text{ATA}} - 1)\cdot 10\text{ m}$ (narcosis skill penalty `-1.0 / -2.4 / -4.0` above `29 / 38 / 52 m`).
+  * **Decompression & Barotrauma (`Henry` & `Boyle`)**: Interpolates Bühlmann-style `ndlMin` from `EAD`, accumulates omitted decompression stop risk + rapid ascent (`> 10 m/min`) + altitude factor into `dcsRiskPct`, evaluates trapped-gas lung expansion $P_{\text{ATA}} / P_{\text{surf}}$ for `barotraumaRiskPct`, and models apnea breath-hold margin & hyperventilation Shallow-Water Blackout in `free_dive`.
+* **Medical & Hyperbaric Integration (`resolveDivingRoll`, `applyDivingOutcomeToCombatant`)**: Commits projected `coreTempC`, `wetnessPct`, aerobic/anaerobic exertion, `dcs_bends` condition (`js/conditions.js`, linked to `decompression_sickness` in `js/clinical-medicine.js`), Pulmonary Barotrauma/AGE pneumothorax wounds, or CNS $\text{O}_2$/blackout aspiration straight to `combatant.medical`, plus `queryGeminiForDiving()` in `js/ai-fill.js`.
+
+---
+
 ## 7. EOD, Booby-Trap Disarming & Explosive Rigging (`js/eod.js`)
 * **Trigger Compatibility, Tremor & Diagnostics (`evaluateEodScenario`)**: Enforces real mechanical/electrical constraints across `EOD_TRIGGER_PRESETS` (`pull_tripwire`, `tension_release` snap-on-cut, `pressure_plate`, `pressure_release`, `mercury_tilt`, `rcied_rf`, `timer_chemical`, `command_demolition`) and `EOD_METHOD_PRESETS` (`visual_probe`, `pin_bypass`, `wire_cutters`, `remote_hook_line`, `multimeter_shunt`, `ecm_jammer`, `water_disruptor`, `crimp_prime`). Combines operator HR tremor (`> 105 bpm`), `coreTempC` shivering (`< 36.2 °C`), PPE glove dexterity penalties (`EOD_PPE_PRESETS`), wire tension (`N`), slip tolerance (`mm`), and hidden secondary anti-handling discovery (`diagnosticPct`).
 * **Blast Standoff, Misfire Trauma & Map Detonation (`buildEodExplosiveSpec`, `buildEodMisfireWoundSpec`)**: Delegates point-blank/standoff overpressure (`kPa`), Gurney fragment velocity (`m/s`), and BIP evacuation radii directly to `js/explosives.js` (`computeBlastOverpressureKpa`, `computeDetonationBlastRadii`, `computeGurneyVelocityMs`), attenuating lethal blast and close-range hand/arm trauma by `EOD_PPE_PRESETS` (`bomb_suit_shield` `0.28x` blast / `0.14x` frag), with live Tactical Map detonation and **Gemini AI Ordnance Autofill** (`queryGeminiForEod()` in `js/ai-fill.js`).

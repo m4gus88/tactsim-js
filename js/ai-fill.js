@@ -3342,6 +3342,110 @@ export async function queryGeminiForSleight({ apiKey, model = DEFAULT_AI_MODEL, 
   };
 }
 
+/**
+ * Query Gemini to estimate realistic SCUBA, Free-Diving, Rebreather, or Emergency Ascent
+ * parameters (depth, bottom time, gas mix, cylinder rig, suit, water temp, ascent rate, deco stops).
+ */
+export async function queryGeminiForDiving({ apiKey, model = DEFAULT_AI_MODEL, query, fetchImpl = fetch }) {
+  const schema = {
+    type: 'OBJECT',
+    required: [
+      'sceneName',
+      'mode',
+      'gasMix',
+      'tankPreset',
+      'suitPreset',
+      'exertion',
+      'depthM',
+      'bottomTimeMin',
+      'ascentRateMMin',
+      'decoDoneMin',
+      'waterTempC',
+      'isSaltwater',
+      'breathHoldOnAscent',
+      'hyperventilated',
+      'notes'
+    ],
+    properties: {
+      sceneName: { type: 'STRING', description: 'Short label for the underwater operation or dive' },
+      mode: {
+        type: 'STRING',
+        enum: ['scuba_open', 'combat_ccr', 'free_dive', 'emergency_ascent'],
+        description: 'Primary diving mode'
+      },
+      gasMix: {
+        type: 'STRING',
+        enum: ['air_21', 'ean32_nitrox', 'ean36_nitrox', 'trimix_21_35', 'trimix_12_60', 'pure_o2_ccr'],
+        description: 'Breathing gas mixture'
+      },
+      tankPreset: {
+        type: 'STRING',
+        enum: ['pony_3l', 'al80_single', 'steel_15l', 'doubles_2x12', 'ccr_rig_3h', 'surface_umbilical'],
+        description: 'Cylinder, rebreather rig, or surface-supplied umbilical'
+      },
+      suitPreset: {
+        type: 'STRING',
+        enum: ['bare_rashguard', 'wetsuit_3mm', 'wetsuit_7mm', 'drysuit_thermal'],
+        description: 'Thermal exposure suit'
+      },
+      exertion: {
+        type: 'STRING',
+        enum: ['drift_calm', 'steady_swim', 'heavy_work', 'panic_sprint'],
+        description: 'Underwater swimming/work exertion level'
+      },
+      depthM: { type: 'NUMBER', description: 'Target depth in meters (1 to 180)' },
+      bottomTimeMin: { type: 'NUMBER', description: 'Bottom or apnea time in minutes (0.2 to 360)' },
+      ascentRateMMin: { type: 'NUMBER', description: 'Ascent rate in m/min (2 to 45, safe <= 10)' },
+      decoDoneMin: { type: 'NUMBER', description: 'Decompression / safety stop time taken in minutes (0 to 180)' },
+      waterTempC: { type: 'NUMBER', description: 'Water temperature in Celsius (-2 to 35)' },
+      isSaltwater: { type: 'BOOLEAN', description: 'True for ocean/sea saltwater, false for freshwater lake/river' },
+      breathHoldOnAscent: { type: 'BOOLEAN', description: 'True only if diver panics and holds breath during compressed-gas ascent' },
+      hyperventilated: { type: 'BOOLEAN', description: 'True only if free-diver hyperventilated before apnea dive' },
+      notes: { type: 'STRING', description: 'Brief 1-2 sentence diving physics assessment (gas MOD, narcosis, deco, or cold).' }
+    }
+  };
+
+  const systemText = [
+    'You are a commercial/military diving medical officer and technical diving instructor populating a physics-based SCUBA & Free-Diving calculator.',
+    'Given any described dive, harbor frogman raid, wreck penetration, hard-hat salvage, or free-dive, estimate realistic depth, bottom time, gas mix, rig, exposure suit, water temperature, ascent rate, and decompression stops.',
+    'Keep pure_o2_ccr shallow (~6-9 m) unless the user specifically describes exceeding oxygen depth limits.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  const notes = String(parsed?.notes || '').trim().slice(0, 320);
+  return {
+    diving: {
+      sceneName: String(parsed?.sceneName || cleanQuery).trim().slice(0, 96),
+      mode: cleanEnum(parsed?.mode, ['scuba_open', 'combat_ccr', 'free_dive', 'emergency_ascent'], 'scuba_open'),
+      gasMix: cleanEnum(parsed?.gasMix, ['air_21', 'ean32_nitrox', 'ean36_nitrox', 'trimix_21_35', 'trimix_12_60', 'pure_o2_ccr'], 'air_21'),
+      tankPreset: cleanEnum(parsed?.tankPreset, ['pony_3l', 'al80_single', 'steel_15l', 'doubles_2x12', 'ccr_rig_3h', 'surface_umbilical'], 'al80_single'),
+      suitPreset: cleanEnum(parsed?.suitPreset, ['bare_rashguard', 'wetsuit_3mm', 'wetsuit_7mm', 'drysuit_thermal'], 'wetsuit_7mm'),
+      exertion: cleanEnum(parsed?.exertion, ['drift_calm', 'steady_swim', 'heavy_work', 'panic_sprint'], 'steady_swim'),
+      depthM: cleanNum(parsed?.depthM, 1, 180, 18, 1),
+      bottomTimeMin: cleanNum(parsed?.bottomTimeMin, 0.2, 360, 25, 1),
+      ascentRateMMin: cleanNum(parsed?.ascentRateMMin, 2, 45, 9, 1),
+      decoDoneMin: cleanNum(parsed?.decoDoneMin, 0, 180, 3, 1),
+      waterTempC: cleanNum(parsed?.waterTempC, -2, 35, 15, 1),
+      isSaltwater: parsed?.isSaltwater !== false,
+      breathHoldOnAscent: Boolean(parsed?.breathHoldOnAscent),
+      hyperventilated: Boolean(parsed?.hyperventilated),
+      notes
+    },
+    notes,
+    model: chosenModel
+  };
+}
+
+
 
 
 

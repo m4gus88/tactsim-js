@@ -1,5 +1,5 @@
 /**
- * All 27 Standalone Tactical, Cyber, Security, Sleight, Clinical, Fieldcraft, Survival & Social Skill Solvers + Appearance SDK.
+ * All 28 Standalone Tactical, Cyber, Security, Sleight, Diving, Clinical, Fieldcraft, Survival & Social Skill Solvers + Appearance SDK.
  */
 
 export * from '../generic-skill.js';
@@ -14,6 +14,7 @@ export * from '../sleight.js';
 export * from '../clinical-medicine.js';
 export * from '../climbing.js';
 export * from '../swimming.js';
+export * from '../diving.js';
 export * from '../eod.js';
 export * from '../breaching.js';
 export * from '../tracking.js';

@@ -78,6 +78,11 @@ export {
   renderSwimmingAiState
 } from './ui/modals-swimming.js';
 export {
+  readDivingModalInputs,
+  renderDivingModal,
+  renderDivingAiState
+} from './ui/modals-diving.js';
+export {
   readEodModalInputs,
   renderEodModal,
   renderEodAiState
