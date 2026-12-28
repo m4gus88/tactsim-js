@@ -43,7 +43,7 @@ tactsim-js/
 │       ├── survival.html         # Survival Metabolism, Hydration, Sleep & Extreme Climate modal (with Gemini Nutrition Lookup)
 │       ├── atmosphere.html       # Environment & Atmosphere modal
 │       ├── magic.html            # Fantasy / Alchemy Spellcasting modal (gated by `enabledFeatures.fantasyRules`)
-│       └── skills/               # Standalone skill-solver modals (generic-skill.html, detection.html, sleight.html, lockpicking.html, hotwiring.html, comms.html, hacking.html, security-bypass.html, clinical-medicine.html, climbing.html, swimming.html, diving.html, eod.html, breaching.html, tracking.html, forensics.html, firestarting.html, hunting.html, fishing.html, gathering.html, water-sourcing.html, shelter.html, navigation.html, crafting.html, negotiation.html, deception.html, coercion.html, interrogation.html)
+│       └── skills/               # Standalone skill-solver modals (generic-skill.html, detection.html, sleight.html, surveillance.html, lockpicking.html, hotwiring.html, comms.html, hacking.html, security-bypass.html, clinical-medicine.html, climbing.html, swimming.html, diving.html, eod.html, breaching.html, tracking.html, forensics.html, firestarting.html, hunting.html, fishing.html, gathering.html, water-sourcing.html, shelter.html, navigation.html, crafting.html, negotiation.html, deception.html, coercion.html, interrogation.html)
 ├── assets/
 │   └── silhouettes/              # Subdirectories by species (human/, canine/, feline/, boar/, bear/, deer/, horse/) with 8 directional SVGs per pose (shooter, melee-1h/2h/shield, crouched-melee, standing, prone, reared)
 ├── css/                          # Modular dark tactical stylesheets (#12161b bg, #1b2128 panels, #d99b38 amber)
@@ -83,6 +83,7 @@ tactsim-js/
     ├── appearance.js             # Personal Hygiene, Clothing Style, Grooming/Looks & Scent Profile engine (zero DOM)
     ├── detection.js              # Standalone Stealth / Spotting, Acoustic & Downwind Olfactory Detection solver
     ├── sleight.js                # Standalone Pickpocketing, Sleight of Hand & Concealment / Frisk solver (Fitts's Law, Weber bump masking, Metal Detector & X-Ray + Gemini AI Autofill)
+    ├── surveillance.js           # Standalone Tailing, Urban Surveillance & Counter-Surveillance (SDR) solver (stand-off geometry, box formations, Bayesian heat & Gemini AI Autofill)
     ├── lockpicking.js            # Standalone Lockpicking & Mechanical Bypass solver (with Gemini AI Lock Autofill)
     ├── hotwiring.js              # Standalone Vehicle Hotwiring & Electronic Ignition Bypass solver (with Gemini AI Vehicle Autofill)
     ├── comms.js                  # Standalone Radio Comms, Drone Links & EW Jamming / SIGINT DF solver (with Gemini AI Radio/Drone Autofill)

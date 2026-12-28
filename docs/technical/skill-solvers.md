@@ -23,6 +23,12 @@
 
 ---
 
+## 1c. Tailing, Urban Surveillance & Counter-Surveillance (`js/surveillance.js`)
+* **Stand-Off Geometry & Crowd Occlusion (`evaluateSurveillanceScenario`)**: Compares `standoffM` against platform optimal bands (`foot_urban 18–42 m`, `vehicle_city 35–110 m`, `mixed_transit 12–30 m`), applying asymmetric contact-vs-burn tradeoffs across `SURV_CROWD_TIERS` (`empty_night` `+30%` burn / `1.75×` heat vs. `dense_rush` `-14%` burn / `-14%` contact) and `deriveSurvAppearanceProfile()` from `js/appearance.js`.
+* **Multi-Leg Bayesian Familiarity Heat & Formations (`applySurveillanceLegRoll`, `applySurveillanceDisguiseSwap`)**: Accumulates `heatPct` per leg scaled by `crowd.heatGainMult * form.heatGainMult` (`solo_tail 1.15×`, `two_man_abc 0.58×`, `box_team_4 0.30×`), inflating burn probability steeply above `65%` heat while allowing a one-time `-18%` coat/hat disguise swap. Evaluates dual independent `d100` leg rolls for `tail_target` (**Contact Held / Slipping / Lost / Burned**) and `run_sdr` (**Spotted & Shook / Tail Spotted / Shook Tail / Tail Holds**), plus `queryGeminiForSurveillance()` in `js/ai-fill.js`.
+
+---
+
 ## 2. Lockpicking, Covert Bypass & Breaching (`js/lockpicking.js`)
 * **Mechanism & Tool Compatibility (`resolveCompatibility`)**: Enforces real-world mechanical constraints between `LOCK_MECHANISM_PRESETS` (`warded`, `lever_tumbler`, `pin_tumbler`, `wafer`, `dimple`, `disc_detainer`, `tubular`, `safe_dial`) and `LOCK_METHOD_PRESETS` (`spp`, `ward_pick`, `rake`, `pick_gun`, `bump_key`, `shim_bypass`, `disc_tool`, `safe_manip`, `drill_core`, `bolt_pry`). For example, `shim_bypass` requires an unshielded latch/shackle, `disc_detainer` blocks hooks/rakes/bumps, and `warded` locks reject tension/pin-stack attacks while yielding quickly to `ward_pick` / `historical_set`.
 * **Stochastic Time, Acoustic Noise & Cumulative State (`evaluateLockpickingScenario`, `applyLockpickingRoll`)**: Computes lock difficulty and expected open time from pin/lever/wheel count, security pins (`spools`, `serrated`, `sidebar` anti-rake multipliers), tolerance (`loose` $\to$ `high_sec`), paracentric warding vs. tool thickness, condition (`corroded`, `bound_frame`), tempo, posture/darkness, and stress (`adrenaline`, `one_hand`). Multi-attempt rolls accumulate `progressPct` and `falseSetActive` counter-rotation bonuses, shorten residual expected time, apply `+12 dB` acoustic spikes on slips/oversets, and handle broken-tip keyway jams (`jammed = true`) until cleared or drilled.

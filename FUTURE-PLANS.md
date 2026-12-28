@@ -81,7 +81,7 @@ Planned standalone skill solvers for `tactsim-js`, each grounded in real-world p
 - [x] Electronic Security Bypass (Alarms, Sensors & CCTV)
 - [x] Pickpocketing, Sleight of Hand & Concealment / Frisk
 - [x] SCUBA, Free-Diving & Underwater Operations
-- [ ] Tailing, Urban Surveillance & Counter-Surveillance (SDR)
+- [x] Tailing, Urban Surveillance & Counter-Surveillance (SDR)
 - [ ] Parachuting, HALO/HAHO & Paragliding
 - [ ] Disguise, Forgery & Document Counterfeiting
 - [ ] Animal Handling, Horsemanship & Mounted Control

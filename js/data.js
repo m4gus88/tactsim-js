@@ -44,6 +44,7 @@ import { normalizeCommsState } from './comms.js';
 import { normalizeHackingState } from './hacking.js';
 import { normalizeSecurityBypassState } from './security-bypass.js';
 import { normalizeSleightState } from './sleight.js';
+import { normalizeSurveillanceState } from './surveillance.js';
 import { normalizeClinicalState } from './clinical-medicine.js';
 import { normalizeClimbingState } from './climbing.js';
 import { normalizeSwimmingState } from './swimming.js';
@@ -645,6 +646,7 @@ function normalizeDatabase(parsed) {
   merged.hackingCalc = normalizeHackingState(merged.hackingCalc);
   merged.securityBypassCalc = normalizeSecurityBypassState(merged.securityBypassCalc);
   merged.sleightCalc = normalizeSleightState(merged.sleightCalc);
+  merged.surveillanceCalc = normalizeSurveillanceState(merged.surveillanceCalc);
   merged.clinicalCalc = normalizeClinicalState(merged.clinicalCalc);
   merged.climbingCalc = normalizeClimbingState(merged.climbingCalc);
   merged.swimmingCalc = normalizeSwimmingState(merged.swimmingCalc);

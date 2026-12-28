@@ -1,0 +1,156 @@
+<div class="modal-backdrop hidden" id="surveillance-modal">
+  <div class="modal-window modal-detection">
+    <div class="modal-header">
+      <div class="inv-header-title">
+        <h3>Tailing, Urban Surveillance &amp; Counter-Surveillance (SDR)</h3>
+        <span class="badge" id="sdr-verdict-badge">Clean Surveillance Tail</span>
+      </div>
+      <div class="det-header-tools">
+        <button type="button" class="btn btn-tiny" id="btn-sdr-pull-scene" title="Pull Operator Skill, Appearance Blend, Target Skill &amp; Scene Lighting">Pull Operator &amp; Target</button>
+        <button type="button" class="btn btn-tiny" id="btn-sdr-swap-disguise" title="Swap reversible jacket / hat / glasses between legs (-18% Familiarity Heat, once per route)">Swap Coat/Hat (-18%)</button>
+        <button type="button" class="btn btn-tiny" id="btn-sdr-reset-route" title="Reset route legs, heat &amp; contact state while keeping route setup">Reset Route</button>
+        <button type="button" class="btn btn-tiny" id="btn-sdr-reset-all" title="Reset all inputs to defaults">Reset All</button>
+        <button type="button" class="btn btn-sm" id="btn-close-sdr">✕</button>
+      </div>
+    </div>
+
+    <div class="det-modal-body">
+      <div class="dm-ai-box skill-ai-box" id="sdr-ai-box">
+        <div class="dm-ai-header">
+          <span class="dm-ai-title">AI Surveillance / SDR Route Autofill (Gemini)</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="badge dm-ai-key-badge" id="sdr-ai-key-status">API Key Needed</span>
+            <button type="button" class="btn btn-tiny" id="btn-sdr-ai-settings">API Settings</button>
+          </div>
+        </div>
+        <div class="dm-ai-query-row">
+          <input type="text" id="sdr-ai-query" placeholder="Describe tail or SDR (e.g., 1920s gumshoe tailing suspect in fog, 4-car cartel box tail, Vienna subway SDR loop)..." />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-sdr-ai-fill">Autofill Route</button>
+        </div>
+        <div class="dm-ai-settings hidden" id="sdr-ai-settings">
+          <div class="dm-ai-settings-grid">
+            <input type="password" id="sdr-ai-key-input" placeholder="Paste Gemini API key (shared with Data Manager, stored locally)..." autocomplete="off" />
+            <input type="text" id="sdr-ai-model-input" list="sdr-ai-model-list" value="gemini-2.5-flash" placeholder="Gemini Model ID" />
+            <datalist id="sdr-ai-model-list">
+              <option value="gemini-2.5-flash"></option>
+              <option value="gemini-2.5-pro"></option>
+              <option value="gemini-2.5-flash-lite"></option>
+            </datalist>
+          </div>
+          <div class="dm-ai-settings-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-sdr-ai-save-cfg">Save Settings</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-sdr-ai-clear-cfg">Clear Key</button>
+            <span class="muted-text" style="font-size:0.72rem;">Shares the same local browser Gemini API key as Data Manager.</span>
+          </div>
+        </div>
+        <div class="dm-ai-status hidden" id="sdr-ai-status"></div>
+      </div>
+
+      <div class="lock-progress-strip">
+        <div class="lock-prog-top">
+          <span class="lock-prog-label" id="sdr-route-label">—</span>
+          <span class="lock-prog-flags" id="sdr-contact-flags">CONTACT LOCKED</span>
+        </div>
+        <div class="lock-prog-top" style="margin-top:4px;">
+          <span class="lock-prog-label" id="sdr-heat-label">Familiarity Heat: 0%</span>
+          <span class="lock-prog-flags" id="sdr-heat-flags">Cold / Unnoticed</span>
+        </div>
+        <div class="lock-prog-track">
+          <div class="lock-prog-fill" id="sdr-heat-fill" style="width: 0%; background-color: #d9534f;"></div>
+        </div>
+        <div class="hw-vehicle-note muted-text" id="sdr-route-note">—</div>
+      </div>
+
+      <div class="det-results-grid">
+        <div class="det-out-card">
+          <div class="det-out-title" id="sdr-out-title-1">Maintain Contact Odds</div>
+          <div class="det-out-primary" id="sdr-out-primary-pct">—</div>
+          <div class="det-out-sub" id="sdr-out-standoff">—</div>
+          <div class="det-out-detail" id="sdr-out-factors">—</div>
+        </div>
+        <div class="det-out-card">
+          <div class="det-out-title" id="sdr-out-title-2">Burn / Suspicion Risk</div>
+          <div class="det-out-primary" id="sdr-out-secondary-pct">—</div>
+          <div class="det-out-sub" id="sdr-out-heat-delta">—</div>
+          <div class="det-out-detail" id="sdr-out-warnings">—</div>
+        </div>
+        <div class="det-out-card det-out-combined">
+          <div class="det-out-title">Resolve Route Leg (d100)</div>
+          <div class="det-out-primary" id="sdr-out-status">LOCKED</div>
+          <div class="det-out-sub" id="sdr-out-sub-roll">Advance one urban leg (+km, +min, +Heat)</div>
+          <div class="det-roll-bar">
+            <input type="number" id="sdr-d100-input" min="1" max="100" step="1" placeholder="d100" title="Optional manual d100 roll (leave blank for random)" />
+            <button type="button" class="btn btn-primary btn-tiny" id="btn-sdr-roll">Advance Leg</button>
+          </div>
+          <div class="det-out-detail" id="sdr-out-roll-result">Each leg tests visual contact &amp; independent Bayesian burn/SDR detection.</div>
+        </div>
+      </div>
+
+      <div class="det-inputs-grid">
+        <div class="input-group-box">
+          <div class="group-title">Route Environment, Formation &amp; Leg</div>
+          <div class="form-row">
+            <label for="sdr-preset">Scenario Preset</label>
+            <select id="sdr-preset"></select>
+          </div>
+          <div class="form-row">
+            <label for="sdr-scene-name">Route Label</label>
+            <input type="text" id="sdr-scene-name" placeholder="e.g., Downtown Foot Tail" />
+          </div>
+          <div class="form-row">
+            <label for="sdr-mode">Perspective / Mode</label>
+            <select id="sdr-mode"></select>
+          </div>
+          <div class="form-row">
+            <label for="sdr-platform">Transport Platform</label>
+            <select id="sdr-platform"></select>
+          </div>
+          <div class="form-row">
+            <label for="sdr-crowd">Crowd / Traffic Density</label>
+            <select id="sdr-crowd"></select>
+          </div>
+          <div class="form-row">
+            <label for="sdr-formation">Surveillance Team Formation</label>
+            <select id="sdr-formation"></select>
+          </div>
+          <div class="form-row">
+            <label for="sdr-maneuver">Current Leg Maneuver / Trap</label>
+            <select id="sdr-maneuver"></select>
+          </div>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Operators, Stand-Off &amp; Cover</div>
+          <div class="form-row">
+            <label for="sdr-posture">Quarry Vigilance / SDR Training</label>
+            <select id="sdr-posture"></select>
+          </div>
+          <div class="form-row">
+            <label for="sdr-op-skill">Your Surveillance / SDR Skill (1–10)</label>
+            <input type="number" id="sdr-op-skill" min="1" max="10" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="sdr-opp-skill">Opponent Vigilance / Tail Skill (1–10)</label>
+            <input type="number" id="sdr-opp-skill" min="1" max="10" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="sdr-standoff">Following Stand-Off Distance (m)</label>
+            <input type="number" id="sdr-standoff" min="3" max="400" step="2" value="28" />
+          </div>
+          <div class="form-row">
+            <label for="sdr-appearance">Crowd Blend / Hygiene / Attire</label>
+            <select id="sdr-appearance"></select>
+          </div>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="sdr-poor-light" />
+            <span>Night / Rain / Fog Cover (-10% Burn, -6% Visual Contact)</span>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <div class="det-footer-actions">
+      <button type="button" class="btn btn-primary btn-sm" id="btn-done-sdr">Done</button>
+    </div>
+  </div>
+</div>

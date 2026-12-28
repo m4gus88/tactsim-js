@@ -63,6 +63,11 @@ export {
   renderSleightAiState
 } from './ui/modals-sleight.js';
 export {
+  readSurveillanceModalInputs,
+  renderSurveillanceModal,
+  renderSurveillanceAiState
+} from './ui/modals-surveillance.js';
+export {
   readClinicalModalInputs,
   renderClinicalModal,
   renderClinicalAiState

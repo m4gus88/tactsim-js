@@ -15,7 +15,7 @@
 8. [Medical Physiology, Thermoregulation, Survival, Conditions & Hazards](#8-medical-physiology-thermoregulation-survival-conditions--hazards)
 9. [Visibility, Optics & Advected Smoke Plumes](#9-visibility-optics--advected-smoke-plumes)
 10. [Vehicle Dynamics, Crashes & Heavy Anti-Armor Ballistics](#10-vehicle-dynamics-crashes--heavy-anti-armor-ballistics)
-11. [Standalone Skill Solvers (All 28 Solvers + Appearance/Hygiene)](#11-standalone-skill-solvers-all-28-solvers--appearancehygiene)
+11. [Standalone Skill Solvers (All 29 Solvers + Appearance/Hygiene)](#11-standalone-skill-solvers-all-29-solvers--appearancehygiene)
 12. [Multi-Genre Rules, Low-G/Vacuum, Sci-Fi Shields, Magic & Mounts](#12-multi-genre-rules-low-gvacuum-sci-fi-shields-magic--mounts)
 
 ---
@@ -704,12 +704,12 @@ SSF = (trackWidth / (2 * cgHeight)) * suspSsfMult
 
 ---
 
-## 11. Standalone Skill Solvers (All 28 Solvers + Appearance/Hygiene)
+## 11. Standalone Skill Solvers (All 29 Solvers + Appearance/Hygiene)
 
 ### 11.1 Universal Architecture Pattern
-All 28 solvers share a zero-DOM functional pipeline that maps cleanly to any game or mod:
+All 29 solvers share a zero-DOM functional pipeline that maps cleanly to any game or mod:
 ```text
-// 3 reusable probability templates used across all 28 solvers:
+// 3 reusable probability templates used across all 29 solvers:
 // Template A (Time-Window x Skill Cap — lockpicking, hotwiring, detection):
 P_success = 100 * (1 - exp(-t_window / T_expected)) * (1 / (1 + exp(k * (diff - effSkill - offset))))
 
@@ -734,6 +734,9 @@ P_success = clamp(basePct + k * (effSkill - diffScore) + envMods, lo, hi)
    * *Fitts's Law Reach & Gaze Margin:* $T_{\text{fitts}} = (0.28 + 0.24\log_2(2D / W_{\text{eff}}) + 0.22\,c_{\text{closure}})\cdot m_{\text{speed}}$ (`1.35×` if cold/injured hands) vs. `attn.windowSec` (`0.25–2.2 s`).
    * *Decoupled Sleight & Notice:* `actionPct = clamp(52 + 5.8*(sk - perc) + 2.8*(agi - 5) + modeShift + attnMod + timingMod + bumpMod + accompMod + lightMod + blendMod - impairPen - closurePen - bulkPen, 4, 96)`; independent `noticePct` folds garment `tactileMaskPct`, `bumpMod` (Weber's Law), `blend.noticeAdd`, and window overrun to partition `d100` into Clean Lift, Clean Abort, Lifted-Felt-Tug, or Caught Red-Handed.
    * *Concealment vs. Screening:* Printing ratio $r_{\text{print}} = V_{\text{item}}(0.45 + 0.55\,\text{rigidity}) / V_{\text{drape}}$. `metal_wand_arch` detects conductive mass `>= 18 g` (`70–99%`) regardless of coat bulk while passing non-metallic ceramic/polymer; `xray_millimeter` scales by `xrayContrast` minus `decoyShielding` (`-18%`); `strip_cavity` eliminates drape outside `deep_conceal_rig`.
+1c. **Tailing, Urban Surveillance & Counter-Surveillance (`js/surveillance.js`):**
+   * *Stand-Off Geometry:* Tight stand-off (`< optMinM`) boosts contact up to `+14%` while adding up to `+34%` burn; wide stand-off (`> optMaxM`) trims burn `-18%` while risking `-38%` lost contact on turns.
+   * *Bayesian Familiarity Heat:* Accumulates per leg by `leg.heatAdd * crowd.heatGainMult * formation.heatGainMult` (`solo 1.15×`, `2-man A/B 0.58×`, `4-man Box 0.30×`; `-18%` via one-time coat/hat swap), adding `0.45*heat + 0.55*max(0, heat - 65)` to `burnPct`. Dual `d100` leg rolls resolve `tail_target` (Contact vs. Burn/Slip/Lost) or `run_sdr` (Spot Tail vs. Shake Tail).
 2. **Lockpicking & Covert Bypass (`js/lockpicking.js`):**
    * Hard mechanism-vs-method gates (`warded`, `lever`, `pin`, `wafer`, `dimple`, `disc`, `tubular`, `safe_dial`). Expected time scales by $(N_{\text{pins}}/5)^{1.15} e^{0.24(\text{diff}-\text{skill})}$, shortened by cumulative `progressPct` (`-72%`) and `falseSetActive` (`-14%`). Uses Template A (`k = 0.62`, anti-rake ceiling on security pins). 4-band `d100`: Open / False-Set Progress / Acoustic Slip (`+12 dB`, `-15%` prog) / Broken-Tip Jam.
 3. **Vehicle Hotwiring & Electronic Bypass (`js/hotwiring.js`):**

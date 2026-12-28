@@ -3445,6 +3445,98 @@ export async function queryGeminiForDiving({ apiKey, model = DEFAULT_AI_MODEL, q
   };
 }
 
+/**
+ * Query Gemini to estimate realistic urban Tailing, Mobile Surveillance, or Counter-Surveillance (SDR)
+ * route parameters (platform, crowd density, team formation, quarry vigilance, leg maneuver, stand-off).
+ */
+export async function queryGeminiForSurveillance({ apiKey, model = DEFAULT_AI_MODEL, query, fetchImpl = fetch }) {
+  const schema = {
+    type: 'OBJECT',
+    required: [
+      'sceneName',
+      'mode',
+      'platform',
+      'crowdTier',
+      'formation',
+      'targetPosture',
+      'legManeuver',
+      'standoffM',
+      'poorLightCover',
+      'notes'
+    ],
+    properties: {
+      sceneName: { type: 'STRING', description: 'Short label for the tailing or SDR route' },
+      mode: {
+        type: 'STRING',
+        enum: ['tail_target', 'run_sdr'],
+        description: 'tail_target if following a mark; run_sdr if checking for or shaking a tail'
+      },
+      platform: {
+        type: 'STRING',
+        enum: ['foot_urban', 'vehicle_city', 'mixed_transit'],
+        description: 'Primary transport mode of the route'
+      },
+      crowdTier: {
+        type: 'STRING',
+        enum: ['empty_night', 'light_residential', 'moderate_street', 'dense_rush'],
+        description: 'Pedestrian or vehicle traffic density'
+      },
+      formation: {
+        type: 'STRING',
+        enum: ['solo_tail', 'two_man_abc', 'box_team_4', 'tech_tracker_assist'],
+        description: 'Surveillance team size and coordination formation'
+      },
+      targetPosture: {
+        type: 'STRING',
+        enum: ['oblivious_routine', 'cautious_streetwise', 'trained_intel_sdr', 'actively_spooked'],
+        description: 'Quarry vigilance and counter-surveillance awareness'
+      },
+      legManeuver: {
+        type: 'STRING',
+        enum: ['straight_boulevard', 'corner_blind_turn', 'cafe_store_stop', 'sudden_uturn_backtrack', 'transit_choke_jump'],
+        description: 'Primary maneuver or SDR trap on this route leg'
+      },
+      standoffM: { type: 'NUMBER', description: 'Following stand-off distance in meters (3 to 400)' },
+      poorLightCover: { type: 'BOOLEAN', description: 'True if night, rain, or fog reduces visual recognition' },
+      notes: { type: 'STRING', description: 'Brief 1-2 sentence tradecraft assessment of cover, choke points, or burn risk.' }
+    }
+  };
+
+  const systemText = [
+    'You are an intelligence surveillance instructor and private investigator populating a realistic Tailing & Counter-Surveillance (SDR) solver.',
+    'Given any described foot tail, vehicle box tail, medieval alley pursuit, or metro SDR check, estimate platform, crowd density, team formation, quarry vigilance, leg maneuver, stand-off distance, and low-light cover.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  const notes = String(parsed?.notes || '').trim().slice(0, 320);
+  return {
+    surveillance: {
+      sceneName: String(parsed?.sceneName || cleanQuery).trim().slice(0, 96),
+      mode: cleanEnum(parsed?.mode, ['tail_target', 'run_sdr'], 'tail_target'),
+      platform: cleanEnum(parsed?.platform, ['foot_urban', 'vehicle_city', 'mixed_transit'], 'foot_urban'),
+      crowdTier: cleanEnum(parsed?.crowdTier, ['empty_night', 'light_residential', 'moderate_street', 'dense_rush'], 'moderate_street'),
+      formation: cleanEnum(parsed?.formation, ['solo_tail', 'two_man_abc', 'box_team_4', 'tech_tracker_assist'], 'solo_tail'),
+      targetPosture: cleanEnum(parsed?.targetPosture, ['oblivious_routine', 'cautious_streetwise', 'trained_intel_sdr', 'actively_spooked'], 'cautious_streetwise'),
+      legManeuver: cleanEnum(parsed?.legManeuver, ['straight_boulevard', 'corner_blind_turn', 'cafe_store_stop', 'sudden_uturn_backtrack', 'transit_choke_jump'], 'corner_blind_turn'),
+      standoffM: cleanNum(parsed?.standoffM, 3, 400, 28, 0),
+      poorLightCover: Boolean(parsed?.poorLightCover),
+      notes
+    },
+    notes,
+    model: chosenModel
+  };
+}
+
+
 
 
 
