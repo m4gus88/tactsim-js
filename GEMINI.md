@@ -43,7 +43,7 @@ tactsim-js/
 │       ├── survival.html         # Survival Metabolism, Hydration, Sleep & Extreme Climate modal (with Gemini Nutrition Lookup)
 │       ├── atmosphere.html       # Environment & Atmosphere modal
 │       ├── magic.html            # Fantasy / Alchemy Spellcasting modal (gated by `enabledFeatures.fantasyRules`)
-│       └── skills/               # Standalone skill-solver modals (generic-skill.html, detection.html, sleight.html, surveillance.html, lockpicking.html, hotwiring.html, comms.html, hacking.html, security-bypass.html, clinical-medicine.html, climbing.html, swimming.html, diving.html, airborne.html, eod.html, breaching.html, tracking.html, forensics.html, firestarting.html, hunting.html, fishing.html, gathering.html, water-sourcing.html, shelter.html, navigation.html, crafting.html, negotiation.html, deception.html, coercion.html, interrogation.html)
+│       └── skills/               # Standalone skill-solver modals (generic-skill.html, detection.html, sleight.html, surveillance.html, lockpicking.html, hotwiring.html, comms.html, hacking.html, security-bypass.html, clinical-medicine.html, climbing.html, swimming.html, diving.html, airborne.html, eod.html, breaching.html, tracking.html, forensics.html, firestarting.html, hunting.html, fishing.html, gathering.html, water-sourcing.html, shelter.html, navigation.html, crafting.html, negotiation.html, deception.html, forgery.html, coercion.html, interrogation.html)
 ├── assets/
 │   └── silhouettes/              # Subdirectories by species (human/, canine/, feline/, boar/, bear/, deer/, horse/) with 8 directional SVGs per pose (shooter, melee-1h/2h/shield, crouched-melee, standing, prone, reared)
 ├── css/                          # Modular dark tactical stylesheets (#12161b bg, #1b2128 panels, #d99b38 amber)
@@ -108,6 +108,7 @@ tactsim-js/
     ├── crafting.js               # Standalone Vehicle/Urban Salvage, Carcass Byproducts (Hide/Sinew/Bone/Lard), Cooking, Repair/Jury-Rig & Crafting solver (with Gemini AI Task Autofill)
     ├── negotiation.js            # Standalone Social BATNA/ZOPA Bargaining, Leverage, Patience & Multi-Round Concession solver (with Gemini AI Deal Autofill)
     ├── deception.js              # Standalone Social Truth-Default, Pretext Plausibility, Prop Traps & Cognitive-Load Deception solver (with Gemini AI Pretext Autofill)
+    ├── forgery.js                # Standalone Disguise, Impersonation & Document Forgery / Counterfeiting solver (visual acuity seams, vocal fatigue, UV/RFID gates & Gemini AI Autofill)
     ├── coercion.js               # Standalone Intimidation, Threat Credibility, Golden Bridge Escape & Surrender vs. Shootout solver (with Gemini AI Standoff Autofill)
     ├── interrogation.js          # Standalone HIG/PEACE Rapport, SUE Evidence & Coercive False-Confession Interrogation solver (with Gemini AI Session Autofill)
     ├── cover-damage.js           # Dynamic / Destroyable Cover, Door Swing States, Gunfire/Blast Wear & Breach Gap Engine

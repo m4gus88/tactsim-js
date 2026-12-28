@@ -15,7 +15,7 @@
 8. [Medical Physiology, Thermoregulation, Survival, Conditions & Hazards](#8-medical-physiology-thermoregulation-survival-conditions--hazards)
 9. [Visibility, Optics & Advected Smoke Plumes](#9-visibility-optics--advected-smoke-plumes)
 10. [Vehicle Dynamics, Crashes & Heavy Anti-Armor Ballistics](#10-vehicle-dynamics-crashes--heavy-anti-armor-ballistics)
-11. [Standalone Skill Solvers (All 30 Solvers + Appearance/Hygiene)](#11-standalone-skill-solvers-all-30-solvers--appearancehygiene)
+11. [Standalone Skill Solvers (All 31 Solvers + Appearance/Hygiene)](#11-standalone-skill-solvers-all-31-solvers--appearancehygiene)
 12. [Multi-Genre Rules, Low-G/Vacuum, Sci-Fi Shields, Magic & Mounts](#12-multi-genre-rules-low-gvacuum-sci-fi-shields-magic--mounts)
 
 ---
@@ -704,12 +704,12 @@ SSF = (trackWidth / (2 * cgHeight)) * suspSsfMult
 
 ---
 
-## 11. Standalone Skill Solvers (All 30 Solvers + Appearance/Hygiene)
+## 11. Standalone Skill Solvers (All 31 Solvers + Appearance/Hygiene)
 
 ### 11.1 Universal Architecture Pattern
-All 30 solvers share a zero-DOM functional pipeline that maps cleanly to any game or mod:
+All 31 solvers share a zero-DOM functional pipeline that maps cleanly to any game or mod:
 ```text
-// 3 reusable probability templates used across all 30 solvers:
+// 3 reusable probability templates used across all 31 solvers:
 // Template A (Time-Window x Skill Cap — lockpicking, hotwiring, detection):
 P_success = 100 * (1 - exp(-t_window / T_expected)) * (1 / (1 + exp(k * (diff - effSkill - offset))))
 
@@ -807,6 +807,9 @@ P_success = clamp(basePct + k * (effSkill - diffScore) + envMods, lo, hi)
 20. **Deception, Bluffing & Pretexting (`js/deception.js`):**
     * Truth-default vs scrutiny baseline; **Forged Credential Trap** (`failsDigitalDb && checksDb` → `-28%` and disables soft-probe safety); physical tells softened to `0.40x` in poor light (auto-flagged when `bloodstained` or `hygienePct < 30`); **Cognitive Load** accumulates each round (`+4..38%`, `1.35x` if sleep-deprived) and penalizes `0.45*(cogLoad - 35)%` above `35%`.
     * `passPct = clamp(36 + 4.8*sk + scrutiny + pretext + plaus + effProp + verify + presMod - tell - impair - cogPen, 4, 96)` (`presMod` from `+6%` `matched_clean` to `-24%` `filthy_bloodied`). Strong sell (`<= 0.60*passPct`) or holding past Round 1 closes bluff; soft misses erode `coverIntegrityPct` (`-28..85%`) before blowing cover.
+20b. **Disguise, Impersonation & Document Forgery (`js/forgery.js`):**
+    * *Disguise Acuity & Vocal Fatigue:* Angular seam resolution $\theta_{\text{arcmin}} = (\text{seamMm} / (1000\,d))\cdot 3437.75$ vs. eye acuity (`1.0′` harsh sun to `4.2′` night/rain); vocal mimicry drift `min(36, round(sqrt(dialogueMin) * 5.2 * fam.vocalRate * specMult))`; hygiene/bloodstain attire mismatch `-22%`.
+    * *Document Forensics & Two-Step Craft:* Workshop rank-gap penalty `-18%` per missing tier; UV/loupe check scales by `workshop.uvPassBonus` (`-28%` improvised to `+26%` authentic blank); unsigned cryptographic RFID chips cap at `<= 6%` against electronic readers. `rollForgeryCraftPrep()` sets live `craftedQualityPct` (`20–99%`), feeding `qualityMod = round((qual - 65) * 0.65..0.72)` into `rollForgeryInspection()`.
 21. **Intimidation, Coercion & Surrender (`js/coercion.js`):**
     * Force ratio `clamp(14 * log2(ourCount / theirCount), -28, 32)`; lunge-only weapon distance decay beyond `5 m`; demonstrated shot `+12%`; target wounded `+18%`; target armed `-10%`.
     * `complyPct = clamp(38 + 4.2*sk + strMod + posture + presMod + ratio + demo + wound + armed + escape - morale - cost - distPen, 4, 95)` (`presMod` from `-8%` `disheveled_weak` to `+8%` `authority_uniform`/`imposing_scarred` and `+12%` `bloodied_menacing`).

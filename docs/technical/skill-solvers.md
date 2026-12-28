@@ -193,6 +193,12 @@
 
 ---
 
+## 20b. Disguise, Impersonation & Document Forgery (`js/forgery.js`)
+* **Visual Acuity Seam Resolution & Vocal Drift (`mode: 'disguise'`)**: Computes angular flaw size $\theta_{\text{arcmin}} = (\text{seamMm} / (1000\,d))\cdot 3437.75$ against lighting-scaled human foveal acuity (`1.0–4.2′`), penalizing close-range bright inspection while hiding flaws beyond resolution limits. Models vocal mimicry drift (`sqrt(dialogueMin) * 5.2 * fam.vocalRate`), inspector familiarity, and hygiene/bloodstain mismatch pulled via `resolveCombatantAppearance()`.
+* **Multi-Era Document Forensics (`mode: 'document_forgery'`)**: Evaluates substrate/ink/seal/UV/intaglio/chip tiers (`FORG_DOC_TYPES`) against `FORG_WORKSHOP_TIERS` rank gaps and `FORG_INSPECTION_TIERS`, capping unsigned cryptographic chips (`cryptoChip && checksCrypto && !hasAuthenticBlank`) at `<= 6%`. Two-step resolution (`rollForgeryCraftPrep()` → `craftedQualityPct`, `rollForgeryInspection()` → `passed` / `probing` / `exposed`), plus `queryGeminiForForgery()` in `js/ai-fill.js`.
+
+---
+
 ## 21. Intimidation, Coercion & Tactical Surrender (`js/coercion.js`)
 * **Force Ratio, Credibility & Non-Compliance Partition (`evaluateCoercionScenario`, `applyCoercionRoll`)**: Combines `log2(ourCount / theirCount)` leverage, weapon posture credibility, lunge-range distance decay, morale resistance, compliance cost, and escape-route options (`clear_exit` vs. `cornered_trapped`), splitting non-compliant `100 - complyPct` mass dynamically into `flightPct` vs. `fightBackPct`, plus `queryGeminiForCoercion()`.
 

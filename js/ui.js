@@ -168,6 +168,11 @@ export {
   renderDeceptionAiState
 } from './ui/modals-deception.js';
 export {
+  readForgeryModalInputs,
+  renderForgeryModal,
+  renderForgeryAiState
+} from './ui/modals-forgery.js';
+export {
   readCoercionModalInputs,
   renderCoercionModal,
   renderCoercionAiState

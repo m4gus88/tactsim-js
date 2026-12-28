@@ -83,7 +83,7 @@ Planned standalone skill solvers for `tactsim-js`, each grounded in real-world p
 - [x] SCUBA, Free-Diving & Underwater Operations
 - [x] Tailing, Urban Surveillance & Counter-Surveillance (SDR)
 - [x] Parachuting, HALO/HAHO & Paragliding
-- [ ] Disguise, Forgery & Document Counterfeiting
+- [x] Disguise, Forgery & Document Counterfeiting
 - [ ] Animal Handling, Horsemanship & Mounted Control
 - [ ] Large-Scale Structural Demolition
 - [ ] Zero-G EVA & Hull Breach Repair

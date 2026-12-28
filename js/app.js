@@ -35,6 +35,7 @@ import { bindNavigationModalEvents } from './app/modals-navigation.js';
 import { bindCraftingModalEvents } from './app/modals-crafting.js';
 import { bindNegotiationModalEvents } from './app/modals-negotiation.js';
 import { bindDeceptionModalEvents } from './app/modals-deception.js';
+import { bindForgeryModalEvents } from './app/modals-forgery.js';
 import { bindCoercionModalEvents } from './app/modals-coercion.js';
 import { bindInterrogationModalEvents } from './app/modals-interrogation.js';
 import { bindSurvivalModalEvents } from './app/modals-survival.js';
@@ -171,6 +172,7 @@ async function init() {
         'partials/modals/skills/crafting.html',
         'partials/modals/skills/negotiation.html',
         'partials/modals/skills/deception.html',
+        'partials/modals/skills/forgery.html',
         'partials/modals/skills/coercion.html',
         'partials/modals/skills/interrogation.html'
       ]
@@ -215,6 +217,7 @@ async function init() {
   bindCraftingModalEvents();
   bindNegotiationModalEvents();
   bindDeceptionModalEvents();
+  bindForgeryModalEvents();
   bindCoercionModalEvents();
   bindInterrogationModalEvents();
   bindSurvivalModalEvents();

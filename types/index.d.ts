@@ -211,6 +211,16 @@ export function buildAirbornePullFromScene(prevState: AnyRecord | null, combatan
 export function evaluateAirborneScenario(rawState?: AnyRecord | null): AnyRecord;
 export function resolveAirborneRoll(rawState?: AnyRecord | null, rawRoll?: number | null, rng?: () => number): AnyRecord;
 export function applyAirborneOutcomeToCombatant(combatant: AnyRecord, rawState: AnyRecord, outcome?: AnyRecord | null): AnyRecord | null;
+export const FORG_MODES: AnyRecord;
+export const FORG_DISGUISE_TIERS: AnyRecord;
+export const FORG_DOC_TYPES: AnyRecord;
+export const FORG_SCENARIO_PRESETS: AnyRecord;
+export function createDefaultForgeryState(): AnyRecord;
+export function normalizeForgeryState(raw?: AnyRecord | null): AnyRecord;
+export function buildForgeryPullFromScene(prevState: AnyRecord | null, actor: AnyRecord | null, inspector?: AnyRecord | null, db?: AnyRecord | null): AnyRecord;
+export function evaluateForgeryScenario(rawState?: AnyRecord | null): AnyRecord;
+export function rollForgeryCraftPrep(rawState?: AnyRecord | null, rawRoll?: number | null, rng?: () => number): AnyRecord;
+export function rollForgeryInspection(rawState?: AnyRecord | null, rawRoll?: number | null, rng?: () => number): AnyRecord;
 export function evaluateFieldTreatmentCheck(params?: AnyRecord): AnyRecord;
 export function resolveFieldTreatmentRoll(params?: AnyRecord, rawRoll?: number | null, rng?: () => number): AnyRecord;
 export const CLINICAL_DISEASE_PROFILES: AnyRecord;

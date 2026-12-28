@@ -64,6 +64,7 @@ import { normalizeNavigationState } from './navigation.js';
 import { normalizeCraftingState } from './crafting.js';
 import { normalizeNegotiationState } from './negotiation.js';
 import { normalizeDeceptionState } from './deception.js';
+import { normalizeForgeryState } from './forgery.js';
 import { normalizeCoercionState } from './coercion.js';
 import { normalizeInterrogationState } from './interrogation.js';
 import { normalizeSurvivalConfig } from './survival.js';
@@ -667,6 +668,7 @@ function normalizeDatabase(parsed) {
   merged.craftingCalc = normalizeCraftingState(merged.craftingCalc);
   merged.negotiationCalc = normalizeNegotiationState(merged.negotiationCalc);
   merged.deceptionCalc = normalizeDeceptionState(merged.deceptionCalc);
+  merged.forgeryCalc = normalizeForgeryState(merged.forgeryCalc);
   merged.coercionCalc = normalizeCoercionState(merged.coercionCalc);
   merged.interrogationCalc = normalizeInterrogationState(merged.interrogationCalc);
   merged.survivalConfig = normalizeSurvivalConfig(merged.survivalConfig);

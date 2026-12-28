@@ -3639,6 +3639,108 @@ export async function queryGeminiForAirborne({ apiKey, model = DEFAULT_AI_MODEL,
   };
 }
 
+/**
+ * Query Gemini to estimate realistic Disguise, Impersonation, or Document Forgery parameters
+ * (mode, disguise/document complexity, workshop/kit tier, inspection rigor, viewing distance/light, dialogue duration).
+ */
+export async function queryGeminiForForgery({ apiKey, model = DEFAULT_AI_MODEL, query, fetchImpl = fetch }) {
+  const schema = {
+    type: 'OBJECT',
+    required: [
+      'sceneName',
+      'mode',
+      'disguiseTier',
+      'familiarity',
+      'viewLight',
+      'viewDistM',
+      'dialogueMin',
+      'docType',
+      'workshopTier',
+      'inspectionTier',
+      'hasReferenceSample',
+      'notes'
+    ],
+    properties: {
+      sceneName: { type: 'STRING', description: 'Short label for the disguise or forged document' },
+      mode: {
+        type: 'STRING',
+        enum: ['disguise', 'document_forgery'],
+        description: 'disguise for physical/vocal impersonation, document_forgery for counterfeit seals/IDs/money'
+      },
+      disguiseTier: {
+        type: 'STRING',
+        enum: ['quick_wardrobe', 'character_makeup', 'prosthetic_sfx', 'specific_impersonation'],
+        description: 'Disguise complexity tier'
+      },
+      familiarity: {
+        type: 'STRING',
+        enum: ['stranger_glance', 'photo_bolo', 'coworker_acquaintance', 'close_friend_family'],
+        description: 'How well the inspector knows the impersonated target'
+      },
+      viewLight: {
+        type: 'STRING',
+        enum: ['harsh_bright', 'normal_day', 'dim_tavern_dusk', 'dark_rain_fog'],
+        description: 'Lighting affecting visual acuity'
+      },
+      viewDistM: { type: 'NUMBER', description: 'Viewing distance in meters (0.4 to 80)' },
+      dialogueMin: { type: 'NUMBER', description: 'Sustained spoken dialogue length in minutes (0 to 120)' },
+      docType: {
+        type: 'STRING',
+        enum: ['medieval_wax_parchment', 'typed_paper_permit', 'banknote_currency', 'modern_id_passport', 'chip_rfid_biometric'],
+        description: 'Document era and physical security tier'
+      },
+      workshopTier: {
+        type: 'STRING',
+        enum: ['field_improvised', 'artisan_print_kit', 'pro_counterfeit_lab', 'insider_authentic_blank'],
+        description: 'Tools, makeup kit, print shop, or authentic blank stock'
+      },
+      inspectionTier: {
+        type: 'STRING',
+        enum: ['cursory_visual', 'uv_loupe_tactile', 'forensic_lab_exam', 'rfid_live_database'],
+        description: 'Inspection rigor at the checkpoint'
+      },
+      hasReferenceSample: { type: 'BOOLEAN', description: 'True if actor has an authentic specimen/seal/recording to copy' },
+      notes: { type: 'STRING', description: 'Brief 1-2 sentence forensic/disguise assessment.' }
+    }
+  };
+
+  const systemText = [
+    'You are a forensic document examiner and intelligence disguise specialist populating a realistic Disguise & Forgery calculator across all historical and sci-fi eras.',
+    'Given any described disguise, impersonation, medieval wax seal, period visa, counterfeit currency, or biometric passport, estimate realistic mode, complexity, kit/workshop tier, inspection rigor, viewing distance, lighting, and dialogue duration.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  const notes = String(parsed?.notes || '').trim().slice(0, 320);
+  return {
+    forgery: {
+      sceneName: String(parsed?.sceneName || cleanQuery).trim().slice(0, 96),
+      mode: cleanEnum(parsed?.mode, ['disguise', 'document_forgery'], 'document_forgery'),
+      disguiseTier: cleanEnum(parsed?.disguiseTier, ['quick_wardrobe', 'character_makeup', 'prosthetic_sfx', 'specific_impersonation'], 'character_makeup'),
+      familiarity: cleanEnum(parsed?.familiarity, ['stranger_glance', 'photo_bolo', 'coworker_acquaintance', 'close_friend_family'], 'photo_bolo'),
+      viewLight: cleanEnum(parsed?.viewLight, ['harsh_bright', 'normal_day', 'dim_tavern_dusk', 'dark_rain_fog'], 'normal_day'),
+      viewDistM: cleanNum(parsed?.viewDistM, 0.4, 80, 2.0, 1),
+      dialogueMin: cleanNum(parsed?.dialogueMin, 0, 120, 2, 1),
+      docType: cleanEnum(parsed?.docType, ['medieval_wax_parchment', 'typed_paper_permit', 'banknote_currency', 'modern_id_passport', 'chip_rfid_biometric'], 'modern_id_passport'),
+      workshopTier: cleanEnum(parsed?.workshopTier, ['field_improvised', 'artisan_print_kit', 'pro_counterfeit_lab', 'insider_authentic_blank'], 'artisan_print_kit'),
+      inspectionTier: cleanEnum(parsed?.inspectionTier, ['cursory_visual', 'uv_loupe_tactile', 'forensic_lab_exam', 'rfid_live_database'], 'uv_loupe_tactile'),
+      hasReferenceSample: Boolean(parsed?.hasReferenceSample),
+      notes
+    },
+    notes,
+    model: chosenModel
+  };
+}
+
+
 
 
 

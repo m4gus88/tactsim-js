@@ -1,0 +1,163 @@
+<div class="modal-backdrop hidden" id="forgery-modal">
+  <div class="modal-window modal-detection">
+    <div class="modal-header">
+      <div class="inv-header-title">
+        <h3>Disguise, Impersonation &amp; Document Forgery</h3>
+        <span class="badge" id="frg-verdict-badge">Passable Forgery</span>
+      </div>
+      <div class="det-header-tools">
+        <button type="button" class="btn btn-tiny" id="btn-frg-pull-scene" title="Pull Actor Skill, Appearance/Hygiene Mismatch, Inspector Perception &amp; Atmosphere Lighting">Pull Actor &amp; Inspector</button>
+        <button type="button" class="btn btn-tiny" id="btn-frg-reset" title="Reset disguise/forgery inputs to defaults">Reset</button>
+        <button type="button" class="btn btn-sm" id="btn-close-frg">✕</button>
+      </div>
+    </div>
+
+    <div class="det-modal-body">
+      <div class="dm-ai-box skill-ai-box" id="frg-ai-box">
+        <div class="dm-ai-header">
+          <span class="dm-ai-title">AI Disguise / Forgery Autofill (Gemini)</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="badge dm-ai-key-badge" id="frg-ai-key-status">API Key Needed</span>
+            <button type="button" class="btn btn-tiny" id="btn-frg-ai-settings">API Settings</button>
+          </div>
+        </div>
+        <div class="dm-ai-query-row">
+          <input type="text" id="frg-ai-query" placeholder="Describe disguise or forgery (e.g., forged medieval wax writ, 1940s Swiss passport, prosthetic disguise as guard captain)..." />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-frg-ai-fill">Autofill Scene</button>
+        </div>
+        <div class="dm-ai-settings hidden" id="frg-ai-settings">
+          <div class="dm-ai-settings-grid">
+            <input type="password" id="frg-ai-key-input" placeholder="Paste Gemini API key (shared with Data Manager, stored locally)..." autocomplete="off" />
+            <input type="text" id="frg-ai-model-input" list="frg-ai-model-list" value="gemini-2.5-flash" placeholder="Gemini Model ID" />
+            <datalist id="frg-ai-model-list">
+              <option value="gemini-2.5-flash"></option>
+              <option value="gemini-2.5-pro"></option>
+              <option value="gemini-2.5-flash-lite"></option>
+            </datalist>
+          </div>
+          <div class="dm-ai-settings-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-frg-ai-save-cfg">Save Settings</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-frg-ai-clear-cfg">Clear Key</button>
+            <span class="muted-text" style="font-size:0.72rem;">Shares the same local browser Gemini API key as Data Manager.</span>
+          </div>
+        </div>
+        <div class="dm-ai-status hidden" id="frg-ai-status"></div>
+      </div>
+
+      <div class="lock-progress-strip">
+        <div class="lock-prog-top">
+          <span class="lock-prog-label" id="frg-scene-label">—</span>
+          <span class="lock-prog-flags" id="frg-quality-flag">Quality: Untested Baseline (65%)</span>
+        </div>
+        <div class="lock-prog-track">
+          <div class="lock-prog-fill" id="frg-quality-fill" style="width: 65%;"></div>
+        </div>
+        <div class="hw-vehicle-note muted-text" id="frg-scene-note">—</div>
+      </div>
+
+      <div class="det-results-grid">
+        <div class="det-out-card">
+          <div class="det-out-title">Step 1: Craft / Apply Quality</div>
+          <div class="det-out-primary" id="frg-out-craft-pct">—</div>
+          <div class="det-out-sub" id="frg-out-prep-time">—</div>
+          <div class="det-out-detail" id="frg-out-factors">—</div>
+        </div>
+        <div class="det-out-card">
+          <div class="det-out-title">Step 2: Pass Inspection Odds</div>
+          <div class="det-out-primary" id="frg-out-pass-pct">—</div>
+          <div class="det-out-sub" id="frg-out-physics">—</div>
+          <div class="det-out-detail" id="frg-out-warnings">—</div>
+        </div>
+        <div class="det-out-card det-out-combined">
+          <div class="det-out-title">Roll Craft or Checkpoint Check (d100)</div>
+          <div class="det-out-primary" id="frg-out-status">READY</div>
+          <div class="det-out-sub" id="frg-out-sub-roll">Craft sets live quality %, then Test Inspection at any gate</div>
+          <div class="det-roll-bar">
+            <input type="number" id="frg-d100-input" min="1" max="100" step="1" placeholder="d100" title="Optional manual d100 roll (leave blank for random)" />
+            <button type="button" class="btn btn-tiny" id="btn-frg-roll-craft" title="Roll Craft / Apply to generate live disguise or document quality">Roll Prep</button>
+            <button type="button" class="btn btn-primary btn-tiny" id="btn-frg-roll-inspect" title="Test the disguise or document against the active checkpoint inspector">Test Check</button>
+          </div>
+          <div class="det-out-detail" id="frg-out-roll-result">Roll Prep to craft a Masterwork or Flawed result, then Test Check against guards, UV loupes, or RFID scanners.</div>
+        </div>
+      </div>
+
+      <div class="det-inputs-grid">
+        <div class="input-group-box">
+          <div class="group-title">Mode, Craft Tier &amp; Security Features</div>
+          <div class="form-row">
+            <label for="frg-preset">Scenario Preset</label>
+            <select id="frg-preset"></select>
+          </div>
+          <div class="form-row">
+            <label for="frg-scene-name">Item / Persona Label</label>
+            <input type="text" id="frg-scene-name" placeholder="e.g., Forged Royal Writ" />
+          </div>
+          <div class="form-row">
+            <label for="frg-mode">Mode</label>
+            <select id="frg-mode"></select>
+          </div>
+          <div class="form-row" id="frg-disguise-tier-row">
+            <label for="frg-disguise-tier">Disguise / Prosthetic Complexity</label>
+            <select id="frg-disguise-tier"></select>
+          </div>
+          <div class="form-row" id="frg-doc-type-row">
+            <label for="frg-doc-type">Document Era &amp; Security Type</label>
+            <select id="frg-doc-type"></select>
+          </div>
+          <div class="form-row">
+            <label for="frg-workshop">Kit / Workshop / Stock Quality</label>
+            <select id="frg-workshop"></select>
+          </div>
+          <div class="form-row" id="frg-inspection-row">
+            <label for="frg-inspection">Checkpoint Inspection Rigor</label>
+            <select id="frg-inspection"></select>
+          </div>
+          <div class="form-row">
+            <label for="frg-quality-val">Prepared Quality Rating (10–100%)</label>
+            <input type="number" id="frg-quality-val" min="10" max="100" step="1" value="65" />
+          </div>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Viewing Geometry, Skills &amp; Tells</div>
+          <div class="form-row">
+            <label for="frg-actor-skill">Actor Forgery / Disguise Skill (1–10)</label>
+            <input type="number" id="frg-actor-skill" min="1" max="10" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="frg-insp-skill">Inspector Scrutiny / Perception (1–10)</label>
+            <input type="number" id="frg-insp-skill" min="1" max="10" step="0.5" value="5" />
+          </div>
+          <div class="form-row" id="frg-fam-row">
+            <label for="frg-familiarity">Inspector Familiarity with Target</label>
+            <select id="frg-familiarity"></select>
+          </div>
+          <div class="form-row" id="frg-light-row">
+            <label for="frg-view-light">Lighting / Visual Acuity</label>
+            <select id="frg-view-light"></select>
+          </div>
+          <div class="form-row" id="frg-dist-row">
+            <label for="frg-view-dist">Viewing Distance (m)</label>
+            <input type="number" id="frg-view-dist" min="0.4" max="80" step="0.5" value="2.0" />
+          </div>
+          <div class="form-row" id="frg-dialogue-row">
+            <label for="frg-dialogue-min">Sustained Dialogue Duration (min)</label>
+            <input type="number" id="frg-dialogue-min" min="0" max="120" step="1" value="2" />
+          </div>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="frg-ref-sample" checked />
+            <span>Authentic Reference Sample / Voice Recording / Seal Impression (+8–12%)</span>
+          </label>
+          <label class="checkbox-label det-chk-row" id="frg-mismatch-row">
+            <input type="checkbox" id="frg-attire-mismatch" />
+            <span>Bloodstained / Filthy / Mismatched Hygiene vs. Role (-22%)</span>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <div class="det-footer-actions">
+      <button type="button" class="btn btn-primary btn-sm" id="btn-done-frg">Done</button>
+    </div>
+  </div>
+</div>
