@@ -257,6 +257,18 @@ export function evaluateDemolitionScenario(rawState?: AnyRecord | null, environm
 export function buildDemolitionBlastWoundSpec(rawState?: AnyRecord | null, environment?: AnyRecord | null, isPremature?: boolean): AnyRecord;
 export function resolveDemolitionRoll(rawState?: AnyRecord | null, rawRoll?: number | null, environment?: AnyRecord | null, rng?: () => number): AnyRecord;
 export function applyDemolitionOutcomeToCombatant(combatant: AnyRecord, rawState: AnyRecord, outcome?: AnyRecord | null, environment?: AnyRecord | null): AnyRecord | null;
+export const EVA_MODES: AnyRecord;
+export const EVA_SUIT_PRESETS: AnyRecord;
+export const EVA_EXERTION_LEVELS: AnyRecord;
+export const EVA_REPAIR_TOOLS: AnyRecord;
+export const EVA_LIGHT_THERMAL: AnyRecord;
+export const EVA_SCENARIO_PRESETS: AnyRecord;
+export function createDefaultEvaState(): AnyRecord;
+export function normalizeEvaState(raw?: AnyRecord | null): AnyRecord;
+export function buildEvaPullFromScene(prevState: AnyRecord | null, astronaut: AnyRecord | null, db?: AnyRecord | null): AnyRecord;
+export function evaluateEvaScenario(rawState?: AnyRecord | null): AnyRecord;
+export function resolveEvaRoll(rawState?: AnyRecord | null, rawRoll?: number | null, rng?: () => number): AnyRecord;
+export function applyEvaOutcomeToCombatant(combatant: AnyRecord, rawState: AnyRecord, outcome?: AnyRecord | null): AnyRecord | null;
 
 // --- Vehicles, Powertrain, Ordnance & Chase ---
 export function getVehicleArchetype(key: string): AnyRecord;

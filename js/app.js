@@ -24,6 +24,7 @@ import { bindAirborneModalEvents } from './app/modals-airborne.js';
 import { bindAnimalHandlingModalEvents } from './app/modals-animal-handling.js';
 import { bindEodModalEvents } from './app/modals-eod.js';
 import { bindDemolitionModalEvents } from './app/modals-demolition.js';
+import { bindEvaModalEvents } from './app/modals-eva.js';
 import { bindBreachingModalEvents } from './app/modals-breaching.js';
 import { bindTrackingModalEvents } from './app/modals-tracking.js';
 import { bindForensicsModalEvents } from './app/modals-forensics.js';
@@ -163,6 +164,7 @@ async function init() {
         'partials/modals/skills/animal-handling.html',
         'partials/modals/skills/eod.html',
         'partials/modals/skills/demolition.html',
+        'partials/modals/skills/eva.html',
         'partials/modals/skills/breaching.html',
         'partials/modals/skills/tracking.html',
         'partials/modals/skills/forensics.html',
@@ -210,6 +212,7 @@ async function init() {
   bindAnimalHandlingModalEvents();
   bindEodModalEvents();
   bindDemolitionModalEvents();
+  bindEvaModalEvents();
   bindBreachingModalEvents();
   bindTrackingModalEvents();
   bindForensicsModalEvents();

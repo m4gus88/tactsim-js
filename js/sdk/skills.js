@@ -1,5 +1,5 @@
 /**
- * All 33 Standalone Tactical, Cyber, Security, Sleight, Surveillance, Diving, Airborne, Animal Handling, Demolition, Clinical, Fieldcraft, Survival & Social Skill Solvers + Appearance SDK.
+ * All 34 Standalone Tactical, Cyber, Security, Sleight, Surveillance, Diving, Airborne, Animal Handling, Demolition, Zero-G EVA, Clinical, Fieldcraft, Survival & Social Skill Solvers + Appearance SDK.
  */
 
 export * from '../generic-skill.js';
@@ -20,6 +20,7 @@ export * from '../airborne.js';
 export * from '../animal-handling.js';
 export * from '../eod.js';
 export * from '../demolition.js';
+export * from '../eva.js';
 export * from '../breaching.js';
 export * from '../tracking.js';
 export * from '../forensics.js';

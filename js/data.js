@@ -53,6 +53,7 @@ import { normalizeAirborneState } from './airborne.js';
 import { normalizeAnimalHandlingState } from './animal-handling.js';
 import { normalizeEodState } from './eod.js';
 import { normalizeDemolitionState } from './demolition.js';
+import { normalizeEvaState } from './eva.js';
 import { normalizeBreachingState } from './breaching.js';
 import { normalizeTrackingState } from './tracking.js';
 import { normalizeForensicsState } from './forensics.js';
@@ -659,6 +660,7 @@ function normalizeDatabase(parsed) {
   merged.animalHandlingCalc = normalizeAnimalHandlingState(merged.animalHandlingCalc);
   merged.eodCalc = normalizeEodState(merged.eodCalc);
   merged.demolitionCalc = normalizeDemolitionState(merged.demolitionCalc);
+  merged.evaCalc = normalizeEvaState(merged.evaCalc);
   merged.breachingCalc = normalizeBreachingState(merged.breachingCalc);
   merged.trackingCalc = normalizeTrackingState(merged.trackingCalc);
   merged.forensicsCalc = normalizeForensicsState(merged.forensicsCalc);

@@ -1,0 +1,177 @@
+<div class="modal-backdrop hidden" id="eva-modal">
+  <div class="modal-window modal-detection">
+    <div class="modal-header">
+      <div class="inv-header-title">
+        <h3>Zero-G EVA, Thruster Δv &amp; Hull Breach Repair</h3>
+        <span class="badge" id="eva-verdict-badge">Nominal EVA Plan</span>
+      </div>
+      <div class="det-header-tools">
+        <button type="button" class="btn btn-tiny" id="btn-eva-pull-scene" title="Pull Active Astronaut Skill, Agility, Body+Kit Mass, EVA Suit PPE &amp; Ambient Pressure">Pull Astronaut &amp; Env</button>
+        <button type="button" class="btn btn-tiny" id="btn-eva-apply-med" title="Apply EVA Exertion, Thermal Soak, CO2 Hypercapnia, Vacuum Ebullism or Hull Impact to selected combatant">Apply → Medical</button>
+        <button type="button" class="btn btn-tiny" id="btn-eva-reset" title="Reset EVA inputs to defaults">Reset</button>
+        <button type="button" class="btn btn-sm" id="btn-close-eva">✕</button>
+      </div>
+    </div>
+
+    <div class="det-modal-body">
+      <div class="dm-ai-box skill-ai-box" id="eva-ai-box">
+        <div class="dm-ai-header">
+          <span class="dm-ai-title">AI Orbital / Hull Breach Scenario Autofill (Gemini)</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="badge dm-ai-key-badge" id="eva-ai-key-status">API Key Needed</span>
+            <button type="button" class="btn btn-tiny" id="btn-eva-ai-settings">API Settings</button>
+          </div>
+        </div>
+        <div class="dm-ai-query-row">
+          <input type="text" id="eva-ai-query" placeholder="Describe orbital scenario (e.g., cargo bay blown open by railgun slug, untethered astronaut spinning off rotating station)..." />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-eva-ai-fill">Autofill EVA</button>
+        </div>
+        <div class="dm-ai-settings hidden" id="eva-ai-settings">
+          <div class="dm-ai-settings-grid">
+            <input type="password" id="eva-ai-key-input" placeholder="Paste Gemini API key (shared with Data Manager, stored locally)..." autocomplete="off" />
+            <input type="text" id="eva-ai-model-input" list="eva-ai-model-list" value="gemini-2.5-flash" placeholder="Gemini Model ID" />
+            <datalist id="eva-ai-model-list">
+              <option value="gemini-2.5-flash"></option>
+              <option value="gemini-2.5-pro"></option>
+              <option value="gemini-2.5-flash-lite"></option>
+            </datalist>
+          </div>
+          <div class="dm-ai-settings-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-eva-ai-save-cfg">Save Settings</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-eva-ai-clear-cfg">Clear Key</button>
+            <span class="muted-text" style="font-size:0.72rem;">Shares the same local browser Gemini API key as Data Manager.</span>
+          </div>
+        </div>
+        <div class="dm-ai-status hidden" id="eva-ai-status"></div>
+      </div>
+
+      <div class="lock-progress-strip">
+        <div class="lock-prog-top">
+          <span class="lock-prog-label" id="eva-scene-label">—</span>
+          <span class="lock-prog-flags" id="eva-mode-flag">Hull Breach</span>
+        </div>
+        <div class="hw-vehicle-note muted-text" id="eva-scene-note">—</div>
+      </div>
+
+      <div class="det-results-grid">
+        <div class="det-out-card">
+          <div class="det-out-title">Decompression &amp; Life Support</div>
+          <div class="det-out-primary" id="eva-out-decomp">—</div>
+          <div class="det-out-sub" id="eva-out-life">—</div>
+          <div class="det-out-detail" id="eva-out-suction">—</div>
+        </div>
+        <div class="det-out-card">
+          <div class="det-out-title">Thruster Δv &amp; Spin Arrest</div>
+          <div class="det-out-primary" id="eva-out-dv">—</div>
+          <div class="det-out-sub" id="eva-out-dv-sub">—</div>
+          <div class="det-out-detail" id="eva-out-warnings">—</div>
+        </div>
+        <div class="det-out-card det-out-combined">
+          <div class="det-out-title">Resolve EVA / Breach Check (d100)</div>
+          <div class="det-out-primary" id="eva-out-pct">—</div>
+          <div class="det-out-sub" id="eva-out-factors">—</div>
+          <div class="det-roll-bar">
+            <input type="number" id="eva-d100-input" min="1" max="100" step="1" placeholder="d100" title="Optional manual d100 roll (leave blank for random)" />
+            <button type="button" class="btn btn-primary btn-tiny" id="btn-eva-roll">Execute EVA</button>
+          </div>
+          <div class="det-out-detail" id="eva-out-roll-result">Resolves Seal/Transfer Success, Partial Leak/Overshoot, or Vacuum Ebullism / Hull Impact.</div>
+        </div>
+      </div>
+
+      <div class="det-inputs-grid">
+        <div class="input-group-box">
+          <div class="group-title">EVA Mission, Spacesuit &amp; Conditions</div>
+          <div class="form-row">
+            <label for="eva-preset">Scenario Preset</label>
+            <select id="eva-preset"></select>
+          </div>
+          <div class="form-row">
+            <label for="eva-scene-name">Operation Label</label>
+            <input type="text" id="eva-scene-name" placeholder="e.g., Deck-2 Hull Puncture" />
+          </div>
+          <div class="form-row">
+            <label for="eva-mode">EVA Operation Mode</label>
+            <select id="eva-mode"></select>
+          </div>
+          <div class="form-row">
+            <label for="eva-suit">Spacesuit &amp; Life-Support Rig</label>
+            <select id="eva-suit"></select>
+          </div>
+          <div class="form-row">
+            <label for="eva-exertion">Exertion &amp; Metabolic Burn</label>
+            <select id="eva-exertion"></select>
+          </div>
+          <div class="form-row">
+            <label for="eva-tools">Patch / EVA Tool Kit</label>
+            <select id="eva-tools"></select>
+          </div>
+          <div class="form-row">
+            <label for="eva-env">Orbital Lighting &amp; Thermal State</label>
+            <select id="eva-env"></select>
+          </div>
+          <div class="form-row">
+            <label for="eva-elapsed-min">Prior EVA Elapsed Time (min)</label>
+            <input type="number" id="eva-elapsed-min" min="0" max="1440" step="5" value="5" />
+          </div>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="eva-tethered" checked />
+            <span>Safety Tether / Mag-Boots Secured (+10%, Prevents Adrift Loss)</span>
+          </label>
+        </div>
+
+        <div class="input-group-box">
+          <div class="group-title">Astronaut, Decompression &amp; Δv Parameters</div>
+          <div class="form-row">
+            <label for="eva-skill">EVA / Zero-G Engineering Skill (1–10)</label>
+            <input type="number" id="eva-skill" min="1" max="10" step="0.5" value="6" />
+          </div>
+          <div class="form-row">
+            <label for="eva-agility">Astronaut Agility / Vestibular (1–10)</label>
+            <input type="number" id="eva-agility" min="1" max="10" step="0.5" value="5" />
+          </div>
+          <div class="form-row">
+            <label for="eva-task-sec">Base Patch / Work Duration (s)</label>
+            <input type="number" id="eva-task-sec" min="2" max="3600" step="1" value="35" />
+          </div>
+          <div class="form-row" id="eva-vol-row">
+            <label for="eva-cabin-vol">Compartment / Suit Air Volume V (m³)</label>
+            <input type="number" id="eva-cabin-vol" min="0.05" max="5000" step="0.5" value="48" />
+          </div>
+          <div class="form-row" id="eva-breach-row">
+            <label for="eva-breach-area">Hull / Suit Puncture Area A (cm²)</label>
+            <input type="number" id="eva-breach-area" min="0" max="20000" step="1" value="45" />
+          </div>
+          <div class="form-row" id="eva-press-row">
+            <label for="eva-start-press">Initial Pressure P₀ (hPa, Sea Level 1013)</label>
+            <input type="number" id="eva-start-press" min="0" max="1500" step="10" value="1013" />
+          </div>
+          <div class="form-row" id="eva-dist-row">
+            <label for="eva-transfer-dist">Zero-G Transfer Distance (m)</label>
+            <input type="number" id="eva-transfer-dist" min="0" max="2000" step="1" value="0" />
+          </div>
+          <div class="form-row" id="eva-time-row">
+            <label for="eva-transfer-time">Allowed Transfer Window (s)</label>
+            <input type="number" id="eva-transfer-time" min="2" max="1800" step="1" value="30" />
+          </div>
+          <div class="form-row" id="eva-drift-row">
+            <label for="eva-rel-drift">Initial Relative Drift Velocity (m/s)</label>
+            <input type="number" id="eva-rel-drift" min="0" max="40" step="0.1" value="0" />
+          </div>
+          <div class="form-row" id="eva-tumble-row">
+            <label for="eva-tumble-rpm">Uncontrolled Spin / Tumble Rate (RPM)</label>
+            <input type="number" id="eva-tumble-rpm" min="0" max="120" step="1" value="0" />
+          </div>
+          <div class="form-row" id="eva-dv-row">
+            <label for="eva-dv-budget">Thruster Propellant Δv Budget (m/s)</label>
+            <input type="number" id="eva-dv-budget" min="0" max="200" step="1" value="0" />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="det-footer-actions">
+      <span class="muted-text" id="eva-med-feedback" style="margin-right:auto; font-size:0.76rem;"></span>
+      <button type="button" class="btn btn-primary btn-sm" id="btn-done-eva">Done</button>
+    </div>
+  </div>
+</div>

@@ -3936,6 +3936,110 @@ export async function queryGeminiForDemolition({ apiKey, model, query, fetchImpl
   };
 }
 
+export async function queryGeminiForEva({ apiKey, model, query, fetchImpl }) {
+  const schema = {
+    type: 'OBJECT',
+    required: [
+      'sceneName',
+      'mode',
+      'suit',
+      'exertion',
+      'toolKit',
+      'environmentKey',
+      'cabinVolumeM3',
+      'breachAreaCm2',
+      'startPressureHpa',
+      'taskDurationSec',
+      'transferDistM',
+      'transferTimeSec',
+      'relDriftMs',
+      'tumbleRpm',
+      'deltaVBudgetMs',
+      'tethered',
+      'notes'
+    ],
+    properties: {
+      sceneName: { type: 'STRING', description: 'Short label for the orbital EVA or decompression incident' },
+      mode: {
+        type: 'STRING',
+        enum: ['hull_breach_repair', 'eva_maneuver', 'suit_breach_survival', 'external_docking_ops'],
+        description: 'Primary EVA mode'
+      },
+      suit: {
+        type: 'STRING',
+        enum: ['unsuited_shirt_sleeve', 'iva_pressure_suit', 'modern_emu_eva', 'scifi_mcp_biosuit', 'heavy_power_eva'],
+        description: 'Spacesuit / life-support architecture'
+      },
+      exertion: {
+        type: 'STRING',
+        enum: ['rest_drift', 'moderate_work', 'heavy_wrenching', 'panic_sprint'],
+        description: 'Astronaut exertion level'
+      },
+      toolKit: {
+        type: 'STRING',
+        enum: ['improvised_tape', 'standard_eva_kit', 'quick_foam_patch', 'plasma_weld_rig'],
+        description: 'Available EVA repair tool kit'
+      },
+      environmentKey: {
+        type: 'STRING',
+        enum: ['nominal_lit', 'harsh_solar_glare', 'orbital_eclipse_dark', 'micrometeor_debris'],
+        description: 'Orbital lighting, thermal, and debris condition'
+      },
+      cabinVolumeM3: { type: 'NUMBER', description: 'Pressurized compartment or suit volume in m³ (0.05 to 5000)' },
+      breachAreaCm2: { type: 'NUMBER', description: 'Hull or suit puncture area in cm² (0 to 20000)' },
+      startPressureHpa: { type: 'NUMBER', description: 'Initial cabin/suit pressure in hPa (0 to 1500, sea level 1013)' },
+      taskDurationSec: { type: 'NUMBER', description: 'Base patch or EVA work duration in seconds (2 to 3600)' },
+      transferDistM: { type: 'NUMBER', description: 'Zero-G transfer distance in meters (0 to 2000)' },
+      transferTimeSec: { type: 'NUMBER', description: 'Transfer time window in seconds (2 to 1800)' },
+      relDriftMs: { type: 'NUMBER', description: 'Initial relative drift speed in m/s (0 to 40)' },
+      tumbleRpm: { type: 'NUMBER', description: 'Uncontrolled spin / tumble rate in RPM (0 to 120)' },
+      deltaVBudgetMs: { type: 'NUMBER', description: 'Available thruster Δv budget in m/s (0 to 200)' },
+      tethered: { type: 'BOOLEAN', description: 'True if safety tether or mag-boots are attached' },
+      notes: { type: 'STRING', description: 'Brief 1-2 sentence orbital flight-dynamics or decompression summary.' }
+    }
+  };
+
+  const systemText = [
+    'You are an orbital flight director and spacecraft life-support engineer populating a realistic Zero-G EVA & Hull Breach Repair solver.',
+    'Given any described hull puncture, untethered thruster transfer, tumbling astronaut rescue, or exterior repair, estimate realistic compartment volume, breach area (cm²), cabin pressure, thruster Δv, tumble RPM, suit class, and orbital conditions.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  const notes = String(parsed?.notes || '').trim().slice(0, 320);
+  return {
+    eva: {
+      sceneName: String(parsed?.sceneName || cleanQuery).trim().slice(0, 96),
+      mode: cleanEnum(parsed?.mode, ['hull_breach_repair', 'eva_maneuver', 'suit_breach_survival', 'external_docking_ops'], 'hull_breach_repair'),
+      suit: cleanEnum(parsed?.suit, ['unsuited_shirt_sleeve', 'iva_pressure_suit', 'modern_emu_eva', 'scifi_mcp_biosuit', 'heavy_power_eva'], 'modern_emu_eva'),
+      exertion: cleanEnum(parsed?.exertion, ['rest_drift', 'moderate_work', 'heavy_wrenching', 'panic_sprint'], 'moderate_work'),
+      toolKit: cleanEnum(parsed?.toolKit, ['improvised_tape', 'standard_eva_kit', 'quick_foam_patch', 'plasma_weld_rig'], 'standard_eva_kit'),
+      environmentKey: cleanEnum(parsed?.environmentKey, ['nominal_lit', 'harsh_solar_glare', 'orbital_eclipse_dark', 'micrometeor_debris'], 'nominal_lit'),
+      cabinVolumeM3: cleanNum(parsed?.cabinVolumeM3, 0.05, 5000, 48, 2),
+      breachAreaCm2: cleanNum(parsed?.breachAreaCm2, 0, 20000, 30, 2),
+      startPressureHpa: cleanNum(parsed?.startPressureHpa, 0, 1500, 1013, 1),
+      taskDurationSec: cleanNum(parsed?.taskDurationSec, 2, 3600, 35, 1),
+      transferDistM: cleanNum(parsed?.transferDistM, 0, 2000, 20, 1),
+      transferTimeSec: cleanNum(parsed?.transferTimeSec, 2, 1800, 25, 1),
+      relDriftMs: cleanNum(parsed?.relDriftMs, 0, 40, 0.5, 2),
+      tumbleRpm: cleanNum(parsed?.tumbleRpm, 0, 120, 0, 1),
+      deltaVBudgetMs: cleanNum(parsed?.deltaVBudgetMs, 0, 200, 12, 1),
+      tethered: Boolean(parsed?.tethered),
+      notes
+    },
+    notes,
+    model: chosenModel
+  };
+}
+
 
 
 

@@ -108,6 +108,11 @@ export {
   renderDemolitionAiState
 } from './ui/modals-demolition.js';
 export {
+  readEvaModalInputs,
+  renderEvaModal,
+  renderEvaAiState
+} from './ui/modals-eva.js';
+export {
   readBreachingModalInputs,
   renderBreachingModal,
   renderBreachingAiState

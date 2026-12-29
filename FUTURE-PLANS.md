@@ -86,5 +86,5 @@ Planned standalone skill solvers for `tactsim-js`, each grounded in real-world p
 - [x] Disguise, Forgery & Document Counterfeiting
 - [x] Animal Handling, Horsemanship & Mounted Control
 - [x] Large-Scale Structural Demolition
-- [ ] Zero-G EVA & Hull Breach Repair
+- [x] Zero-G EVA & Hull Breach Repair
 - [x] Clinical Medicine, Trauma Surgery & Skill-Gated Field First Aid

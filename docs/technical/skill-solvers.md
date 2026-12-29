@@ -125,6 +125,15 @@
 
 ---
 
+## 7c. Zero-G EVA & Hull Breach Repair (`js/eva.js`)
+* **Orbital Mechanics & Sonic Decompression (`evaluateEvaScenario`, `buildEvaPullFromScene`)**:
+  * *Thruster $\Delta v$ & Spin Arrest:* Computes transfer burn $\Delta v_{\text{trans}} = 2(d/t) + v_{\text{rel}}$ and spin-arrest $\Delta v_{\text{spin}} = (I\omega)/(m_{\text{tot}} r_{\text{thr}})$ ($I = \frac{1}{12}m_{\text{tot}} L^2$, $r_{\text{thr}} = 0.35\;\text{m}$) against `deltaVBudgetMs` (`-42%` when propellant exhausted untethered; vestibular tumble penalty `>= 15 RPM` / `>= 60 RPM`).
+  * *Sonic Choked-Flow Decompression:* Models $P(t) = P_0 e^{-t/\tau}$ with $\tau = V / (C_d A c^*)$ ($C_d = 0.65$, $c^* = 235.6\;\text{m/s}$), exact hypoxia ($t_{250} = \tau\ln(P_0/250)$) and Armstrong limit ($t_{62.5} = \tau\ln(P_0/62.5)$) windows, and breach suction force $F_{\text{suct}} = P_0 A$.
+  * *Spacesuit $\text{O}_2$ & $\text{CO}_2$ Scrubber:* Scales suit endurance across `EVA_SUIT_PRESETS` and `EVA_EXERTION_LEVELS` (`0.6×–2.6×` burn), flagging `o2Depleted` and `co2Toxicity`.
+* **Resolution & Vacuum Ebullism Integration (`resolveEvaRoll`, `applyEvaOutcomeToCombatant`)**: Resolves `d100` into `textbook_eva`, `clean_ops`, `partial_snag`, or `critical_eva_emergency`, committing exertion fatigue, thermal drift, hypercapnia, `vacuum_ebullism` (`js/conditions.js`), `hypoxiaPoisonLoad`, `pneumoSeverity`, or Zero-G hull-collision blunt trauma straight onto `combatant.medical`, plus `queryGeminiForEva()` in `js/ai-fill.js`.
+
+---
+
 ## 8. Mechanical, Ballistic & Explosive Breaching (`js/breaching.js`) & Dynamic Cover (`js/cover-damage.js`)
 * **Door Swing Mechanics, Method Gates & Energy Budgets (`evaluateBreachingScenario`, `computeBarrierStrengthJ`)**: Derives structural shear budgets from `COVER_MATERIALS[material]` (`ryieldMpa`), `thicknessMm`, and `OBS_LOCK_PRESETS` (`none`, `latch`, `deadbolt`, `security_3pt`, `barricaded`). Enforces real *Inswing* vs. *Outswing* (`ramMult = 0.22`) frame-stop blocks against battering rams while supporting `halligan_pry`, `bolt_cutters`, `shotgun_frangible` (`45°` standoff vs. perpendicular spall risk), and water-tamped linear charges (`det_cord_strip`, `water_impulse_charge` `2.1x` boost), plus stack blast evaluation via `computeBlastOverpressureKpa()` (`js/explosives.js`), back-spall/blast trauma via `buildBreachTraumaSpec()`, and **Gemini AI Barrier Autofill** (`queryGeminiForBreaching()` in `js/ai-fill.js`).
 * **Unified Dynamic / Destroyable Cover (`js/cover-damage.js`)**: Adds persistent `obsKind` (`wall`/`door`), `doorSwing`, `lockState`, `integrityPct` (`0–100%`), `doorOpen`, `breached`, and localized `breachGaps` (`[t0, t1]` openings) onto `db.map.obstacles[]`. Enforced uniformly across `intersectObstacleRay()` (`js/map/geometry.js`), movement (`js/movement.js`), blast diffraction & grenade bounce (`js/explosives.js`), and downwind smoke blocking (`js/visibility.js`), updating dynamically from Breaching actions, gunfire energy wear (`applyBallisticDamageToObstacle`), and explosive detonations (`applyBlastDamageToObstacles`).

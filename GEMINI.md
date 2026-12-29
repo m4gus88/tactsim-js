@@ -43,7 +43,7 @@ tactsim-js/
 │       ├── survival.html         # Survival Metabolism, Hydration, Sleep & Extreme Climate modal (with Gemini Nutrition Lookup)
 │       ├── atmosphere.html       # Environment & Atmosphere modal
 │       ├── magic.html            # Fantasy / Alchemy Spellcasting modal (gated by `enabledFeatures.fantasyRules`)
-│       └── skills/               # Standalone skill-solver modals (generic-skill.html, detection.html, sleight.html, surveillance.html, lockpicking.html, hotwiring.html, comms.html, hacking.html, security-bypass.html, clinical-medicine.html, climbing.html, swimming.html, diving.html, airborne.html, animal-handling.html, eod.html, demolition.html, breaching.html, tracking.html, forensics.html, firestarting.html, hunting.html, fishing.html, gathering.html, water-sourcing.html, shelter.html, navigation.html, crafting.html, negotiation.html, deception.html, forgery.html, coercion.html, interrogation.html)
+│       └── skills/               # Standalone skill-solver modals (generic-skill.html, detection.html, sleight.html, surveillance.html, lockpicking.html, hotwiring.html, comms.html, hacking.html, security-bypass.html, clinical-medicine.html, climbing.html, swimming.html, diving.html, airborne.html, animal-handling.html, eod.html, demolition.html, eva.html, breaching.html, tracking.html, forensics.html, firestarting.html, hunting.html, fishing.html, gathering.html, water-sourcing.html, shelter.html, navigation.html, crafting.html, negotiation.html, deception.html, forgery.html, coercion.html, interrogation.html)
 ├── assets/
 │   └── silhouettes/              # Subdirectories by species (human/, canine/, feline/, boar/, bear/, deer/, horse/) with 8 directional SVGs per pose (shooter, melee-1h/2h/shield, crouched-melee, standing, prone, reared)
 ├── css/                          # Modular dark tactical stylesheets (#12161b bg, #1b2128 panels, #d99b38 amber)
@@ -97,6 +97,7 @@ tactsim-js/
     ├── animal-handling.js        # Standalone Animal Handling, Horsemanship, Working K9 & Mounted Control solver (startle dB, load ratio, jumps, unhorsing fall trauma & dismount + Gemini AI Autofill)
     ├── eod.js                    # Standalone EOD, Booby-Trap Disarming & Explosive Rigging solver (with Gemini AI Ordnance Autofill + Blast/Map integration)
     ├── demolition.js             # Standalone Large-Scale Structural Demolition Engineering solver — FM 5-250 concrete/steel/timber/building collapse, MSD & Map/Medical blast (with Gemini AI Autofill)
+    ├── eva.js                    # Standalone Zero-G EVA & Hull Breach Repair solver — thruster Δv, spin arrest, suit O2/CO2, P(t)=P0*e^(-t/tau) decompression & vacuum_ebullism integration (with Gemini AI Autofill)
     ├── breaching.js              # Standalone Mechanical, Ballistic & Explosive Breaching solver (integrated with cover-damage.js & Gemini AI Barrier Autofill)
     ├── tracking.js               # Standalone Field Tracking, Ground Pressure (kPa), Substrate Decay & Bleed Trail solver (with Gemini AI Trail Autofill)
     ├── forensics.js              # Standalone Crime-Scene Forensics, Ballistic Reconstruction, Spatter Vector & PMI solver (with Gemini AI Scene Autofill)
