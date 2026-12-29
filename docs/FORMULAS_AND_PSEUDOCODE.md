@@ -15,7 +15,7 @@
 8. [Medical Physiology, Thermoregulation, Survival, Conditions & Hazards](#8-medical-physiology-thermoregulation-survival-conditions--hazards)
 9. [Visibility, Optics & Advected Smoke Plumes](#9-visibility-optics--advected-smoke-plumes)
 10. [Vehicle Dynamics, Crashes & Heavy Anti-Armor Ballistics](#10-vehicle-dynamics-crashes--heavy-anti-armor-ballistics)
-11. [Standalone Skill Solvers (All 31 Solvers + Appearance/Hygiene)](#11-standalone-skill-solvers-all-31-solvers--appearancehygiene)
+11. [Standalone Skill Solvers (All 32 Solvers + Appearance/Hygiene)](#11-standalone-skill-solvers-all-32-solvers--appearancehygiene)
 12. [Multi-Genre Rules, Low-G/Vacuum, Sci-Fi Shields, Magic & Mounts](#12-multi-genre-rules-low-gvacuum-sci-fi-shields-magic--mounts)
 
 ---
@@ -704,12 +704,12 @@ SSF = (trackWidth / (2 * cgHeight)) * suspSsfMult
 
 ---
 
-## 11. Standalone Skill Solvers (All 31 Solvers + Appearance/Hygiene)
+## 11. Standalone Skill Solvers (All 32 Solvers + Appearance/Hygiene)
 
 ### 11.1 Universal Architecture Pattern
-All 31 solvers share a zero-DOM functional pipeline that maps cleanly to any game or mod:
+All 32 solvers share a zero-DOM functional pipeline that maps cleanly to any game or mod:
 ```text
-// 3 reusable probability templates used across all 31 solvers:
+// 3 reusable probability templates used across all 32 solvers:
 // Template A (Time-Window x Skill Cap — lockpicking, hotwiring, detection):
 P_success = 100 * (1 - exp(-t_window / T_expected)) * (1 / (1 + exp(k * (diff - effSkill - offset))))
 
@@ -763,6 +763,9 @@ P_success = clamp(basePct + k * (effSkill - diffScore) + envMods, lo, hi)
 6c. **Parachuting, HALO/HAHO, BASE & Paragliding (`js/airborne.js`):**
    * *Aerodynamics & Wind Drift:* Wing loading $W_L = (m_{\text{body}} + m_{\text{kit}} + m_{\text{rig}})/A$ scales sink/airspeed by $\sqrt{W_L/W_{L,\text{ref}}}$; freefall terminal speed scales by $1/\sqrt{e^{-z/8500}}$; exit temperature $T_0 - 6.5(z/1000)$ with hypoxia gate `> 4000 m` without $\text{O}_2$; canopy glide reach integrates ground speed $(v_{\text{air}} \pm v_{\text{wind,aloft}})$ over `openAltM / sinkMs`.
    * *Reserve Gate & PLF Impact:* Cutaway + reserve requires `mode.hasReserve && openAltM >= 220 m`; touchdown vertical & horizontal speed maps to equivalent drop height $h_{\text{eq}} = (v_z^2 + k\,v_h^2)/(2g)$ evaluated via `evaluateFallImpact()` (`js/climbing.js`) and committed to `js/medical.js`.
+6d. **Animal Handling, Horsemanship & Mounted Control (`js/animal-handling.js`):**
+   * *Startle & Load Kinematics:* Effective startle penalty `round(((stim.startlePenPct + preyAdd) * sp.startleMult) / max(0.4, tr.noiseResist))` + bloodstain odor (`12%` non-war prey / `8%` non-war predator) + animal wound (`22%`); load ratio `100*(riderBodyKg + riderKitKg)/mountMassKg` penalizes `min(30, round((loadPct - 20)*1.8))` above `20%`; jump clearance penalizes `jumpHeightM / maxJumpM > 0.85` (and `+14%` refusal if speed `< 5 m/s`). `controlPct = clamp(60 + 6.8*(sk - 5) + tr.modPct + seatMod + footingMod - rawStartlePen - bloodPen - woundPen - overloadPen - speedPen - jumpPen, 4, 97)`.
+   * *Unhorsing Trauma & Dismount:* Thrown equivalent drop height $h_{\text{eq}} = \max(1.1,\ h_{\text{saddle}} + 0.28 v^2 / (2g) + 0.45 h_{\text{jump}})$ evaluated via `evaluateFallImpact()` (`js/climbing.js`); `applyAnimalOutcomeToCombatant()` clears `mountId = null`, forces `Prone`, and commits fall fractures or defensive hoof-kick / bite trauma to `js/medical.js`.
 7. **EOD, Booby-Trap Disarming & Explosive Rigging (`js/eod.js`):**
    * Fine-motor score penalizes high HR (`>105`), shivering (`<36.2 °C`), fatigue, 1-arm, and bomb-suit dexterity (`-1.8`); tension-release wire hard-traps direct cuts; `diagnosticPct` unlocks anti-handling detection at `>= 45%`. Delegates blast/evac radii to Kinney–Graham (§5.2). Template C (`64 + 8.5*(FM - diff)`); snag tightens `triggerToleranceMm *= 0.72`; misfire emits blast/frag/hand-amputation `woundSpec`.
 8. **Mechanical, Ballistic & Explosive Breaching (`js/breaching.js`):**

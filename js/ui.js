@@ -93,6 +93,11 @@ export {
   renderAirborneAiState
 } from './ui/modals-airborne.js';
 export {
+  readAnimalHandlingModalInputs,
+  renderAnimalHandlingModal,
+  renderAnimalHandlingAiState
+} from './ui/modals-animal-handling.js';
+export {
   readEodModalInputs,
   renderEodModal,
   renderEodAiState

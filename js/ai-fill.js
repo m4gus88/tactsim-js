@@ -3740,6 +3740,101 @@ export async function queryGeminiForForgery({ apiKey, model = DEFAULT_AI_MODEL, 
   };
 }
 
+/**
+ * Query Gemini to estimate realistic Animal Handling, Horsemanship, K9 Command, or Wild Beast
+ * encounter parameters (mode, species, training tier, startle stimulus, tack, footing, speed, jump height).
+ */
+export async function queryGeminiForAnimalHandling({ apiKey, model = DEFAULT_AI_MODEL, query, fetchImpl = fetch }) {
+  const schema = {
+    type: 'OBJECT',
+    required: [
+      'sceneName',
+      'mode',
+      'species',
+      'training',
+      'stimulus',
+      'tack',
+      'footing',
+      'speedMs',
+      'jumpHeightM',
+      'animalWounded',
+      'notes'
+    ],
+    properties: {
+      sceneName: { type: 'STRING', description: 'Short label for the riding or animal handling encounter' },
+      mode: {
+        type: 'STRING',
+        enum: ['mounted_control', 'mounted_jump_terrain', 'working_k9_command', 'calm_tame_encounter'],
+        description: 'Primary animal handling or riding mode'
+      },
+      species: {
+        type: 'STRING',
+        enum: ['riding_horse', 'destrier_warhorse', 'pack_mule_pony', 'working_k9', 'guard_hound', 'wild_beast'],
+        description: 'Closest animal species archetype'
+      },
+      training: {
+        type: 'STRING',
+        enum: ['unbroken_wild', 'green_skittish', 'trail_domestic', 'cavalry_warhorse', 'elite_working_k9'],
+        description: 'Conditioning and obedience tier'
+      },
+      stimulus: {
+        type: 'STRING',
+        enum: ['none_calm', 'sudden_spook', 'crowd_shouts', 'fire_smoke_blood', 'predator_close', 'gunfire_close', 'blast_explosion'],
+        description: 'Primary acoustic or sensory startle stimulus'
+      },
+      tack: {
+        type: 'STRING',
+        enum: ['bareback_none', 'english_light', 'western_cavalry', 'knight_war_saddle'],
+        description: 'Saddle and harness security tier'
+      },
+      footing: {
+        type: 'STRING',
+        enum: ['firm_turf_dirt', 'paved_cobble', 'deep_mud_brush', 'steep_rocky', 'ice_snow'],
+        description: 'Ground surface traction'
+      },
+      speedMs: { type: 'NUMBER', description: 'Mount speed in m/s (0 to 20, gallop ~12)' },
+      jumpHeightM: { type: 'NUMBER', description: 'Obstacle jump height in meters (0 to 2.5)' },
+      animalWounded: { type: 'BOOLEAN', description: 'True if the animal is wounded or in acute pain' },
+      notes: { type: 'STRING', description: 'Brief 1-2 sentence ethology or horsemanship assessment.' }
+    }
+  };
+
+  const systemText = [
+    'You are an equestrian cavalry instructor, working-K9 trainer, and wildlife ethologist populating a realistic Animal Handling & Mounted Control solver.',
+    'Given any described mounted gunfire, obstacle jump, K9 recall, or wild animal encounter, estimate realistic mode, species, training tier, startle stimulus, tack, footing, speed, and jump height.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  const notes = String(parsed?.notes || '').trim().slice(0, 320);
+  return {
+    animalHandling: {
+      sceneName: String(parsed?.sceneName || cleanQuery).trim().slice(0, 96),
+      mode: cleanEnum(parsed?.mode, ['mounted_control', 'mounted_jump_terrain', 'working_k9_command', 'calm_tame_encounter'], 'mounted_control'),
+      species: cleanEnum(parsed?.species, ['riding_horse', 'destrier_warhorse', 'pack_mule_pony', 'working_k9', 'guard_hound', 'wild_beast'], 'riding_horse'),
+      training: cleanEnum(parsed?.training, ['unbroken_wild', 'green_skittish', 'trail_domestic', 'cavalry_warhorse', 'elite_working_k9'], 'trail_domestic'),
+      stimulus: cleanEnum(parsed?.stimulus, ['none_calm', 'sudden_spook', 'crowd_shouts', 'fire_smoke_blood', 'predator_close', 'gunfire_close', 'blast_explosion'], 'sudden_spook'),
+      tack: cleanEnum(parsed?.tack, ['bareback_none', 'english_light', 'western_cavalry', 'knight_war_saddle'], 'western_cavalry'),
+      footing: cleanEnum(parsed?.footing, ['firm_turf_dirt', 'paved_cobble', 'deep_mud_brush', 'steep_rocky', 'ice_snow'], 'firm_turf_dirt'),
+      speedMs: cleanNum(parsed?.speedMs, 0, 20, 6.0, 1),
+      jumpHeightM: cleanNum(parsed?.jumpHeightM, 0, 2.5, 0, 2),
+      animalWounded: Boolean(parsed?.animalWounded),
+      notes
+    },
+    notes,
+    model: chosenModel
+  };
+}
+
+
 
 
 

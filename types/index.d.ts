@@ -221,6 +221,17 @@ export function buildForgeryPullFromScene(prevState: AnyRecord | null, actor: An
 export function evaluateForgeryScenario(rawState?: AnyRecord | null): AnyRecord;
 export function rollForgeryCraftPrep(rawState?: AnyRecord | null, rawRoll?: number | null, rng?: () => number): AnyRecord;
 export function rollForgeryInspection(rawState?: AnyRecord | null, rawRoll?: number | null, rng?: () => number): AnyRecord;
+export const ANIMAL_MODES: AnyRecord;
+export const ANIMAL_SPECIES_PROFILES: AnyRecord;
+export const ANIMAL_TRAINING_TIERS: AnyRecord;
+export const ANIMAL_STIMULI: AnyRecord;
+export const ANIMAL_SCENARIO_PRESETS: AnyRecord;
+export function createDefaultAnimalHandlingState(): AnyRecord;
+export function normalizeAnimalHandlingState(raw?: AnyRecord | null): AnyRecord;
+export function buildAnimalPullFromScene(prevState: AnyRecord | null, handler: AnyRecord | null, db?: AnyRecord | null): AnyRecord;
+export function evaluateAnimalHandlingScenario(rawState?: AnyRecord | null): AnyRecord;
+export function resolveAnimalHandlingRoll(rawState?: AnyRecord | null, rawRoll?: number | null, rng?: () => number): AnyRecord;
+export function applyAnimalOutcomeToCombatant(combatant: AnyRecord, rawState: AnyRecord, outcome?: AnyRecord | null): AnyRecord | null;
 export function evaluateFieldTreatmentCheck(params?: AnyRecord): AnyRecord;
 export function resolveFieldTreatmentRoll(params?: AnyRecord, rawRoll?: number | null, rng?: () => number): AnyRecord;
 export const CLINICAL_DISEASE_PROFILES: AnyRecord;
