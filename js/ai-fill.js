@@ -3834,6 +3834,108 @@ export async function queryGeminiForAnimalHandling({ apiKey, model = DEFAULT_AI_
   };
 }
 
+export async function queryGeminiForDemolition({ apiKey, model, query, fetchImpl }) {
+  const schema = {
+    type: 'OBJECT',
+    required: [
+      'sceneName',
+      'mode',
+      'material',
+      'explosive',
+      'tamping',
+      'firingSystem',
+      'collapsePattern',
+      'breachRadiusM',
+      'steelAreaCm2',
+      'timberDiamM',
+      'structureHeightM',
+      'numPoints',
+      'availableChargeKg',
+      'standoffM',
+      'notes'
+    ],
+    properties: {
+      sceneName: { type: 'STRING', description: 'Short label for the target structure' },
+      mode: {
+        type: 'STRING',
+        enum: ['concrete_breaching', 'steel_cutting', 'timber_tower', 'building_collapse'],
+        description: 'Primary FM 5-250 demolition formula mode'
+      },
+      material: {
+        type: 'STRING',
+        enum: ['masonry_brick', 'ordinary_concrete', 'reinforced_concrete', 'bunker_heavy_rc', 'structural_steel', 'high_alloy_cable', 'hardwood_timber'],
+        description: 'Primary structural material'
+      },
+      explosive: {
+        type: 'STRING',
+        enum: ['c4_m112', 'semtex_petn', 'lsc_copper', 'tnt_block', 'dynamite_60', 'anfo_bulk', 'black_powder'],
+        description: 'Recommended explosive charge type'
+      },
+      tamping: {
+        type: 'STRING',
+        enum: ['borehole_stemmed', 'water_gel_tamped', 'sandbag_earth_tamped', 'untamped_surface'],
+        description: 'Placement and tamping method'
+      },
+      firingSystem: {
+        type: 'STRING',
+        enum: ['dual_nonel_shocktube', 'det_cord_ring_main', 'electric_blasting_cap', 'rf_remote_detonator', 'time_fuse_crimped'],
+        description: 'Firing / initiation system'
+      },
+      collapsePattern: {
+        type: 'STRING',
+        enum: ['implosion_sequenced', 'directional_topple', 'simple_sever'],
+        description: 'Intended structural collapse pattern'
+      },
+      breachRadiusM: { type: 'NUMBER', description: 'Concrete/masonry breaching radius or pier thickness in meters (0.15 to 4.0)' },
+      steelAreaCm2: { type: 'NUMBER', description: 'Steel beam/girder/cable cross-section area in cm² (5 to 2500)' },
+      timberDiamM: { type: 'NUMBER', description: 'Timber piling diameter in meters (0.1 to 2.0)' },
+      structureHeightM: { type: 'NUMBER', description: 'Overall structure height in meters (2 to 250)' },
+      numPoints: { type: 'INTEGER', description: 'Number of structural charge points (1 to 48)' },
+      availableChargeKg: { type: 'NUMBER', description: 'Realistic starting charge loadout in kg (0.2 to 5000)' },
+      standoffM: { type: 'NUMBER', description: 'Firing team standoff distance in meters (2 to 1500)' },
+      notes: { type: 'STRING', description: 'Brief 1-2 sentence combat-engineering assessment.' }
+    }
+  };
+
+  const systemText = [
+    'You are a military combat demolition engineer (US Army FM 5-250 / ATP 3-34.82) populating a Large-Scale Structural Demolition solver.',
+    'Given any described bridge, tower, building, dam, or fortified bunker, estimate realistic structural material, breaching radius (m) or steel cross-section (cm²), structure height, number of load-bearing charge points, explosive type, tamping, and firing system.',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  const notes = String(parsed?.notes || '').trim().slice(0, 320);
+  return {
+    demolition: {
+      sceneName: String(parsed?.sceneName || cleanQuery).trim().slice(0, 96),
+      mode: cleanEnum(parsed?.mode, ['concrete_breaching', 'steel_cutting', 'timber_tower', 'building_collapse'], 'concrete_breaching'),
+      material: cleanEnum(parsed?.material, ['masonry_brick', 'ordinary_concrete', 'reinforced_concrete', 'bunker_heavy_rc', 'structural_steel', 'high_alloy_cable', 'hardwood_timber'], 'reinforced_concrete'),
+      explosive: cleanEnum(parsed?.explosive, ['c4_m112', 'semtex_petn', 'lsc_copper', 'tnt_block', 'dynamite_60', 'anfo_bulk', 'black_powder'], 'c4_m112'),
+      tamping: cleanEnum(parsed?.tamping, ['borehole_stemmed', 'water_gel_tamped', 'sandbag_earth_tamped', 'untamped_surface'], 'sandbag_earth_tamped'),
+      firingSystem: cleanEnum(parsed?.firingSystem, ['dual_nonel_shocktube', 'det_cord_ring_main', 'electric_blasting_cap', 'rf_remote_detonator', 'time_fuse_crimped'], 'dual_nonel_shocktube'),
+      collapsePattern: cleanEnum(parsed?.collapsePattern, ['implosion_sequenced', 'directional_topple', 'simple_sever'], 'simple_sever'),
+      breachRadiusM: cleanNum(parsed?.breachRadiusM, 0.15, 4.0, 1.0, 2),
+      steelAreaCm2: cleanNum(parsed?.steelAreaCm2, 5, 2500, 180, 1),
+      timberDiamM: cleanNum(parsed?.timberDiamM, 0.10, 2.0, 0.45, 2),
+      structureHeightM: cleanNum(parsed?.structureHeightM, 2, 250, 12, 1),
+      numPoints: Math.round(cleanNum(parsed?.numPoints, 1, 48, 2, 0)),
+      availableChargeKg: cleanNum(parsed?.availableChargeKg, 0.2, 5000, 40, 1),
+      standoffM: cleanNum(parsed?.standoffM, 2, 1500, 250, 0),
+      notes
+    },
+    notes,
+    model: chosenModel
+  };
+}
+
 
 
 

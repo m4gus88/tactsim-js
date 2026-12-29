@@ -15,7 +15,7 @@
 8. [Medical Physiology, Thermoregulation, Survival, Conditions & Hazards](#8-medical-physiology-thermoregulation-survival-conditions--hazards)
 9. [Visibility, Optics & Advected Smoke Plumes](#9-visibility-optics--advected-smoke-plumes)
 10. [Vehicle Dynamics, Crashes & Heavy Anti-Armor Ballistics](#10-vehicle-dynamics-crashes--heavy-anti-armor-ballistics)
-11. [Standalone Skill Solvers (All 32 Solvers + Appearance/Hygiene)](#11-standalone-skill-solvers-all-32-solvers--appearancehygiene)
+11. [Standalone Skill Solvers (All 33 Solvers + Appearance/Hygiene)](#11-standalone-skill-solvers-all-33-solvers--appearancehygiene)
 12. [Multi-Genre Rules, Low-G/Vacuum, Sci-Fi Shields, Magic & Mounts](#12-multi-genre-rules-low-gvacuum-sci-fi-shields-magic--mounts)
 
 ---
@@ -704,12 +704,12 @@ SSF = (trackWidth / (2 * cgHeight)) * suspSsfMult
 
 ---
 
-## 11. Standalone Skill Solvers (All 32 Solvers + Appearance/Hygiene)
+## 11. Standalone Skill Solvers (All 33 Solvers + Appearance/Hygiene)
 
 ### 11.1 Universal Architecture Pattern
-All 32 solvers share a zero-DOM functional pipeline that maps cleanly to any game or mod:
+All 33 solvers share a zero-DOM functional pipeline that maps cleanly to any game or mod:
 ```text
-// 3 reusable probability templates used across all 32 solvers:
+// 3 reusable probability templates used across all 33 solvers:
 // Template A (Time-Window x Skill Cap — lockpicking, hotwiring, detection):
 P_success = 100 * (1 - exp(-t_window / T_expected)) * (1 / (1 + exp(k * (diff - effSkill - offset))))
 
@@ -768,6 +768,9 @@ P_success = clamp(basePct + k * (effSkill - diffScore) + envMods, lo, hi)
    * *Unhorsing Trauma & Dismount:* Thrown equivalent drop height $h_{\text{eq}} = \max(1.1,\ h_{\text{saddle}} + 0.28 v^2 / (2g) + 0.45 h_{\text{jump}})$ evaluated via `evaluateFallImpact()` (`js/climbing.js`); `applyAnimalOutcomeToCombatant()` clears `mountId = null`, forces `Prone`, and commits fall fractures or defensive hoof-kick / bite trauma to `js/medical.js`.
 7. **EOD, Booby-Trap Disarming & Explosive Rigging (`js/eod.js`):**
    * Fine-motor score penalizes high HR (`>105`), shivering (`<36.2 °C`), fatigue, 1-arm, and bomb-suit dexterity (`-1.8`); tension-release wire hard-traps direct cuts; `diagnosticPct` unlocks anti-handling detection at `>= 45%`. Delegates blast/evac radii to Kinney–Graham (§5.2). Template C (`64 + 8.5*(FM - diff)`); snag tightens `triggerToleranceMm *= 0.72`; misfire emits blast/frag/hand-amputation `woundSpec`.
+7b. **Large-Scale Structural Demolition Engineering (`js/demolition.js`):**
+   * *FM 5-250 Charge Sizing:* Concrete/masonry/building collapse $W_{\text{TNT}} = (3.28084\,R)^3 K_{\text{mat}} C_{\text{tamp}} \cdot 0.453592 \cdot N_{\text{pts}}$ (`C_t` `1.0` borehole → `3.6` untamped); steel cutting $W_{\text{TNT}} = K_{\text{steel}}(0.155\,A_{\text{cm}^2})\cdot 0.453592\cdot m_{\text{tamp}}\cdot m_{\text{LSC}}\cdot N_{\text{pts}}$ (`0.38×` LSC copper jet; hard-blocks `black_powder` on steel); timber $D_{\text{in}}^2/40$ external vs. $D_{\text{in}}^2/250$ borehole. Required explosive mass $= W_{\text{TNT}} / \text{RE}$.
+   * *Blast, MSD & Collapse Footprint:* Binary-searches `computeBlastOverpressureKpa()` (`§5.2`) up to `1,800 m` for `140 / 35 / 7 kPa`; missile MSD $85 W_{\text{TNT}}^{1/3}$ open vs. $22 W_{\text{TNT}}^{1/3}$ behind cover; collapse debris footprint $H \cdot m_{\text{pattern}} + 1.8 W_{\text{TNT}}^{1/3}$ (`0.50×H` sequenced implosion vs. `1.25×H` directional topple); 4-band `d100` resolves Clean Drop, Partial Collapse, Misfire/UXO, or Premature Blast (`buildDemolitionBlastWoundSpec()` → `js/medical.js`).
 8. **Mechanical, Ballistic & Explosive Breaching (`js/breaching.js`):**
    * Barrier energy budget from `ryieldMpa`, thickness, and lock `hpMult` (outswing ram efficiency drops to `0.22x`); ballistic `45°` cut reduces spall to `0.35x`; explosive energy `42 * massG * tampBoost * tntEquiv` with MSD `= max(2.5, W_tnt^(1/3) * (4.2 wall or 8.5))` and stack overpressure check. Template C + cumulative barrier `integrityPct` wear.
 

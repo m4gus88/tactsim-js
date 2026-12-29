@@ -243,6 +243,20 @@ export function buildClinicalSnapshotFromCombatant(combatant: AnyRecord, prevSta
 export function evaluateClinicalScenario(rawState?: AnyRecord | null): AnyRecord;
 export function resolveClinicalProcedureRoll(rawState?: AnyRecord | null, rawRoll?: number | null, rng?: () => number): AnyRecord;
 export function applyClinicalOutcomeToCombatant(combatant: AnyRecord, clinicalState: AnyRecord, outcome?: AnyRecord | null): AnyRecord | null;
+export const DEMO_MODES: AnyRecord;
+export const DEMO_MATERIALS: AnyRecord;
+export const DEMO_EXPLOSIVES: AnyRecord;
+export const DEMO_TAMPING: AnyRecord;
+export const DEMO_FIRING_SYSTEMS: AnyRecord;
+export const DEMO_COLLAPSE_PATTERNS: AnyRecord;
+export const DEMO_SCENARIO_PRESETS: AnyRecord;
+export function createDefaultDemolitionState(): AnyRecord;
+export function normalizeDemolitionState(raw?: AnyRecord | null): AnyRecord;
+export function buildDemolitionPullFromScene(prevState: AnyRecord | null, engineer: AnyRecord | null, db?: AnyRecord | null): AnyRecord;
+export function evaluateDemolitionScenario(rawState?: AnyRecord | null, environment?: AnyRecord | null): AnyRecord;
+export function buildDemolitionBlastWoundSpec(rawState?: AnyRecord | null, environment?: AnyRecord | null, isPremature?: boolean): AnyRecord;
+export function resolveDemolitionRoll(rawState?: AnyRecord | null, rawRoll?: number | null, environment?: AnyRecord | null, rng?: () => number): AnyRecord;
+export function applyDemolitionOutcomeToCombatant(combatant: AnyRecord, rawState: AnyRecord, outcome?: AnyRecord | null, environment?: AnyRecord | null): AnyRecord | null;
 
 // --- Vehicles, Powertrain, Ordnance & Chase ---
 export function getVehicleArchetype(key: string): AnyRecord;

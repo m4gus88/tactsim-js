@@ -64,6 +64,7 @@ export function applyGenreUiVisibility(settings = db.gameSettings) {
   document.getElementById('btn-open-security-bypass')?.classList.toggle('hidden', !(showModernTech || showScifi));
   document.getElementById('btn-open-airborne')?.classList.toggle('hidden', !(showModernTech || showScifi));
   document.getElementById('btn-open-eod')?.classList.toggle('hidden', !showExplosives);
+  document.getElementById('btn-open-demolition')?.classList.toggle('hidden', !showExplosives);
   document.getElementById('btn-sim-mode-explosive')?.classList.toggle('hidden', !showExplosives);
   document.getElementById('btn-open-magic')?.classList.toggle('hidden', !showFantasy);
   document.querySelectorAll('[data-scifi-only="true"]').forEach((el) => {

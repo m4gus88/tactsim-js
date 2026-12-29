@@ -85,6 +85,6 @@ Planned standalone skill solvers for `tactsim-js`, each grounded in real-world p
 - [x] Parachuting, HALO/HAHO & Paragliding
 - [x] Disguise, Forgery & Document Counterfeiting
 - [x] Animal Handling, Horsemanship & Mounted Control
-- [ ] Large-Scale Structural Demolition
+- [x] Large-Scale Structural Demolition
 - [ ] Zero-G EVA & Hull Breach Repair
 - [x] Clinical Medicine, Trauma Surgery & Skill-Gated Field First Aid

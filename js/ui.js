@@ -103,6 +103,11 @@ export {
   renderEodAiState
 } from './ui/modals-eod.js';
 export {
+  readDemolitionModalInputs,
+  renderDemolitionModal,
+  renderDemolitionAiState
+} from './ui/modals-demolition.js';
+export {
   readBreachingModalInputs,
   renderBreachingModal,
   renderBreachingAiState
