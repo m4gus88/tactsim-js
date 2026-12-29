@@ -2679,3 +2679,323 @@
   padding: 10px 16px;
   border-top: 1px solid var(--border-color);
 }
+
+
+/* ===== Era Price List & Wage-Index Economy Modal ===== */
+.eco-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px;
+  overflow: hidden;
+  flex: 1;
+  min-height: 0;
+}
+
+.eco-hero-strip {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.eco-wage-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.eco-wage-card {
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 5px;
+  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.eco-wc-label {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.eco-wc-val {
+  font-family: var(--font-mono);
+  font-size: 0.96rem;
+  color: var(--accent);
+}
+
+.eco-wage-note {
+  font-size: 0.74rem;
+}
+
+.eco-drawer {
+  background: rgba(217, 155, 56, 0.07);
+  border: 1px solid rgba(217, 155, 56, 0.32);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.eco-drawer-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.78rem;
+}
+
+.eco-drawer-row input,
+.eco-drawer-row select {
+  min-width: 110px;
+}
+
+.eco-controls-bar {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.eco-ctrl {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.eco-ctrl label {
+  font-size: 0.71rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.eco-ctrl-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.74rem;
+  padding-bottom: 2px;
+}
+
+.eco-workspace-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 295px;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.eco-table-pane {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.eco-table-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border-color);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.eco-rows-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.eco-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 128px 158px auto;
+  gap: 10px;
+  align-items: center;
+  padding: 7px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.eco-row:hover {
+  background: rgba(217, 155, 56, 0.05);
+}
+
+.eco-row-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.eco-row-name {
+  font-size: 0.82rem;
+}
+
+.eco-row-note {
+  font-size: 0.72rem;
+  margin-top: 2px;
+}
+
+.eco-src-tag {
+  font-size: 0.65rem;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  color: var(--text-muted);
+}
+
+.eco-src-tag.is-db {
+  border-color: rgba(96, 165, 250, 0.45);
+  color: #93c5fd;
+}
+
+.eco-src-tag.is-custom {
+  border-color: rgba(217, 155, 56, 0.55);
+  color: var(--accent);
+}
+
+.eco-row-price-col {
+  text-align: right;
+  font-family: var(--font-mono);
+}
+
+.eco-row-price {
+  display: block;
+  font-size: 0.86rem;
+  color: var(--text-main);
+}
+
+.eco-row-unit {
+  font-size: 0.69rem;
+}
+
+.eco-row-wage-col {
+  text-align: right;
+}
+
+.eco-wage-pill {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.71rem;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(217, 155, 56, 0.14);
+  border: 1px solid rgba(217, 155, 56, 0.35);
+  color: #f6c46a;
+}
+
+.eco-row-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.eco-cart-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 10px;
+  min-height: 0;
+}
+
+.eco-cart-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--border-color);
+  padding-bottom: 6px;
+  font-size: 0.82rem;
+}
+
+.eco-cart-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 80px;
+}
+
+.eco-cart-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+}
+
+.eco-ci-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.eco-ci-name {
+  font-size: 0.76rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eco-ci-meta {
+  font-family: var(--font-mono);
+  font-size: 0.69rem;
+}
+
+.eco-ci-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.eco-ci-qty {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  min-width: 18px;
+  text-align: center;
+}
+
+.eco-cart-totals {
+  border-top: 1px solid var(--border-color);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.78rem;
+}
+
+.eco-cart-tot-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.eco-cart-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+@media (max-width: 1080px) {
+  .eco-controls-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .eco-workspace-split { grid-template-columns: 1fr; overflow-y: auto; }
+  .eco-row { grid-template-columns: minmax(0, 1fr) auto; }
+}

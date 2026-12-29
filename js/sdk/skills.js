@@ -4,6 +4,7 @@
 
 export * from '../generic-skill.js';
 export * from '../character-gen.js';
+export * from '../economy.js';
 export * from '../appearance.js';
 export * from '../detection.js';
 export * from '../lockpicking.js';

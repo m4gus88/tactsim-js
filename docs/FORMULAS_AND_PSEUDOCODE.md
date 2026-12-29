@@ -50,6 +50,10 @@ function randNormal():
 // massKg      ~ clamp(round((heightCm/100)^2 * clamp(22.8 + 1.15*(STR - 5) - 0.45*(END - 5) + 2.2*randNormal(), 17.5, 36.5)), 44, 145)
 // Non-combat skills (12 keys) degrade by live medical delta: effNc = clamp(roundHalf(stored + (effGeneral - baseGeneral)), 1, 10)
 
+// Era-Aware Wage-Index Pricing (`js/economy.js`)
+// effMw      = baseMw[eraBand] * marketMult[category] * (category == 'services_wages' ? 0.6 + 0.4*qualMult : qualMult)
+// rawPrice   = effMw * effectiveMonthlyWage   (22 workdays / 176 hrs = 1.00x MW)
+
 // Rayleigh Radial Dispersion from a 1..100 quantile (lower roll = tighter center hit)
 function sampleRayleighOffset(sigma, roll1to100, clockAngleRad):
     p = clamp((roll1to100 - 0.5) / 100.0, 0.005, 0.995)

@@ -286,6 +286,19 @@ export function suggestGearForProfession(professionKey: string, db?: AnyRecord |
 export function generateCharacterDraft(opts?: AnyRecord): AnyRecord;
 export function rerollCharacterDraftSection(draft: AnyRecord, section: string, db?: AnyRecord | null, rng?: () => number): AnyRecord;
 export function buildCombatantFromDraft(draft: AnyRecord, db?: AnyRecord | null): AnyRecord;
+export const ECONOMY_ERAS: AnyRecord;
+export const ECONOMY_MARKETS: AnyRecord;
+export const ECONOMY_QUALITIES: AnyRecord;
+export const ECONOMY_CATEGORIES: AnyRecord;
+export const ECONOMY_CATALOG: readonly AnyRecord[];
+export function resolveEconomyEraFromSettings(settings?: AnyRecord | null): string;
+export function formatEraCurrency(amount: number, eraKey?: string, customCurrency?: string): string;
+export function formatWageReference(mwRatio: number): string;
+export function estimateDbGearWageFraction(kind: string, item: AnyRecord, eraKey?: string): number;
+export function buildLiveDbPriceEntries(db: AnyRecord | null, eraKey?: string): AnyRecord[];
+export function createDefaultEconomyState(settings?: AnyRecord | null): AnyRecord;
+export function normalizeEconomyState(raw?: AnyRecord | null, settings?: AnyRecord | null): AnyRecord;
+export function evaluateEconomyCatalog(rawState?: AnyRecord | null, db?: AnyRecord | null, settings?: AnyRecord | null): AnyRecord;
 
 // --- Vehicles, Powertrain, Ordnance & Chase ---
 export function getVehicleArchetype(key: string): AnyRecord;

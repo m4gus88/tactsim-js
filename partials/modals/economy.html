@@ -1,0 +1,197 @@
+<div class="modal-backdrop hidden dm-backdrop" id="economy-modal">
+  <div class="modal-window modal-dm-fullscreen">
+    <div class="modal-header dm-topbar">
+      <div class="dm-topbar-left">
+        <h2>Era Price List &amp; Wage-Index Economy</h2>
+        <span class="badge" id="eco-era-badge">Modern ($)</span>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <button type="button" class="btn btn-sm" id="btn-eco-toggle-custom-cur" title="Override currency name and monthly wage baseline for homebrew worlds">Custom Currency / Wage</button>
+        <button type="button" class="btn btn-sm" id="btn-eco-toggle-add-item" title="Add a custom price item to your campaign catalog">+ Add Custom Item</button>
+        <button type="button" class="btn btn-sm" id="btn-eco-reset" title="Reset filters &amp; market modifiers">Reset</button>
+        <button type="button" class="btn btn-sm" id="btn-close-eco">✕ Close</button>
+      </div>
+    </div>
+
+    <div class="eco-modal-body">
+      <!-- Top Wage Reference & AI Lookup Bar -->
+      <div class="eco-hero-strip">
+        <div class="eco-wage-cards">
+          <div class="eco-wage-card">
+            <span class="eco-wc-label">1.0× Avg. Monthly Wage (MW)</span>
+            <strong class="eco-wc-val" id="eco-out-mw">—</strong>
+          </div>
+          <div class="eco-wage-card">
+            <span class="eco-wc-label">1 Day's Common Wage</span>
+            <strong class="eco-wc-val" id="eco-out-day">—</strong>
+          </div>
+          <div class="eco-wage-card">
+            <span class="eco-wc-label">Skilled Artisan / Specialist (Mo.)</span>
+            <strong class="eco-wc-val" id="eco-out-skilled">—</strong>
+          </div>
+        </div>
+        <div class="muted-text eco-wage-note" id="eco-out-wage-note">—</div>
+      </div>
+
+      <!-- Optional Custom Currency / Wage Override Drawer -->
+      <div class="eco-drawer hidden" id="eco-custom-cur-drawer">
+        <div class="eco-drawer-row">
+          <label for="eco-custom-currency">Custom Currency Symbol / Name</label>
+          <input type="text" id="eco-custom-currency" placeholder="e.g., Florins, Marks, Caps (blank = era default)" />
+          <label for="eco-custom-wage">Custom 1.0× Monthly Wage</label>
+          <input type="number" id="eco-custom-wage" min="1" max="10000000" step="any" placeholder="Blank = era default" />
+          <button type="button" class="btn btn-tiny" id="btn-eco-clear-custom-cur">Use Era Default</button>
+        </div>
+      </div>
+
+      <!-- Optional Add Custom Item Drawer -->
+      <div class="eco-drawer hidden" id="eco-add-item-drawer">
+        <div class="eco-drawer-row">
+          <input type="text" id="eco-new-name" placeholder="Item or service name (e.g., Silver-Plated Compass)" style="flex:2;" />
+          <select id="eco-new-category" style="flex:1;"></select>
+          <input type="number" id="eco-new-price" min="0.01" step="any" placeholder="Price in current currency" style="width:150px;" />
+          <input type="number" id="eco-new-weight" min="0" step="0.1" value="0.5" placeholder="kg" title="Weight (kg)" style="width:76px;" />
+          <input type="text" id="eco-new-unit" value="unit" placeholder="unit" style="width:82px;" />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-eco-save-custom-item">Add Item</button>
+        </div>
+      </div>
+
+      <!-- Optional Gemini Era Price Estimator -->
+      <div class="dm-ai-box skill-ai-box" id="eco-ai-box" style="margin:0;">
+        <div class="dm-ai-header">
+          <span class="dm-ai-title">AI Era Price Lookup (Gemini)</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="badge dm-ai-key-badge" id="eco-ai-key-status">API Key Needed</span>
+            <button type="button" class="btn btn-tiny" id="btn-eco-ai-settings">API Settings</button>
+          </div>
+        </div>
+        <div class="dm-ai-query-row">
+          <input type="text" id="eco-ai-query" placeholder="Look up any historical/modern/sci-fi item (e.g., 1926 Ford Model T, medieval glass window, black-market passport)..." />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-eco-ai-fill">Estimate &amp; Add</button>
+        </div>
+        <div class="dm-ai-settings hidden" id="eco-ai-settings">
+          <div class="dm-ai-settings-grid">
+            <input type="password" id="eco-ai-key-input" placeholder="Paste Gemini API key (shared with Data Manager, stored locally)..." autocomplete="off" />
+            <input type="text" id="eco-ai-model-input" list="eco-ai-model-list" value="gemini-2.5-flash" placeholder="Gemini Model ID" />
+            <datalist id="eco-ai-model-list">
+              <option value="gemini-2.5-flash"></option>
+              <option value="gemini-2.5-pro"></option>
+              <option value="gemini-2.5-flash-lite"></option>
+            </datalist>
+          </div>
+          <div class="dm-ai-settings-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-eco-ai-save-cfg">Save Settings</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-eco-ai-clear-cfg">Clear Key</button>
+            <span class="muted-text" style="font-size:0.72rem;">Shares the same local browser Gemini API key as Data Manager.</span>
+          </div>
+        </div>
+        <div class="dm-ai-status hidden" id="eco-ai-status"></div>
+      </div>
+
+      <!-- Filter & Context Controls -->
+      <div class="eco-controls-bar">
+        <div class="eco-ctrl">
+          <label for="eco-era">Era / Economy</label>
+          <select id="eco-era"></select>
+        </div>
+        <div class="eco-ctrl">
+          <label for="eco-market">Market / Scarcity</label>
+          <select id="eco-market"></select>
+        </div>
+        <div class="eco-ctrl">
+          <label for="eco-quality">Quality / Condition</label>
+          <select id="eco-quality"></select>
+        </div>
+        <div class="eco-ctrl">
+          <label for="eco-category">Category</label>
+          <select id="eco-category"></select>
+        </div>
+        <div class="eco-ctrl eco-ctrl-search">
+          <label for="eco-search">Search</label>
+          <input type="search" id="eco-search" placeholder="Filter items, gear, services..." />
+        </div>
+        <div class="eco-ctrl-checks">
+          <label class="checkbox-label"><input type="checkbox" id="eco-sync-settings" checked /><span>Sync Era w/ Settings</span></label>
+          <label class="checkbox-label"><input type="checkbox" id="eco-include-db" checked /><span>Include Active DB Gear</span></label>
+        </div>
+      </div>
+
+      <!-- Main Split: Price List Table + Shopping Cart / Party Tab -->
+      <div class="eco-workspace-split">
+        <div class="eco-table-pane">
+          <div class="eco-table-head">
+            <span id="eco-result-count">0 items</span>
+            <span class="muted-text" style="font-size:0.73rem;">Prices reflect active Era, Market &amp; Quality multipliers</span>
+          </div>
+          <div class="eco-rows-list" id="eco-rows-list"></div>
+        </div>
+
+        <aside class="eco-cart-pane">
+          <div class="eco-cart-header">
+            <strong>Shopping Cart / Party Tab</strong>
+            <button type="button" class="btn btn-tiny" id="btn-eco-clear-cart">Clear</button>
+          </div>
+          <div class="eco-cart-list" id="eco-cart-list"></div>
+          <div class="eco-cart-totals">
+            <div class="eco-cart-tot-line">
+              <span>Total Cost</span>
+              <strong id="eco-cart-total-price">—</strong>
+            </div>
+            <div class="eco-cart-tot-line">
+              <span>Wage Reference</span>
+              <span class="eco-wage-pill" id="eco-cart-total-wage">0% MW</span>
+            </div>
+            <div class="eco-cart-tot-line">
+              <span>Total Weight</span>
+              <span id="eco-cart-total-wt">0.0 kg</span>
+            </div>
+          </div>
+          <div class="eco-cart-actions">
+            <select id="eco-cart-target-char" title="Combatant to receive purchased items into Inventory"></select>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-eco-cart-to-inv" title="Add physical items in cart to the selected combatant's Inventory">Add Cart → Inventory</button>
+            <button type="button" class="btn btn-sm btn-accent-outline" id="btn-eco-cart-haggle" title="Open Negotiation &amp; Bargaining pre-filled with the Cart Total">Haggle Cart →</button>
+          </div>
+          <div class="muted-text" id="eco-cart-feedback" style="font-size:0.73rem;"></div>
+        </aside>
+      </div>
+    </div>
+  </div>
+</div>
+
+<template id="tpl-eco-row">
+  <div class="eco-row">
+    <div class="eco-row-main">
+      <div class="eco-row-title-line">
+        <strong class="eco-row-name"></strong>
+        <span class="eco-src-tag"></span>
+      </div>
+      <div class="eco-row-note muted-text"></div>
+    </div>
+    <div class="eco-row-price-col">
+      <strong class="eco-row-price"></strong>
+      <span class="eco-row-unit muted-text"></span>
+    </div>
+    <div class="eco-row-wage-col">
+      <span class="eco-wage-pill eco-row-wage"></span>
+    </div>
+    <div class="eco-row-actions">
+      <button type="button" class="btn btn-tiny eco-btn-add" title="Add to Shopping Cart">+ Cart</button>
+      <button type="button" class="btn btn-tiny eco-btn-haggle" title="Open Negotiation &amp; Bargaining for this item">Haggle</button>
+      <button type="button" class="btn btn-tiny btn-danger eco-btn-del hidden" title="Delete custom entry">✕</button>
+    </div>
+  </div>
+</template>
+
+<template id="tpl-eco-cart-row">
+  <div class="eco-cart-item">
+    <div class="eco-ci-info">
+      <strong class="eco-ci-name"></strong>
+      <span class="eco-ci-meta muted-text"></span>
+    </div>
+    <div class="eco-ci-ctrl">
+      <button type="button" class="btn btn-tiny eco-ci-dec">−</button>
+      <span class="eco-ci-qty">1</span>
+      <button type="button" class="btn btn-tiny eco-ci-inc">+</button>
+    </div>
+  </div>
+</template>

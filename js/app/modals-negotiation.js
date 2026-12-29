@@ -18,7 +18,7 @@ import {
   clearAiKey,
   queryGeminiForNegotiation
 } from '../ai-fill.js';
-import { db, persistAndRefresh } from './state.js';
+import { db, appHooks, persistAndRefresh } from './state.js';
 
 let negAiBusy = false;
 let negAiStatus = { msg: '', kind: '' };
@@ -60,6 +60,31 @@ function closeNegotiationModal() {
 }
 
 export function bindNegotiationModalEvents() {
+  appHooks.openNegotiationWithPrice = ({ dealName = 'Equipment Purchase', askingPrice = 100, unitLabel = '$' } = {}) => {
+    const ask = Math.max(1, Number(askingPrice) || 100);
+    const roundClean = (v) => (ask >= 100 ? Math.round(v) : Math.round(v * 100) / 100);
+    const prev = normalizeNegotiationState(db.negotiationCalc);
+    db.negotiationCalc = normalizeNegotiationState(Object.assign({}, prev, {
+      preset: 'custom',
+      dealName: String(dealName).slice(0, 80),
+      direction: 'lower_better',
+      unitLabel: String(unitLabel || '$').slice(0, 24),
+      theirOpening: roundClean(ask),
+      theirCurrentOffer: roundClean(ask),
+      theirWalkLimit: roundClean(ask * 0.78),
+      ourOpening: roundClean(ask * 0.70),
+      ourCurrentOffer: roundClean(ask * 0.70),
+      ourWalkLimit: roundClean(ask * 1.05),
+      patiencePct: 100,
+      roundsCount: 0,
+      status: 'active',
+      agreedValue: null,
+      lastRollOutcome: null
+    }));
+    persistAndRefresh();
+    openNegotiationModal();
+  };
+
   document.getElementById('btn-open-negotiation')?.addEventListener('click', () => {
     document.getElementById('social-menu-dropdown')?.classList.add('hidden');
     openNegotiationModal();

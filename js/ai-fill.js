@@ -4040,6 +4040,57 @@ export async function queryGeminiForEva({ apiKey, model, query, fetchImpl }) {
   };
 }
 
+export async function queryGeminiForEconomyItem({ apiKey, model, query, eraLabel = 'Modern', fetchImpl }) {
+  const schema = {
+    type: 'OBJECT',
+    required: ['name', 'category', 'unit', 'weightKg', 'mwVal', 'note'],
+    properties: {
+      name: { type: 'STRING', description: 'Concise item or service name' },
+      category: {
+        type: 'STRING',
+        enum: ['food_lodging', 'clothing_hygiene', 'weapons_armor', 'medical', 'tools_gear', 'transport', 'services_wages'],
+        description: 'Best matching economy category'
+      },
+      unit: { type: 'STRING', description: 'Pricing unit (e.g., unit, day, meal, bottle, vehicle, week)' },
+      weightKg: { type: 'NUMBER', description: 'Physical weight in kg (0 for services/lodging/vehicles)' },
+      mwVal: {
+        type: 'NUMBER',
+        description: 'Realistic cost expressed as a fraction/multiple of an average common worker\'s Monthly Wage in this era (e.g., 0.005 = half a percent of monthly wage, 0.25 = 1 week of wages, 3.0 = 3 months of wages).'
+      },
+      note: { type: 'STRING', description: 'Brief 1-sentence economic context for this era.' }
+    }
+  };
+
+  const systemText = [
+    `You are an economic historian and TTRPG quartermaster estimating realistic prices for the era: ${eraLabel}.`,
+    'Return the cost strictly as `mwVal`: the fraction or multiple of an average common unskilled worker\'s Monthly Wage in that era (1.0 = one full month\'s pay).',
+    'Be historically realistic (e.g., pre-industrial metal goods, glass, horses, and fine cloth cost many months of wages; modern factory goods cost tiny fractions of a month).',
+    'Return ONLY valid JSON matching the requested schema.'
+  ].join('\n');
+
+  const { parsed, chosenModel, cleanQuery } = await requestGeminiJson({
+    apiKey,
+    model,
+    query: `Era: ${eraLabel}. Item/Service: ${query}`,
+    systemText,
+    schema,
+    fetchImpl
+  });
+
+  const note = String(parsed?.note || '').trim().slice(0, 180);
+  return {
+    item: {
+      name: String(parsed?.name || cleanQuery).trim().slice(0, 96),
+      category: cleanEnum(parsed?.category, ['food_lodging', 'clothing_hygiene', 'weapons_armor', 'medical', 'tools_gear', 'transport', 'services_wages'], 'tools_gear'),
+      unit: String(parsed?.unit || 'unit').trim().slice(0, 24),
+      weightKg: cleanNum(parsed?.weightKg, 0, 5000, 0, 2),
+      mwVal: cleanNum(parsed?.mwVal, 0.0001, 500, 0.10, 4),
+      note: note || `Estimated for ${eraLabel}`
+    },
+    model: chosenModel
+  };
+}
+
 
 
 

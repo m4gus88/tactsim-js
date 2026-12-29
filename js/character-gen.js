@@ -425,12 +425,18 @@ export function getProfessionsForGenre(genreProfile = 'modern_realistic', showAl
   if (showAll) return list;
   const map = {
     modern_realistic: 'modern',
+    modern_survival: 'modern',
     modern_cinematic: 'modern',
     ww2: 'ww2',
+    noir_pulp: 'noir',
     noir_1920s: 'noir',
+    lovecraft: 'noir',
     wild_west_1800s: 'wild_west',
+    medieval: 'historical',
     historical_medieval: 'historical',
+    fantasy: 'fantasy',
     fantasy_low_magic: 'fantasy',
+    scifi: 'scifi',
     scifi_hard: 'scifi'
   };
   const eraTag = map[genreProfile] || 'modern';

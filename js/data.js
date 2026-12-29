@@ -74,6 +74,7 @@ import { normalizeSurvivalConfig } from './survival.js';
 import { normalizeClinchesList } from './grappling.js';
 import { normalizeMartialArtsList } from './martial-arts.js';
 import { normalizeNonCombatSkills } from './character-gen.js';
+import { normalizeEconomyState } from './economy.js';
 import { normalizeObstacleObject } from './cover-damage.js';
 import {
   normalizeVehicleState,
@@ -837,6 +838,7 @@ function normalizeDatabase(parsed) {
   merged.notes = normalizeNotesList(merged.notes);
   merged.gameSettings = normalizeGameSettings(merged.gameSettings);
   syncGameSettings(merged.gameSettings);
+  merged.economyCalc = normalizeEconomyState(merged.economyCalc, merged.gameSettings);
 
   merged.schemaVersion = DEFAULT_DATABASE.schemaVersion;
   return merged;

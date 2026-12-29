@@ -118,6 +118,11 @@ export {
   renderCharGenModal
 } from './ui/modals-char-gen.js';
 export {
+  readEconomyModalInputs,
+  renderEconomyModal,
+  renderEconomyAiState
+} from './ui/modals-economy.js';
+export {
   readBreachingModalInputs,
   renderBreachingModal,
   renderBreachingAiState
