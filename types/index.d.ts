@@ -269,6 +269,23 @@ export function buildEvaPullFromScene(prevState: AnyRecord | null, astronaut: An
 export function evaluateEvaScenario(rawState?: AnyRecord | null): AnyRecord;
 export function resolveEvaRoll(rawState?: AnyRecord | null, rawRoll?: number | null, rng?: () => number): AnyRecord;
 export function applyEvaOutcomeToCombatant(combatant: AnyRecord, rawState: AnyRecord, outcome?: AnyRecord | null): AnyRecord | null;
+export const NON_COMBAT_SKILL_CATALOG: AnyRecord;
+export const NON_COMBAT_SKILL_KEYS: readonly string[];
+export const CHARACTER_EXP_TIERS: AnyRecord;
+export const CHARACTER_PROFESSIONS: AnyRecord;
+export function sampleGaussian(rng?: () => number): number;
+export function rollGaussianStat(mean?: number, sigma?: number, min?: number, max?: number, rng?: () => number): number;
+export function createEmptyNonCombatSkills(): AnyRecord;
+export function normalizeNonCombatSkills(raw?: AnyRecord | null): AnyRecord;
+export function getEffectiveNonCombatSkill(combatant: AnyRecord | null, skillKey: string, db?: AnyRecord | null, fallbackRaw?: number): number;
+export function rollRandomCharacterName(rng?: () => number): string;
+export function rollCorrelatedBody(strength: number, endurance: number, rng?: () => number): { heightCm: number; massKg: number };
+export function rollAppearanceTrait(rng?: () => number): string;
+export function getProfessionsForGenre(genreProfile?: string, showAll?: boolean): AnyRecord[];
+export function suggestGearForProfession(professionKey: string, db?: AnyRecord | null): AnyRecord;
+export function generateCharacterDraft(opts?: AnyRecord): AnyRecord;
+export function rerollCharacterDraftSection(draft: AnyRecord, section: string, db?: AnyRecord | null, rng?: () => number): AnyRecord;
+export function buildCombatantFromDraft(draft: AnyRecord, db?: AnyRecord | null): AnyRecord;
 
 // --- Vehicles, Powertrain, Ordnance & Chase ---
 export function getVehicleArchetype(key: string): AnyRecord;

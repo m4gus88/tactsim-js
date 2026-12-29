@@ -37,6 +37,7 @@ import { normalizeMedicalState } from '../medical.js';
 import { normalizeDecisionState } from '../decision.js';
 import { normalizeMoveQueue } from '../movement.js';
 import { normalizeMartialArtsList } from '../martial-arts.js';
+import { normalizeNonCombatSkills } from '../character-gen.js';
 import {
   renderDataManager,
   applyDataManagerFormValues,
@@ -60,7 +61,7 @@ import {
 } from './state.js';
 
 const DM_STRING_FIELDS = new Set([
-  'id', 'name', 'species', 'stance', 'outfitStyle', 'appearanceTrait', 'weaponId', 'ammoId', 'glAmmoId', 'meleeWeaponId', 'shieldId',
+  'id', 'name', 'profession', 'nonCombatSkills', 'species', 'stance', 'outfitStyle', 'appearanceTrait', 'weaponId', 'ammoId', 'glAmmoId', 'meleeWeaponId', 'shieldId',
   'posture', 'twistDirection', 'muzzleDevice', 'weaponOptic', 'stockMod', 'gripMod', 'underbarrel',
   'choke', 'dragModel', 'propellantClass', 'bulletType', 'bodyArmor', 'helmet', 'visionOptic', 'ppeGear',
   'ambientLight', 'category', 'delivery', 'launcherCaliber', 'detonateOnImpact', 'era', 'grip', 'material',
@@ -194,6 +195,8 @@ function parseDataManagerFormEntry(targetKey, id, formData, prev = null, cloneFr
   if (targetKey === 'combatants') {
     const spSpec = getSpeciesSpec(entry.species);
     entry.species = spSpec.key;
+    entry.profession = spSpec.isAnimal ? '' : String(formData.profession || '').trim().slice(0, 80);
+    entry.nonCombatSkills = spSpec.isAnimal ? normalizeNonCombatSkills(null) : normalizeNonCombatSkills(formData.nonCombatSkills);
     entry.canShoot = spSpec.canShoot;
     entry.posture = normalizePostureForSpecies(spSpec.key, entry.posture);
     entry.isMook = Boolean(formData.isMook);
@@ -628,6 +631,9 @@ function refreshDataManager() {
       onOpenStudio(opts) {
         appHooks.openSilhouetteStudio?.(opts);
       },
+      onGenerateCharacter() {
+        appHooks.openCharacterGenerator?.();
+      },
       onEditConditions(charId) {
         document.getElementById('data-modal')?.classList.add('hidden');
         appHooks.openMedicalModal?.(charId);
@@ -780,6 +786,10 @@ function refreshDataManager() {
 
 export function bindDataModalsEvents() {
   appHooks.openDataManagerAt = openDataManagerAt;
+  appHooks.refreshDataManagerView = () => {
+    const modal = document.getElementById('data-modal');
+    if (modal && !modal.classList.contains('hidden')) refreshDataManager();
+  };
 
   document.getElementById('btn-open-data').addEventListener('click', () => {
     dmNavStack.length = 0;

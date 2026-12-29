@@ -3,6 +3,7 @@ import {
   normalizeMedicalState,
   computeEffectiveCapabilities
 } from '../medical.js';
+import { getEffectiveNonCombatSkill } from '../character-gen.js';
 import {
   createDefaultLockpickingState,
   normalizeLockpickingState,
@@ -110,7 +111,7 @@ export function bindLockpickingModalEvents() {
     if (char) {
       const caps = computeEffectiveCapabilities(char, db);
       const med = normalizeMedicalState(char.medical, char);
-      cur.operatorSkill = Math.min(10, Math.max(1, Math.round((caps.effectiveSkill || char.skill || 5) * 2) / 2));
+      cur.operatorSkill = getEffectiveNonCombatSkill(char, 'mechanics', db, 5);
       if ((caps.lostArms?.length || 0) >= 1 || med.armsDisabled) {
         cur.stress = 'one_hand';
       } else if ((med.fatigue?.adrenalinePct || 0) >= 40 || med.painLoad >= 30) {

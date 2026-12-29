@@ -73,6 +73,7 @@ import { normalizeInterrogationState } from './interrogation.js';
 import { normalizeSurvivalConfig } from './survival.js';
 import { normalizeClinchesList } from './grappling.js';
 import { normalizeMartialArtsList } from './martial-arts.js';
+import { normalizeNonCombatSkills } from './character-gen.js';
 import { normalizeObstacleObject } from './cover-damage.js';
 import {
   normalizeVehicleState,
@@ -165,6 +166,8 @@ function normalizeDatabase(parsed) {
     const canShoot = spSpec.canShoot && c.canShoot !== false;
     return Object.assign({}, c, {
       species,
+      profession: spSpec.isAnimal ? '' : String(c.profession || '').trim().slice(0, 80),
+      nonCombatSkills: spSpec.isAnimal ? normalizeNonCombatSkills(null) : normalizeNonCombatSkills(c.nonCombatSkills),
       stance,
       canShoot,
       posture,

@@ -1,0 +1,226 @@
+<div class="modal-backdrop hidden dm-backdrop" id="char-gen-modal">
+  <div class="modal-window modal-dm-fullscreen">
+    <div class="modal-header dm-topbar">
+      <div class="dm-topbar-left">
+        <h2>Character Generator</h2>
+        <span class="badge" id="cgen-prof-badge">Infantry Rifleman</span>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <button type="button" class="btn btn-sm" id="btn-cgen-roll-all" title="Roll fresh bell-curve attributes, body build, skills, looks &amp; name for the chosen profession">🎲 Roll All</button>
+        <button type="button" class="btn btn-sm" id="btn-cgen-add-next" title="Add this character to the database and immediately roll another">Add &amp; Roll Next</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-cgen-add-db" title="Add this character to the database and close">Add to Database</button>
+        <button type="button" class="btn btn-sm" id="btn-close-cgen">✕ Close</button>
+      </div>
+    </div>
+
+    <div class="det-modal-body" style="padding:14px 18px; overflow-y:auto;">
+      <div class="lock-progress-strip" style="margin-bottom:12px;">
+        <div class="lock-prog-top">
+          <span class="lock-prog-label" id="cgen-hero-summary">—</span>
+          <span class="lock-prog-flags" id="cgen-encumbrance-readout">—</span>
+        </div>
+        <div class="hw-vehicle-note muted-text" id="cgen-prof-desc">—</div>
+      </div>
+
+      <div class="det-inputs-grid" style="grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap:14px;">
+        <!-- Column 1: Profession, Identity & Bell-Curve Attributes -->
+        <div class="input-group-box">
+          <div class="group-title" style="display:flex; justify-content:space-between; align-items:center;">
+            <span>1. Profession &amp; Identity</span>
+            <button type="button" class="btn btn-tiny" id="btn-cgen-roll-name" title="Generate a new random name">🎲 Name</button>
+          </div>
+          <div class="form-row">
+            <label for="cgen-name">Character Name</label>
+            <input type="text" id="cgen-name" placeholder="Character Name" />
+          </div>
+          <div class="form-row">
+            <label for="cgen-profession">Profession</label>
+            <select id="cgen-profession"></select>
+          </div>
+          <label class="checkbox-label det-chk-row" style="margin-bottom:6px;">
+            <input type="checkbox" id="cgen-show-all-eras" />
+            <span>Show Professions from All Eras / Genres</span>
+          </label>
+          <div class="form-row">
+            <label for="cgen-exp-tier">Experience / Training Tier</label>
+            <select id="cgen-exp-tier"></select>
+          </div>
+          <div class="form-row">
+            <label for="cgen-prof-label">Custom Profession Title</label>
+            <input type="text" id="cgen-prof-label" placeholder="e.g., Recon Scout" />
+          </div>
+          <div class="form-row">
+            <label for="cgen-posture">Default Posture</label>
+            <select id="cgen-posture">
+              <option value="Standing">Standing</option>
+              <option value="Crouched">Crouched</option>
+              <option value="Prone">Prone</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="cgen-luck">Luck / Grit Tokens (0–10)</label>
+            <input type="number" id="cgen-luck" min="0" max="10" step="1" value="0" />
+          </div>
+          <label class="checkbox-label det-chk-row">
+            <input type="checkbox" id="cgen-is-mook" />
+            <span>Mook / Minion (Fast KO on meaningful wounds)</span>
+          </label>
+
+          <div class="group-title" style="display:flex; justify-content:space-between; align-items:center; margin-top:14px;">
+            <span>2. Core Physical Stats (Gaussian Bell Curve)</span>
+            <button type="button" class="btn btn-tiny" id="btn-cgen-roll-attrs" title="Re-roll Strength, Agility, Endurance, Height &amp; Mass">🎲 Re-roll Stats</button>
+          </div>
+          <div class="dm-stat-tiles" style="margin-bottom:8px;">
+            <label class="dm-stat-tile"><span>Strength</span><input type="number" id="cgen-str" min="1" max="10" step="0.5" value="5" /></label>
+            <label class="dm-stat-tile"><span>Agility</span><input type="number" id="cgen-agi" min="1" max="10" step="0.5" value="5" /></label>
+            <label class="dm-stat-tile"><span>Endurance</span><input type="number" id="cgen-end" min="1" max="10" step="0.5" value="5" /></label>
+          </div>
+          <div class="form-row">
+            <label>Height (cm) / Body Mass (kg)</label>
+            <div class="split-input">
+              <input type="number" id="cgen-height" min="120" max="240" step="1" value="175" title="Height (cm)" />
+              <input type="number" id="cgen-mass" min="35" max="220" step="1" value="78" title="Body Mass (kg)" />
+            </div>
+          </div>
+          <div class="muted-text" id="cgen-phys-preview" style="font-size:0.74rem; padding:4px 0 8px;">—</div>
+
+          <div class="group-title" style="display:flex; justify-content:space-between; align-items:center; margin-top:6px;">
+            <span>3. Appearance &amp; Attire</span>
+            <button type="button" class="btn btn-tiny" id="btn-cgen-roll-looks" title="Re-roll Grooming / Appearance trait">🎲 Re-roll Looks</button>
+          </div>
+          <div class="form-row">
+            <label for="cgen-outfit">Outfit / Dress Tier</label>
+            <select id="cgen-outfit"></select>
+          </div>
+          <div class="form-row">
+            <label for="cgen-looks">Looks / Grooming Trait</label>
+            <select id="cgen-looks"></select>
+          </div>
+        </div>
+
+        <!-- Column 2: Combat & Non-Combat Skills -->
+        <div class="input-group-box">
+          <div class="group-title" style="display:flex; justify-content:space-between; align-items:center;">
+            <span>4. Combat &amp; Tactical Skills (1–10)</span>
+            <button type="button" class="btn btn-tiny" id="btn-cgen-roll-skills" title="Re-roll all Combat &amp; Non-Combat skills for this profession">🎲 Re-roll Skills</button>
+          </div>
+          <div class="dm-skill-tiles" style="margin-bottom:10px;">
+            <label class="dm-stat-tile"><span>Shooting</span><input type="number" id="cgen-sk-shoot" min="1" max="10" step="0.5" value="5" /></label>
+            <label class="dm-stat-tile"><span>Marksmanship</span><input type="number" id="cgen-sk-marks" min="1" max="10" step="0.5" value="5" /></label>
+            <label class="dm-stat-tile"><span>Archery</span><input type="number" id="cgen-sk-archery" min="1" max="10" step="0.5" value="3" /></label>
+            <label class="dm-stat-tile"><span>Melee</span><input type="number" id="cgen-sk-melee" min="1" max="10" step="0.5" value="5" /></label>
+            <label class="dm-stat-tile"><span>Throwing</span><input type="number" id="cgen-sk-throw" min="1" max="10" step="0.5" value="5" /></label>
+            <label class="dm-stat-tile" id="cgen-magic-tile"><span>Magic / Cast</span><input type="number" id="cgen-sk-magic" min="1" max="10" step="0.5" value="1" /></label>
+          </div>
+
+          <div class="group-title" style="margin-top:8px;">5. Non-Combat &amp; Profession Skills (Pulled by Solvers)</div>
+          <div class="dm-skill-tiles" id="cgen-nc-skills-grid" style="margin-bottom:10px;"></div>
+
+          <div class="group-title" style="margin-top:8px;">6. Martial Arts &amp; Fighting Styles</div>
+          <div class="dm-martial-grid" id="cgen-martial-grid"></div>
+        </div>
+
+        <!-- Column 3: Equipment & Gear Selection -->
+        <div class="input-group-box">
+          <div class="group-title" style="display:flex; justify-content:space-between; align-items:center;">
+            <span>7. Equipment, Weapons &amp; Armor</span>
+            <button type="button" class="btn btn-tiny" id="btn-cgen-suggest-gear" title="Auto-suggest profession-matched loadout from current database">Suggest Loadout</button>
+          </div>
+          <div class="form-row">
+            <label for="cgen-weapon">Equipped Firearm / Bow</label>
+            <select id="cgen-weapon"></select>
+          </div>
+          <div class="form-row">
+            <label for="cgen-ammo">Loaded Ammunition</label>
+            <select id="cgen-ammo"></select>
+          </div>
+          <div class="form-row">
+            <label for="cgen-zero">Zero Range (m)</label>
+            <input type="number" id="cgen-zero" min="5" max="1000" step="5" value="50" />
+          </div>
+          <div class="form-row">
+            <label for="cgen-melee-wpn">Melee Weapon</label>
+            <select id="cgen-melee-wpn"></select>
+          </div>
+          <div class="form-row">
+            <label for="cgen-shield">Held Shield</label>
+            <select id="cgen-shield"></select>
+          </div>
+          <div class="form-row">
+            <label for="cgen-armor">Body Armor</label>
+            <select id="cgen-armor"></select>
+          </div>
+          <div class="form-row">
+            <label for="cgen-helmet">Helmet</label>
+            <select id="cgen-helmet"></select>
+          </div>
+          <div class="form-row">
+            <label for="cgen-vision">Vision Optic</label>
+            <select id="cgen-vision"></select>
+          </div>
+          <div class="form-row">
+            <label for="cgen-ppe">Respirator / PPE</label>
+            <select id="cgen-ppe"></select>
+          </div>
+
+          <div class="group-title" style="margin-top:12px;">8. Firearm Attachments &amp; Muzzle</div>
+          <div class="form-row">
+            <label for="cgen-wpn-optic">Day Sight / Scope</label>
+            <select id="cgen-wpn-optic"></select>
+          </div>
+          <div class="form-row">
+            <label for="cgen-muzzle">Muzzle Device</label>
+            <select id="cgen-muzzle">
+              <option value="none">Bare Muzzle</option>
+              <option value="flash_hider">Flash Hider</option>
+              <option value="brake">Muzzle Brake / Comp</option>
+              <option value="suppressor">Suppressor</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="cgen-stock">Stock</label>
+            <select id="cgen-stock"></select>
+          </div>
+          <div class="form-row">
+            <label for="cgen-grip">Grip / Foregrip</label>
+            <select id="cgen-grip"></select>
+          </div>
+          <div class="form-row">
+            <label for="cgen-underbarrel">Underbarrel / Bipod</label>
+            <select id="cgen-underbarrel"></select>
+          </div>
+          <div class="form-row">
+            <label for="cgen-choke">Shotgun Choke</label>
+            <select id="cgen-choke">
+              <option value="none">None / Rifle Bore</option>
+              <option value="cylinder">Cylinder (Open)</option>
+              <option value="improved_cylinder">Improved Cylinder</option>
+              <option value="modified">Modified</option>
+              <option value="full">Full Choke</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="det-footer-actions">
+      <span class="muted-text" id="cgen-status-feedback" style="margin-right:auto; font-size:0.78rem;">All values are editable — tweak anything or re-roll individual sections before adding to database.</span>
+      <button type="button" class="btn btn-sm" id="btn-cgen-cancel">Cancel</button>
+      <button type="button" class="btn btn-primary btn-sm" id="btn-cgen-add-db-footer">Add Character to Database</button>
+    </div>
+  </div>
+</div>
+
+<template id="tpl-cgen-nc-skill">
+  <label class="dm-stat-tile">
+    <span class="cgen-nc-lbl">Skill</span>
+    <input type="number" class="cgen-nc-input" min="1" max="10" step="0.5" value="5" />
+  </label>
+</template>
+
+<template id="tpl-cgen-martial-opt">
+  <label class="dm-martial-opt">
+    <input type="checkbox" class="cgen-ma-chk" />
+    <span class="dm-martial-lbl"></span>
+  </label>
+</template>

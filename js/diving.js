@@ -28,6 +28,7 @@ import {
 } from './medical.js';
 import { addOrUpdateCondition } from './conditions.js';
 import { applyExertionToMedicalState } from './fatigue.js';
+import { getEffectiveNonCombatSkill } from './character-gen.js';
 
 function clamp(v, min, max) {
   return Math.min(max, Math.max(min, v));
@@ -385,7 +386,7 @@ export function buildDivingPullFromScene(prevState, combatant, db) {
   const cur = normalizeDivingState(prevState);
   if (combatant) {
     const caps = computeEffectiveCapabilities(combatant, db);
-    cur.diverSkill = clamp(Math.round((caps.effectiveSkill || combatant.skill || 5) * 2) / 2, 1, 10);
+    cur.diverSkill = getEffectiveNonCombatSkill(combatant, 'athletics', db, 5);
     cur.diverEndurance = clamp(Math.round((combatant.endurance || 5) * 2) / 2, 1, 10);
     cur.diverMassKg = round1(Number(combatant.massKg) || 78);
     cur.diverCoreTempC = round1(Number.isFinite(combatant.medical?.coreTempC) ? combatant.medical.coreTempC : 37.0);

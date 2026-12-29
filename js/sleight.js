@@ -18,6 +18,7 @@
 import { getGameSettings, scaleSkillValue } from './settings.js';
 import { computeEffectiveCapabilities } from './medical.js';
 import { resolveCombatantAppearance } from './appearance.js';
+import { getEffectiveNonCombatSkill } from './character-gen.js';
 
 function clamp(v, min, max) {
   return Math.min(max, Math.max(min, v));
@@ -547,7 +548,7 @@ export function buildSleightPullFromScene(prevState, actor, target, db) {
   const cur = normalizeSleightState(prevState);
   if (actor) {
     const caps = computeEffectiveCapabilities(actor, db);
-    cur.actorSkill = clamp(Math.round((caps.effectiveSkill || actor.skill || 5) * 2) / 2, 1, 10);
+    cur.actorSkill = getEffectiveNonCombatSkill(actor, 'deception', db, 5);
     cur.actorAgility = clamp(Math.round((caps.effectiveAgility || actor.agility || 5) * 2) / 2, 1, 10);
     cur.appearanceBlend = deriveSleightAppearanceBlend(actor);
     const coreC = Number.isFinite(actor.medical?.coreTempC) ? actor.medical.coreTempC : 37.0;
@@ -555,8 +556,7 @@ export function buildSleightPullFromScene(prevState, actor, target, db) {
     cur.coldHandsOrImpaired = armImpaired;
   }
   if (target) {
-    const tCaps = computeEffectiveCapabilities(target, db);
-    cur.targetPerception = clamp(Math.round((tCaps.effectiveSkill || target.skill || 5) * 2) / 2, 1, 10);
+    cur.targetPerception = getEffectiveNonCombatSkill(target, 'perception', db, 5);
   }
   const light = db?.environment?.ambientLight;
   if (light) {

@@ -19,6 +19,7 @@
 
 import { getGameSettings, scaleSkillValue } from './settings.js';
 import { computeBlastOverpressureKpa } from './explosives.js';
+import { getEffectiveNonCombatSkill } from './character-gen.js';
 import {
   normalizeMedicalState,
   computeEffectiveCapabilities,
@@ -499,9 +500,7 @@ export function normalizeDemolitionState(raw) {
 export function buildDemolitionPullFromScene(prevState, engineer, db) {
   const cur = normalizeDemolitionState(prevState);
   if (engineer) {
-    const caps = computeEffectiveCapabilities(engineer, db);
-    const rawSk = Number(caps.effectiveSkill || engineer.skill || 5);
-    cur.engineerSkill = clamp(Math.round(rawSk * 2) / 2, 1, 10);
+    cur.engineerSkill = getEffectiveNonCombatSkill(engineer, 'explosives', db, 5);
   }
   return normalizeDemolitionState(cur);
 }

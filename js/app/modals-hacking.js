@@ -1,5 +1,6 @@
 import { saveDatabase } from '../data.js';
 import { computeEffectiveCapabilities } from '../medical.js';
+import { getEffectiveNonCombatSkill } from '../character-gen.js';
 import {
   createDefaultHackingState,
   normalizeHackingState,
@@ -87,8 +88,7 @@ export function bindHackingModalEvents() {
     const cur = readHackingModalInputs(db.hackingCalc);
     const op = db.combatants.find((c) => c.id === (db.map?.selectedCombatantId || db.shooterId)) || db.combatants.at(0) || null;
     if (op) {
-      const caps = computeEffectiveCapabilities(op, db);
-      cur.operatorSkill = Math.min(10, Math.max(1, Math.round((caps.effectiveSkill || op.skill || 5) * 2) / 2));
+      cur.operatorSkill = getEffectiveNonCombatSkill(op, 'electronics', db, 5);
       const stressActive = Boolean(
         (op.medical?.pain >= 3) ||
         (op.medical?.shockPct >= 15) ||

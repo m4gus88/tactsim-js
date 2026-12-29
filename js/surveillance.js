@@ -19,6 +19,7 @@
 import { getGameSettings, scaleSkillValue } from './settings.js';
 import { computeEffectiveCapabilities } from './medical.js';
 import { resolveCombatantAppearance } from './appearance.js';
+import { getEffectiveNonCombatSkill } from './character-gen.js';
 
 function clamp(v, min, max) {
   return Math.min(max, Math.max(min, v));
@@ -388,13 +389,11 @@ export function normalizeSurveillanceState(raw) {
 export function buildSurveillancePullFromScene(prevState, actor, target, db) {
   const cur = normalizeSurveillanceState(prevState);
   if (actor) {
-    const caps = computeEffectiveCapabilities(actor, db);
-    cur.operatorSkill = clamp(Math.round((caps.effectiveSkill || actor.skill || 5) * 2) / 2, 1, 10);
+    cur.operatorSkill = getEffectiveNonCombatSkill(actor, cur.mode === 'run_sdr' ? 'perception' : 'stealth', db, 5);
     cur.appearanceProfile = deriveSurvAppearanceProfile(actor);
   }
   if (target) {
-    const tCaps = computeEffectiveCapabilities(target, db);
-    cur.opponentSkill = clamp(Math.round((tCaps.effectiveSkill || target.skill || 5) * 2) / 2, 1, 10);
+    cur.opponentSkill = getEffectiveNonCombatSkill(target, cur.mode === 'run_sdr' ? 'stealth' : 'perception', db, 5);
   }
   const light = db?.environment?.ambientLight;
   if (light) {

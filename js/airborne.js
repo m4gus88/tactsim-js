@@ -17,6 +17,7 @@
 import { getGameSettings, scaleSkillValue } from './settings.js';
 import { LANDING_SURFACE_PRESETS, evaluateFallImpact } from './climbing.js';
 import { computeCombatantInventorySummary } from './inventory.js';
+import { getEffectiveNonCombatSkill } from './character-gen.js';
 import {
   normalizeMedicalState,
   computeEffectiveCapabilities,
@@ -351,7 +352,7 @@ export function buildAirbornePullFromScene(prevState, combatant, db) {
   if (combatant) {
     const caps = computeEffectiveCapabilities(combatant, db);
     const inv = computeCombatantInventorySummary(combatant, db);
-    cur.jumperSkill = clamp(Math.round((caps.effectiveSkill || combatant.skill || 5) * 2) / 2, 1, 10);
+    cur.jumperSkill = getEffectiveNonCombatSkill(combatant, 'athletics', db, 5);
     cur.jumperAgility = clamp(Math.round((caps.effectiveAgility || combatant.agility || 5) * 2) / 2, 1, 10);
     cur.jumperStrength = clamp(Math.round((caps.effectiveStrength || combatant.strength || 5) * 2) / 2, 1, 10);
     cur.bodyMassKg = round1(Number(combatant.massKg) || 78);

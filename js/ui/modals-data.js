@@ -22,6 +22,11 @@ import {
 } from '../scifi.js';
 import { getGameSettings } from '../settings.js';
 import {
+  NON_COMBAT_SKILL_CATALOG,
+  NON_COMBAT_SKILL_KEYS,
+  normalizeNonCombatSkills
+} from '../character-gen.js';
+import {
   VEHICLE_ARCHETYPES,
   VEHICLE_SILHOUETTE_TYPES,
   getVehicleArchetype
@@ -515,6 +520,17 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
   });
   listActions.appendChild(newBtn);
 
+  if (activeTab === 'characters') {
+    const genBtn = document.createElement('button');
+    genBtn.type = 'button';
+    genBtn.className = 'btn btn-accent-outline btn-sm';
+    genBtn.id = 'btn-dm-generate-char';
+    genBtn.textContent = '🎲 Generate';
+    genBtn.title = 'Open Realistic Character Generator (bell-curve stats, professions, non-combat skills & gear)';
+    genBtn.addEventListener('click', () => callbacks.onGenerateCharacter?.());
+    listActions.appendChild(genBtn);
+  }
+
   const deletableCount = activeTab === 'characters'
     ? Math.max(0, collection.length - 1)
     : collection.filter((it) => !isProtectedDataEntry(targetKey, it)).length;
@@ -822,11 +838,31 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
         maGrid.appendChild(frag);
       });
     }
+    const ncGrid = formEl.querySelector('#dm-nc-skills-grid');
+    const ncTpl = document.getElementById('tpl-dm-nc-skill');
+    if (ncGrid && ncTpl) {
+      ncGrid.replaceChildren();
+      const curNc = normalizeNonCombatSkills(currentItem?.nonCombatSkills);
+      NON_COMBAT_SKILL_KEYS.forEach((k) => {
+        const spec = NON_COMBAT_SKILL_CATALOG[k];
+        const frag = ncTpl.content.cloneNode(true);
+        const lblWrap = frag.querySelector('label');
+        const span = frag.querySelector('.dm-nc-lbl');
+        const inp = frag.querySelector('.dm-nc-input');
+        if (lblWrap) lblWrap.title = `${spec.label}: ${spec.hint}`;
+        if (span) span.textContent = spec.shortLabel;
+        if (inp) {
+          inp.dataset.ncKey = k;
+          inp.value = curNc[k] !== null && curNc[k] !== undefined ? String(curNc[k]) : '';
+        }
+        ncGrid.appendChild(frag);
+      });
+    }
   }
 
   const firstWeapon = db.weapons.at(0) || null;
   const defaults = {
-    characters: { name: '', species: 'human', stance: 'auto', outfitStyle: 'work_field', appearanceTrait: 'unremarkable', weaponId: firstWeapon?.id ?? '', ammoId: db.ammo.at(0)?.id ?? '', ammoInMag: firstWeapon ? (Number.isFinite(firstWeapon.magCapacity) ? firstWeapon.magCapacity : 30) : '', meleeWeaponId: db.meleeWeapons?.find((m) => m.id !== 'mwpn_unarmed' && m.era !== 'natural')?.id || 'mwpn_unarmed', shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, luckMax: 0, isMook: false, mountId: '', zeroRangeM: 50, skill: 5, marksmanship: 5, archerySkill: 5, meleeSkill: 5, throwSkill: 5, magicSkill: 5, strength: 5, agility: 5, endurance: 5, muzzleDevice: 'none', weaponOptic: 'standard', stockMod: 'standard', gripMod: 'standard', underbarrel: 'none', glAmmoId: '', glRoundsLeft: 1, choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none', ppeGear: 'none', traitBloodless: false, traitPainless: false, traitNonBreathing: false, traitStunImmune: false, traitRegenPerHour: 0, energyShieldPreset: 'none' },
+    characters: { name: '', profession: '', species: 'human', stance: 'auto', outfitStyle: 'work_field', appearanceTrait: 'unremarkable', weaponId: firstWeapon?.id ?? '', ammoId: db.ammo.at(0)?.id ?? '', ammoInMag: firstWeapon ? (Number.isFinite(firstWeapon.magCapacity) ? firstWeapon.magCapacity : 30) : '', meleeWeaponId: db.meleeWeapons?.find((m) => m.id !== 'mwpn_unarmed' && m.era !== 'natural')?.id || 'mwpn_unarmed', shieldId: 'shd_none', posture: 'Standing', heightCm: 175, massKg: 78, luckMax: 0, isMook: false, mountId: '', zeroRangeM: 50, skill: 5, marksmanship: 5, archerySkill: 5, meleeSkill: 5, throwSkill: 5, magicSkill: 5, strength: 5, agility: 5, endurance: 5, muzzleDevice: 'none', weaponOptic: 'standard', stockMod: 'standard', gripMod: 'standard', underbarrel: 'none', glAmmoId: '', glRoundsLeft: 1, choke: 'none', bodyArmor: 'none', helmet: 'none', visionOptic: 'none', ppeGear: 'none', traitBloodless: false, traitPainless: false, traitNonBreathing: false, traitStunImmune: false, traitRegenPerHour: 0, energyShieldPreset: 'none' },
     weapons: { name: '', weaponCategory: 'firearm', energyWeaponType: 'none', isBlackPowder: false, hands: '', launcherCaliber: '40x46', bowProfile: 'recurve', drawWeightLbs: 70, drawLengthIn: 29, braceHeightIn: 6.5, bowEfficiency: 0.78, virtualMassGrains: 220, sightHeightMm: 48, barrelLengthMm: 508, barrelTwistInches: 11.25, twistDirection: 'right', accuracyMoa: 2.0, massKg: 3.8, cyclicRpm: 600, magCapacity: 30 },
     ammo: { name: '', materialTag: 'none', energyWeaponType: 'none', beamPowerKw: '', empYieldKj: '', massGrains: 175, diameterMm: 7.82, lengthMm: 31.5, pelletCount: 1, boreDiameterMm: 0, wadMassGrains: 0, patternModifier: 1.0, ballisticCoefficient: 0.505, dragModel: 'G1', bulletType: 'FMJ', tipAreaMm2: 14.0, bladeWidthMm: 26.0, caseCapacityGrH2O: 54.0, propellantMassGrains: 44.0, propellantClass: 'medium_rifle' },
     meleeWeapons: { name: '', era: 'modern', grip: '1h', materialTag: 'none', massKg: 0.5, lengthM: 0.45, balancePct: 0.5, reachMinM: 0.25, reachMaxM: 1.25, parryRating: 0.65, swingDamageType: 'cut', swingContactLenCm: 8.5, thrustDamageType: 'pierce', thrustTipAreaMm2: 5.5 },
@@ -1184,6 +1220,13 @@ export function renderDataManager(db, activeTab, selectedId, callbacks) {
       data.martialArts = fd.getAll('martialArts');
       data.traitWeaknesses = fd.getAll('traitWeaknesses');
       data.cyberware = fd.getAll('cyberware');
+      const ncMap = {};
+      formEl.querySelectorAll('#dm-nc-skills-grid input[data-nc-key]').forEach((inp) => {
+        const k = inp.dataset.ncKey;
+        const raw = String(inp.value ?? '').trim();
+        ncMap[k] = raw === '' ? null : parseFloat(raw);
+      });
+      data.nonCombatSkills = ncMap;
       data.isMook = Boolean(formEl.elements.namedItem('isMook')?.checked);
       data.traitBloodless = Boolean(formEl.elements.namedItem('traitBloodless')?.checked);
       data.traitPainless = Boolean(formEl.elements.namedItem('traitPainless')?.checked);

@@ -3,6 +3,7 @@ import {
   computeEffectiveCapabilities,
   applyWoundSpecToCombatant
 } from '../medical.js';
+import { getEffectiveNonCombatSkill } from '../character-gen.js';
 import {
   createDefaultEodState,
   normalizeEodState,
@@ -197,7 +198,7 @@ export function bindEodModalEvents() {
     if (op) {
       const caps = computeEffectiveCapabilities(op, db);
       const med = op.medical || {};
-      cur.operatorSkill = Math.min(10, Math.max(1, Math.round((caps.effectiveMarksmanship * 0.55 + caps.effectiveAgility * 0.45) * 2) / 2));
+      cur.operatorSkill = getEffectiveNonCombatSkill(op, 'explosives', db, 5);
       cur.agility = caps.effectiveAgility;
       cur.hrBpm = Math.round(med.vitals?.hrBpm ?? 78);
       cur.coreTempC = Number.isFinite(med.coreTempC) ? med.coreTempC : 37.0;

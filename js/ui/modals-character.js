@@ -24,6 +24,7 @@ import {
   FIELD_KIT_TIERS,
   evaluateFieldTreatmentCheck
 } from '../clinical-medicine.js';
+import { getEffectiveNonCombatSkill } from '../character-gen.js';
 
 let condSelectsPopulated = false;
 function ensureConditionSelectsPopulated() {
@@ -482,7 +483,7 @@ export function renderMedicalModal(db, combatantId, callbacks) {
   const provCaps = provChar ? computeEffectiveCapabilities(provChar, db) : null;
   const skillIn = document.getElementById('med-field-skill');
   if (skillIn && document.activeElement !== skillIn && skillIn.dataset.syncedProvider !== activeProvId) {
-    const defaultSk = Math.min(10, Math.max(1, Math.round(((provCaps?.effectiveSkill ?? provChar?.skill ?? 5)) * 2) / 2));
+    const defaultSk = getEffectiveNonCombatSkill(provChar, 'medicine', db, 5);
     skillIn.value = String(defaultSk);
     skillIn.dataset.syncedProvider = activeProvId;
   }

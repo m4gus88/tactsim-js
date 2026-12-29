@@ -113,6 +113,11 @@ export {
   renderEvaAiState
 } from './ui/modals-eva.js';
 export {
+  refreshCharGenProfessionList,
+  readCharGenModalInputs,
+  renderCharGenModal
+} from './ui/modals-char-gen.js';
+export {
   readBreachingModalInputs,
   renderBreachingModal,
   renderBreachingAiState

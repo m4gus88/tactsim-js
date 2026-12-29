@@ -20,6 +20,7 @@
 import { getGameSettings, scaleSkillValue } from './settings.js';
 import { computeEffectiveCapabilities } from './medical.js';
 import { resolveCombatantAppearance } from './appearance.js';
+import { getEffectiveNonCombatSkill } from './character-gen.js';
 
 function clamp(v, min, max) {
   return Math.min(max, Math.max(min, v));
@@ -421,14 +422,12 @@ export function normalizeForgeryState(raw) {
 export function buildForgeryPullFromScene(prevState, actor, inspector, db) {
   const cur = normalizeForgeryState(prevState);
   if (actor) {
-    const caps = computeEffectiveCapabilities(actor, db);
-    cur.actorSkill = clamp(Math.round((caps.effectiveSkill || actor.skill || 5) * 2) / 2, 1, 10);
+    cur.actorSkill = getEffectiveNonCombatSkill(actor, 'deception', db, 5);
     const ap = resolveCombatantAppearance(actor);
     cur.attireMismatch = Boolean(ap.bloodstained || ap.hygienePct < 35);
   }
   if (inspector) {
-    const iCaps = computeEffectiveCapabilities(inspector, db);
-    cur.inspectorSkill = clamp(Math.round((iCaps.effectiveSkill || inspector.skill || 5) * 2) / 2, 1, 10);
+    cur.inspectorSkill = getEffectiveNonCombatSkill(inspector, 'perception', db, 5);
   }
   const light = db?.environment?.ambientLight;
   if (light === 'daylight') cur.viewLight = 'normal_day';

@@ -43,6 +43,7 @@ import { bindCoercionModalEvents } from './app/modals-coercion.js';
 import { bindInterrogationModalEvents } from './app/modals-interrogation.js';
 import { bindSurvivalModalEvents } from './app/modals-survival.js';
 import { bindDataModalsEvents } from './app/modals-data.js';
+import { bindCharGenModalEvents } from './app/modals-char-gen.js';
 import { bindSilhouetteStudioEvents } from './app/silhouette-studio.js';
 import { bindNotebookModalEvents } from './app/modals-notebook.js';
 import { bindSettingsModalEvents } from './app/modals-settings.js';
@@ -134,6 +135,7 @@ async function init() {
       mountId: 'mount-modals',
       urls: [
         'partials/modals/data-manager.html',
+        'partials/modals/char-generator.html',
         'partials/modals/silhouette-studio.html',
         'partials/modals/action-queue.html',
         'partials/modals/medical.html',
@@ -231,6 +233,7 @@ async function init() {
   bindInterrogationModalEvents();
   bindSurvivalModalEvents();
   bindDataModalsEvents();
+  bindCharGenModalEvents();
   bindSilhouetteStudioEvents();
   bindNotebookModalEvents();
   bindSettingsModalEvents();

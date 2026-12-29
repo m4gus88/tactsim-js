@@ -23,6 +23,7 @@ import { getGameSettings, scaleSkillValue } from './settings.js';
 import { addOrUpdateCondition } from './conditions.js';
 import { applyExertionToMedicalState } from './fatigue.js';
 import { computeCombatantInventorySummary } from './inventory.js';
+import { getEffectiveNonCombatSkill } from './character-gen.js';
 import {
   normalizeMedicalState,
   computeEffectiveCapabilities,
@@ -405,7 +406,7 @@ export function buildEvaPullFromScene(prevState, astronaut, db) {
   if (astronaut) {
     const caps = computeEffectiveCapabilities(astronaut, db);
     const inv = computeCombatantInventorySummary(astronaut, db);
-    cur.evaSkill = clamp(Math.round((caps.effectiveSkill || astronaut.skill || 5) * 2) / 2, 1, 10);
+    cur.evaSkill = getEffectiveNonCombatSkill(astronaut, 'piloting', db, 5);
     cur.agility = clamp(Math.round((caps.effectiveAgility || astronaut.agility || 5) * 2) / 2, 1, 10);
     cur.bodyMassKg = round1(Number(astronaut.massKg) || 78);
     cur.kitMassKg = round1(Number(inv?.totalCarriedKg) || 0);

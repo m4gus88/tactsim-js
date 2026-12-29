@@ -30,6 +30,7 @@ tactsim-js/
 │   ├── timeline.html             # Collapsible Action Timeline drawer + swimlane/chip templates
 │   └── modals/                   # Modular modal partials + skills/ standalone skill-solver modals + form <template>s
 │       ├── data-manager.html     # Full-screen Data Manager workbench (Character Sheet, Gear Jump Links, Target/Vehicle Types, AI Autofill & global Delete All Data) & entity form <template>s
+│       ├── char-generator.html   # Realistic Character Generator modal (Gaussian bell-curve stats, 22 professions, 12 non-combat skills, editable gear & live encumbrance)
 │       ├── ai-setup.html         # Full-scene AI Encounter & Vehicle Chase Setup modal (Gemini, with protected PC selection)
 │       ├── silhouette-studio.html # Interactive multi-angle SVG vector silhouette, organ anatomy & vehicle armor studio
 │       ├── settings.html         # Global Realism & Difficulty Settings modal (9 sliders, 4 presets, selective JSON transfer)
@@ -80,6 +81,7 @@ tactsim-js/
     ├── grappling.js              # 1v1 & 2v1 clinch clusters, position ladder, 2-on-1 weapon pinning, takedowns & clock chokes/locks
     ├── burns.js                  # Stoll–Chianta/Henriques thermal burn dose, TBSA %, Parkland leak & Modified Baux solver
     ├── generic-skill.js          # Standalone Generic Skill Check & Opposed Contest solver (logistic d100)
+    ├── character-gen.js          # Gaussian bell-curve character generator, 22 era-aware professions, 12 non-combat skills & smart gear suggester (zero DOM)
     ├── appearance.js             # Personal Hygiene, Clothing Style, Grooming/Looks & Scent Profile engine (zero DOM)
     ├── detection.js              # Standalone Stealth / Spotting, Acoustic & Downwind Olfactory Detection solver
     ├── sleight.js                # Standalone Pickpocketing, Sleight of Hand & Concealment / Frisk solver (Fitts's Law, Weber bump masking, Metal Detector & X-Ray + Gemini AI Autofill)

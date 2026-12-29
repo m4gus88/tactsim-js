@@ -44,6 +44,12 @@ function randNormal():
     u2 = randUniform(0, 1)
     return sqrt(-2 * ln(u1)) * cos(2 * pi * u2)
 
+// Gaussian Character Stat & Correlated Human Build (`js/character-gen.js`)
+// STR/AGI/END ~ clamp(roundHalf(5.0 + attrShift + 1.35 * randNormal()), 1, 10)
+// heightCm    ~ clamp(round(174 + 1.6*(STR - 5) + 8.5 * randNormal()), 148, 206)
+// massKg      ~ clamp(round((heightCm/100)^2 * clamp(22.8 + 1.15*(STR - 5) - 0.45*(END - 5) + 2.2*randNormal(), 17.5, 36.5)), 44, 145)
+// Non-combat skills (12 keys) degrade by live medical delta: effNc = clamp(roundHalf(stored + (effGeneral - baseGeneral)), 1, 10)
+
 // Rayleigh Radial Dispersion from a 1..100 quantile (lower roll = tighter center hit)
 function sampleRayleighOffset(sigma, roll1to100, clockAngleRad):
     p = clamp((roll1to100 - 0.5) / 100.0, 0.005, 0.995)

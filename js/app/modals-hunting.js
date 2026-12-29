@@ -1,4 +1,5 @@
 import { computeEffectiveCapabilities } from '../medical.js';
+import { getEffectiveNonCombatSkill } from '../character-gen.js';
 import { deriveScentProfile } from '../appearance.js';
 import { simulateInternalBallistics } from '../internal-ballistics.js';
 import {
@@ -132,7 +133,7 @@ export function bindHuntingModalEvents() {
       weaponEnergyJ,
       effRangeM,
       isBroadhead,
-      hunterSkill: Math.max(1, Math.min(10, Math.round(eff.effectiveSkill * 10) / 10)),
+      hunterSkill: getEffectiveNonCombatSkill(op, 'survival', db, 5),
       shotSkill: Math.max(1, Math.min(10, Math.round(shotSkill * 10) / 10)),
       scentProfile: deriveScentProfile(op),
       hasSharpKnife: Boolean(hasKnife || db.huntingCalc?.hasSharpKnife)

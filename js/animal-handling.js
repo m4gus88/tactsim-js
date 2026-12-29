@@ -21,6 +21,7 @@ import { getGameSettings, scaleSkillValue } from './settings.js';
 import { LANDING_SURFACE_PRESETS, evaluateFallImpact } from './climbing.js';
 import { computeCombatantInventorySummary } from './inventory.js';
 import { getCombatantActiveMount } from './movement.js';
+import { getEffectiveNonCombatSkill } from './character-gen.js';
 import { resolveCombatantAppearance } from './appearance.js';
 import {
   normalizeMedicalState,
@@ -429,7 +430,7 @@ export function buildAnimalPullFromScene(prevState, handler, db) {
     const caps = computeEffectiveCapabilities(handler, db);
     const inv = computeCombatantInventorySummary(handler, db);
     const ap = resolveCombatantAppearance(handler);
-    cur.handlerSkill = clamp(Math.round((caps.effectiveSkill || handler.skill || 5) * 2) / 2, 1, 10);
+    cur.handlerSkill = getEffectiveNonCombatSkill(handler, 'animals', db, 5);
     cur.handlerAgility = clamp(Math.round((caps.effectiveAgility || handler.agility || 5) * 2) / 2, 1, 10);
     cur.handlerStrength = clamp(Math.round((caps.effectiveStrength || handler.strength || 5) * 2) / 2, 1, 10);
     cur.riderBodyKg = round1(Number(handler.massKg) || 78);

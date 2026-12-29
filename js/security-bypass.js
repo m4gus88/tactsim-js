@@ -15,6 +15,7 @@
 import { getGameSettings, scaleSkillValue } from './settings.js';
 import { computeEffectiveCapabilities } from './medical.js';
 import { computeCombatantInventorySummary } from './inventory.js';
+import { getEffectiveNonCombatSkill } from './character-gen.js';
 
 function clamp(v, min, max) {
   return Math.min(max, Math.max(min, v));
@@ -576,7 +577,7 @@ export function buildSecurityBypassPullFromScene(prevState, combatant, db) {
   if (combatant) {
     const caps = computeEffectiveCapabilities(combatant, db);
     const inv = computeCombatantInventorySummary(combatant, db);
-    cur.operatorSkill = clamp(Math.round((caps.effectiveSkill || combatant.skill || 5) * 2) / 2, 1, 10);
+    cur.operatorSkill = getEffectiveNonCombatSkill(combatant, 'electronics', db, 5);
     cur.operatorAgility = clamp(Math.round((caps.effectiveAgility || combatant.agility || 5) * 2) / 2, 1, 10);
     cur.operatorMassKg = round1((Number(combatant.massKg) || 78) + (Number(inv?.totalCarriedKg) || 0));
     cur.underFire = Boolean(

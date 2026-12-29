@@ -1,4 +1,5 @@
 import { computeEffectiveCapabilities } from '../medical.js';
+import { getEffectiveNonCombatSkill } from '../character-gen.js';
 import { deriveNegotiationPresentation } from '../appearance.js';
 import {
   createDefaultNegotiationState,
@@ -94,7 +95,7 @@ export function bindNegotiationModalEvents() {
     const impaired = shock >= 25 || pain >= 35 || awakeH >= 24 || (op.medical?.bloodLossMl ?? 0) >= 600;
 
     db.negotiationCalc = normalizeNegotiationState(Object.assign({}, db.negotiationCalc, {
-      negotiatorSkill: Math.max(1, Math.min(10, Math.round(eff.effectiveSkill * 10) / 10)),
+      negotiatorSkill: getEffectiveNonCombatSkill(op, 'persuasion', db, 5),
       presentation: deriveNegotiationPresentation(op),
       visiblyImpaired: Boolean(impaired)
     }));
